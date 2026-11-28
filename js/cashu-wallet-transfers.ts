@@ -175,6 +175,26 @@ export async function depositToNode(nodeUrl: string, amountSats: number, existin
   });
 }
 
+async function reconcileSubmittedTopupDepositUnlocked(pending: PendingDeposit | string | null) {
+  if (!pending || typeof pending === 'string') return pending;
+  if (!pending.submitted || !pending.existingKey || !pending.localCommit || !pending.token) return pending;
+  const mintUrl = typeof pending.mint === 'string' && pending.mint ? pending.mint : await getMintUrl();
+  const wallet = await _getWallet(mintUrl);
+  const cashuts = await _cashuLib();
+  const decoded = cashuts.getDecodedToken(pending.token, wallet.keyChain.getKeysets().map(keyset => keyset.id));
+  if (!Array.isArray(decoded?.proofs) || !decoded.proofs.length) return pending;
+  const state = await wallet.groupProofsByState(decoded.proofs);
+  if (state.pending.length) return pending;
+  if (state.spent.length === decoded.proofs.length) {
+    await _setMeta('pendingDeposit', null);
+    return null;
+  }
+  if (state.spent.length && state.unspent.length) {
+    return _encodeRecoveryToken(cashuts, mintUrl, state.unspent);
+  }
+  return pending;
+}
+
 /** Recover a failed deposit. Returns the pending token string or null. */
 export async function recoverPendingDeposit(expectedNode?: string) {
   const node = expectedNode === undefined ? undefined : canonicalRoutstrUrl(expectedNode);
@@ -183,12 +203,17 @@ export async function recoverPendingDeposit(expectedNode?: string) {
     if (node && saved && (typeof saved === 'string' || saved.nodeUrl !== node)) throw new Error('This recovery belongs to a different or unknown node. Open its original wallet recovery.');
     let pending;
     try { pending = await reconcileRoutstrDeposit(); } catch { pending = (await _getMeta('pendingDeposit') as PendingDeposit | string | null); }
+    try { pending = await reconcileSubmittedTopupDepositUnlocked(pending); } catch {}
     if (typeof pending === 'string') return pending;
     return (pending?.localCommit ? pending?.token : pending?.recoveryToken) || pending?.token || null;
   });
 }
 export async function clearPendingDeposit() {
   return _withWalletLock(async () => {
+    let pending = await _getMeta('pendingDeposit') as PendingDeposit | string | null;
+    if (!pending) return;
+    try { pending = await reconcileRoutstrDeposit(); } catch {}
+    try { pending = await reconcileSubmittedTopupDepositUnlocked(pending); } catch {}
     if ((await _getMeta('pendingDeposit') as PendingDeposit | string | null)) throw new Error('Recover or reconcile the deposit before clearing it');
   });
 }

@@ -115,7 +115,7 @@ export async function restoreMigrationArchive(blob: Blob, password: string, orig
   const sourceKey = await sourceMigrationKey(archive.local, originalPassphrase);
   const storedProfiles = archive.local['labcharts-profiles'];
   const profiles: unknown = storedProfiles ? JSON.parse(storedProfiles.startsWith('v1:') && sourceKey
-    ? await decryptMigrationSourceValue(sourceKey, storedProfiles) : storedProfiles) : [];
+    ? await decryptMigrationSourceValue(sourceKey, storedProfiles, 'labcharts-profiles') : storedProfiles) : [];
   if (!Array.isArray(profiles) || profiles.some(profile => !profile || typeof profile.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(profile.id))) throw new Error('The migration profile index is invalid.');
   const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   const id = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');

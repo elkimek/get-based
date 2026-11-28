@@ -180,7 +180,7 @@ it('keeps a chosen-file input connected while earlier native saves finish, then 
   picker.dispatchEvent(new Event('cancel')); expect(input('#emf-pdf-input')).not.toBe(picker); expect(input('[data-emf-field="label"]').value).toBe('Accepted while picking');
 });
 it('a later chosen report aborts the earlier transport and late output cannot replace its preview', async () => {
-  const before = await stored(); vi.spyOn(pdf, 'extractPDFText').mockResolvedValue('Synthetic EMF report with explicit room readings and date.'); vi.spyOn(pii, 'checkOllamaPII').mockResolvedValue({ available: false, models: [] });
+  const before = await stored(); vi.spyOn(pdf, 'extractPDFText').mockResolvedValue('Synthetic EMF report with explicit room readings and date.'); vi.spyOn(pii, 'checkOllamaPII').mockResolvedValue({ available: false, models: [] }); vi.spyOn(pii, 'reviewPIIBeforeSend').mockImplementation(async (orig, opts) => opts?.obfuscatedText ?? orig);
   let deliver!: (value: unknown) => void; const held = new Promise<unknown>(resolve => { deliver = resolve; });
   const model = vi.fn<(options: AssistantFeatureRequestOptions) => Promise<unknown>>().mockImplementationOnce(async () => held).mockResolvedValueOnce({ text: JSON.stringify({ ...parsed(), rooms: [{ name: 'Bedroom', measurements: { acElectric: { value: 4, unit: 'V/m' } } }] }) });
   const previous = controller.configureEMFAIDeps({ hasAIProvider: () => true, callClaudeAPI: model });
@@ -204,7 +204,7 @@ it('records an instrument without inventing a value and preserves it when a late
   reading = (await stored()).emfAssessment!.assessments[0].rooms[0].measurements.acMagnetic; expect(reading.value).toBeNull(); expect(reading.meter).toBe('Reported instrument');
 });
 it('a new report can start after an earlier preview and a pending form save', async () => {
-  vi.spyOn(pdf, 'extractPDFText').mockResolvedValue('Synthetic EMF report with explicit room readings and date.'); vi.spyOn(pii, 'checkOllamaPII').mockResolvedValue({ available: false, models: [] });
+  vi.spyOn(pdf, 'extractPDFText').mockResolvedValue('Synthetic EMF report with explicit room readings and date.'); vi.spyOn(pii, 'checkOllamaPII').mockResolvedValue({ available: false, models: [] }); vi.spyOn(pii, 'reviewPIIBeforeSend').mockImplementation(async (orig, opts) => opts?.obfuscatedText ?? orig);
   const model = vi.fn<(options: AssistantFeatureRequestOptions) => Promise<unknown>>(async () => ({ text: JSON.stringify(parsed()) })), previous = controller.configureEMFAIDeps({ hasAIProvider: () => true, callClaudeAPI: model });
   try {
     await controller.handleEMFPDF(new File(['synthetic'], 'First.pdf', { type: 'application/pdf' })); document.querySelector<HTMLButtonElement>('[data-emf-action="close-preview"]')!.click();

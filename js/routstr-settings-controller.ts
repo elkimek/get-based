@@ -19,14 +19,22 @@ export function createRoutstrSettingsController(deps: RoutstrSettingsDependencie
     try {
       const request = deps.discover(); if (!request) { if (owns()) view.setState({ ...view.getState(), nodeLabel: 'discovery unavailable' }); return; }
       const nodes = await request; if (!owns()) return;
+      let onlineValidCount = 0;
       for (const node of nodes) {
         if (node.online !== true || !Array.isArray(node.urls)) continue;
-        for (const url of node.urls) {
-          let valid; try { valid = canonicalRoutstrUrl(url); } catch { continue; }
-          deps.select(valid); view.setAccount({ node: valid, key: deps.key() }, typeof node.name === 'string' && node.name ? node.name : valid.replace(/^https?:\/\//, '')); return;
-        }
+        const hasValidUrl = node.urls.some(url => {
+          try { return Boolean(canonicalRoutstrUrl(url)); } catch { return false; }
+        });
+        if (hasValidUrl) onlineValidCount++;
       }
-      view.setState({ ...view.getState(), nodeLabel: 'no nodes online' });
+      // Never silently auto-select an arbitrary permissionless Nostr node.
+      // Require explicit user review and selection through Browse Nodes.
+      view.setState({
+        ...view.getState(),
+        nodeLabel: onlineValidCount > 0
+          ? `${onlineValidCount} ${onlineValidCount === 1 ? 'node' : 'nodes'} online — browse to select`
+          : 'no nodes online',
+      });
     } catch { if (owns()) view.setState({ ...view.getState(), nodeLabel: 'discovery failed' }); }
   }
   async function initialize(view: RoutstrSettingsView): Promise<void> {

@@ -29,7 +29,8 @@ import { readCurrentLabResult, listCurrentLabResults } from './lab-result-record
 import { freezeLabResultPatch } from './lab-result-commands.js';
 import { readCurrentLabSample, listCurrentLabSamples, createCurrentLabSampleSnapshot, prepareReviewedLabSample } from './lab-sample-records.js';
 import { prepareLegacyAgentData } from './agent-legacy-draft-tools.js';
-import { getContextDisclosureFingerprint } from './lab-context-settings.js';
+import { getContextDisclosureFingerprint, isLightSunContextEnabled } from './lab-context-settings.js';
+import { isWearableContextEnabled } from './lab-context-wearables.js';
 import { isGeneticsResource, geneticsScope, projectGeneticsRecord } from './genetics-proposals.js';
 import { isLightDeviceResource } from './light-device-fields.js';
 import { projectLightDeviceRecord } from './light-device-proposals.js';
@@ -67,13 +68,14 @@ async function currentRecord(resource: AgentDataResource, recordId: string, prof
 export function isAgentDataEnabled(resource: AgentDataResource): boolean {
   if (resource === 'knowledgeLibraries' || resource === 'knowledgeDocuments' || resource === 'knowledgeImports') { const source = getLensConfig(); return source.enabled && source.backend === 'in-browser'; }
   if (resource === 'knowledgeSettings') return true;
-  if (resource === 'sunSessions') return isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN);
-  if (resource === 'sunSetup') return isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN);
-  if (isLightMeasurementResource(resource)) return isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN);
-  if (isLightDeviceResource(resource)) return isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN);
-  if (isLightEnvironmentResource(resource)) return isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN);
+  if (resource === 'sunSessions') return isLightSunContextEnabled();
+  if (resource === 'sunSetup') return isLightSunContextEnabled();
+  if (isLightMeasurementResource(resource)) return isLightSunContextEnabled();
+  if (isLightDeviceResource(resource)) return isLightSunContextEnabled();
+  if (isLightEnvironmentResource(resource)) return isLightSunContextEnabled();
+  if (resource === 'manualReadings') return isWearableContextEnabled();
   if (isGeneticsResource(resource)) return geneticsScope(resource);
-  return isContextSourceEnabled(resource === 'labReports' || resource === 'labSamples' || resource === 'markerRanges' || resource === 'customMarkers' || isLabDisplayResource(resource) || resource === 'labResults' || resource === 'markerNotes' || resource === 'markerValueNotes' ? CONTEXT_SOURCE_IDS.LAB_MARKERS : resource === 'manualReadings' ? CONTEXT_SOURCE_IDS.WEARABLES : resource === 'supplements' ? CONTEXT_SOURCE_IDS.SUPPLEMENTS_MEDS : resource === 'nutritionTargets' || resource === 'meals' ? CONTEXT_SOURCE_IDS.NUTRITION : CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+  return isContextSourceEnabled(resource === 'labReports' || resource === 'labSamples' || resource === 'markerRanges' || resource === 'customMarkers' || isLabDisplayResource(resource) || resource === 'labResults' || resource === 'markerNotes' || resource === 'markerValueNotes' ? CONTEXT_SOURCE_IDS.LAB_MARKERS : resource === 'supplements' ? CONTEXT_SOURCE_IDS.SUPPLEMENTS_MEDS : resource === 'nutritionTargets' || resource === 'meals' ? CONTEXT_SOURCE_IDS.NUTRITION : CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
 }
 const unavailable = (reason: string) => ({ available: false as const, reason });
 export function createAgentDataTools() {

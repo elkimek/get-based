@@ -8,6 +8,18 @@ import {reconcileGeneticsSnpState} from './genetics-snp-lifecycle.js';
 import {mergeGeneticsMetadata, geneticsRecordTime, mergeGeneticsLifecycle} from './genetics-lifecycle.js';
 import {readScalarVersion, scalarValue, scalarValueHash} from './sync-scalar-snapshot.js';
 
+function agentAccessRevokedAt(value: unknown): number {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
+  const revokedAt = Number((value as { revokedAt?: unknown }).revokedAt);
+  return Number.isFinite(revokedAt) && revokedAt > 0 ? revokedAt : 0;
+}
+
+function agentAccessCreatedAt(value: unknown): number {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
+  const createdAt = Number((value as { createdAt?: unknown }).createdAt);
+  return Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0;
+}
+
 export async function mergeScalarRowsIntoImported(
   imported: DeltaImportedData, arrayName: string, arrRows: readonly DeltaItemRow[],
   options: {hasBaseline?: boolean | undefined; baselineSyncedAt?: number | undefined;
@@ -17,6 +29,7 @@ export async function mergeScalarRowsIntoImported(
   let live = 0, tombs = 0, chosenAt = '', tombstonedAt = '';
   let chosen: {v?: unknown} | null = null;
   const geneticsCandidates: unknown[] = [];
+  const agentAccessCandidates: unknown[] = [];
   let chosenRow: DeltaItemRow | null = null;
   for (const row of arrRows) {
     if (row.itemId !== arrayName) continue;
@@ -26,6 +39,7 @@ export async function mergeScalarRowsIntoImported(
       if (!parsed || !Object.hasOwn(parsed, 'v')) continue;
       live++;
       if (arrayName === 'genetics') geneticsCandidates.push(parsed.v);
+      if (arrayName === 'agentAccess') agentAccessCandidates.push(parsed.v);
       if (!chosenRow || compareSyncRows(row, chosenRow) > 0) { chosen = parsed; chosenRow = row; chosenAt = String(row.syncedAt || ''); }
     } catch { /* Malformed rows cannot replace valid data. */ }
   }
@@ -51,12 +65,39 @@ export async function mergeScalarRowsIntoImported(
     let value = semanticGenetics
       ? [...geneticsCandidates, ...(selected ? [selected.value] : [])].reduce<Record<string, unknown>>((previous, candidate) => mergeGeneticsMetadata(previous, candidate, imported.geneticsLifecycle), mergeGeneticsMetadata(imported.genetics, imported.genetics, imported.geneticsLifecycle))
       : selected!.value;
+    if (arrayName === 'agentAccess') {
+      // A newer revocation tombstone must never be resurrected by an older restored credential
+      // pushed with a fresher transport syncedAt timestamp.
+      const allCandidates = [
+        ...agentAccessCandidates,
+        ...(selected ? [selected.value] : []),
+        ...(options.hasLocal ? [options.localValue] : []),
+        imported.agentAccess,
+      ];
+      let latestRevocation: unknown = null;
+      let latestRevokedAt = 0;
+      for (const candidate of allCandidates) {
+        const revokedAt = agentAccessRevokedAt(candidate);
+        if (revokedAt > latestRevokedAt) {
+          latestRevokedAt = revokedAt;
+          latestRevocation = candidate;
+        }
+      }
+      if (latestRevokedAt > 0 && value && typeof value === 'object' && !Array.isArray(value)
+        && (value as { enabled?: unknown }).enabled === true
+        && agentAccessCreatedAt(value) <= latestRevokedAt) {
+        value = latestRevocation;
+      }
+    }
     if (arrayName === 'genetics' && imported.genetics?.snps && typeof imported.genetics.snps === 'object') {
       const snps = imported.genetics.snps;
       value = value && typeof value === 'object' ? {...value, snps} : {snps};
     }
     setAt(imported, arrayName, value);
-    if (selected && selected.clock > 0) options.onVersion?.({clock: selected.clock, hash: scalarValueHash(arrayName, selected.value)});
+    if (selected && selected.clock > 0) {
+      const versionValue = arrayName === 'agentAccess' ? value : selected.value;
+      options.onVersion?.({clock: selected.clock, hash: scalarValueHash(arrayName, versionValue)});
+    }
   }
   if (arrayName === 'genetics') reconcileGeneticsSnpState(imported);
   if (arrRows.length) recordPullDeltaSurface(arrayName, {live, tombstones: tombs});

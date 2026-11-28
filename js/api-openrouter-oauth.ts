@@ -89,17 +89,21 @@ export async function exchangeOpenRouterCode(code: unknown, returnedState: unkno
   const codeVerifier = sessionStorage.getItem('or_pkce_verifier');
   const expectedState = sessionStorage.getItem('or_oauth_state');
   if (!codeVerifier) throw new Error('Missing PKCE verifier. Please try connecting again.');
-  const returnedStateDigest = typeof returnedState === 'string'
+  const returnedStateDigest = typeof returnedState === 'string' && returnedState
     ? `sha256:${await _sha256Base64Url(returnedState)}`
     : '';
-  const stateMatches = expectedState?.startsWith('sha256:')
-    ? returnedStateDigest === expectedState
-    : returnedState === expectedState;
-  if (expectedState && !stateMatches) {
+  const stateMatches = typeof returnedState === 'string' && returnedState.length > 0 && (
+    expectedState?.startsWith('sha256:')
+      ? returnedStateDigest === expectedState
+      : returnedState === expectedState
+  );
+  if (!expectedState || !stateMatches) {
     sessionStorage.removeItem('or_pkce_verifier');
     sessionStorage.removeItem('or_oauth_state');
     throw new Error('OAuth state mismatch - please try connecting again.');
   }
+  sessionStorage.removeItem('or_pkce_verifier');
+  sessionStorage.removeItem('or_oauth_state');
   const res = await fetch('https://openrouter.ai/api/v1/auth/keys', {
     method: 'POST',
     headers: {
@@ -114,7 +118,5 @@ export async function exchangeOpenRouterCode(code: unknown, returnedState: unkno
     throw new Error((errBody?.error?.message || errBody?.message || `OpenRouter auth failed (${res.status})`) as string);
   }
   const data = await res.json() as { key: string };
-  sessionStorage.removeItem('or_pkce_verifier');
-  sessionStorage.removeItem('or_oauth_state');
   return data.key;
 }

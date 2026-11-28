@@ -283,7 +283,13 @@ export async function handleEMFPDF(file: Parameters<typeof extractPDFText>[0]) {
     }
   } else {
     const { obfuscated } = obfuscatePDFText(pdfText);
-    textToSend = obfuscated;
+    if (reviewEnabled) {
+      const result = await reviewPIIBeforeSend(pdfText, { obfuscatedText: obfuscated });
+      if (!current() || result === 'cancel') return;
+      textToSend = result;
+    } else {
+      textToSend = obfuscated;
+    }
   }
 
   if (!current()) return;

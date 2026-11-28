@@ -4,7 +4,13 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
-import { boundedInteger, nodeRelayHeaders, requestUrl } from '../lib/node-request-routing.js';
+import {
+  InvalidRequestTargetError,
+  boundedInteger,
+  nodeRelayHeaders,
+  parseOriginFormRequestTarget,
+  requestUrl,
+} from '../lib/node-request-routing.js';
 
 import { createServer } from 'node:http';
 import { resolve as resolvePath } from 'node:path';
@@ -73,7 +79,7 @@ export function createCompatProxyServer(options: {
 
   const server = createServer(async (incoming, outgoing) => {
     try {
-      const url = new URL(incoming.url || '/', 'http://localhost');
+      const url = parseOriginFormRequestTarget(incoming.url);
       if (incoming.method === 'GET' && url.pathname === '/health') {
         await writeWebResponse(outgoing, jsonResponse(200, { status: 'ok' }));
         return;
@@ -84,9 +90,13 @@ export function createCompatProxyServer(options: {
       }
       const handler = await resolveProxyHandler();
       await writeWebResponse(outgoing, await handler(webRequest(incoming, trustForwarded)));
-    } catch {
+    } catch (error) {
       if (!outgoing.headersSent) {
-        await writeWebResponse(outgoing, jsonResponse(500, { error: 'Compatibility relay failed' }));
+        const invalidTarget = error instanceof InvalidRequestTargetError;
+        await writeWebResponse(
+          outgoing,
+          jsonResponse(invalidTarget ? 400 : 500, { error: invalidTarget ? 'Invalid request target' : 'Compatibility relay failed' }),
+        );
       } else if (!outgoing.destroyed) {
         outgoing.destroy();
       }

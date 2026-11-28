@@ -27,10 +27,10 @@ it.each(['close','node','key','provider'])('rejects discovery that completes aft
   reply.resolve([{ online: true, urls: ['https://old-node.test'], name: 'Old' }]); await pending;
   expect(f.deps.select).not.toHaveBeenCalled(); expect(view.getState().nodeLabel).not.toBe('Old');
 });
-it('initializes once per view, skips offline/invalid URLs and selects only a safe online node', async () => {
+it('initializes once per view, skips offline/invalid URLs and never silently auto-selects untrusted discovered nodes', async () => {
   const f = fixture(), { view } = fakeView(); f.deps.discover.mockResolvedValue([{ online: false, urls: ['https://offline.test'], name: 'Offline' }, { online: true, urls: ['javascript:unsafe','https://safe.test'], name: '<img>' }]);
   await Promise.all([f.controller.initialize(view), f.controller.initialize(view)]);
-  expect(f.deps.select).toHaveBeenCalledExactlyOnceWith('https://safe.test'); expect(f.deps.discover).toHaveBeenCalledTimes(1); expect(f.deps.recover).toHaveBeenCalledTimes(2); expect(view.getState().nodeLabel).toBe('<img>');
+  expect(f.deps.select).not.toHaveBeenCalled(); expect(f.deps.discover).toHaveBeenCalledTimes(1); expect(f.deps.recover).toHaveBeenCalledTimes(2); expect(view.getState().nodeLabel).toBe('1 node online — browse to select');
 });
 it('does not initialize hidden/inactive providers or overwrite replacement private recovery ports', async () => {
   const f = fixture(), a = fakeView(), pending = deferred<unknown>(); f.active(false); await f.controller.initialize(a.view); expect(f.deps.recover).not.toHaveBeenCalled(); f.active(true);

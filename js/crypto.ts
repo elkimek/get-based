@@ -1,6 +1,18 @@
-import { parseProtectedStorageObject, serializeProtectedStorageObject } from './storage-object-codec.js';
-import { deriveKey, ENCRYPTION_MANIFEST_KEY, openDataKey, wrapDataKey } from './crypto-passphrase-key.js';
-import { bytesToBase64 as toBase64, _base64ToBytes as fromBase64 } from './base64.js';
+import {
+  decryptAesGcmString as decrypt,
+  decryptObjectWithKey,
+  deriveKey,
+  encryptAesGcmString as encrypt,
+  encryptObjectWithKey,
+  ENCRYPTION_MANIFEST_KEY,
+  formatEncryptedStringEnvelope as formatEncryptedValue,
+  isEncryptedObject,
+  openDataKey,
+  parseEncryptedStringEnvelope as parseEncryptedValue,
+  wrapDataKey,
+} from './crypto-passphrase-key.js';
+export type { ObjectEncryptionEnvelope } from './crypto-passphrase-key.js';
+export { isEncryptedObject };
 import { createPreparedLocalStorageValue } from './crypto-prepared-write.js';
 import { configurePersonaJournalProtection, recoverAllPersonaStorage } from './persona-storage-transaction.js';
 import { hasWhoopStorageDataToken } from './wearables-whoop-storage-contract.js';
@@ -9,7 +21,6 @@ import { configureEvoluIdentityProtection, createEvolu8IdentityVault } from './s
 // crypto.ts — Encryption at rest, backup/restore, cross-tab sync
 
 import type { ProfileData } from '../types/app-state.js';
-import type { EncryptedEnvelopeCheck, PassphraseEnvelope } from './wearable-storage-types.js';
 import type { StorageMode } from './cashu-wallet-storage-types.js';
 
 interface CryptoProfileDeps {
@@ -17,9 +28,6 @@ interface CryptoProfileDeps {
   invalidateData: null | (() => void);
   migrateProfileData: null | ((data: ProfileData) => unknown);
   navigate: null | ((view: string) => void);
-}
-export interface ObjectEncryptionEnvelope extends PassphraseEnvelope {
-  _enc: 'v1'; iv: Uint8Array<ArrayBuffer>; ct: Uint8Array<ArrayBuffer>;
 }
 
 import { getErrorMessage } from './caught-error.js';
@@ -229,7 +237,7 @@ export async function decryptKeyCache() {
       const parsed = parseEncryptedValue(raw);
       if (!parsed) continue;
       try {
-        const plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext);
+        const plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext, parsed.aadBound ? lsKey : undefined);
         updateKeyCache(lsKey, plaintext);
       } catch { /* skip if can't decrypt */ }
     } else if (!isEncryptedValue(raw)) {
@@ -246,39 +254,8 @@ export function isUnlocked() {
   return _sessionKey !== null;
 }
 
-async function encrypt(key: CryptoKey, plaintext: string) {
-  const enc = new TextEncoder();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    enc.encode(plaintext)
-  );
-  return { iv, ciphertext: new Uint8Array(ciphertext) };
-}
-
-async function decrypt(key: CryptoKey, iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<ArrayBuffer>) {
-  const dec = new TextDecoder();
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    ciphertext
-  );
-  return dec.decode(plaintext);
-}
-
 export function isEncryptedValue(val: unknown): val is string {
   return typeof val === 'string' && val.startsWith('v1:');
-}
-
-function parseEncryptedValue(val: string) {
-  const parts = val.split(':');
-  if (parts.length < 3 || parts[0] !== 'v1') return null;
-  return { iv: fromBase64(parts[1]!), ciphertext: fromBase64(parts.slice(2).join(':')) };
-}
-
-function formatEncryptedValue(iv: Uint8Array, ciphertext: Uint8Array) {
-  return `v1:${toBase64(iv)}:${toBase64(ciphertext)}`;
 }
 
 // ═══════════════════════════════════════════════
@@ -293,37 +270,13 @@ function formatEncryptedValue(iv: Uint8Array, ciphertext: Uint8Array) {
 // writing the plain object. Reads detect the envelope marker and decrypt
 // transparently; legacy plaintext rows pass through.
 
-async function encryptObjectWithKey(plainObj: unknown, key: CryptoKey): Promise<ObjectEncryptionEnvelope> {
-  const json = serializeProtectedStorageObject(plainObj);
-  const enc = new TextEncoder();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    enc.encode(json),
-  );
-  return { _enc: 'v1', iv, ct: new Uint8Array(ct) };
-}
-
 export async function encryptObject(plainObj: unknown) {
   if (!getEncryptionEnabled() || !_sessionKey) return null;
   return encryptObjectWithKey(plainObj, _sessionKey);
 }
 
 export async function decryptObject<Value = Record<string, unknown>>(envelope: unknown): Promise<Value | null> {
-  if (!envelope || (envelope as Partial<ObjectEncryptionEnvelope>)._enc !== 'v1' || !_sessionKey) return null;
-  const dec = new TextDecoder();
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: (envelope as ObjectEncryptionEnvelope).iv },
-    _sessionKey,
-    (envelope as ObjectEncryptionEnvelope).ct,
-  );
-  return parseProtectedStorageObject(dec.decode(plaintext)) as Value;
-}
-
-export function isEncryptedObject(o: unknown): EncryptedEnvelopeCheck {
-  return (o && typeof o === 'object' && (o as Partial<ObjectEncryptionEnvelope>)._enc === 'v1' &&
-         (o as Partial<ObjectEncryptionEnvelope>).iv instanceof Uint8Array && (o as Partial<ObjectEncryptionEnvelope>).ct instanceof Uint8Array) as EncryptedEnvelopeCheck;
+  return decryptObjectWithKey<Value>(envelope, _sessionKey);
 }
 const indexedDBCryptoDeps = {
   getEncryptionEnabled, encryptObject, isEncryptedObject, decryptObject,
@@ -378,8 +331,8 @@ export async function encryptedSetCredentialItem(key: string, value: string) {
   let stored;
   if (getEncryptionEnabled()) {
     if (!_sessionKey) throw new Error('Credential storage is locked; unlock encryption before saving.');
-    const { iv, ciphertext } = await encrypt(_sessionKey, value);
-    stored = formatEncryptedValue(iv, ciphertext);
+    const { iv, ciphertext } = await encrypt(_sessionKey, value, key);
+    stored = formatEncryptedValue(iv, ciphertext, true);
   } else {
     stored = await encryptDeviceCredential(key, value);
   }
@@ -391,7 +344,10 @@ export async function encryptedSetCredentialItem(key: string, value: string) {
 export const prepareEncryptedLocalStorageValue = createPreparedLocalStorageValue({
   usesNativeWriter: key => isCredentialKey(key) || shouldUseBlob(key), isSensitiveKey,
   encryptionEnabled: getEncryptionEnabled, sessionKey: () => _sessionKey,
-  encryptValue: async (key, value) => { const { iv, ciphertext } = await encrypt(key, value); return formatEncryptedValue(iv, ciphertext); },
+  encryptValue: async (key, value, storageKey) => {
+    const { iv, ciphertext } = await encrypt(key, value, storageKey);
+    return formatEncryptedValue(iv, ciphertext, true);
+  },
 });
 
 export async function encryptedSetItem(key: string, value: string) {
@@ -404,8 +360,8 @@ export async function encryptedSetItem(key: string, value: string) {
   }
   let stored;
   if (isSensitiveKey(key) && getEncryptionEnabled() && _sessionKey) {
-    const { iv, ciphertext } = await encrypt(_sessionKey, valueForStorage);
-    stored = formatEncryptedValue(iv, ciphertext);
+    const { iv, ciphertext } = await encrypt(_sessionKey, valueForStorage, key);
+    stored = formatEncryptedValue(iv, ciphertext, true);
   } else {
     stored = valueForStorage;
   }
@@ -463,7 +419,7 @@ export async function encryptedGetItem(key: string, options: { throwOnDecryptErr
       return raw;
     }
     try {
-      plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext);
+      plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext, parsed.aadBound ? key : undefined);
       if (isCredentialKey(key)) updateKeyCache(key, plaintext);
     } catch (error) {
       if (options.throwOnDecryptError) throw error;
@@ -532,7 +488,7 @@ async function migrationProfileIds() {
   if (profilesRaw && isEncryptedValue(profilesRaw)) {
     const parsed = parseEncryptedValue(profilesRaw);
     if (!parsed || !_sessionKey) throw new Error('Encrypted profile list could not be read for storage migration.');
-    profilesRaw = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext);
+    profilesRaw = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext, parsed.aadBound ? 'labcharts-profiles' : undefined);
   }
   if (profilesRaw) {
     const profiles: unknown = JSON.parse(profilesRaw);
@@ -569,14 +525,14 @@ async function migrateSensitiveKeys() {
       ? await decryptDeviceCredential(key, raw)
       : raw;
     if (plaintext === null) throw new Error(`Device credential ${key} could not be decrypted.`);
-    const { iv, ciphertext } = await encrypt(_sessionKey, plaintext);
-    localStorage.setItem(key, formatEncryptedValue(iv, ciphertext));
+    const { iv, ciphertext } = await encrypt(_sessionKey, plaintext, key);
+    localStorage.setItem(key, formatEncryptedValue(iv, ciphertext, true));
   }
   for (const key of blobKeys) {
     const raw = await getBlob(key);
     if (typeof raw !== 'string' || !raw || isEncryptedValue(raw)) continue;
-    const { iv, ciphertext } = await encrypt(_sessionKey, raw);
-    await setBlob(key, formatEncryptedValue(iv, ciphertext));
+    const { iv, ciphertext } = await encrypt(_sessionKey, raw, key);
+    await setBlob(key, formatEncryptedValue(iv, ciphertext, true));
   }
 }
 
@@ -591,7 +547,7 @@ async function decryptAllSensitiveKeys() {
     if (raw === null || !isEncryptedValue(raw)) continue;
     const parsed = parseEncryptedValue(raw);
     if (!parsed) throw new Error(`Encrypted value ${key} is malformed.`);
-    let plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext);
+    let plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext, parsed.aadBound ? key : undefined);
     if (key.endsWith('-imported')) plaintext = (await transformWhoopStorage(key, plaintext, 'protect')).value;
     if (isCredentialKey(key)) {
       localStorage.setItem(key, await encryptDeviceCredential(key, plaintext));
@@ -605,7 +561,7 @@ async function decryptAllSensitiveKeys() {
     if (typeof raw !== 'string' || !isEncryptedValue(raw)) continue;
     const parsed = parseEncryptedValue(raw);
     if (!parsed) throw new Error(`Encrypted value ${key} is malformed.`);
-    let plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext);
+    let plaintext = await decrypt(_sessionKey, parsed.iv, parsed.ciphertext, parsed.aadBound ? key : undefined);
     if (key.endsWith('-imported')) plaintext = (await transformWhoopStorage(key, plaintext, 'protect')).value;
     await setBlob(key, plaintext);
   }
@@ -684,7 +640,7 @@ async function verifyDataKey(key: CryptoKey) {
   if (profilesRaw && isEncryptedValue(profilesRaw)) {
     const parsed = parseEncryptedValue(profilesRaw);
     if (!parsed) throw new Error('Invalid encrypted profile list.');
-    await decrypt(key, parsed.iv, parsed.ciphertext);
+    await decrypt(key, parsed.iv, parsed.ciphertext, parsed.aadBound ? 'labcharts-profiles' : undefined);
   }
 }
 
@@ -714,14 +670,40 @@ async function migrateEncryptionStorage() {
 }
 
 async function disableEncryptionStorage() {
-  // Decrypt every storage backend before dropping the only in-memory key.
-  await migrateLocalIDB('plain');
-  await decryptAllSensitiveKeys();
-  localStorage.removeItem('labcharts-encryption-enabled');
-  localStorage.removeItem('labcharts-encryption-salt');
-  _sessionKey = null;
-  clearKeyCache();
-  await decryptKeyCache();
+  const runDisable = async () => {
+    const cashuStore = await import('./cashu-wallet-store.js');
+    cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
+    const finalizeUnderWalletLock = async () => {
+      const wasEnabled = localStorage.getItem('labcharts-encryption-enabled');
+      // Clear the enabled flag while holding WALLET_LOCK_NAME and keeping
+      // ENCRYPTION_MANIFEST_KEY + _sessionKey intact so no concurrent tab or
+      // funding monitor can write new v1 rows under a DEK about to be removed.
+      localStorage.removeItem('labcharts-encryption-enabled');
+      try {
+        await cashuStore.migrateCashuWalletStorage('plain');
+        await decryptAllSensitiveKeys();
+      } catch (error) {
+        if (wasEnabled !== null) localStorage.setItem('labcharts-encryption-enabled', wasEnabled);
+        throw error;
+      }
+      localStorage.removeItem(ENCRYPTION_MANIFEST_KEY);
+      _sessionKey = null;
+      clearKeyCache();
+      await decryptKeyCache();
+    };
+    // Decrypt non-wallet IDB stores first while _sessionKey is still active.
+    await migrateLocalIDB('plain');
+    if (globalThis.navigator?.locks) {
+      await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, finalizeUnderWalletLock);
+    } else {
+      await finalizeUnderWalletLock();
+    }
+  };
+  if (globalThis.navigator?.locks) {
+    await navigator.locks.request(ENCRYPTION_MANIFEST_KEY, runDisable);
+  } else {
+    await runDisable();
+  }
 }
 
 async function changeEncryptionPassphrase(oldPassphrase: string, newPassphrase: string) {
@@ -742,7 +724,10 @@ async function changeEncryptionPassphrase(oldPassphrase: string, newPassphrase: 
 
 globalThis.addEventListener?.('storage', event => {
   const key = (event as StorageEvent).key;
-  if (key === ENCRYPTION_MANIFEST_KEY || key === null) { _sessionKey = null; clearKeyCache(); }
+  if (key === ENCRYPTION_MANIFEST_KEY || key === null || (key === 'labcharts-encryption-enabled' && !getEncryptionEnabled())) {
+    _sessionKey = null;
+    clearKeyCache();
+  }
 });
 
 import { buildBackupSnapshot, configureBackupRuntimeDeps, scheduleAutoBackup, openBackupDB, initFolderBackup, purgePlaintextAutoBackups } from './backup.js';

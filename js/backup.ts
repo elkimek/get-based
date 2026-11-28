@@ -13,7 +13,7 @@ import { collectRawChatBackup, collectRawPersonaBackup } from './backup-chat-sto
 import { personaJournalFence, recoverAllPersonaStorage } from './persona-storage-transaction.js';
 import { prepareRestoredProfilesForSync } from './sync-backup-restore-state.js';
 import { getDailyRangeRaw, replaceWearableBackupRows } from './wearables-store.js';
-import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue } from './backup-restore-plan.js';
+import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson } from './backup-restore-plan.js';
 import { getFolderBackupSnapshot } from './settings-protection-view.js';
 import { refreshFolderBackupPresentation } from './backup-folder-presentation.js';
 export { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
@@ -150,7 +150,7 @@ function collectLocalProfileKeys(p: Pick<ProfileListEntry, 'id'>) {
   if (localStorage.getItem(personaJournalFence(p.id)) !== null) throw new Error('Finish persona storage recovery before creating a backup.');
   const keys: Record<string, string> = {};
   const imported = localStorage.getItem(profileStorageKey(p.id, 'imported'));
-  if (imported) keys.imported = imported;
+  if (imported) keys.imported = getEncryptionEnabled() ? imported : stripAgentAccessSecretsFromImportedJson(imported);
   const chat = localStorage.getItem(`labcharts-${p.id}-chat`);
   if (chat) keys.chat = chat;
   const threadIndex = localStorage.getItem(`labcharts-${p.id}-chat-threads`);
@@ -371,7 +371,11 @@ export async function buildFullBackupSnapshot() {
       // Hydrate WHOOP's sidecar before copying the deliberately stripped canonical value.
       try { await getBackupRuntimeDeps().encryptedGetItem(key); } catch {}
       const rawImported = await readRawStoredItem(key);
-      if (rawImported != null) p.keys.imported = rawImported;
+      if (rawImported != null) {
+        p.keys.imported = getEncryptionEnabled() || typeof rawImported !== 'string'
+          ? rawImported
+          : stripAgentAccessSecretsFromImportedJson(rawImported);
+      }
     }
     await collectRawChatBackup(p, { encryptedGetItem: getBackupRuntimeDeps().encryptedGetItem, readRawStoredItem });
     await collectRawPersonaBackup(p);

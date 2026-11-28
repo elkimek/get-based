@@ -21,10 +21,10 @@ import {
   isContextSourceEnabled,
 } from './context-source-registry.js';
 import { createLabContextDisclosure } from './lab-context-disclosure.js';
-import { isGroupInAIContext } from './lab-context-settings.js';
+import { isGroupInAIContext, isLightSunContextEnabled } from './lab-context-settings.js';
 import { computeNutritionHistory, computeNutritionSummary } from './nutrition-summary.js';
-import { buildWearableSeriesSection } from './lab-context-wearables.js';
-import { queryLensMulti } from './lens.js';
+import { buildWearableSeriesSection, isWearableContextEnabled } from './lab-context-wearables.js';
+import { getLensConfig, queryLensMulti } from './lens.js';
 import { LENS_CONFIG_STORAGE_KEY } from './lens-config-store.js';
 import { AGENT_CONTEXT_CARDS, normalizeAgentContextProposal } from '../shared/agent-tool-contract.js';
 import { agentContextCardModel, contextFieldValue, projectContextChanges, applyAgentContextChanges, environmentEMFMode } from './agent-context-fields.js';
@@ -217,7 +217,7 @@ export function readAgentNutritionSummary({ range }: BrowserToolOptions['readNut
 }
 
 export async function readAgentWearableSeries({ days }: BrowserToolOptions['readWearableSeries']) {
-  if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.WEARABLES)) {
+  if (!isWearableContextEnabled()) {
     return unavailable('Wearable context is disabled for the active profile.');
   }
   const section = await buildWearableSeriesSection(days);
@@ -231,6 +231,10 @@ export interface BrowserKnowledgeSearchOptions {
 }
 export async function searchAgentKnowledge({ query, limit }: AgentToolReadOptions['searchKnowledge'], options: BrowserKnowledgeSearchOptions = {}) {
   const profile = state.currentProfile, root = state.importedData, config = localStorage.getItem(LENS_CONFIG_STORAGE_KEY);
+  const lensConfig = getLensConfig();
+  if (!lensConfig.enabled || lensConfig.backend !== 'in-browser') {
+    return unavailable('Autonomous knowledge search is available only for the local in-browser Knowledge Base.');
+  }
   const result = await queryLensMulti(query, { signal: options.signal, ...(limit === undefined ? {} : { topK: limit }) });
   if (state.currentProfile !== profile || state.importedData !== root || localStorage.getItem(LENS_CONFIG_STORAGE_KEY) !== config) return unavailable('The profile or Knowledge Base source changed during the search.');
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
@@ -291,16 +295,36 @@ export async function navigateFromAgent(request: BrowserToolOptions['navigate'],
   return { changed: true as const, opened: view };
 }
 
+function isContextCardDisclosed(card: AgentContextCard): boolean {
+  return card === 'lightCircadian'
+    ? isLightSunContextEnabled()
+    : isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+}
+
 function createContextCardTools() {
   const snapshots = new Map<string, { card: AgentContextCard; baseline: string }>();
   const profileId = state.currentProfile, root = state.importedData, localDate = new Date().toLocaleDateString('en-CA');
-  const enabled = () => state.currentProfile === profileId && state.importedData === root && isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+  const scopeMatches = () => state.currentProfile === profileId && state.importedData === root;
+  const enabledForCard = (card: AgentContextCard) => scopeMatches() && isContextCardDisclosed(card);
   return {
     async readContextCard({ card }: BrowserToolOptions['readContextCard']) {
-      if (!enabled()) return unavailable('Insight Context Cards are disabled for the active profile.');
-      if (!card) return { available: true as const, cards: AGENT_CONTEXT_CARDS.map(card => ({ card, title: agentContextCardModel(card).title })) };
+      if (!card) {
+        if (!scopeMatches()) return unavailable('The active profile changed.');
+        const visibleCards = AGENT_CONTEXT_CARDS.filter(isContextCardDisclosed);
+        if (!visibleCards.length) return unavailable('Insight Context Cards are disabled for the active profile.');
+        return { available: true as const, cards: visibleCards.map(item => ({ card: item, title: agentContextCardModel(item).title })) };
+      }
+      if (!enabledForCard(card)) {
+        return unavailable(card === 'lightCircadian'
+          ? 'Light & Sun context is disabled for the active profile.'
+          : 'Insight Context Cards are disabled for the active profile.');
+      }
       const data = await readAgentProfileRecords(profileId), current = data[card] ?? null;
-      if (!enabled()) return unavailable('Insight Context Cards are disabled for the active profile.');
+      if (!enabledForCard(card)) {
+        return unavailable(card === 'lightCircadian'
+          ? 'Light & Sun context is disabled for the active profile.'
+          : 'Insight Context Cards are disabled for the active profile.');
+      }
       const model = agentContextCardModel(card, data);
       const baseline = JSON.stringify(current);
       if (baseline.length > 20000) return unavailable('This card is too large for a context proposal. Use its editor.');
@@ -313,11 +337,19 @@ function createContextCardTools() {
         fields: model.fields.map(field => ({ ...field, value: contextFieldValue(card, current, field.key), maxLength: field.kind === 'text' ? 2000 : 160 })) };
     },
     async prepareContextChange(input: BrowserToolOptions['prepareContextChange']) {
-      if (!enabled()) return unavailable('Insight Context Cards are disabled for the active profile.');
+      if (!enabledForCard(input.card)) {
+        return unavailable(input.card === 'lightCircadian'
+          ? 'Light & Sun context is disabled for the active profile.'
+          : 'Insight Context Cards are disabled for the active profile.');
+      }
       const snapshot = snapshots.get(input.snapshotId);
       if (!snapshot || snapshot.card !== input.card) return unavailable('Read the context card first to obtain a current snapshotId.');
       const current = await readAgentProfileRecords(profileId);
-      if (!enabled()) return unavailable('Insight Context Cards are disabled for the active profile.');
+      if (!enabledForCard(input.card)) {
+        return unavailable(input.card === 'lightCircadian'
+          ? 'Light & Sun context is disabled for the active profile.'
+          : 'Insight Context Cards are disabled for the active profile.');
+      }
       if (!profileDataValuesEqual(JSON.parse(snapshot.baseline), current[input.card] ?? null)) {
         return unavailable('This context card changed. Read it again before proposing an update.');
       }
@@ -414,10 +446,16 @@ export function canDiscloseAgentDraftReview(draft: Record<string, unknown>): boo
     const key = typeof query === 'string' && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(query) ? query : resolveAgentMarker(query).row?.key;
     return !!key && isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS) && canDiscloseMarkerNote(state.importedData, 'markerNotes', key);
   }
+  if (draft.kind === 'context') {
+    const card = (draft.payload as { card?: unknown } | undefined)?.card;
+    return typeof card === 'string' && AGENT_CONTEXT_CARDS.includes(card as AgentContextCard)
+      ? isContextCardDisclosed(card as AgentContextCard)
+      : isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+  }
+  if (draft.kind === 'biometric') return isWearableContextEnabled();
   const source = draft.kind === 'meal' ? CONTEXT_SOURCE_IDS.NUTRITION
     : draft.kind === 'supplement' ? CONTEXT_SOURCE_IDS.SUPPLEMENTS_MEDS
-      : draft.kind === 'biometric' ? CONTEXT_SOURCE_IDS.WEARABLES
-        : draft.kind === 'note' && (draft.payload as { scope?: unknown } | undefined)?.scope === 'marker' ? CONTEXT_SOURCE_IDS.LAB_MARKERS
-          : CONTEXT_SOURCE_IDS.INSIGHT_CARDS;
+      : draft.kind === 'note' && (draft.payload as { scope?: unknown } | undefined)?.scope === 'marker' ? CONTEXT_SOURCE_IDS.LAB_MARKERS
+        : CONTEXT_SOURCE_IDS.INSIGHT_CARDS;
   return isContextSourceEnabled(source);
 }

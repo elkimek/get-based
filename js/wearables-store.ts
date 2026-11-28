@@ -55,12 +55,23 @@ function isDeviceLocalAesKey(value: unknown): value is CryptoKey {
     && (value as Partial<CryptoKey>).algorithm?.name === 'AES-GCM');
 }
 
-async function withDeviceLocalKeyLock<T>(profileId: string, callback: () => T | PromiseLike<T>) {
-  const locks = globalThis.navigator?.locks;
-  if (locks && typeof locks.request === 'function') {
-    return locks.request(`getbased-wearable-device-key:${profileId}`, { mode: 'exclusive' }, callback);
+const _deviceLocalKeyQueues = new Map<string, Promise<unknown>>();
+async function withDeviceLocalKeyLock<T>(profileId: string, callback: () => T | PromiseLike<T>): Promise<T> {
+  const run = () => {
+    const locks = globalThis.navigator?.locks;
+    if (locks && typeof locks.request === 'function') {
+      return locks.request(`getbased-wearable-device-key:${profileId}`, { mode: 'exclusive' }, callback);
+    }
+    return Promise.resolve().then(callback);
+  };
+  const previous = _deviceLocalKeyQueues.get(profileId) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(run);
+  _deviceLocalKeyQueues.set(profileId, next);
+  try {
+    return await next;
+  } finally {
+    if (_deviceLocalKeyQueues.get(profileId) === next) _deviceLocalKeyQueues.delete(profileId);
   }
-  return callback();
 }
 
 async function getOrCreateDeviceLocalKey(profileId: string) {

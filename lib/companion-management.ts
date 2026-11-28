@@ -42,7 +42,8 @@ export function createCompanionManagement(options: CompanionManagementOptions) {
         pageHeaders['Cross-Origin-Resource-Policy'] = 'cross-origin';
         pageHeaders['Cross-Origin-Embedder-Policy'] = 'credentialless';
       }
-      return new Response(managementHTML(nonce, embedded, url.searchParams.get('theme') === 'light', parentOrigin), { headers: {
+      const effectiveParentOrigin = embedded ? parentOrigin : '';
+      return new Response(managementHTML(nonce, embedded, url.searchParams.get('theme') === 'light', effectiveParentOrigin), { headers: {
         ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors ${embedded ? parentOrigin : "'none'"}; base-uri 'none'; form-action 'none'`,
       } });
@@ -72,6 +73,15 @@ export function createCompanionManagement(options: CompanionManagementOptions) {
   };
 }
 
+function safeInlineScriptJson(value: unknown) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function managementHTML(nonce: string, embedded: boolean, light: boolean, parentOrigin: string) {
   return `<!doctype html><html lang="en" data-theme="${light ? 'light' : 'dark'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>getbased Companion</title><style nonce="${nonce}">
@@ -98,8 +108,8 @@ button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:wait}b
 <p id="message" role="status" aria-live="polite"></p>${embedded ? '' : '<button id="reconnect" hidden>Try again</button>'}</main>
 <script nonce="${nonce}">
 let credential='';
-const embedded=${JSON.stringify(embedded)};
-const parentOrigin=${JSON.stringify(parentOrigin)};
+const embedded=${safeInlineScriptJson(embedded)};
+const parentOrigin=${safeInlineScriptJson(parentOrigin)};
 const status=document.getElementById('status'), message=document.getElementById('message');
 const buttons=[...document.querySelectorAll('[data-action]')];
 const confirmation=document.getElementById('confirmation');

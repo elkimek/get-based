@@ -14,6 +14,7 @@ import { agentContextCardModel, applyAgentContextChanges, environmentEMFMode, us
 import { profileDataValuesEqual } from './profile-data-writes.js';
 import { recordContextCardChange } from './context-cards-runtime.js';
 import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
+import { isLightSunContextEnabled } from './lab-context-settings.js';
 import { getActiveProfileId } from './profile.js';
 
 import type { DraftReader } from './agent-draft-presentation.js';
@@ -31,7 +32,14 @@ export async function confirmAgentDraftSaved(draft: DraftReader | null | undefin
 async function applyContext(payload: unknown, profileId: string, controlsCurrent: () => boolean) {
   const proposal = normalizeAgentContextProposal(payload);
   if (!proposal) throw new Error('This context proposal is invalid.');
-  if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS)) throw new AgentDraftConflictError('Insight Context Cards are disabled. No change was applied.');
+  const cardEnabled = () => proposal.card === 'lightCircadian'
+    ? isLightSunContextEnabled()
+    : isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+  if (!cardEnabled()) {
+    throw new AgentDraftConflictError(proposal.card === 'lightCircadian'
+      ? 'Light & Sun context is disabled. No change was applied.'
+      : 'Insight Context Cards are disabled. No change was applied.');
+  }
   const baseline: unknown = JSON.parse(proposal.baseline);
   const origin = state.importedData, quickEMF = usesEnvironmentEMFQuickFields(proposal);
   const editor = typeof document !== 'undefined' && document.querySelector('[data-context-form-view]')?.getAttribute('data-context-form-view') === proposal.card ? await import('./context-lifestyle-form-view.js') : null;
@@ -41,7 +49,7 @@ async function applyContext(payload: unknown, profileId: string, controlsCurrent
   }
   let conflict = false, revoked = false;
   const canCommit = () => {
-    if (!controlsCurrent() || state.currentProfile !== profileId || state.importedData !== origin || !isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS)) revoked = true;
+    if (!controlsCurrent() || state.currentProfile !== profileId || state.importedData !== origin || !cardEnabled()) revoked = true;
     if (quickEMF && (environmentEMFMode(baseData) !== 'selfReport' || !profileDataValuesEqual(origin.environment ?? null, baseline) || !profileDataValuesEqual(origin.emfAssessment ?? null, baseData.emfAssessment ?? null))) conflict = true;
     if (editor?.hasLifestyleFormDraft(proposal.card)) conflict = true;
     return !revoked && !conflict;

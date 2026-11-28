@@ -297,20 +297,22 @@ export const OAUTH_DISPATCH: Record<string, OAuthDispatch> = {
 // Called from main.js on page load. Returns true if a callback was handled.
 // Dispatches to the right vendor based on which pending sessionStorage entry
 // matches the incoming ?state= — lets multiple OAuth providers coexist.
-export async function handleOAuthCallbackOnLoad() {
-  const urlParams = getWearableOAuthSearchParamsRuntime();
+export async function handleOAuthCallbackOnLoad(incomingParams?: URLSearchParams) {
+  const urlParams = incomingParams || getWearableOAuthSearchParamsRuntime();
   // Find the first registered adapter whose callback-matcher recognises this URL.
   const adapterId = Object.keys(OAUTH_DISPATCH).find(id => OAUTH_DISPATCH[id]!.isCallback(urlParams));
   if (!adapterId) return false;
 
+  // Clear ?code=&state= synchronously before any async token exchange so codes
+  // never remain in the browser address bar across network calls or thrown errors.
+  clearWearableOAuthCallbackRuntime();
   const disp = OAUTH_DISPATCH[adapterId]!;
   if (isWearableRelayUnavailable(adapterId)) {
-    clearWearableOAuthCallbackRuntime();
+    try { sessionStorage.removeItem(`${adapterId}-oauth-pending`); } catch {}
     showNotification?.(`${disp.displayName} connection was not completed. ${SELF_HOSTED_WEARABLE_MESSAGE}`, 'error', 7000);
     return true;
   }
   const result = await disp.complete(urlParams);
-  clearWearableOAuthCallbackRuntime();
 
   if (!result.ok) {
     showNotification?.(`${disp.displayName} connection failed: ${result.error}`, 'error', 5000);

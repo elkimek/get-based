@@ -36,9 +36,19 @@ export async function openMigration(value: unknown, password: string): Promise<u
     return decodeMigrationValue(decoder.decode(plain));
   } catch { throw new Error('The password is incorrect or the migration file is damaged. No destination data was changed.'); }
 }
-export async function decryptMigrationSourceValue(key: CryptoKey, value: string): Promise<string> {
+export async function decryptMigrationSourceValue(key: CryptoKey, value: string, storageKey?: string): Promise<string> {
   const parts = value.split(':');
-  if (parts.length !== 3 || parts[0] !== 'v1') throw new Error('Unsupported source encryption.');
+  if (parts[0] !== 'v1') throw new Error('Unsupported source encryption.');
+  if (parts[1] === 'aad' && parts.length === 4) {
+    if (!storageKey) throw new Error('Missing storage key context for encrypted source value.');
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: _base64ToBytes(parts[2]!), additionalData: encoder.encode(storageKey) },
+      key,
+      _base64ToBytes(parts[3]!),
+    );
+    return decoder.decode(plain);
+  }
+  if (parts.length !== 3) throw new Error('Unsupported source encryption.');
   const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: _base64ToBytes(parts[1]!)}, key, _base64ToBytes(parts[2]!));
   return decoder.decode(plain);
 }

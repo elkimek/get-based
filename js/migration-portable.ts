@@ -39,9 +39,9 @@ export async function sourceMigrationKey(local: Record<string, string>, passphra
   try {
     const profiles = local['labcharts-profiles'];
     if (profiles?.startsWith('v1:')) {
-      if (!Array.isArray(JSON.parse(await decryptMigrationSourceValue(key, profiles)))) throw new Error('Invalid profiles.');
+      if (!Array.isArray(JSON.parse(await decryptMigrationSourceValue(key, profiles, 'labcharts-profiles')))) throw new Error('Invalid profiles.');
     } else if (!profiles && local['labcharts-imported']?.startsWith('v1:')) {
-      JSON.parse(await decryptMigrationSourceValue(key, local['labcharts-imported']));
+      JSON.parse(await decryptMigrationSourceValue(key, local['labcharts-imported'], 'labcharts-imported'));
     }
   } catch { throw new Error('The original application passphrase is incorrect or its profile index is damaged.'); }
   return key;
@@ -225,7 +225,7 @@ export async function makeMigrationPortable(
     }
   }
   const storedProfiles = localSource['labcharts-profiles'];
-  const profileText = storedProfiles?.startsWith('v1:') && sourceKey ? await decryptMigrationSourceValue(sourceKey, storedProfiles) : storedProfiles;
+  const profileText = storedProfiles?.startsWith('v1:') && sourceKey ? await decryptMigrationSourceValue(sourceKey, storedProfiles, 'labcharts-profiles') : storedProfiles;
   const profiles: unknown = profileText ? JSON.parse(profileText) : [];
   if (!Array.isArray(profiles)) throw new Error('The saved profile index could not be read.');
   const count = (prefix: string, storeName: string) => databases.filter(db => db.name.startsWith(prefix))

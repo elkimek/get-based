@@ -14,6 +14,7 @@ services:
       - path: .env
         required: false
     environment:
+      - GETBASED_OPERATED_RELAY=1
       - COMPAT_PROXY_BIND=0.0.0.0
       - COMPAT_PROXY_PORT=8787
       - COMPAT_PROXY_TRUST_PROXY=1

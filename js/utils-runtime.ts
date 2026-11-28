@@ -4,6 +4,7 @@ export interface MammothTextExtractor { extractRawText(options: { arrayBuffer: A
 export interface ZipEntry {
   dir: boolean;
   name: string;
+  unsafeOriginalName?: string;
   async(type: 'blob'): Promise<Blob>;
   internalStream(type: 'uint8array'): {
     on(event: 'data', listener: (data: Uint8Array<ArrayBuffer>) => void): void;
@@ -13,7 +14,14 @@ export interface ZipEntry {
     resume(): void;
   };
 }
-export interface ZipRuntime { loadAsync(buffer: ArrayBuffer): Promise<{ files: Record<string, ZipEntry> }> }
+export interface ZipArchiveBuilder {
+  file(name: string, data: Uint8Array): unknown;
+  generateAsync(options: { type: 'arraybuffer'; compression: 'STORE' }): Promise<ArrayBuffer>;
+}
+export interface ZipRuntime {
+  new (): ZipArchiveBuilder;
+  loadAsync(buffer: ArrayBuffer): Promise<{ files: Record<string, ZipEntry> }>;
+}
 interface RuntimeValues { AmbientLightSensor: AmbientLightSensorConstructor; mammoth: MammothTextExtractor; JSZip: ZipRuntime; }
 type UtilsWindow = Window & typeof globalThis & Record<string, unknown>;
 

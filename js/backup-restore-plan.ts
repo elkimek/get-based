@@ -99,6 +99,41 @@ function validEncryptionManifest(value: unknown) {
   catch { return false; }
 }
 
+const SENSITIVE_PROFILE_KEY_SUFFIXES = new Set([
+  'imported', 'chat', 'chat-threads', 'correlation-workspace', 'chatPersonalityCustom', 'chatPersonalityDeleted',
+]);
+
+function isSensitiveProfileSuffix(suffix: string) {
+  return SENSITIVE_PROFILE_KEY_SUFFIXES.has(suffix) || suffix.startsWith('chat-t_');
+}
+
+function isEncryptedObjectEnvelope(value: unknown) {
+  if (!plainRecord(value)) return false;
+  return value._enc === 'v1' && value.iv instanceof Uint8Array && value.ct instanceof Uint8Array;
+}
+
+export function stripAgentAccessSecretsFromImportedJson(raw: string): string {
+  if (!raw || isEncryptedValue(raw)) return raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!plainRecord(parsed) || !plainRecord(parsed.agentAccess)) return raw;
+    const access = parsed.agentAccess;
+    if (!access.token && !access.contextKey && access.enabled !== true) return raw;
+    const sanitized = {
+      ...parsed,
+      agentAccess: {
+        ...access,
+        enabled: false,
+        token: null,
+        contextKey: null,
+      },
+    };
+    return JSON.stringify(sanitized);
+  } catch {
+    return raw;
+  }
+}
+
 export function prepareBackupRestore(backup: BackupRestoreView, isCredentialKey: (key: string) => boolean) {
   if (backup.encrypted != null && typeof backup.encrypted !== 'boolean') throw new Error('Invalid backup encryption flag.');
   if (typeof backup.profileList !== 'string' || !Array.isArray(backup.profiles)) throw new Error('Invalid backup profile index.');
@@ -118,7 +153,13 @@ export function prepareBackupRestore(backup: BackupRestoreView, isCredentialKey:
     for (const [suffix, value] of Object.entries(profile.keys)) {
       if (!known.includes(suffix) && !/^chat-t_[A-Za-z0-9_-]{1,160}$/.test(suffix)) throw new Error('Unexpected profile storage field.');
       if (typeof value !== 'string') throw new Error('Invalid profile storage value.');
-      values[profileStorageKey(profile.profileId, suffix)] = value;
+      if (backup.encrypted === true && isSensitiveProfileSuffix(suffix) && !isEncryptedValue(value)) {
+        throw new Error('Encrypted backup contains unencrypted profile data.');
+      }
+      const nextValue = !backup.encrypted && suffix === 'imported'
+        ? stripAgentAccessSecretsFromImportedJson(value)
+        : value;
+      values[profileStorageKey(profile.profileId, suffix)] = nextValue;
     }
   }
   if (backup.encrypted === true) {
@@ -136,13 +177,13 @@ export function prepareBackupRestore(backup: BackupRestoreView, isCredentialKey:
     for (const [id, sources] of Object.entries(table)) {
       if (!ids.has(id)) throw new Error('Backup side store references an unknown profile.');
       if (field === 'cycleImportMeta') {
-        if (!Array.isArray(sources) || sources.some(row => !plainRecord(row) || typeof row.importId !== 'string' || !row.importId || typeof row.source !== 'string' || !row.source)) throw new Error('Invalid cycle import record.');
+        if (!Array.isArray(sources) || sources.some(row => !plainRecord(row) || typeof row.importId !== 'string' || !row.importId || typeof row.source !== 'string' || !row.source || (backup.encrypted === true && !isEncryptedObjectEnvelope(row._payload)))) throw new Error('Invalid cycle import record.');
         continue;
       }
       if (!plainRecord(sources)) throw new Error('Invalid backup source.');
       for (const [source, rows] of Object.entries(sources)) {
         if (!source || field === 'wearableIDB' && !BACKUP_WEARABLE_SOURCES.includes(source) || !Array.isArray(rows)
-          || rows.some(row => !plainRecord(row) || row.source !== source || typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date))) throw new Error('Invalid daily backup record.');
+          || rows.some(row => !plainRecord(row) || row.source !== source || typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || (backup.encrypted === true && !isEncryptedObjectEnvelope(row._payload)))) throw new Error('Invalid daily backup record.');
       }
     }
   }

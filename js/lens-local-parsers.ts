@@ -97,15 +97,42 @@ async function extractPdf(file: File, scope: LensExtractionScope) {
   }
 }
 
+function concatChunks(chunks: Uint8Array<ArrayBuffer>[]) {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
 async function extractDocx(file: File, scope: LensExtractionScope) {
   const buffer = await file.arrayBuffer();
-  // Validate the inner Word archive before handing it to a parser that reads
-  // complete parts into memory.
-  for (const entry of await readZip(buffer)) await readZipEntry(entry, scope, false);
+  // Validate every inner Word archive entry and repack only the bounded,
+  // normalized bytes into a fresh STORE archive so mammoth's bundled JSZip
+  // never parses untrusted raw ZIP structures or path-normalization collisions.
+  const entries = await readZip(buffer);
+  const JSZip = getUtilsRuntimeValue('JSZip');
+  const validatedEntries: Array<{ name: string; bytes: Uint8Array }> = [];
+  for (const entry of entries) {
+    if (entry.unsafeOriginalName && entry.unsafeOriginalName !== entry.name) {
+      throw new LensExtractionLimitError('Archive contains non-canonical entry paths.');
+    }
+    const chunks = await readZipEntry(entry, scope, true);
+    validatedEntries.push({ name: entry.name, bytes: concatChunks(chunks) });
+  }
+  let safeBuffer = buffer;
+  if (typeof JSZip === 'function') {
+    const cleanZip = new JSZip();
+    for (const item of validatedEntries) cleanZip.file(item.name, item.bytes);
+    safeBuffer = await cleanZip.generateAsync({ type: 'arraybuffer', compression: 'STORE' });
+  }
   await loadScript('/vendor/mammoth.browser.min.js');
   const mammoth = getUtilsRuntimeValue('mammoth');
   if (!mammoth) throw new Error('mammoth failed to load');
-  const result = await mammoth.extractRawText({ arrayBuffer: buffer });
+  const result = await mammoth.extractRawText({ arrayBuffer: safeBuffer });
   const text = result.value || '';
   scope.text(text);
   return text;

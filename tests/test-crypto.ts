@@ -438,7 +438,7 @@ try {
   assert('crypto.js uses PBKDF2', keySrc.includes('PBKDF2'));
   assert('crypto.js uses AES-GCM', src.includes('AES-GCM'));
   assert('crypto.js has 600000 iterations', keySrc.includes('600000'));
-  assert('crypto.js uses 12-byte IV', src.includes('Uint8Array(12)'));
+  assert('crypto.js uses 12-byte IV', src.includes('Uint8Array(12)') || keySrc.includes('Uint8Array(12)'));
   assert('crypto.js uses 16-byte salt', src.includes('Uint8Array(16)'));
   assert('crypto.js has BroadcastChannel', src.includes('BroadcastChannel'));
   assert('crypto surface has backup format', surfaceSrc.includes('labcharts-backup'));

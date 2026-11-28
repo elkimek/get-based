@@ -290,11 +290,25 @@ export async function handler(req: Request) {
     if (fetchMethod !== 'GET' && body) {
       fetchOpts.body = typeof body === 'string' ? body : JSON.stringify(body);
     }
-    const upstreamRes = await fetchWithValidatedRedirects(url, fetchOpts, { signal: req.signal });
+    const upstreamRes = await fetchWithValidatedRedirects(url, fetchOpts, {
+      signal: req.signal,
+      ...(hostedOperation === 'public-page' ? {
+        validateUrl: candidate => {
+          try {
+            const parsed = new URL(candidate);
+            return !parsed.port || parsed.port === '443';
+          } catch {
+            return false;
+          }
+        },
+      } : {}),
+    });
 
     // For non-streaming responses or errors, forward as-is
     const contentType = upstreamRes.headers.get('content-type') || '';
-    const isStream = contentType.includes('text/event-stream') || contentType.includes('application/x-ndjson');
+    const mediaType = contentType.split(';', 1)[0]!.trim().toLowerCase();
+    const isStream = hostedOperation !== 'public-page'
+      && (mediaType === 'text/event-stream' || mediaType === 'application/x-ndjson');
 
     if (hostedOperation === 'public-page'
         && !/^(?:text\/(?:html|plain)|application\/(?:xhtml\+xml|json))(?:;|$)/i.test(contentType)) {
@@ -510,7 +524,7 @@ async function handlePolarTokenRequest(payload: Record<string, unknown>, req: Pr
 //   { google_health_token_refresh:  { refresh_token, client_id } }
 async function handleGoogleHealthTokenRequest(payload: Record<string, unknown>, req: ProxyRelayRequest) {
   const env = typeof process !== 'undefined' ? process.env : {};
-  const secret = env?.GOOGLE_HEALTH_CLIENT_SECRET;
+  const secret = typeof env?.GOOGLE_HEALTH_CLIENT_SECRET === 'string' ? env.GOOGLE_HEALTH_CLIENT_SECRET.trim() : '';
   const clientId = typeof env?.GOOGLE_HEALTH_CLIENT_ID === 'string' ? env.GOOGLE_HEALTH_CLIENT_ID.trim() : '';
   if (env?.GOOGLE_HEALTH_ENABLED !== 'true' || !secret || !clientId) {
     return proxyJsonResponse(req, 503, { error: 'Google Health is disabled on this deployment' });

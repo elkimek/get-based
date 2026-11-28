@@ -155,7 +155,12 @@ function bindResponseLifecycle(response: Response, lifecycle: ReturnType<typeof 
 export async function fetchWithValidatedRedirects(initialUrl: string | URL, initialOptions: ProxyRequestOptions = {}, {
   signal: externalSignal,
   maxRedirects = PROXY_MAX_REDIRECTS,
-}: { signal?: AbortSignal | undefined; maxRedirects?: number | undefined } = {}) {
+  validateUrl,
+}: {
+  signal?: AbortSignal | undefined;
+  maxRedirects?: number | undefined;
+  validateUrl?: ((url: string) => boolean) | undefined;
+} = {}) {
   const lifecycle = createUpstreamLifecycle(externalSignal);
   const redirectLimit = Number.isInteger(maxRedirects) && maxRedirects >= 0
     ? Math.min(maxRedirects, PROXY_MAX_REDIRECTS)
@@ -167,7 +172,7 @@ export async function fetchWithValidatedRedirects(initialUrl: string | URL, init
   try {
     url = new URL(initialUrl).toString();
     while (true) {
-      if (!isAllowedProxyUrl(url)) {
+      if (!isAllowedProxyUrl(url) || (validateUrl && !validateUrl(url))) {
         throw proxyRuntimeError('PROXY_REDIRECT_BLOCKED', 'Proxy redirect target not allowed');
       }
       const response = await fetchWithPinnedProxyDns(url, {
@@ -193,7 +198,7 @@ export async function fetchWithValidatedRedirects(initialUrl: string | URL, init
         await discardResponseBody(response);
         throw proxyRuntimeError('PROXY_REDIRECT_BLOCKED', 'Proxy redirect target not allowed');
       }
-      if (!isAllowedProxyUrl(nextUrl)) {
+      if (!isAllowedProxyUrl(nextUrl) || (validateUrl && !validateUrl(nextUrl))) {
         await discardResponseBody(response);
         throw proxyRuntimeError('PROXY_REDIRECT_BLOCKED', 'Proxy redirect target not allowed');
       }

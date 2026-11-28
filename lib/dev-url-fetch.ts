@@ -129,7 +129,11 @@ export function handleDevRawProxy<RequestSource extends DevPageRequest>(
       if (controller.signal.aborted || res.destroyed) { await upstream.body?.cancel(); return; }
       const body = capReadableStream(upstream.body, PROXY_MAX_RESPONSE_BYTES);
       res.writeHead(upstream.status, {
-        'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream', ...options.corsHeaders(req),
+        'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': 'no-store',
+        ...options.corsHeaders(req),
       });
       if (!body) { res.end(); return; }
       await pipeline(Readable.fromWeb(body as NodeReadableStream<Uint8Array>), res, { signal: controller.signal });

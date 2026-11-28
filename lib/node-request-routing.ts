@@ -10,12 +10,38 @@ function firstForwardedValue(value: unknown) {
   return String(value || '').split(',')[0]!.trim();
 }
 
+export class InvalidRequestTargetError extends Error {
+  constructor(message = 'Invalid request target') {
+    super(message);
+    this.name = 'InvalidRequestTargetError';
+  }
+}
+
+export function parseOriginFormRequestTarget(rawUrl: unknown, origin = 'http://localhost') {
+  const target = rawUrl == null || rawUrl === '' ? '/' : String(rawUrl);
+  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\') || /[\u0000-\u001f\u007f\s]/.test(target)) {
+    throw new InvalidRequestTargetError();
+  }
+  const base = new URL(origin);
+  let parsed: URL;
+  try {
+    parsed = new URL(target, base);
+  } catch {
+    throw new InvalidRequestTargetError();
+  }
+  if (parsed.origin !== base.origin) {
+    throw new InvalidRequestTargetError();
+  }
+  return parsed;
+}
+
 export function requestUrl(incoming: IncomingMessage, trustForwarded = true) {
   const forwardedProto = trustForwarded ? firstForwardedValue(incoming.headers['x-forwarded-proto']) : '';
   const protocol = forwardedProto === 'https' ? 'https' : 'http';
   const forwardedHost = trustForwarded ? firstForwardedValue(incoming.headers['x-forwarded-host']) : '';
-  const host = forwardedHost || firstForwardedValue(incoming.headers.host) || 'localhost';
-  return new URL(incoming.url || '/', `${protocol}://${host}`).toString();
+  const rawHost = forwardedHost || firstForwardedValue(incoming.headers.host) || 'localhost';
+  if (/[\s/@\\]/.test(rawHost)) throw new InvalidRequestTargetError('Invalid Host header');
+  return parseOriginFormRequestTarget(incoming.url, `${protocol}://${rawHost}`).toString();
 }
 
 export function nodeRelayHeaders(incoming: IncomingMessage, trustForwarded: boolean) {

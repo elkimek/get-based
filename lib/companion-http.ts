@@ -46,9 +46,16 @@ export function createCompanionRequestHandler(
         incoming.destroy();
         return;
       }
+      const rawUrl = incoming.url == null || incoming.url === '' ? '/' : String(incoming.url);
+      if (!rawUrl.startsWith('/') || rawUrl.startsWith('//') || rawUrl.startsWith('/\\') || /[\u0000-\u001f\u007f\s]/.test(rawUrl)) {
+        outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end('{"error":"invalid_request_target"}');
+        incoming.destroy();
+        return;
+      }
       const chunks: Buffer[] = [];
       let receivedBytes = 0;
-      const pathname = String(incoming.url || '').split('?')[0];
+      const pathname = rawUrl.split('?')[0];
       const isUpload = pathname === '/v1/uploads';
       if (isUpload && incoming.method === 'POST' && canAcceptUpload && !canAcceptUpload(headers)) {
         outgoing.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });

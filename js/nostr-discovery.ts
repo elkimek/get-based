@@ -110,31 +110,43 @@ function _queryRelay(relayUrl: string) {
 
 /** Parse a Nostr event into a node descriptor */
 function _parseNodeEvent(event: NodeAnnouncement): RoutstrNode {
-  const tags = event.tags || [];
-  const urls = tags.filter(t => t[0] === 'u').map(t => t[1]!);
-  const mints = tags.filter(t => t[0] === 'mint').map(t => t[1]);
-  const dTag = tags.find(t => t[0] === 'd')?.[1] || event.pubkey;
-  const version = tags.find(t => t[0] === 'version')?.[1] || null;
+  const tags = Array.isArray(event.tags) ? event.tags : [];
+  const rawUrls = tags
+    .filter(t => Array.isArray(t) && t[0] === 'u' && typeof t[1] === 'string' && t[1].trim())
+    .map(t => t[1]!.trim());
+  const mints = tags
+    .filter(t => Array.isArray(t) && t[0] === 'mint' && typeof t[1] === 'string')
+    .map(t => t[1]!);
+  const dTag = tags.find(t => Array.isArray(t) && t[0] === 'd' && typeof t[1] === 'string')?.[1] || event.pubkey;
+  const version = tags.find(t => Array.isArray(t) && t[0] === 'version' && typeof t[1] === 'string')?.[1] || null;
 
   let name: unknown = dTag;
   let about: unknown = '';
   try {
     const content = JSON.parse(event.content || '{}');
-    if (content.name) name = content.name;
-    if (content.about) about = content.about;
+    if (content && typeof content === 'object') {
+      if (typeof content.name === 'string' && content.name) name = content.name;
+      if (typeof content.about === 'string') about = content.about;
+    }
   } catch {}
+
+  const validUrls: string[] = [];
+  for (const rawUrl of rawUrls) {
+    try {
+      const canonical = canonicalRoutstrUrl(rawUrl);
+      if (canonical && isValidExternalUrl(canonical)) validUrls.push(canonical);
+    } catch { /* ignore malformed/non-canonical node URLs */ }
+  }
 
   return {
     id: dTag,
     pubkey: event.pubkey,
     name,
     about,
-    // Filter URLs at parse-time: Nostr events are untrusted, so a malicious
-    // relay can advertise a "node" pointing at 127.0.0.1 / RFC1918 / link-local
-    // IPs. isValidExternalUrl rejects those + requires https://. Onion URLs
-    // are captured separately below for display only — never fetched here.
-    urls: urls.filter(u => isValidExternalUrl(u)),
-    onion: urls.find(u => u.includes('.onion')) || null,
+    // Filter and canonicalize URLs at parse-time so untrusted Nostr events
+    // cannot inject query strings, credentials, or internal/non-HTTPS origins.
+    urls: [...new Set(validUrls)],
+    onion: rawUrls.find(u => u.includes('.onion')) || null,
     mints,
     version,
     createdAt: event.created_at,
@@ -149,12 +161,14 @@ function _parseNodeEvent(event: NodeAnnouncement): RoutstrNode {
 function _deduplicateNodes(events: unknown[]) {
   const byId: Record<string, RoutstrNode> = Object.create(null);
   for (const event of events) {
-    if (!verifyRoutstrAnnouncement(event as Parameters<typeof verifyRoutstrAnnouncement>[0])) continue;
-    const node = _parseNodeEvent(event as NodeAnnouncement);
-    node.id = `${(event as NodeAnnouncement).kind}:${(event as NodeAnnouncement).pubkey}:${node.id}`;
-    if (!byId[node.id] || node.createdAt > byId[node.id]!.createdAt) {
-      byId[node.id] = node;
-    }
+    try {
+      if (!verifyRoutstrAnnouncement(event as Parameters<typeof verifyRoutstrAnnouncement>[0])) continue;
+      const node = _parseNodeEvent(event as NodeAnnouncement);
+      node.id = `${(event as NodeAnnouncement).kind}:${(event as NodeAnnouncement).pubkey}:${node.id}`;
+      if (!byId[node.id] || node.createdAt > byId[node.id]!.createdAt) {
+        byId[node.id] = node;
+      }
+    } catch { /* isolate malformed announcements so one bad event cannot break discovery */ }
   }
   return Object.values(byId);
 }
@@ -162,6 +176,8 @@ function _deduplicateNodes(events: unknown[]) {
 // ═══════════════════════════════════════════════
 // HEALTH CHECK
 // ═══════════════════════════════════════════════
+
+const MAX_DISCOVERED_MODELS = 2_000;
 
 /** Check if a node is online and get its models */
 async function _healthCheck(node: RoutstrNode) {
@@ -171,19 +187,33 @@ async function _healthCheck(node: RoutstrNode) {
   if (url.includes('.onion') || url.startsWith('http://localhost') || url.includes('//v1')) {
     node.online = false; return node;
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT);
-    const res = await fetch(url.replace(/\/+$/, '') + '/v1/models', { signal: controller.signal });
-    clearTimeout(timer);
+    const res = await fetch(url.replace(/\/+$/, '') + '/v1/models', {
+      signal: controller.signal,
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+    });
     if (!res.ok) { node.online = false; return node; }
     const json = await res.json() as NodeCatalog;
-    const models = (json.data || []).filter(m => m.id && m.enabled !== false);
+    const seen = new Set<string>();
+    const models: Array<{ id: string; name: string }> = [];
+    for (const m of Array.isArray(json?.data) ? json.data : []) {
+      if (!m || typeof m.id !== 'string' || !m.id || m.enabled === false) continue;
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      models.push({ id: m.id, name: typeof m.name === 'string' && m.name ? m.name : m.id });
+      if (models.length >= MAX_DISCOVERED_MODELS) break;
+    }
     node.online = true;
-    node.models = models.map(m => ({ id: m.id, name: m.name || m.id }));
+    node.models = models;
     node.modelCount = models.length;
   } catch {
     node.online = false;
+  } finally {
+    clearTimeout(timer);
   }
   return node;
 }

@@ -23,9 +23,12 @@ function recovery(value: unknown, node = ''): WalletNodeRecovery {
 function nodeRows(value: unknown): { discovered: number; nodes: WalletNodeRow[] } {
   if (!Array.isArray(value)) throw new Error('Invalid node catalog'); const nodes = new Map<string, WalletNodeRow>();
   for (const raw of value) {
-    const item = object(raw); if (!item.online) continue;
-    const url = canonicalRoutstrUrl(Array.isArray(item.urls) ? item.urls[0] : '');
-    nodes.set(url, { url, name: typeof item.name === 'string' && item.name ? item.name : url.replace(/^https?:\/\//, ''), operator: typeof item.pubkey === 'string' && item.pubkey ? item.pubkey : 'unknown', models: typeof item.modelCount === 'number' ? sats(item.modelCount) : 0, tor: !!item.onion, privateTee: Array.isArray(item.models) && item.models.some(model => typeof model === 'object' && model && typeof model.id === 'string' && model.id.startsWith('tinfoil-')) });
+    try {
+      const item = object(raw); if (!item.online) continue;
+      const url = canonicalRoutstrUrl(Array.isArray(item.urls) ? item.urls[0] : '');
+      if (nodes.has(url)) continue;
+      nodes.set(url, { url, name: typeof item.name === 'string' && item.name ? item.name : url.replace(/^https?:\/\//, ''), operator: typeof item.pubkey === 'string' && item.pubkey ? item.pubkey : 'unknown', models: typeof item.modelCount === 'number' ? sats(item.modelCount) : 0, tor: !!item.onion, privateTee: Array.isArray(item.models) && item.models.some(model => typeof model === 'object' && model && typeof model.id === 'string' && model.id.startsWith('tinfoil-')) });
+    } catch { /* skip invalid discovered rows without breaking Browse Nodes */ }
   }
   return { discovered: value.length, nodes: [...nodes.values()] };
 }
