@@ -16,9 +16,22 @@ export function pickWearableRedirectUri(registeredUris: readonly string[], locat
   const hrefBase = origin + locationLike.pathname;
   const exact = registeredUris.find(uri => uri === hrefBase || uri === hrefBase + '/');
   if (exact) return exact;
-  const byOrigin = registeredUris.find(uri => uri.startsWith(origin));
+  const byOrigin = registeredUris.find(uri => {
+    try { return new URL(uri).origin === origin; } catch { return false; }
+  });
   if (byOrigin) return byOrigin;
   throw new Error(`No registered ${provider} redirect URI matches current origin ${origin}`);
+}
+
+function consumeMatchingPendingState(stateKey: string, returnedState: string | null) {
+  const pendingRaw = sessionStorage.getItem(stateKey);
+  if (!pendingRaw) return;
+  try {
+    const parsed = JSON.parse(pendingRaw) as { state?: unknown };
+    if (!returnedState || parsed.state === returnedState) sessionStorage.removeItem(stateKey);
+  } catch {
+    sessionStorage.removeItem(stateKey);
+  }
 }
 
 /** Consume callback state before parsing or checking CSRF and expiry. */
@@ -29,13 +42,17 @@ export function consumeOAuthCallbackState(
   const returnedState = urlParams.get('state');
   const errorParam = urlParams.get('error');
   if (errorParam) {
+    consumeMatchingPendingState(stateKey, returnedState);
     if (descriptionReadOnce) {
       const description = urlParams.get('error_description');
       return { ok: false, error: errorParam + (description ? `: ${description}` : '') };
     }
     return { ok: false, error: errorParam + (urlParams.get('error_description') ? `: ${urlParams.get('error_description')}` : '') };
   }
-  if (!code || !returnedState) return { ok: false, error: 'Missing code or state in callback' };
+  if (!code || !returnedState) {
+    consumeMatchingPendingState(stateKey, returnedState);
+    return { ok: false, error: 'Missing code or state in callback' };
+  }
   const pendingRaw = sessionStorage.getItem(stateKey);
   if (!pendingRaw) return { ok: false, error: `No pending ${provider} OAuth state (link may have been opened in a different tab)` };
   sessionStorage.removeItem(stateKey);

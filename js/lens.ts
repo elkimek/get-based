@@ -451,6 +451,7 @@ async function queryWithCache(backendKey: string, sourceName: string, hint: stri
 /// settings (no credentials, no referrer, no redirects). Returns a flat
 /// array of chunks in the shared envelope shape.
 async function _fetchRemoteChunks(url: string, key: string, hint: string, topK: number, opts: LensQueryOptions) {
+  if (!isValidLensUrl(url)) throw new Error('Invalid Knowledge Base URL');
   const outerSignal = opts?.signal;
   const timeoutCtl = new AbortController();
   const timer = setTimeout(() => timeoutCtl.abort(), TIMEOUT_MS);

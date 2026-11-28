@@ -30,6 +30,8 @@ interface VeniceApiWindow {
   _veniceAttestation?: unknown; _veniceLastStreamDiagnostics?: unknown;
 }
 let _veniceE2EEKey: string | null = null;
+const _veniceE2EEClients = new Map<string, VeniceClient>();
+const VENICE_MAX_SSE_BUFFER = 4 * 1024 * 1024;
 interface EncryptedChoice {
   finish_reason?: unknown; native_finish_reason?: unknown;
   message?: { content?: string; reasoning_content?: string };
@@ -124,10 +126,23 @@ async function createVeniceE2EESessionWithRetry(client: VeniceClient, modelId: s
 }
 
 export function clearVeniceE2EESession() {
+  let cleared = false;
+  for (const client of _veniceE2EEClients.values()) {
+    if (typeof client?.clearSession === 'function') {
+      client.clearSession();
+      cleared = true;
+    }
+  }
+  _veniceE2EEClients.clear();
   const e2ee = apiWindow._veniceE2EE;
-  if (typeof e2ee?.clearSession !== 'function') return false;
-  e2ee.clearSession();
-  return true;
+  if (typeof e2ee?.clearSession === 'function') {
+    e2ee.clearSession();
+    cleared = true;
+  }
+  delete apiWindow._veniceE2EE;
+  apiWindow._veniceAttestation = null;
+  _veniceE2EEKey = null;
+  return cleared;
 }
 
 export async function getVeniceBalance() {
@@ -156,11 +171,12 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   const e2eeModels = readStoredArray('labcharts-venice-e2ee-models');
   if (regularModels.length || e2eeModels.length) syncVeniceModelSelection(regularModels, e2eeModels);
   const modelOverride = String(opts?.modelOverride || '').trim();
-  let modelId = modelOverride || getVeniceModel();
+  const savedModel = getVeniceModel();
+  let modelId = modelOverride || savedModel;
   // A feature-specific model override must never downgrade the user's saved
   // transport preference. In particular, meal-photo routing can select a
   // regular vision model; fail closed below instead of sending it in clear.
-  let e2eeRequested = isE2EEModel(modelId) || getVeniceE2EE();
+  let e2eeRequested = getVeniceE2EE() || isE2EEModel(savedModel) || isE2EEModel(modelId);
   if (!modelOverride && e2eeRequested && veniceModelsCacheStale()) {
     await fetchVeniceModels(key);
     modelId = getVeniceModel();
@@ -183,7 +199,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       requestOpts = { ...opts };
       delete requestOpts.reasoningEffort;
     }
-    return callOpenAICompatibleAPI('https://api.venice.ai/api/v1/chat/completions', key, modelId, 'Venice', requestOpts, {}, { extraBody });
+    return callOpenAICompatibleAPI('https://api.venice.ai/api/v1/chat/completions', key, modelId, 'Venice', requestOpts, {}, { useProxy: false, extraBody });
   }
 
   if (!crypto?.subtle) throw new Error('E2EE requires a secure context (HTTPS). Cannot encrypt on this page.');
@@ -193,10 +209,16 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     import('../vendor/venice-nvidia.js'),
   ]);
   const { createVeniceE2EE, encryptMessage, decryptChunk } = e2eeModule;
-  if (!apiWindow._veniceE2EE || _veniceE2EEKey !== key
-      || !apiWindow._veniceE2EEDcapRequired || !apiWindow._veniceE2EEGpuRequired) {
+  if (_veniceE2EEKey !== key || !apiWindow._veniceE2EEDcapRequired || !apiWindow._veniceE2EEGpuRequired) {
+    _veniceE2EEClients.clear();
+    _veniceE2EEKey = key;
+    apiWindow._veniceE2EEDcapRequired = true;
+    apiWindow._veniceE2EEGpuRequired = true;
+  }
+  let client = _veniceE2EEClients.get(modelId);
+  if (!client) {
     const tokenVerifier = nvidiaModule.createNrasTokenVerifier();
-    apiWindow._veniceE2EE = createVeniceE2EE({
+    client = createVeniceE2EE({
       apiKey: key,
       dcapVerifier: dcapModule.createDcapVerifier(),
       requireDcap: true,
@@ -206,18 +228,20 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       }),
       requireGpu: true,
     });
-    _veniceE2EEKey = key;
-    apiWindow._veniceE2EEDcapRequired = true;
-    apiWindow._veniceE2EEGpuRequired = true;
+    _veniceE2EEClients.set(modelId, client);
   }
+  apiWindow._veniceE2EE = client;
   let session;
   try {
-    session = await createVeniceE2EESessionWithRetry(apiWindow._veniceE2EE, modelId, opts.signal);
+    session = await createVeniceE2EESessionWithRetry(client, modelId, opts.signal);
   } catch (e) {
     throw new Error(`Venice E2EE setup failed: ${redactApiSecretText(getErrorMessage(e), [key])}`);
   }
   if (opts.signal?.aborted) throw veniceRetryAbortError(opts.signal);
-  apiWindow._veniceAttestation = session.attestation ?? apiWindow._veniceAttestation ?? null;
+  if (session.modelId && session.modelId !== modelId) {
+    throw new Error('Venice E2EE session model mismatch.');
+  }
+  apiWindow._veniceAttestation = session.attestation ?? null;
   document.querySelector('.chat-header-model')?.dispatchEvent(new CustomEvent('e2ee-attestation'));
 
   const contentStr = (c: unknown) => typeof c === 'string'
@@ -269,8 +293,9 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
         'X-Venice-TEE-Signing-Algo': 'ecdsa'
       },
       body: JSON.stringify(body),
+      redirect: 'error',
       signal
-    } as RequestInit, opts.requestRetries ?? 2, true, requestTimeoutMs);
+    } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
   } catch (e) {
     throw new Error(`Cannot reach Venice API: ${redactApiSecretText(getErrorMessage(e), [key])}`);
   }
@@ -375,6 +400,10 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     const { done, value } = await readWithStallTimeout<Uint8Array>(reader, 'Venice stream');
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
+    if (buffer.length > VENICE_MAX_SSE_BUFFER) {
+      await reader.cancel().catch(() => {});
+      throw new Error('Venice E2EE stream exceeded maximum SSE buffer size.');
+    }
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';
     for (const line of lines) await handleVeniceLine(line, true);

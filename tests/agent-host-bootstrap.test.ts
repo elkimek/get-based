@@ -16,7 +16,7 @@ const m = vi.hoisted(() => ({ server: null as unknown as FixtureServer, signals:
   codex: vi.fn(), acp: vi.fn(), claude: vi.fn(), openclaw: vi.fn(), hermes: vi.fn(), controller: vi.fn(),
 }));
 vi.mock('node:http', () => ({ createServer: () => m.server }));
-vi.mock('node:fs', () => ({ mkdtempSync: () => '/fixture/workspace', rmSync: m.rm }));
+vi.mock('node:fs', () => ({ mkdirSync: vi.fn(), mkdtempSync: () => '/fixture/workspace', rmSync: m.rm }));
 vi.mock('../lib/agent-host-storage.js', () => ({ prepareAgentHostStorage: m.storage }));
 vi.mock('../lib/local-agent-registry.js', async importOriginal => ({ ...await importOriginal<typeof import('../lib/local-agent-registry.js')>(), detectLocalAgents: m.detect, createAgentVersionRefresher: () => async () => new Map(), buildLocalAgentEnvironment: (env: NodeJS.ProcessEnv) => ({ ...env, FIXTURE: 'yes' }) }));
 vi.mock('../lib/codex-agent-isolation.js', () => ({ buildIsolatedCodexArgs: () => ['isolated'], buildIsolatedCodexEnvironment: () => ({ CODEX_HOME: '/fixture/codex' }) }));
@@ -59,7 +59,10 @@ it('cleans the workspace if no installed agents are detected', async () => {
 });
 it.each(['codex','acp','claude','openclaw'] as const)('builds the %s adapter with an isolated workspace', async protocol => {
   m.detect.mockReturnValue([agent(protocol)]); await boot();
-  expect(m[protocol]).toHaveBeenCalledWith(expect.objectContaining({cwd:'/fixture/workspace',command:'/fixture/agent'}));
+  const expected = protocol === 'claude' || protocol === 'openclaw'
+    ? { cwd: `/fixture/workspace/workspaces/${protocol}`, privateDir: '/fixture/workspace/private', command: '/fixture/agent' }
+    : { cwd: `/fixture/workspace/workspaces/${protocol}`, command: '/fixture/agent' };
+  expect(m[protocol]).toHaveBeenCalledWith(expect.objectContaining(expected));
   expect(m.adapters.agents[0]!.client).toBe(m.clients[0]);
   expect(m.server.listen).toHaveBeenCalledWith(8324,'127.0.0.1');
 });
@@ -90,6 +93,8 @@ it('passes explicit origins and bearer token only to the service', async () => {
   expect(m.adapters).toMatchObject({allowedOrigins:['https://one.test','https://two.test'],token:'secret-token'});
   m.server.emit('listening'); expect((process.stdout.write as Mock<typeof process.stdout.write>).mock.calls.flat().join('')).not.toContain('secret-token');
   await m.http.mock.calls[0]![0].handleRequest!(new Request('http://localhost')); expect(m.http.mock.calls[0]![0].getPort()).toBe(8324);
+  expect(m.http.mock.calls[0]![0].canAcceptUpload!(new Headers({ authorization: 'Bearer secret-token' }))).toBe(true);
+  expect(m.http.mock.calls[0]![0].canAcceptUpload!(new Headers())).toBe(false);
 });
 it('retries a busy default port within the discovery window', async () => {
   await boot(); m.server.emit('error',Object.assign(new Error('busy'),{code:'EADDRINUSE'})); expect(m.server.listen).toHaveBeenLastCalledWith(8325,'127.0.0.1');

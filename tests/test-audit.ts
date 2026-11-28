@@ -1432,7 +1432,7 @@ assert('askAIAboutMarker has trend direction', chatMarkerPromptsSrc.includes("Tr
 assert('Health dots JSON.parse has try-catch', ctxHealthDotsSrc.includes('try { return JSON.parse(jsonMatch[0])'));
 
 assert('WBC rule at position 5 (before Skip non-numeric)', pdfSrc.indexOf('differential WBC') < pdfSrc.indexOf('Skip non-numeric'));
-assert('PDF import includes filename in user message', pdfSrc.includes("(file: ' + fileName"));
+assert('PDF import excludes raw filename from remote AI prompt', !pdfSrc.includes("(file: ' + fileName"));
 
 console.log(`\nResults: ${legacyAssertions.pass} passed, ${legacyAssertions.fail} failed, ${legacyAssertions.pass + legacyAssertions.fail} total`);
 process.exit(legacyAssertions.fail > 0 ? 1 : 0);

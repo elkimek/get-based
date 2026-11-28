@@ -491,7 +491,11 @@ describe('profile share API runtime behavior', () => {
     expect(await responseJson(expired)).toEqual({ error: 'Shared profile link has expired.' });
     await vi.waitFor(() => expect(store.has(path)).toBe(false));
 
-    const createBody = { id, manageTokenHash, envelope: validEnvelope() };
+    const resurrected = await shareHandler(makeShareRequest('POST', { id, manageTokenHash, envelope: validEnvelope() }));
+    expect(resurrected.status).toBe(409);
+
+    const freshId = 'shareRecordFresh0123456789';
+    const createBody = { id: freshId, manageTokenHash, envelope: validEnvelope() };
     const created = await shareHandler(makeShareRequest('POST', createBody));
     expect(created.status).toBe(201);
     const duplicate = await shareHandler(makeShareRequest('POST', {

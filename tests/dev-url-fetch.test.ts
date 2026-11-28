@@ -159,7 +159,13 @@ describe('local HEAD and binary proxy transport', () => {
     await vi.waitFor(() => expect(res.writableFinished).toBe(true));
     expect(res.status).toBe(206);
     expect(Array.from(res.bytes!)).toEqual(Array.from(bytes));
-    expect(res.headers).toEqual({ 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': 'http://localhost:8000' });
+    expect(res.headers).toEqual({
+      'Content-Type': 'image/png',
+      'Access-Control-Allow-Origin': 'http://localhost:8000',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'no-store',
+    });
     expect(fetchMock).toHaveBeenCalledWith('https://example.com/image', expect.objectContaining({ method: 'GET' }), {
       signal: expect.any(AbortSignal), maxRedirects: 1,
     });

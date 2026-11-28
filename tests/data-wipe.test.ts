@@ -158,6 +158,7 @@ describe('eraseAllLocalAppData', () => {
     expect(deletedNames).toEqual([
       'getbased-cashu',
       'getbased-evolu8-identity',
+      'getbased-migration',
       'getbased-nutrition-active-profile',
       'getbased-nutrition-default',
       'labcharts-backups',

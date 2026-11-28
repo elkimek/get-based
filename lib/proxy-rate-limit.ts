@@ -28,6 +28,44 @@ const RATE_LIMIT_PREFIX = 'proxy-rate/v2/';
 const RATE_LIMIT_CLEANUP_PREFIX = 'proxy-rate-cleanup/v2/';
 const localRateLimitBuckets = new Map<string, RateLimitBucket>();
 
+function normalizeRateLimitSubject(rawIp: string) {
+  let ip = String(rawIp || '').trim().toLowerCase();
+  if (!ip) return 'unknown-client';
+  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+  const zoneIndex = ip.indexOf('%');
+  if (zoneIndex !== -1) ip = ip.slice(0, zoneIndex);
+  if (ip.startsWith('::ffff:')) {
+    const mapped = ip.slice('::ffff:'.length);
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(mapped)) return mapped;
+  }
+  if (!ip.includes(':')) return ip.slice(0, 128);
+  const halves = ip.split('::');
+  if (halves.length > 2) return ip.slice(0, 128);
+  const parsePart = (part: string) => {
+    if (!part) return [];
+    const segs = part.split(':');
+    const out: number[] = [];
+    for (const seg of segs) {
+      if (!/^[0-9a-f]{1,4}$/.test(seg)) return null;
+      out.push(Number.parseInt(seg, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0]!);
+  const right = halves.length === 2 ? parsePart(halves[1]!) : [];
+  if (!left || !right) return ip.slice(0, 128);
+  const total = left.length + right.length;
+  const words = halves.length === 1
+    ? (total === 8 ? left : null)
+    : (total <= 7 ? [...left, ...new Array<number>(8 - total).fill(0), ...right] : null);
+  if (!words) return ip.slice(0, 128);
+  if (words[0] === 0 && words[1] === 0 && words[2] === 0 && words[3] === 0 && words[4] === 0 && words[5] === 0xffff) {
+    return `${(words[6]! >> 8) & 0xff}.${words[6]! & 0xff}.${(words[7]! >> 8) & 0xff}.${words[7]! & 0xff}`;
+  }
+  // Aggregate IPv6 clients at /64 so rotating interface identifiers cannot bypass rate limits.
+  return `${words.slice(0, 4).map(w => w.toString(16).padStart(4, '0')).join(':')}::/64`;
+}
+
 function getProxyRateLimitSubject(req: Pick<ProxyCaller, 'headers'>) {
   const forwarded = req.headers.get('x-vercel-forwarded-for')
     || req.headers.get('x-forwarded-for')
@@ -36,7 +74,7 @@ function getProxyRateLimitSubject(req: Pick<ProxyCaller, 'headers'>) {
     || req.headers.get('x-real-ip')
     || req.headers.get('cf-connecting-ip')
     || 'unknown-client';
-  return String(ip).slice(0, 128);
+  return normalizeRateLimitSubject(ip);
 }
 
 async function sha256Hex(value: unknown) {
@@ -82,6 +120,7 @@ const inFlightCleanups = new Map<number, Promise<void>>();
 async function deleteExpiredPrefix(prefix: string, currentWindowStart: number, token: string, abortSignal: AbortSignal) {
   let cursor: string | undefined;
   let pages = 0;
+  let reachedCurrentWindow = false;
   do {
     // The SDK omits an undefined cursor from its query; preserve the original options object.
     const page = await listBlobs({ prefix, cursor, limit: 1_000, token, abortSignal } as Parameters<typeof listBlobs>[0]);
@@ -90,9 +129,13 @@ async function deleteExpiredPrefix(prefix: string, currentWindowStart: number, t
       const windowStart = markerWindowStart(blob.pathname, prefix);
       if (Number.isFinite(windowStart) && windowStart < currentWindowStart) {
         stale.push(blob.pathname);
+      } else if (Number.isFinite(windowStart) && windowStart >= currentWindowStart) {
+        reachedCurrentWindow = true;
+        break;
       }
     }
     if (stale.length) await deleteBlobs(stale, { token, abortSignal });
+    if (reachedCurrentWindow) return true;
     cursor = page.hasMore ? page.cursor : undefined;
     pages++;
   } while (cursor && pages < MAX_CLEANUP_PAGES_PER_REQUEST);

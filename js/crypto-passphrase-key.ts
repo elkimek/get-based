@@ -1,4 +1,10 @@
 import { bytesToBase64 as toBase64, _base64ToBytes as fromBase64 } from './base64.js';
+import { parseProtectedStorageObject, serializeProtectedStorageObject } from './storage-object-codec.js';
+import type { EncryptedEnvelopeCheck, PassphraseEnvelope } from './wearable-storage-types.js';
+
+export interface ObjectEncryptionEnvelope extends PassphraseEnvelope {
+  _enc: 'v1'; iv: Uint8Array<ArrayBuffer>; ct: Uint8Array<ArrayBuffer>;
+}
 
 export const ENCRYPTION_MANIFEST_KEY = 'labcharts-encryption-salt';
 const PBKDF2_ITERATIONS = 600000;
@@ -50,4 +56,56 @@ export async function wrapDataKey(passphrase: string, dataKey: CryptoKey) {
     'raw', dataKey, await deriveWrappingKey(passphrase, salt), { name: 'AES-GCM', iv },
   );
   return `v2:${toBase64(salt)}:${toBase64(iv)}:${toBase64(new Uint8Array(wrapped))}`;
+}
+
+export async function encryptAesGcmString(key: CryptoKey, plaintext: string, aad?: string) {
+  const enc = new TextEncoder();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const params: AesGcmParams = aad ? { name: 'AES-GCM', iv, additionalData: enc.encode(aad) } : { name: 'AES-GCM', iv };
+  const ciphertext = await crypto.subtle.encrypt(params, key, enc.encode(plaintext));
+  return { iv, ciphertext: new Uint8Array(ciphertext) };
+}
+
+export async function decryptAesGcmString(key: CryptoKey, iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<ArrayBuffer>, aad?: string) {
+  const params: AesGcmParams = aad ? { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aad) } : { name: 'AES-GCM', iv };
+  const plaintext = await crypto.subtle.decrypt(params, key, ciphertext);
+  return new TextDecoder().decode(plaintext);
+}
+
+export function parseEncryptedStringEnvelope(val: string) {
+  const parts = val.split(':');
+  if (parts[0] !== 'v1') return null;
+  if (parts[1] === 'aad' && parts.length >= 4) {
+    return { iv: fromBase64(parts[2]!), ciphertext: fromBase64(parts.slice(3).join(':')), aadBound: true };
+  }
+  if (parts.length < 3) return null;
+  return { iv: fromBase64(parts[1]!), ciphertext: fromBase64(parts.slice(2).join(':')), aadBound: false };
+}
+
+export function formatEncryptedStringEnvelope(iv: Uint8Array, ciphertext: Uint8Array, aadBound = false) {
+  return aadBound
+    ? `v1:aad:${toBase64(iv)}:${toBase64(ciphertext)}`
+    : `v1:${toBase64(iv)}:${toBase64(ciphertext)}`;
+}
+
+export async function encryptObjectWithKey(plainObj: unknown, key: CryptoKey): Promise<ObjectEncryptionEnvelope> {
+  const json = serializeProtectedStorageObject(plainObj);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(json));
+  return { _enc: 'v1', iv, ct: new Uint8Array(ct) };
+}
+
+export async function decryptObjectWithKey<Value = Record<string, unknown>>(envelope: unknown, key: CryptoKey | null): Promise<Value | null> {
+  if (!envelope || (envelope as Partial<ObjectEncryptionEnvelope>)._enc !== 'v1' || !key) return null;
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: (envelope as ObjectEncryptionEnvelope).iv },
+    key,
+    (envelope as ObjectEncryptionEnvelope).ct,
+  );
+  return parseProtectedStorageObject(new TextDecoder().decode(plaintext)) as Value;
+}
+
+export function isEncryptedObject(o: unknown): EncryptedEnvelopeCheck {
+  return (o && typeof o === 'object' && (o as Partial<ObjectEncryptionEnvelope>)._enc === 'v1' &&
+         (o as Partial<ObjectEncryptionEnvelope>).iv instanceof Uint8Array && (o as Partial<ObjectEncryptionEnvelope>).ct instanceof Uint8Array) as EncryptedEnvelopeCheck;
 }

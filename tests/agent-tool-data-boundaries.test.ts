@@ -3,9 +3,19 @@ const mocks = vi.hoisted(() => ({ data: vi.fn(), enabled: vi.fn(), group: vi.fn(
 vi.mock('../js/data.js', () => ({ getActiveData: mocks.data, navigateDataViewRuntime: mocks.navigate, showDataMarkerDetailRuntime: mocks.detail }));
 vi.mock('../js/marker-analysis.js', () => ({ getMarkerRangesForChat: mocks.ranges }));
 vi.mock('../js/context-source-registry.js', async original => ({ ...await original<typeof import('../js/context-source-registry.js')>(), isContextSourceEnabled: mocks.enabled }));
-vi.mock('../js/lab-context-settings.js', () => ({ isGroupInAIContext: mocks.group, isLabMarkersContextEnabled: () => mocks.enabled('lab-markers') }));
-vi.mock('../js/lab-context-wearables.js', () => ({ buildWearableSeriesSection: mocks.wearable }));
-vi.mock('../js/lens.js', () => ({ queryLensMulti: mocks.knowledge }));
+vi.mock('../js/lab-context-settings.js', () => ({
+  isGroupInAIContext: mocks.group,
+  isLabMarkersContextEnabled: () => mocks.enabled('lab-markers'),
+  isLightSunContextEnabled: () => mocks.enabled('light-sun'),
+}));
+vi.mock('../js/lab-context-wearables.js', () => ({
+  buildWearableSeriesSection: mocks.wearable,
+  isWearableContextEnabled: () => mocks.enabled('wearables'),
+}));
+vi.mock('../js/lens.js', () => ({
+  queryLensMulti: mocks.knowledge,
+  getLensConfig: () => ({ enabled: true, backend: 'in-browser' }),
+}));
 import { state } from '../js/state.js';
 import { canDiscloseAgentDraftReview, createBrowserAgentToolDependencies, searchAgentMarkers, readAgentMarkerHistory, readAgentNutritionSummary, readAgentWearableSeries, searchAgentKnowledge, navigateFromAgent } from '../js/agent-tool-bindings.js';
 

@@ -64,7 +64,7 @@ describe('OpenClaw agent adapter', () => {
       type: 'stdio', command: '/usr/bin/node', args: ['/app/bridge.mjs', 'mcp-bridge'],
       env: { GETBASED_MCP_TOKEN: 'private-token' },
     } } }, ['getbased_lab_context'])).toEqual({
-      tools: { allow: ['web_search', 'web_fetch', 'getbased__*'] },
+      tools: { allow: ['web_search', 'getbased__*'], alsoAllow: [], elevated: { enabled: false } },
       mcp: { servers: { getbased: {
         command: '/usr/bin/node', args: ['/app/bridge.mjs', 'mcp-bridge'],
         env: { GETBASED_MCP_TOKEN: 'private-token' }, enabled: true,
@@ -117,7 +117,7 @@ describe('OpenClaw agent adapter', () => {
     expect(argv.join(' ')).not.toContain('private-token');
     expect(argv.join(' ')).not.toContain('Sensitive health question');
     expect(observedConfig).toMatchObject({
-      tools: { allow: ['web_search', 'web_fetch', 'getbased__*'] },
+      tools: { allow: ['web_search', 'getbased__*'], alsoAllow: [], elevated: { enabled: false } },
       mcp: { servers: { getbased: { env: { GETBASED_MCP_TOKEN: 'private-token' } } } },
     });
     expect(observedPrompt).toContain('Private health instructions');

@@ -4,7 +4,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ProfileShareObjectStore, ProfileShareHandler } from '../lib/profile-share-service.js';
 
-import { boundedInteger, nodeRelayHeaders, requestUrl } from '../lib/node-request-routing.js';
+import {
+  InvalidRequestTargetError,
+  boundedInteger,
+  nodeRelayHeaders,
+  parseOriginFormRequestTarget,
+  requestUrl,
+} from '../lib/node-request-routing.js';
 
 import { createServer } from 'node:http';
 import { resolve as resolvePath } from 'node:path';
@@ -113,7 +119,7 @@ export function createProfileShareServer(options: ServerOptions = {}) {
 
   const server = createServer(async (incoming, outgoing) => {
     try {
-      const url = new URL(incoming.url || '/', 'http://localhost');
+      const url = parseOriginFormRequestTarget(incoming.url);
       if (incoming.method === 'GET' && url.pathname === '/health') {
         store.check?.();
         await writeWebResponse(outgoing, jsonResponse(200, { status: 'ok' }));
@@ -128,10 +134,17 @@ export function createProfileShareServer(options: ServerOptions = {}) {
     } catch (error) {
       if (!outgoing.headersSent) {
         const tooLarge = error instanceof RequestTooLargeError;
+        const invalidTarget = error instanceof InvalidRequestTargetError;
         if (tooLarge) outgoing.setHeader('Connection', 'close');
         await writeWebResponse(outgoing, jsonResponse(
-          tooLarge ? 413 : 500,
-          { error: tooLarge ? 'Encrypted profile share is too large.' : 'Profile sharing is temporarily unavailable.' },
+          tooLarge ? 413 : invalidTarget ? 400 : 500,
+          {
+            error: tooLarge
+              ? 'Encrypted profile share is too large.'
+              : invalidTarget
+                ? 'Invalid request target.'
+                : 'Profile sharing is temporarily unavailable.',
+          },
         ));
       } else if (!outgoing.destroyed) {
         outgoing.destroy();

@@ -374,7 +374,9 @@ export function getMealAISelectionForRoute(route: unknown): MealAISelection {
     usesAutomatic: false,
     fallback: false,
     local: saved.provider === 'ollama',
-    available: hasAIProvider(saved.provider) && isConfirmedMealVisionModel(saved.provider, saved.model),
+    available: hasAIProvider(saved.provider)
+      && isConfirmedMealVisionModel(saved.provider, saved.model)
+      && modelMatchesProviderPrivacy(saved.provider, saved.model, getActiveModelId(saved.provider)),
   };
 }
 

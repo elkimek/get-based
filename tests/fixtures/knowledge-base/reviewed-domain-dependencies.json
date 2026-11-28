@@ -94,15 +94,15 @@
       }
     },
     "js/lens-local-parsers.ts": {
-      "reason": "Bound file, expanded archive, extracted text, page, entry and document sizes, and stop unfinished extraction when cancelled.",
+      "reason": "Bound file, expanded archive, extracted text, page, entry and document sizes, reject unsafe ZIP entry path collisions, repack validated DOCX archives before mammoth extraction, and stop unfinished extraction when cancelled.",
       "hashes": {
         "js/lens-local-parsers.ts": {
           "original": "7d4bc2a677d4db48e43e4f821a4256be99c14f85feb16239100a0d300983f7ae",
-          "reviewed": "9015e7c000c4205badf9ff1d9f0766f2a44fc114d45553554add89f59e98ff02"
+          "reviewed": "2dbdfe3d6b9fc2dd6998b28913f983e132315c5ded9829c813365065ff88ec08"
         },
         "js/lens-local-parsers.js": {
           "original": "9aea9c320e38300af2b6cb43d734be3a1886df06942b3f6f11c5f546541c033f",
-          "reviewed": "7ad697c1642a87a801e1a413b2156c934c2c64f34c4448a9555fd382faac0791"
+          "reviewed": "c0c29cdbb3397d7d2adecff85cfb385bde7919df6c5f3ddcde406c890da9537a"
         }
       }
     }

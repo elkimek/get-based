@@ -15,7 +15,7 @@ interface HttpFixtureOptions {
   handleRequest?: Mock<CompanionService>;
 }
 
-function setup({ method = 'POST', url = '/v1/chat', headers = {}, chunks = [], response = new Response('ok'), handleRequest }: HttpFixtureOptions = {}) {
+function setup({ method = 'POST', url = '/v1/chat', headers = {}, chunks = [], response = new Response('ok'), handleRequest, canAcceptUpload }: HttpFixtureOptions & { canAcceptUpload?: (headers: Headers) => boolean } = {}) {
   const incoming = Object.assign(new EventEmitter(), {
     method, url, headers, destroy: vi.fn(),
     async *[Symbol.asyncIterator]() { yield* chunks; },
@@ -27,7 +27,7 @@ function setup({ method = 'POST', url = '/v1/chat', headers = {}, chunks = [], r
   });
   const service = handleRequest || vi.fn<CompanionService>().mockResolvedValue(response);
   const getPort = vi.fn(() => 8325);
-  const handler = createCompanionRequestHandler({ handleRequest: service, host: '127.0.0.1', getPort, maxRequestBytes: 8, maxImageRequestBytes: 16 });
+  const handler = createCompanionRequestHandler({ handleRequest: service, host: '127.0.0.1', getPort, maxRequestBytes: 8, maxImageRequestBytes: 16, ...(canAcceptUpload ? { canAcceptUpload } : {}) });
   return { incoming, outgoing, service, run: () => handler(incoming, outgoing) };
 }
 
@@ -111,6 +111,38 @@ describe('companion HTTP boundary', () => {
     await f.run();
     expect(f.outgoing.writeHead).toHaveBeenCalledOnce();
     expect(f.outgoing.end).toHaveBeenCalledWith('{"error":"internal_error"}');
+  });
+  it('rejects non-loopback Host headers before reading or dispatching', async () => {
+    const f = setup({ headers: { host: 'evil.example:8325' } });
+    f.incoming[Symbol.asyncIterator] = () => { throw new Error('unexpected read'); };
+    await f.run();
+    expect(f.service).not.toHaveBeenCalled();
+    expect(f.outgoing.writeHead).toHaveBeenCalledWith(403, expect.any(Object));
+    expect(f.outgoing.end).toHaveBeenCalledWith('{"error":"host_not_allowed"}');
+    expect(f.incoming.destroy).toHaveBeenCalledOnce();
+  });
+  it.each(['//evil.example/v1/chat', '/\\evil.example/v1/chat', 'http://evil.example/v1/chat', '/v1/chat\r\n'])('rejects non-origin-form request target %j', async url => {
+    const f = setup({ url });
+    await f.run();
+    expect(f.service).not.toHaveBeenCalled();
+    expect(f.outgoing.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+    expect(f.outgoing.end).toHaveBeenCalledWith('{"error":"invalid_request_target"}');
+    expect(f.incoming.destroy).toHaveBeenCalledOnce();
+  });
+  it('rejects unauthenticated uploads before consuming body bytes when canAcceptUpload is set', async () => {
+    const f = setup({ url: '/v1/uploads', chunks: ['1234567890123456'], canAcceptUpload: headers => /^Bearer\s+\S+/i.test(headers.get('authorization') || '') });
+    f.incoming[Symbol.asyncIterator] = () => { throw new Error('unexpected read'); };
+    await f.run();
+    expect(f.service).not.toHaveBeenCalled();
+    expect(f.outgoing.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+    expect(f.outgoing.end).toHaveBeenCalledWith('{"error":"unauthorized"}');
+    expect(f.incoming.destroy).toHaveBeenCalledOnce();
+  });
+  it('accepts authenticated uploads when canAcceptUpload approves', async () => {
+    const f = setup({ url: '/v1/uploads', headers: { authorization: 'Bearer local-token' }, chunks: ['1234567890123456'], canAcceptUpload: headers => /^Bearer\s+\S+/i.test(headers.get('authorization') || '') });
+    await f.run();
+    expect(f.service).toHaveBeenCalledOnce();
+    expect(f.incoming.destroy).not.toHaveBeenCalled();
   });
 });
 

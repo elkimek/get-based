@@ -45,7 +45,7 @@ function optionsCacheKey(options: TinfoilSecureOptions) {
 async function refreshAttestationBundleCache(options: TinfoilSecureOptions) {
   if (!options.attestationBundleURL) return;
   const attestationURL = `${normalizeBaseUrl(options.attestationBundleURL)}/attestation`;
-  const response = await fetch(attestationURL, { cache: 'reload' });
+  const response = await fetch(attestationURL, { cache: 'reload', redirect: 'error' });
   if (!response.ok) {
     throw new Error(`Failed to refresh Tinfoil attestation bundle: HTTP ${response.status}`);
   }
@@ -93,6 +93,7 @@ function normalizeFetchArgs(input: RequestInfo | URL, init: RequestInit | undefi
       method: cloned.method,
       headers: new Headers(cloned.headers),
       body: cloned.body,
+      redirect: cloned.redirect,
       signal: cloned.signal,
       ...init,
     },
@@ -104,7 +105,9 @@ async function isKeyConfigMismatchResponse(response: Response) {
   const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
   if (mediaType !== PROTOCOL.PROBLEM_JSON_MEDIA_TYPE) return false;
   try {
-    const problem = await response.clone().json() as { type?: unknown } | null;
+    const text = await response.clone().text();
+    if (text.length > 65_536) return false;
+    const problem = JSON.parse(text) as { type?: unknown } | null;
     return problem?.type === PROTOCOL.KEY_CONFIG_PROBLEM_TYPE;
   } catch {
     return false;
@@ -132,13 +135,17 @@ async function fetchEhbpOnce(context: TinfoilClientContext, options: TinfoilSecu
     method: normalized.init?.method || 'GET',
     headers,
     body: normalized.init?.body,
+    redirect: 'error' as RequestRedirect,
     signal: normalized.init?.signal,
     duplex: 'half',
   } as RequestInit & { duplex?: string };
   const request = new Request(targetUrl.toString(), requestInit);
   const serverIdentity = await Identity.fromPublicKeyHex(context.verification.hpkePublicKey);
   const encrypted = await serverIdentity.encryptRequestWithContext(request);
-  const response = await fetch(encrypted.request, { signal: normalized.init?.signal } as RequestInit);
+  const response = await fetch(encrypted.request, {
+    signal: normalized.init?.signal,
+    redirect: 'error',
+  } as RequestInit);
 
   if (await isKeyConfigMismatchResponse(response)) {
     throw new KeyConfigMismatchError('EHBP key configuration mismatch');

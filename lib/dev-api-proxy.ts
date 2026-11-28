@@ -301,6 +301,10 @@ function relayDevOAuthToken(
     writeJson(req, res, corsHeaders, 400, { error: result.error });
     return;
   }
+  if (spec.basicAuth && /[:\r\n]/.test(String(result.clientId || ''))) {
+    writeJson(req, res, corsHeaders, 400, { error: 'Invalid OAuth client_id' });
+    return;
+  }
   const headers = spec.basicAuth ? {
     Accept: 'application/json;charset=UTF-8',
     Authorization: `Basic ${Buffer.from(`${result.clientId}:${spec.secret}`).toString('base64')}`,

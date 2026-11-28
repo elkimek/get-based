@@ -153,6 +153,9 @@ export async function handleStartupOAuthCallbacks() {
   // `?code=` is not processed twice.
   let wearableHandled = false;
   if (hasPendingWearableOAuthCallback(search)) {
+    // Scrub ?code=&state= synchronously before dynamic imports, runtime config
+    // fetches, or scheduler init so authorization codes never leak in Referer.
+    replaceCurrentUrl();
     const wearables = await loadWearablesConnectModule();
     // The old eager startup path had already installed the scheduler by the
     // time a callback completed. Preserve that behavior on callback loads.
@@ -160,7 +163,7 @@ export async function handleStartupOAuthCallbacks() {
     // their callback can save credentials and start the initial backfill.
     await wearables.loadWearableRuntimeConfig({ waitForFetch: true });
     wearables.initWearableScheduler();
-    wearableHandled = await wearables.handleOAuthCallbackOnLoad();
+    wearableHandled = await wearables.handleOAuthCallbackOnLoad(urlParams);
   }
 
   const oauthCode = urlParams.get('code');

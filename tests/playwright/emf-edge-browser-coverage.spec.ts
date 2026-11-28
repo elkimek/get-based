@@ -70,7 +70,10 @@ async function openIsolatedEMFPage(page: Page) {
       export async function sanitizeWithOllama(text) { return text; }
       export function sanitizeWithOllamaStreaming() {}
       export async function checkOllamaPII() { return { available: false }; }
-      export async function reviewPIIBeforeSend() { return 'cancel'; }
+      export async function reviewPIIBeforeSend(text, opts) {
+        window.__emfPiiReviews = (window.__emfPiiReviews || 0) + 1;
+        return opts?.obfuscatedText ?? text;
+      }
     `, 200);
   await routeJavaScript(page, '**/js/image-utils.js*', `
       export function isValidImageType(type) {

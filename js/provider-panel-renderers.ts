@@ -18,7 +18,7 @@ export function buildModelOptions<Model extends StoredProviderModel>(provider: s
   const recIds = new Set(rec.map(function(m) { return m.id; }));
   const rest = models.filter(function(m) { return !recIds.has(m.id); });
   const modelOption = function(m: Model) {
-    return '<option value="' + m.id + '"' + (currentModel === m.id ? ' selected' : '') + '>' + escapeHTML(labelFn(m)) + '</option>';
+    return '<option value="' + escapeHTML(m.id) + '"' + (currentModel === m.id ? ' selected' : '') + '>' + escapeHTML(labelFn(m)) + '</option>';
   };
   let html = '';
   if (rec.length) {

@@ -267,7 +267,7 @@ Return ONLY valid JSON in this exact format, no other text:
   try {
     ({ text: response, usage, diagnostics, truncated } = await callImportAIWithStreamFallback({
       system: system + existingKeysNote,
-      messages: [{ role: 'user', content: `Extract all biomarker results from this lab report${fileName ? ' (file: ' + fileName + ')' : ''}:\n\n${pdfText}` }],
+      messages: [{ role: 'user', content: `Extract all biomarker results from this lab report:\n\n${pdfText}` }],
       maxTokens,
       onStream: progress.onStream,
       requestTimeoutMs: AI_IMPORT_REQUEST_TIMEOUT_MS,
@@ -423,7 +423,7 @@ Return ONLY valid JSON in this exact format:
   });
   const content = [
     ...imageBlocks,
-    { type: 'text' as const, text: `Extract all biomarker results from this lab report${fileName ? ' (file: ' + fileName + ')' : ''}. Read every page carefully.` }
+    { type: 'text' as const, text: 'Extract all biomarker results from this lab report. Read every page carefully.' }
   ];
 
   const perfKey = importAIPerfKey();
