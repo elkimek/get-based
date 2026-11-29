@@ -59,7 +59,6 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'biochemistry.egfr': { factor: 60, usUnit: 'mL/min/1.73m²', type: 'multiply' },
   'biochemistry.egfrCombined': { factor: 60, usUnit: 'mL/min/1.73m²', type: 'multiply' },
   'biochemistry.gfrCystatin': { factor: 60, usUnit: 'mL/min', type: 'multiply' },
-  'biochemistry.cystatinC': { factor: 0.1, usUnit: 'mg/dl', type: 'multiply' },
   'proteins.hsCRP': { factor: 0.1, usUnit: 'mg/dl', type: 'multiply' },
   'proteins.crp': { factor: 0.1, usUnit: 'mg/dl', type: 'multiply' },
   'hormones.testosterone': { factor: 28.818, usUnit: 'ng/dl', type: 'multiply' },
@@ -68,7 +67,7 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'hormones.estradiol': { factor: 0.2724, usUnit: 'pg/ml', type: 'multiply' },
   'hormones.progesterone': { factor: 0.3145, usUnit: 'ng/ml', type: 'multiply' },
   'hormones.dheaS': { factor: 36.87, usUnit: '\u00b5g/dl', type: 'multiply' },
-  'hormones.dht': { factor: 28.818, usUnit: 'ng/dl', type: 'multiply' },
+  'hormones.dht': { factor: 29.044, usUnit: 'ng/dl', type: 'multiply' },
   'hormones.androstenedione': { factor: 28.64, usUnit: 'ng/dl', type: 'multiply' },
   'hormones.cortisol': { factor: 0.03625, usUnit: '\u00b5g/dl', type: 'multiply' },
   'hormones.acth': { factor: 4.541, usUnit: 'pg/ml', type: 'multiply' },
@@ -92,11 +91,11 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'vitamins.calcitriol': { factor: 0.4167, usUnit: 'pg/ml', type: 'multiply' },
   'vitamins.vitaminA': { factor: 28.65, usUnit: '\u00b5g/dl', type: 'multiply' },
   'vitamins.vitaminB12': { factor: 1.355, usUnit: 'pg/ml', type: 'multiply' },
-  'vitamins.activeB12': { factor: 1, usUnit: 'pmol/l', type: 'multiply' },
   'vitamins.folate': { factor: 0.4413, usUnit: 'ng/ml', type: 'multiply' },
   'vitamins.vitaminC': { factor: 0.017612, usUnit: 'mg/dl', type: 'multiply' },
   'vitamins.vitaminE': { factor: 0.043071, usUnit: 'mg/dl', type: 'multiply' },
   'diabetes.cPeptide': { factor: 1, usUnit: 'ng/ml', type: 'multiply' },
+  'coagulation.fibrinogen': { factor: 100, usUnit: 'mg/dl', type: 'multiply' },
   'hematology.hemoglobin': { factor: 0.1, usUnit: 'g/dl', type: 'multiply' },
   // hematocrit: stored as % natively (was fraction before v1.6.1, migrated in profile.js)
   'hematology.mchc': { factor: 0.1, usUnit: 'g/dl', type: 'multiply' },
@@ -130,11 +129,11 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'proteins.ceruloplasmin': { factor: 100, usUnit: 'mg/dl', type: 'multiply' },
   'lipids.apoB': { factor: 100, usUnit: 'mg/dl', type: 'multiply' },
   'lipids.apoAI': { factor: 100, usUnit: 'mg/dl', type: 'multiply' },
-  'lipids.lpA': { factor: 1, usUnit: 'nmol/l', type: 'multiply' },
   'thyroid.ft4': { factor: 0.07769, usUnit: 'ng/dl', type: 'multiply' },
   'thyroid.ft3': { factor: 0.6513, usUnit: 'pg/ml', type: 'multiply' },
   'thyroid.t4total': { factor: 0.07769, usUnit: '\u00b5g/dl', type: 'multiply' },
   'thyroid.t3total': { factor: 65.13, usUnit: 'ng/dl', type: 'multiply' },
+  'thyroid.reverseT3': { factor: 65.13, usUnit: 'ng/dl', type: 'multiply' },
   'thyroid.thyroglobulin': { factor: 1, usUnit: 'ng/ml', type: 'multiply' },
   'diabetes.hba1c': { type: 'hba1c' },
   'calculatedRatios.tgHdlRatio': { factor: 2.29, usUnit: '', type: 'multiply' },
@@ -151,40 +150,53 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   // units — only the printed label on a US lab report differs. We still expose
   // them so a US user reading e.g. a Quest panel can match "5 µIU/mL" to the
   // app's "5 mU/L" without second-guessing. NOT included: truly universal labels
-  // (homocysteine µmol/L, MCV fL, hematocrit %) or labels that match exactly
-  // (SHBG nmol/L).
-  'diabetes.insulin':         { factor: 1, usUnit: 'µIU/mL',  type: 'multiply' },
-  'thyroid.tsh':              { factor: 1, usUnit: 'µIU/mL',  type: 'multiply' },
-  'hormones.lh':              { factor: 1, usUnit: 'mIU/mL',       type: 'multiply' },
-  'hormones.fsh':             { factor: 1, usUnit: 'mIU/mL',       type: 'multiply' },
-  'electrolytes.sodium':      { factor: 1, usUnit: 'mEq/L',        type: 'multiply' },
-  'electrolytes.potassium':   { factor: 1, usUnit: 'mEq/L',        type: 'multiply' },
-  'electrolytes.chloride':    { factor: 1, usUnit: 'mEq/L',        type: 'multiply' },
-  'hematology.wbc':           { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'hematology.rbc':           { factor: 1, usUnit: 'M/µL',    type: 'multiply' },
-  'hematology.platelets':     { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'differential.neutrophils': { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'differential.lymphocytes': { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'differential.monocytes':   { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'differential.eosinophils': { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'differential.basophils':   { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
-  'tumorMarkers.cea':         { factor: 1, usUnit: 'ng/mL',   type: 'multiply' },
-  'tumorMarkers.ca125':       { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
-  'tumorMarkers.ca199':       { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
-  'tumorMarkers.ca153':       { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
-  'cardiac.hsTroponinT':      { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
-  'cardiac.hsTroponinI':      { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
-  'cardiac.bnp':              { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
-  'cardiac.ntProBnp':         { factor: 1, usUnit: 'pg/mL',   type: 'multiply' }
+  // (homocysteine µmol/L, MCV fL, hematocrit %, cystatin C mg/L) or labels that
+  // match exactly (SHBG nmol/L, Lp(a) nmol/L, active B12 pmol/L).
+  'diabetes.insulin':                   { factor: 1, usUnit: 'µIU/mL',  type: 'multiply' },
+  'thyroid.tsh':                        { factor: 1, usUnit: 'µIU/mL',  type: 'multiply' },
+  'hormones.lh':                        { factor: 1, usUnit: 'mIU/mL',  type: 'multiply' },
+  'hormones.fsh':                       { factor: 1, usUnit: 'mIU/mL',  type: 'multiply' },
+  'hormones.hCG':                       { factor: 1, usUnit: 'mIU/mL',  type: 'multiply' },
+  'electrolytes.sodium':                { factor: 1, usUnit: 'mEq/L',   type: 'multiply' },
+  'electrolytes.potassium':             { factor: 1, usUnit: 'mEq/L',   type: 'multiply' },
+  'electrolytes.chloride':              { factor: 1, usUnit: 'mEq/L',   type: 'multiply' },
+  'biochemistry.bicarbonate':           { factor: 1, usUnit: 'mEq/L',   type: 'multiply' },
+  'calculatedRatios.anionGap':          { factor: 1, usUnit: 'mEq/L',   type: 'multiply' },
+  'hematology.wbc':                     { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'hematology.rbc':                     { factor: 1, usUnit: 'M/µL',    type: 'multiply' },
+  'hematology.platelets':               { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'hematology.reticulocytes':           { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'hematology.immatureGranulocytes':    { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'differential.neutrophils':           { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'differential.lymphocytes':           { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'differential.monocytes':             { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'differential.eosinophils':           { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'differential.basophils':             { factor: 1, usUnit: 'K/µL',    type: 'multiply' },
+  'tumorMarkers.cea':                   { factor: 1, usUnit: 'ng/mL',   type: 'multiply' },
+  'tumorMarkers.ca125':                 { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
+  'tumorMarkers.ca199':                 { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
+  'tumorMarkers.ca153':                 { factor: 1, usUnit: 'U/mL',    type: 'multiply' },
+  'cardiac.hsTroponinT':                { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
+  'cardiac.hsTroponinI':                { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
+  'cardiac.bnp':                        { factor: 1, usUnit: 'pg/mL',   type: 'multiply' },
+  'cardiac.ntProBnp':                   { factor: 1, usUnit: 'pg/mL',   type: 'multiply' }
 };
 
 export { SECONDARY_UNIT_CONVERSIONS };
 
+const SUPERSCRIPT_EXPONENTS: Record<string, string> = {
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+};
+
 /** Normalize clinical unit spellings for import and migration comparisons. */
 export function normalizeClinicalUnit(unit: unknown) {
   return String(unit || '')
+    .replace(/10([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (_, exp: string) => `10^${[...exp].map(ch => SUPERSCRIPT_EXPONENTS[ch] ?? ch).join('')}`)
     .normalize('NFKC').toLowerCase().replace(/\s/g, '')
     .replace(/[\u00b5\u03bc]/g, 'u')
+    .replace(/^[×x*]?(10)[*^](\d+\/)/, '$1^$2')
+    .replace(/m\^2\b/g, 'm2')
     .replace(/^mcg/, 'ug').replace(/^iu\//, 'u/')
     .replace(/^ug\/l$/, 'ng/ml');
 }
@@ -213,9 +225,10 @@ function normalizeFractionStoredPercentValue(
   const [catKey, markerKey] = String(key || '').split('.');
   const schemaRefMax = Number(MARKER_SCHEMA[catKey!]?.markers?.[markerKey!]?.refMax);
   const reportRefMax = Number(context?.refMax);
-  const hasWholePercentRange = reportRefMax > 1 && reportRefMax > schemaRefMax
+  const hasWholePercentRange = (reportRefMax > 1 || (Number.isFinite(schemaRefMax) && schemaRefMax < 0.5 && reportRefMax >= 1))
+    && reportRefMax > schemaRefMax
     && !(Number.isFinite(schemaRefMax) && value <= schemaRefMax);
-  const siValue = value > 1 || hasWholePercentRange ? value / 100 : value;
+  const siValue = value >= 1 || hasWholePercentRange ? value / 100 : value;
   return parseFloat(siValue.toPrecision(6));
 }
 
@@ -271,7 +284,10 @@ export function normalizeToSI(key: string, value: number | null | undefined, uni
   if (fallbackConversion?.type === 'multiply' && fallbackConversion.factor > 1) {
     const [catKey, markerKey] = key.split('.');
     const marker = MARKER_SCHEMA[catKey!]?.markers?.[markerKey!];
-    if (marker?.refMax != null && value > marker.refMax * fallbackConversion.factor * 0.3) {
+    const threshold = marker?.refMax != null
+      ? Math.max(marker.refMax * 1.5, marker.refMax * fallbackConversion.factor * 0.3)
+      : null;
+    if (threshold != null && value > threshold) {
       return parseFloat((value / fallbackConversion.factor).toPrecision(6));
     }
   }
@@ -317,18 +333,19 @@ export function convertUserInputToSI(dotKey: string, value: number, inputUnit: s
   if (dot < 0) return value;
   const cat = dotKey.slice(0, dot), mkr = dotKey.slice(dot + 1);
   const siUnit = MARKER_SCHEMA[cat]?.markers?.[mkr]?.unit;
+  const normalizedInput = normalizeClinicalUnit(inputUnit);
   // SI input (or no unit chosen) is already canonical.
-  if (!inputUnit || inputUnit === siUnit) return value;
+  if (!normalizedInput || (siUnit && normalizedInput === normalizeClinicalUnit(siUnit))) return value;
   const conv = UNIT_CONVERSIONS[dotKey];
   if (conv) {
-    if (conv.type === 'multiply' && inputUnit === conv.usUnit) return parseFloat((value / conv.factor).toPrecision(6));
-    if (conv.type === 'hba1c' && inputUnit === '%') return parseFloat(((value - 2.15) * 10.929).toFixed(1));
+    if (conv.type === 'multiply' && normalizedInput === normalizeClinicalUnit(conv.usUnit)) return parseFloat((value / conv.factor).toPrecision(6));
+    if (conv.type === 'hba1c' && normalizedInput === '%') return parseFloat(((value - 2.15) * 10.929).toFixed(1));
   }
   const secondaries = SECONDARY_UNIT_CONVERSIONS[dotKey];
   if (secondaries) {
     for (const sec of secondaries) {
-      if (sec.type === 'multiply' && inputUnit === sec.unit) return parseFloat((value / sec.factor).toPrecision(6));
-      if (sec.type === 'hba1c' && inputUnit === sec.unit) return parseFloat(((value - 2.15) * 10.929).toFixed(1));
+      if (sec.type === 'multiply' && normalizedInput === normalizeClinicalUnit(sec.unit)) return parseFloat((value / sec.factor).toPrecision(6));
+      if (sec.type === 'hba1c' && normalizedInput === normalizeClinicalUnit(sec.unit)) return parseFloat(((value - 2.15) * 10.929).toFixed(1));
     }
   }
   return value; // unrecognized unit — store as typed rather than guessing
@@ -343,17 +360,18 @@ export function convertSIToInputUnit(dotKey: string, siValue: number, targetUnit
   if (dot < 0) return siValue;
   const cat = dotKey.slice(0, dot), mkr = dotKey.slice(dot + 1);
   const siUnit = MARKER_SCHEMA[cat]?.markers?.[mkr]?.unit;
-  if (!targetUnit || targetUnit === siUnit) return siValue;
+  const normalizedTarget = normalizeClinicalUnit(targetUnit);
+  if (!normalizedTarget || (siUnit && normalizedTarget === normalizeClinicalUnit(siUnit))) return siValue;
   const conv = UNIT_CONVERSIONS[dotKey];
   if (conv) {
-    if (conv.type === 'multiply' && targetUnit === conv.usUnit) return parseFloat((siValue * conv.factor).toPrecision(6));
-    if (conv.type === 'hba1c' && targetUnit === '%') return parseFloat(((siValue / 10.929) + 2.15).toFixed(1));
+    if (conv.type === 'multiply' && normalizedTarget === normalizeClinicalUnit(conv.usUnit)) return parseFloat((siValue * conv.factor).toPrecision(6));
+    if (conv.type === 'hba1c' && normalizedTarget === '%') return parseFloat(((siValue / 10.929) + 2.15).toFixed(1));
   }
   const secondaries = SECONDARY_UNIT_CONVERSIONS[dotKey];
   if (secondaries) {
     for (const sec of secondaries) {
-      if (sec.type === 'multiply' && targetUnit === sec.unit) return parseFloat((siValue * sec.factor).toPrecision(6));
-      if (sec.type === 'hba1c' && targetUnit === sec.unit) return parseFloat(((siValue / 10.929) + 2.15).toFixed(1));
+      if (sec.type === 'multiply' && normalizedTarget === normalizeClinicalUnit(sec.unit)) return parseFloat((siValue * sec.factor).toPrecision(6));
+      if (sec.type === 'hba1c' && normalizedTarget === normalizeClinicalUnit(sec.unit)) return parseFloat(((siValue / 10.929) + 2.15).toFixed(1));
     }
   }
   return siValue;

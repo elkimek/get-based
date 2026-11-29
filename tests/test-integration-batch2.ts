@@ -382,8 +382,8 @@ console.log('=== Integration Tests — Batch 2 Fixes ===\n');
     ...immuneIdentityKeys,
     // mmol/l electrolytes (= mEq/L for monovalent ions)
     'electrolytes.sodium', 'electrolytes.potassium', 'electrolytes.chloride',
-    // Lp(a) mass stays in mg/dL in both profiles.
-    'lipids.lpAMass',
+    // Lp(a) mass stays in mg/dL in both profiles; molar Lp(a) and active B12 stay nmol/L and pmol/L.
+    'lipids.lpA', 'lipids.lpAMass', 'vitamins.activeB12',
     // Same unit in US
     'hormones.shbg', 'hormones.lh', 'hormones.fsh',
     'thyroid.tsh',

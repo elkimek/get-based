@@ -126,9 +126,11 @@ function getDerivedMarkerHit(data: ScoringData | null | undefined, candidates: s
       : recipe?.subtract ? a.canonicalValue - b.canonicalValue : recipe?.multiply ? a.canonicalValue * b.canonicalValue / 22.5 : a.canonicalValue / b.canonicalValue;
     if (value < 0) continue;
     const reported = resolveActiveMarkerPath(data?.categories, catKey, key)?.marker;
-    const base = reported || MARKER_SCHEMA[catKey]?.markers?.[key] || { refMin: 0, refMax: recipe?.max };
-    let range = recipe ? getEffectiveRangeForDate(markerWithSchemaOptimalFallback(path, base) as ActiveMarker, a.dateIndex) : reported ? getEffectiveRangeForDate(reported, a.dateIndex) : null;
-    let referenceRange = recipe ? getEffectiveRangeForDate(base as ActiveMarker, a.dateIndex, 'reference') : null;
+    const canonicalReported = reported?.canonicalScoring as CanonicalScoringMarker | undefined;
+    const base = (!recipe?.subtract && canonicalReported) || reported || MARKER_SCHEMA[catKey]?.markers?.[key] || { refMin: 0, refMax: recipe?.max };
+    const baseDateIndex = (!recipe?.subtract ? canonicalReported?.dateIndices?.[a.date] : undefined) ?? a.dateIndex;
+    let range = recipe ? getEffectiveRangeForDate(markerWithSchemaOptimalFallback(path, base) as ActiveMarker, baseDateIndex) : reported ? getEffectiveRangeForDate(reported, a.dateIndex) : null;
+    let referenceRange = recipe ? getEffectiveRangeForDate(base as ActiveMarker, baseDateIndex, 'reference') : null;
     if (recipe?.subtract && reported) {
       const hit = { ...reported, dotKey: path };
       range = canonicalRange(hit, range); referenceRange = canonicalRange(hit, referenceRange);
