@@ -67,8 +67,16 @@ export const ANZ_UNIT_OVERRIDES: Readonly<Record<string, ProfileConversion>> = O
   },
   'hormones.igf1': { factor: 0.1307, unit: 'nmol/L', type: 'multiply', source: RCPA_ENDOCRINE_SOURCE },
   'diabetes.cPeptide': { factor: 0.331, unit: 'nmol/L', type: 'multiply', source: RCPA_ENDOCRINE_SOURCE },
-  'boneMetabolism.p1np': { factor: 1000, unit: 'ng/L', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
   'urinalysis.totalProtein': { factor: 1000, unit: 'mg/L', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+
+  // RCPA SPIA haematology conventions: Hct is reported as L/L (0.40–0.50),
+  // and differential percentages are displayed as whole %.
+  'hematology.hematocrit': { factor: 0.01, unit: 'L/L', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+  'differential.neutrophilsPct': { factor: 100, unit: '%', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+  'differential.lymphocytesPct': { factor: 100, unit: '%', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+  'differential.monocytesPct': { factor: 100, unit: '%', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+  'differential.eosinophilsPct': { factor: 100, unit: '%', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
+  'differential.basophilsPct': { factor: 100, unit: '%', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
 
   // Numerically identical, but the ANZ clinical label is materially clearer.
   'thyroid.tsh': { factor: 1, unit: 'mIU/L', type: 'multiply', source: RCPA_CHEMICAL_PATHOLOGY_SOURCE },
@@ -104,6 +112,7 @@ function formatAnzIdentityUnit(unit: unknown) {
     .replace(/^ml(?=\/|$)/, 'mL')
     .replace(/^fl$/, 'fL')
     .replace(/\/ml(?=$|\s)/g, '/mL')
+    .replace(/\/dl(?=$|\s)/g, '/dL')
     .replace(/\/l(?=$|\s)/g, '/L');
 }
 
@@ -224,15 +233,36 @@ export function getAlternateUnitForProfile(dotKey: string, displayValue: Project
   if (displayValue == null || !Number.isFinite(displayValue)) return null;
   const resolved = resolveMarkerUnitProfile(dotKey, unitProfile, canonicalUnit);
   const canonicalValue = convertDisplayWithDefinition(displayValue, resolved.conversion);
-  if (resolved.conversion) {
-    return { value: canonicalValue, unit: resolved.canonicalUnit };
+  const distinct = (candidate: { value: number | null | undefined; unit: string } | null) => {
+    if (!candidate || candidate.value == null) return null;
+    if (comparableUnit(candidate.unit) === comparableUnit(resolved.unit) && candidate.value === displayValue) return null;
+    return candidate;
+  };
+  if (resolved.conversion && !resolved.isIdentity) {
+    return distinct({ value: canonicalValue, unit: resolved.canonicalUnit });
+  }
+  if (resolved.profile === 'US') {
+    const eu = EU_UNIT_OVERRIDES[dotKey];
+    if (eu && (eu.type !== 'multiply' || eu.factor !== 1)) {
+      return distinct({ value: convertCanonicalWithDefinition(canonicalValue, eu), unit: eu.unit });
+    }
+    if (resolved.conversion) {
+      return distinct({ value: canonicalValue, unit: resolved.canonicalUnit });
+    }
+    return null;
   }
   const us = usProfileConversion(dotKey);
+  if (us && (us.type !== 'multiply' || us.factor !== 1)) {
+    return distinct({ value: convertCanonicalWithDefinition(canonicalValue, us), unit: us.unit });
+  }
+  if (resolved.conversion) {
+    return distinct({ value: canonicalValue, unit: resolved.canonicalUnit });
+  }
   if (!us) return null;
-  return {
+  return distinct({
     value: convertCanonicalWithDefinition(canonicalValue, us),
     unit: us.unit,
-  };
+  });
 }
 
 export function getMarkerInputUnits(dotKey: string, unitProfile: unknown, canonicalUnit: string | null = null) {

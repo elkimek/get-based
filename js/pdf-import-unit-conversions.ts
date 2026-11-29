@@ -86,6 +86,7 @@ export function getValidUnitsForMarker(key: string | null | undefined) {
   if (schema?.unit) units.push(schema.unit);
   const conv = UNIT_CONVERSIONS[key];
   if (conv?.usUnit) units.push(conv.usUnit);
+  else if (conv?.type === 'hba1c') units.push('%');
   const secondaries = SECONDARY_UNIT_CONVERSIONS[key];
   if (secondaries) {
     secondaries.forEach(sec => {
@@ -129,7 +130,7 @@ export function convertImportValueUnit(key: string, value: number | null | undef
   if (!key) return null;
   if (normalizeUnitStr(fromUnit || '') === normalizeUnitStr(toUnit || '')) return value;
   if (!isRecognizedUnitForMarker(key, fromUnit)) return null;
-  const siValue = normalizeToSI(key, value, fromUnit);
+  const siValue = normalizeToSI(key, value, fromUnit, fromUnit ? { unitConversionVersion: 2 } : null);
   return convertSIToImportUnit(key, siValue, toUnit);
 }
 

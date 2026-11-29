@@ -26,14 +26,15 @@ function approxEq(a: number, b: number, tol = 0.01) {
 
 console.log('=== multi-unit helpers ===\n');
 
-// ── 5 newly-added UNIT_CONVERSIONS entries (audit fixed these) ──
+// ── Audited UNIT_CONVERSIONS entries pinned ──
 console.log('-- new conversion entries pinned --');
 const newKeys: Array<[string, number, string]> = [
   ['biochemistry.egfr', 60, 'mL/min/1.73m²'],
   ['biochemistry.gfrCystatin', 60, 'mL/min'],
-  ['biochemistry.cystatinC', 0.1, 'mg/dl'],
   ['proteins.hsCRP', 0.1, 'mg/dl'],
   ['proteins.crp', 0.1, 'mg/dl'],
+  ['thyroid.reverseT3', 65.13, 'ng/dl'],
+  ['coagulation.fibrinogen', 100, 'mg/dl'],
 ];
 for (const [k, factor, unit] of newKeys) {
   const c = UNIT_CONVERSIONS[k];
