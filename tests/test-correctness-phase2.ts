@@ -476,7 +476,7 @@ assert('SSE parse-error filter checks SyntaxError + boundary, not string prefix'
   !apiOpenAICompatibleSrc.includes("!parseErr.message.startsWith('Unexpected')"),
   'old "Unexpected" prefix check confused chunk boundaries with malformed events');
 assert('Venice E2EE stream also flushes trailing buffer',
-  apiVeniceSrc.match(/buffer\.startsWith\('data: '\)\)\s+await handleVeniceLine\(buffer, false\)/));
+  apiVeniceSrc.match(/buffer\.startsWith\('data:'\)\)\s+await handleVeniceLine\(buffer, false\)/));
 
 // ─── 9. PhenoAge requires hs-CRP only ───
 console.log('\n9. PhenoAge CRP strictness');

@@ -196,6 +196,93 @@ assert('factory returns clearSession', typeof instance.clearSession === 'functio
 instance.clearSession();
 assert('clearSession runs without error', true);
 
+// 12b. venice-e2ee 0.5.6 exports and hardening behaviors
+assert('VeniceStreamError exported', typeof e2eeMod.VeniceStreamError === 'function');
+{
+  // decryptSSEStream surfaces in-band errors as VeniceStreamError and accepts data: without space
+  const encoder = new TextEncoder();
+  const errStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode('data:{"error":{"message":"upstream timeout","code":"stream_inactivity_timeout","type":"api_error"}}\n\n'));
+      controller.close();
+    },
+  });
+  let streamErr: unknown = null;
+  try {
+    for await (const _chunk of e2eeMod.decryptSSEStream(errStream, keypair.privateKey)) {
+      // should throw before yielding
+    }
+  } catch (error) {
+    streamErr = error;
+  }
+  assert('decryptSSEStream throws VeniceStreamError on in-band error',
+    streamErr instanceof e2eeMod.VeniceStreamError
+      && (streamErr as { code?: unknown }).code === 'stream_inactivity_timeout'
+      && (streamErr as { type?: unknown }).type === 'api_error',
+    streamErr);
+
+  // decryptSSEStream fails closed on truncated stream (missing [DONE])
+  const truncatedStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode('data:{"choices":[{"delta":{}}]}\n\n'));
+      controller.close();
+    },
+  });
+  let truncatedErr = '';
+  try {
+    for await (const _chunk of e2eeMod.decryptSSEStream(truncatedStream, keypair.privateKey)) {
+      // should throw at EOF without [DONE]
+    }
+  } catch (error) {
+    truncatedErr = (error as { message?: string }).message || '';
+  }
+  assert('decryptSSEStream fails closed without [DONE]', truncatedErr.includes('[DONE]'), truncatedErr);
+
+  // decryptChunk rejects odd-length hex even when >= 186 chars and passes through when allowPlaintext=true
+  const oddHex = 'a'.repeat(187);
+  let oddHexErr = '';
+  try { await e2eeMod.decryptChunk(keypair.privateKey, oddHex); } catch (error) {
+    oddHexErr = (error as { message?: string }).message || '';
+  }
+  assert('decryptChunk rejects odd-length hex by default', oddHexErr.includes('unencrypted content'), oddHexErr);
+  assert('decryptChunk allows odd-length hex passthrough when allowPlaintext=true',
+    await e2eeMod.decryptChunk(keypair.privateKey, oddHex, true) === oddHex);
+
+  // cleared session private key is rejected by client.decryptChunk
+  const zeroSession = {
+    ...keypair,
+    privateKey: new Uint8Array(32),
+    modelPubKeyHex: keypair.pubKeyHex,
+    aesKey: await e2eeMod.deriveAESKey(keypair.privateKey, keypair.pubKeyHex),
+    modelId: 'e2ee-test',
+    created: Date.now(),
+  };
+  let clearedErr = '';
+  try { await instance.decryptChunk('hello', zeroSession); } catch (error) {
+    clearedErr = (error as { message?: string }).message || '';
+  }
+  assert('client.decryptChunk rejects cleared session', clearedErr.includes('cleared'), clearedErr);
+
+  // verifyAttestation cross-checks signing_address against signing_key and rejects mismatch
+  const quote = new Uint8Array(632);
+  quote[0] = 4; // TDX Quote v4
+  quote[4] = 0x81; // TDX teeType
+  const nonceBytes = new Uint8Array(32).fill(0x42);
+  quote.set(nonceBytes, 48 + 520 + 32);
+  const mismatchResult = await e2eeMod.verifyAttestation({
+    nonce: e2eeMod.toHex(nonceBytes),
+    model: 'e2ee-test',
+    intel_quote: e2eeMod.toHex(quote),
+    signing_key: keypair.pubKeyHex,
+    signing_address: '0x0000000000000000000000000000000000000000',
+  }, nonceBytes, { expectedModelId: 'e2ee-test' });
+  assert('verifyAttestation rejects signing_address mismatch and reports verificationLevel none',
+    mismatchResult.verificationLevel === 'none'
+      && mismatchResult.signingKeyBound === false
+      && mismatchResult.errors.some(e => e.includes('signing_address')),
+    JSON.stringify(mismatchResult.errors));
+}
+
 // 13. E2EE toggle + model-driven state
 assert('api.setVeniceE2EE is function', typeof api.setVeniceE2EE === 'function');
 assert('api.getVeniceE2EE is function', typeof api.getVeniceE2EE === 'function');

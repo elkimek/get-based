@@ -330,6 +330,9 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   if (!res.body) throw new Error('Venice E2EE returned no response stream.');
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
+  const streamKey = session.privateKey instanceof Uint8Array
+    ? new Uint8Array(session.privateKey)
+    : session.privateKey;
   let buffer = '';
   let fullText = '';
   let reasoningBuf = '';
@@ -337,6 +340,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   let inputTokens = 0;
   let outputTokens = 0;
   let finishReason: unknown = null;
+  let streamDone = false;
   const streamDiagnostics: StreamDiagnostics = {
     model: modelId,
     eventCount: 0,
@@ -350,14 +354,18 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   };
   apiWindow._veniceLastStreamDiagnostics = streamDiagnostics;
   const handleVeniceLine = async (line: string, boundary: boolean) => {
-    if (!line.startsWith('data: ')) return;
-    const data = line.slice(6);
+    if (!line.startsWith('data:')) return;
+    const data = (line.startsWith('data: ') ? line.slice(6) : line.slice(5)).trim();
     if (data === '[DONE]') {
       streamDiagnostics.doneSeen = true;
       return;
     }
     try {
-      const event = JSON.parse(data) as EncryptedResponse;
+      const parsed = JSON.parse(data) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Venice E2EE stream contained a malformed event.');
+      }
+      const event = parsed as EncryptedResponse;
       streamDiagnostics.eventCount += 1;
       if (event.error) throw new Error(redactApiSecretText(event.error.message || JSON.stringify(event.error), [key]));
       const choice = event.choices?.[0];
@@ -372,7 +380,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       }
       if (delta?.content) {
         streamDiagnostics.contentChunks += 1;
-        const chunk = await decryptChunk(session.privateKey, delta.content);
+        const chunk = await decryptChunk(streamKey, delta.content);
         hasContent = true;
         fullText += chunk;
         if (onStream) onStream(fullText);
@@ -381,7 +389,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
         // SSE chunk boundaries are transport details, not token counts. Long but
         // valid GLM reasoning can span hundreds of small chunks; max_tokens
         // bounds generation while readWithStallTimeout bounds a stalled stream.
-        const reasoningChunk = await decryptChunk(session.privateKey, delta.reasoning_content);
+        const reasoningChunk = await decryptChunk(streamKey, delta.reasoning_content);
         reasoningBuf += reasoningChunk;
       }
       if (event.usage) {
@@ -396,19 +404,28 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       throw e;
     }
   };
-  while (true) {
-    const { done, value } = await readWithStallTimeout<Uint8Array>(reader, 'Venice stream');
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    if (buffer.length > VENICE_MAX_SSE_BUFFER) {
-      await reader.cancel().catch(() => {});
-      throw new Error('Venice E2EE stream exceeded maximum SSE buffer size.');
+  try {
+    while (true) {
+      const { done, value } = await readWithStallTimeout<Uint8Array>(reader, 'Venice stream');
+      if (done) {
+        streamDone = true;
+        buffer += decoder.decode();
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.length > VENICE_MAX_SSE_BUFFER) {
+        throw new Error('Venice E2EE stream exceeded maximum SSE buffer size.');
+      }
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) await handleVeniceLine(line, true);
     }
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-    for (const line of lines) await handleVeniceLine(line, true);
+    if (buffer.startsWith('data:')) await handleVeniceLine(buffer, false);
+  } finally {
+    if (streamKey instanceof Uint8Array) streamKey.fill(0);
+    if (!streamDone) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  if (buffer.startsWith('data: ')) await handleVeniceLine(buffer, false);
   if (!fullText && reasoningBuf) {
     fullText = reasoningBuf;
     if (onStream) onStream(fullText);

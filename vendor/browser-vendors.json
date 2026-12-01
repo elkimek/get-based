@@ -63,23 +63,23 @@
     },
     {
       "package": "venice-e2ee",
-      "version": "0.5.3",
-      "integrity": "sha512-bjrWIR4t2PHNBwwId8RTIbIbtAJ5rj+MnQdIobdpaqZNyPziE/IuW8anHIcK5Y3UhmzsTJkaPWgycaYN9WhPJQ==",
+      "version": "0.5.6",
+      "integrity": "sha512-bC0jDipMPGjC5TdQeKYUbpDNDx65i4SODCws8qwK4aQtr7q2oru4rMk6Z4wGPQZIgs3Ib0XXQvDF/ihw6sBtVQ==",
       "entry": "scripts/vendor-entries/venice-e2ee.js",
       "output": "vendor/venice-e2ee.js",
       "format": "es",
       "minified": true,
-      "sha256": "02aa0a9aa5d85582c5ad0f95c3af8812930f802bac3a9a261e0f8abbe7636f3d"
+      "sha256": "065b7e54178b097c7156fc7a9c8a80e4cd006d1637a7f51f6a52af3598f21f71"
     },
     {
       "package": "venice-e2ee",
-      "version": "0.5.3",
-      "integrity": "sha512-bjrWIR4t2PHNBwwId8RTIbIbtAJ5rj+MnQdIobdpaqZNyPziE/IuW8anHIcK5Y3UhmzsTJkaPWgycaYN9WhPJQ==",
+      "version": "0.5.6",
+      "integrity": "sha512-bC0jDipMPGjC5TdQeKYUbpDNDx65i4SODCws8qwK4aQtr7q2oru4rMk6Z4wGPQZIgs3Ib0XXQvDF/ihw6sBtVQ==",
       "entry": "scripts/vendor-entries/venice-nvidia.js",
       "output": "vendor/venice-nvidia.js",
       "format": "es",
       "minified": true,
-      "sha256": "dd61d41c2ecc02bfe7863fee100d728c523cb880a251c76db87d8d3d9c950480"
+      "sha256": "886598545005e21026f67dd4d2db035a98959c2e5197274cdf193868b861b26f"
     }
   ],
   "bundler": {

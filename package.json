@@ -105,7 +105,7 @@
     "svelte": "5.57.1",
     "tailwindcss": "4.3.3",
     "typescript": "7.0.2",
-    "venice-e2ee": "https://github.com/elkimek/venice-e2ee/archive/7da6228c0cef3ad516196129eea2f9d64760e6b3.tar.gz",
+    "venice-e2ee": "https://github.com/elkimek/venice-e2ee/archive/5ab9e0f8289d3139b5571216f35cc5a1cd04199b.tar.gz",
     "vitest": "^5.1.0",
     "magic-string": "1.4.5",
     "@tailwindcss/node": "4.3.3",

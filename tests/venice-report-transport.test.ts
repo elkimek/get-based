@@ -44,7 +44,7 @@ vi.mock('../vendor/venice-nvidia.js', () => ({
   createNrasTokenVerifier: sdk.createTokens,
 }));
 
-import { callVeniceAPI } from '../js/api-venice.js';
+import { callVeniceAPI, clearVeniceE2EESession } from '../js/api-venice.js';
 
 const modelId = 'e2ee-synthetic-report-model';
 const session: SyntheticSession = {
@@ -227,5 +227,44 @@ describe('Venice report transport', () => {
     expect(sdk.createClient).not.toHaveBeenCalled();
     expect(sdk.encrypt).not.toHaveBeenCalled();
     expect(sdk.decrypt).not.toHaveBeenCalled();
+  });
+
+  it('snapshots privateKey for active streams and parses CRLF and space-free SSE data lines', async () => {
+    clearVeniceE2EESession();
+    const privateKeyBytes = new Uint8Array(32).fill(7);
+    const liveSession = { ...session, privateKey: privateKeyBytes as unknown as string };
+    sdk.createSession.mockResolvedValue(liveSession);
+    sdk.createClient.mockReturnValue({
+      createSession: sdk.createSession,
+      clearSession: () => { privateKeyBytes.fill(0); },
+    });
+    const observedKeys: Uint8Array[] = [];
+    sdk.decrypt.mockImplementation(async (key: unknown, text: string) => {
+      expect(key).toBeInstanceOf(Uint8Array);
+      const bytes = key as Uint8Array;
+      expect(bytes.every(byte => byte === 7)).toBe(true);
+      observedKeys.push(bytes);
+      if (observedKeys.length === 1) {
+        clearVeniceE2EESession();
+        expect(privateKeyBytes.every(byte => byte === 0)).toBe(true);
+      }
+      return text.replace(/^synthetic-cipher:/, '');
+    });
+    const encoder = new TextEncoder();
+    fetchMock.mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data:{"choices":[{"delta":{"content":"synthetic-cipher:Part 1 "}}]}\r\n\r\n'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"synthetic-cipher:Part 2"},"finish_reason":"stop"}]}\r\ndata:[DONE]\r\n'));
+        controller.close();
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+
+    await expect(callVeniceAPI(reportRequest())).resolves.toMatchObject({
+      text: 'Part 1 Part 2',
+      finishReason: 'stop',
+    });
+    expect(privateKeyBytes.every(byte => byte === 0)).toBe(true);
+    expect(observedKeys).toHaveLength(2);
+    expect(observedKeys[0]!.every(byte => byte === 0)).toBe(true);
   });
 });

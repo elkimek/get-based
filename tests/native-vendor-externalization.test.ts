@@ -17,8 +17,8 @@ const immutable=[
  ['vendor/tinfoil-browser.js','tinfoil','1.2.1','ff4f3edb6bbc76f59e4201438c0b6e5b8e767eee1b484af8e9a921b9485bbec0'],
  ['vendor/ehbp-browser.js','ehbp','0.3.2','0b1920574176ad02cf22a35cfabb0178c6b3c52fa50281799390399aa936a30c'],
  ['vendor/venice-dcap.js','@phala/dcap-qvl','0.6.3','fce31e45aac962dfb4f7e77500e15df0c1d61e952f4560d2f85bf96159c063ce'],
- ['vendor/venice-e2ee.js','venice-e2ee','0.5.3','02aa0a9aa5d85582c5ad0f95c3af8812930f802bac3a9a261e0f8abbe7636f3d'],
- ['vendor/venice-nvidia.js','venice-e2ee','0.5.3','dd61d41c2ecc02bfe7863fee100d728c523cb880a251c76db87d8d3d9c950480'],
+ ['vendor/venice-e2ee.js','venice-e2ee','0.5.6','065b7e54178b097c7156fc7a9c8a80e4cd006d1637a7f51f6a52af3598f21f71'],
+ ['vendor/venice-nvidia.js','venice-e2ee','0.5.6','886598545005e21026f67dd4d2db035a98959c2e5197274cdf193868b861b26f'],
 ]as const;
 let vendors:Awaited<ReturnType<typeof createNativeVendorExternals>>;
 beforeAll(async()=>{vendors=await createNativeVendorExternals({root});});
@@ -37,7 +37,7 @@ it('keeps all full SDK resources in the real pruned worker and the complete revi
  const worker=inlineServiceWorkerAssets(await fs.readFile('service-worker.js','utf8'),await fs.readFile('service-worker-assets.js','utf8'));
  const pruned=pruneSourceModuleAppShell(worker,new Set());expect(()=>vendors.assertShell(pruned)).not.toThrow();
  const urls=vendors.assets.map(asset=>asset.url),metrics=await summarizeAppShell({serviceWorkerSource:shell(urls),artifactRoot:path.join(os.tmpdir(),'getbased-native-vendor-no-artifact'),sourceRoot:root});
- expect(metrics).toEqual({resources:5,decodedBytes:736798});expect(metrics.decodedBytes).toBe(vendors.assets.reduce((bytes,asset)=>bytes+asset.bytes,0));
+ expect(metrics).toEqual({resources:5,decodedBytes:741591});expect(metrics.decodedBytes).toBe(vendors.assets.reduce((bytes,asset)=>bytes+asset.bytes,0));
 });
 it.each(immutable)('rejects lost or duplicated cached immutable resource %s',file=>{
  const urls=vendors.assets.map(asset=>asset.url);expect(()=>vendors.assertShell(shell(urls.filter(url=>url!=='/'+file)))).toThrow('APP_SHELL');expect(()=>vendors.assertShell(shell([...urls,'/'+file]))).toThrow();
