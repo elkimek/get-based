@@ -255,6 +255,18 @@ it('does not execute a quoted JSON code block inside surrounding prose', async (
   expect(options.execute).not.toHaveBeenCalled();
 });
 
+it.each([
+  '```' + ' '.repeat(50_000),
+  '```json' + ' '.repeat(50_000) + '```',
+])('rejects pathological fenced whitespace inputs in linear time without backtracking', async text => {
+  const options = setup();
+  options.complete.mockResolvedValue({ text });
+  const started = performance.now();
+  await expect(runChatToolLoop({ ...options, protocol: 'structured', canRepair: () => false })).rejects.toThrow('valid structured');
+  expect(performance.now() - started).toBeLessThan(250);
+  expect(options.execute).not.toHaveBeenCalled();
+});
+
 it('normalizes object tool arguments and omitted IDs in structured calls while still rejecting invalid shapes', async () => {
   const options = setup();
   options.complete

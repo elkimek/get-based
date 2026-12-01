@@ -47,9 +47,11 @@ function stripLeadingThinkBlocks(text: string): string {
 
 function extractStructuredJsonCandidate(text: string): string {
   const cleaned = stripLeadingThinkBlocks(text);
-  const outerFence = cleaned.match(/^```(?:json)?[ \t]*(?:\r?\n|\s+)([\s\S]*)[ \t]*```[ \t]*$/i);
-  if (outerFence) return outerFence[1]!.trim();
-  return cleaned;
+  if (!cleaned.startsWith('```') || !cleaned.endsWith('```') || cleaned.length < 6) return cleaned;
+  let start = 3;
+  if (cleaned.slice(start, start + 4).toLowerCase() === 'json') start += 4;
+  if (start >= cleaned.length - 3 || !/\s/.test(cleaned[start]!)) return cleaned;
+  return cleaned.slice(start, cleaned.length - 3).trim();
 }
 
 function parseStructuredCompletion(text: string, round: number) {
