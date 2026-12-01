@@ -21,6 +21,7 @@ interface OpenClawPayload extends Record<string, unknown> {
 interface OpenClawClientOptions extends ProcessAdapterOptions<FileAgentSpawner> {
   mode?: 'isolated' | 'gateway';
   gatewayAgentId?: string;
+  privateDir?: string;
 }
 type OpenClawModelCatalog = ReturnType<typeof normalizeOpenClawModelCatalog>;
 
@@ -97,16 +98,17 @@ export function resolveOpenClawAmbientConfig(env: NodeJS.ProcessEnv = process.en
 export function buildOpenClawTurnConfig(mcpConfig: AgentMcpConfig | null | undefined, allowedToolNames: string[] = [], ambientConfigPath = '') {
   const source = mcpConfig?.mcpServers?.getbased || {};
   const include = [...new Set(allowedToolNames.map(value => cleanText(value, 160)).filter(Boolean))];
+  const allow = include.length ? ['web_search', 'getbased__*'] : ['web_search'];
   return {
     ...(ambientConfigPath ? { $include: ambientConfigPath } : {}),
-    // The exact server prefix admits getbased's bundle-MCP tools without
-    // admitting unrelated MCP servers or other installed plugin tools.
-    tools: { allow: ['web_search', 'web_fetch', 'getbased__*'] },
+    // Restrict isolated turns to search and explicitly allowed getbased MCP
+    // tools; omit web_fetch and clear ambient alsoAllow/elevated overrides.
+    tools: { allow, alsoAllow: [], elevated: { enabled: false } },
     mcp: { servers: { getbased: {
       command: String(source.command || ''),
       args: Array.isArray(source.args) ? source.args.map(String) : [],
       env: source.env && typeof source.env === 'object' ? source.env : {},
-      enabled: true,
+      enabled: include.length > 0,
       ...(include.length ? { toolFilter: { include } } : {}),
     } } },
   };
@@ -117,12 +119,14 @@ export interface OpenClawAgentClient extends ProcessAdapterState<ChildProcess, F
 export class OpenClawAgentClient {
   declare mode: 'isolated' | 'gateway';
   declare gatewayAgentId: string;
+  declare privateDir: string;
   declare modelCatalogPromise: Promise<OpenClawModelCatalog> | null;
   declare ambientConfigPath: string;
   constructor(options: OpenClawClientOptions) {
     this.command = options.command;
     this.args = options.args || [];
     this.cwd = options.cwd;
+    this.privateDir = options.privateDir || options.cwd;
     this.env = options.env;
     this.spawnImpl = options.spawnImpl || spawnChild;
     this.mode = options.mode === 'gateway' ? 'gateway' : 'isolated';
@@ -144,8 +148,8 @@ export class OpenClawAgentClient {
   async runCommand(args: string[], signal: AbortSignal | undefined, privatePaths: string[] = []) {
     assertAgentNotAborted(signal);
     const privateId = randomUUID();
-    const stdoutPath = join(this.cwd, `openclaw-stdout-${privateId}.json`);
-    const stderrPath = join(this.cwd, `openclaw-stderr-${privateId}.txt`);
+    const stdoutPath = join(this.privateDir, `openclaw-stdout-${privateId}.json`);
+    const stderrPath = join(this.privateDir, `openclaw-stderr-${privateId}.txt`);
     const cleanup = () => Promise.all([stdoutPath, stderrPath, ...privatePaths].map(path => unlink(path).catch(() => {})));
     let stdoutHandle: FileHandle | undefined;
     let stderrHandle: FileHandle | undefined;
@@ -231,8 +235,8 @@ export class OpenClawAgentClient {
     assertAgentNotAborted(options.signal);
     const sessionId = options.sessionId || randomUUID();
     const privateId = randomUUID();
-    const configPath = join(this.cwd, `openclaw-config-${privateId}.json`);
-    const promptPath = join(this.cwd, `openclaw-prompt-${privateId}.txt`);
+    const configPath = join(this.privateDir, `openclaw-config-${privateId}.json`);
+    const promptPath = join(this.privateDir, `openclaw-prompt-${privateId}.txt`);
     const userPrompt = promptText(options.prompt);
     const schemaText = options.outputSchema
       ? `\n\nReturn only JSON matching this schema: ${JSON.stringify(options.outputSchema)}` : '';

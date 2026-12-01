@@ -334,7 +334,7 @@ console.log('=== Integration Tests — Batch 2 Fixes ===\n');
   // Verify specific factors against medical literature
   assert('FT4 factor 0.07769', UNIT_CONVERSIONS['thyroid.ft4']?.factor === 0.07769);
   assert('FT3 factor 0.6513', UNIT_CONVERSIONS['thyroid.ft3']?.factor === 0.6513);
-  assert('T3 total same factor as FT3', UNIT_CONVERSIONS['thyroid.t3total']?.factor === 0.6513);
+  assert('T3 total factor 65.13 (nmol/l→ng/dl)', UNIT_CONVERSIONS['thyroid.t3total']?.factor === 65.13);
   assert('T4 total same factor as FT4', UNIT_CONVERSIONS['thyroid.t4total']?.factor === 0.07769);
   assert('Transferrin factor 100 (g/l→mg/dl)', UNIT_CONVERSIONS['iron.transferrin']?.factor === 100);
   assert('TIBC factor matches iron', UNIT_CONVERSIONS['iron.tibc']?.factor === UNIT_CONVERSIONS['iron.iron']?.factor);
@@ -382,8 +382,8 @@ console.log('=== Integration Tests — Batch 2 Fixes ===\n');
     ...immuneIdentityKeys,
     // mmol/l electrolytes (= mEq/L for monovalent ions)
     'electrolytes.sodium', 'electrolytes.potassium', 'electrolytes.chloride',
-    // Lp(a) mass stays in mg/dL in both profiles.
-    'lipids.lpAMass',
+    // Lp(a) mass stays in mg/dL in both profiles; molar Lp(a) and active B12 stay nmol/L and pmol/L.
+    'lipids.lpA', 'lipids.lpAMass', 'vitamins.activeB12',
     // Same unit in US
     'hormones.shbg', 'hormones.lh', 'hormones.fsh',
     'thyroid.tsh',

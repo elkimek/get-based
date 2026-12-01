@@ -181,7 +181,7 @@ describe('verified Tinfoil EHBP transport', () => {
     expect(globalThis.fetch).toHaveBeenNthCalledWith(
       2,
       'https://api.ppq.ai/private/attestation',
-      { cache: 'reload' },
+      { cache: 'reload', redirect: 'error' },
     );
     expect(secureMocks.clients[0]!.reset).toHaveBeenCalledOnce();
     expect(secureMocks.clients[0]!.ready).toHaveBeenCalledTimes(2);

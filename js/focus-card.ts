@@ -9,6 +9,15 @@ import { profileStorageKey } from './profile.js';
 import { encryptedGetItem, encryptedRemoveItem, encryptedSetItem, getEncryptionEnabled } from './crypto.js';
 import { getAIProvider, getActiveModelId } from './api.js';
 import { callAssistantFeatureAI, getAssistantFeatureIdentity, hasAssistantFeatureProvider } from './ai-feature-routing.js';
+import { getAssistantExecutionRoute } from './ai-execution-routing.js';
+import { getAgentHostEndpoint } from './agent-chat-settings.js';
+import {
+  cloudAIConsentDetails,
+  hasAcknowledgedAITransparency,
+  hasAIRouteConfirmation,
+  hasCloudAIConsent,
+} from './cloud-ai-consent.js';
+import { isAppExtensionAICredentialOwned } from './app-extension-runtime.js';
 import { injectLensChunks } from './lab-context-output.js';
 import { isInsightContextCardsEnabled, isLabMarkersContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
 import { createLabContextDisclosure } from './lab-context-disclosure.js';
@@ -183,6 +192,25 @@ export function buildFocusContext() {
   return ctx;
 }
 
+function canRunAutomaticFocusLensQuery() {
+  if (!hasAcknowledgedAITransparency()) return false;
+  const route = getAssistantExecutionRoute();
+  if (route.adapter === 'codex') {
+    const options = { endpoint: getAgentHostEndpoint(), modelId: route.model || '', agentId: route.provider, targetId: route.target };
+    const details = cloudAIConsentDetails('codex-agent', options);
+    return details.boundary === 'same-device'
+      || (details.boundary === 'private-network' && hasAIRouteConfirmation('codex-agent', options))
+      || (details.boundary === 'remote' && hasCloudAIConsent('codex-agent', options));
+  }
+  const provider = getAIProvider();
+  if (isAppExtensionAICredentialOwned(provider)) return false;
+  const options = { modelId: getActiveModelId(provider) };
+  const details = cloudAIConsentDetails(provider, options);
+  return details.boundary === 'same-device'
+    || (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
+    || (details.boundary === 'remote' && hasCloudAIConsent(provider, options));
+}
+
 export async function loadFocusCard(opts: FocusCardOptions = {}) {
   const el = document.getElementById('focus-card-body');
   if (!el) return;
@@ -222,13 +250,15 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
       return;
     }
     if (canQueryLens()) {
-      const data = getActiveData();
-      const includeInsightCards = isInsightContextCardsEnabled();
-      const goals = includeInsightCards ? (state.importedData.healthGoals || []).map(g => g.text).slice(0, 3).join('; ') : '';
-      const flags = getFocusFlaggedMarkers(data).slice(0, 5).map(f => f.name).join(', ');
-      const hint = [goals && 'Goals: ' + goals, flags && 'Flagged: ' + flags].filter(Boolean).join(' | ') || 'prioritize and summarize lab findings';
-      const lensResult = await queryLens(hint);
-      if (lensResult) ctx = injectLensChunks(ctx, lensResult);
+      if (opts.userInitiated || canRunAutomaticFocusLensQuery()) {
+        const data = getActiveData();
+        const includeInsightCards = isInsightContextCardsEnabled();
+        const goals = includeInsightCards ? (state.importedData.healthGoals || []).map(g => g.text).slice(0, 3).join('; ') : '';
+        const flags = getFocusFlaggedMarkers(data).slice(0, 5).map(f => f.name).join(', ');
+        const hint = [goals && 'Goals: ' + goals, flags && 'Flagged: ' + flags].filter(Boolean).join(' | ') || 'prioritize and summarize lab findings';
+        const lensResult = await queryLens(hint);
+        if (lensResult) ctx = injectLensChunks(ctx, lensResult);
+      }
     }
     const focusSystem = `You summarize blood work for a health dashboard card. Write 3-5 sentences, no more. Rules:
 - Start with the single most critical finding and why it matters for this person's goals/conditions

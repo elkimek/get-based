@@ -179,7 +179,7 @@ export async function eraseAllLocalAppData() {
     ],
     errors,
   );
-  for (const name of ['getbased-cashu']) {
+  for (const name of ['getbased-cashu', 'getbased-migration']) {
     try {
       await deleteIndexedDBDatabase(name);
     } catch (error) {

@@ -15,7 +15,7 @@ function normalizeComparisonEntities(text: string) {
 
 function safeMarkdownHref(url: string) {
   const candidate = url.trim();
-  if (candidate !== url || /[\s\u007f]/.test(candidate)) return '#';
+  if (candidate !== url || /[\s\u0000\u007f]/.test(candidate)) return '#';
   if (!/^(?:https?:\/\/|mailto:)/i.test(candidate)) return '#';
   return candidate.replace(/"/g, '&quot;');
 }

@@ -65,10 +65,12 @@ export function extractClaudeStreamEvent(message: ClaudeMessage | null | undefin
 export interface ClaudeAgentClient extends ProcessAdapterState<ChildProcessWithoutNullStreams, RpcProcessSpawner> {}
 
 export class ClaudeAgentClient {
-  constructor(options: ProcessAdapterOptions<RpcProcessSpawner>) {
+  declare privateDir: string;
+  constructor(options: ProcessAdapterOptions<RpcProcessSpawner> & { privateDir?: string }) {
     this.command = options.command;
     this.args = options.args || [];
     this.cwd = options.cwd;
+    this.privateDir = options.privateDir || options.cwd;
     this.env = options.env;
     this.spawnImpl = options.spawnImpl || spawnChild;
     this.children = new Set();
@@ -81,8 +83,8 @@ export class ClaudeAgentClient {
     assertAgentNotAborted(options.signal);
     const sessionId = options.sessionId || randomUUID();
     const privateId = randomUUID();
-    const mcpConfigPath = join(this.cwd, `claude-mcp-${privateId}.json`);
-    const systemPromptPath = join(this.cwd, `claude-system-${privateId}.txt`);
+    const mcpConfigPath = join(this.privateDir, `claude-mcp-${privateId}.json`);
+    const systemPromptPath = join(this.privateDir, `claude-system-${privateId}.txt`);
     const cleanup = () => Promise.all([
       unlink(mcpConfigPath).catch(() => {}), unlink(systemPromptPath).catch(() => {}),
     ]);

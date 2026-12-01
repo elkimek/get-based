@@ -51,11 +51,6 @@ interface ShareRecord extends Record<string, unknown> {
   envelope?: unknown;
 }
 
-async function getBlob(pathname: string, options: StoreOptions) {
-  const text = await options.get(pathname, { abortSignal: options.abortSignal });
-  return text == null ? null : { stream: new Blob([text]).stream() };
-}
-
 function privateJsonOptions(options: StoreOptions, allowOverwrite: boolean): StoreOptions {
   return {
     ...options,
@@ -93,6 +88,7 @@ function isBlobPreconditionFailure(error: unknown, options: ProfileShareObjectSt
 const LEGACY_SHARE_PREFIX = 'profile-shares/v1/';
 const SHARE_PREFIX = 'profile-shares/v2/';
 const SHARE_EXPIRY_PREFIX = 'profile-share-expiry/v1/';
+const SHARE_TOMBSTONE_PREFIX = 'profile-share-tombstone/v1/';
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{20,80}$/;
 const SHARE_SCHEMA = 'getbased-profile-share';
 const SHARE_VERSION = 1;
@@ -107,10 +103,13 @@ const MAINTENANCE_PREFIX = 'profile-share-maintenance/v2/';
 const MAINTENANCE_STATE_PATH = 'profile-share-maintenance-state/v1/cursors.json';
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const POST_RATE_LIMIT_MAX = 20;
+const POST_RATE_LIMIT_MAX_BYTES = 16 * 1024 * 1024;
+const MAX_CONCURRENT_GETS = 16;
 const CLEANUP_PAGE_LIMIT = 100;
 const CLEANUP_SHARE_LIMIT = 20;
 const CLEANUP_TIMEOUT_MS = 4_000;
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+let activeGetRequests = 0;
 
 function jsonResponse(req: Request, status: number, body: unknown, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -160,6 +159,10 @@ function shareExpiryPath(id: unknown, expiresAt: number) {
   return `${SHARE_EXPIRY_PREFIX}${expiresAt}/${id}.json`;
 }
 
+function shareTombstonePath(id: unknown) {
+  return `${SHARE_TOMBSTONE_PREFIX}${id}.json`;
+}
+
 function validateId(id: unknown) {
   return SHARE_ID_RE.test((id || '') as string) ? id : '';
 }
@@ -178,6 +181,43 @@ function randomRateLimitSlotOffset() {
   return bytes[0]! % POST_RATE_LIMIT_MAX;
 }
 
+function normalizeClientRateIp(rawIp: string) {
+  let ip = String(rawIp || '').trim().toLowerCase();
+  if (!ip) return 'unknown-client';
+  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+  const zoneIndex = ip.indexOf('%');
+  if (zoneIndex !== -1) ip = ip.slice(0, zoneIndex);
+  if (ip.startsWith('::ffff:')) {
+    const mapped = ip.slice('::ffff:'.length);
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(mapped)) return mapped;
+  }
+  if (!ip.includes(':')) return ip.slice(0, 128);
+  const halves = ip.split('::');
+  if (halves.length > 2) return ip.slice(0, 128);
+  const parsePart = (part: string) => {
+    if (!part) return [];
+    const segs = part.split(':');
+    const out: number[] = [];
+    for (const seg of segs) {
+      if (!/^[0-9a-f]{1,4}$/.test(seg)) return null;
+      out.push(Number.parseInt(seg, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0]!);
+  const right = halves.length === 2 ? parsePart(halves[1]!) : [];
+  if (!left || !right) return ip.slice(0, 128);
+  const total = left.length + right.length;
+  const words = halves.length === 1
+    ? (total === 8 ? left : null)
+    : (total <= 7 ? [...left, ...new Array<number>(8 - total).fill(0), ...right] : null);
+  if (!words) return ip.slice(0, 128);
+  if (words[0] === 0 && words[1] === 0 && words[2] === 0 && words[3] === 0 && words[4] === 0 && words[5] === 0xffff) {
+    return `${(words[6]! >> 8) & 0xff}.${words[6]! & 0xff}.${(words[7]! >> 8) & 0xff}.${words[7]! & 0xff}`;
+  }
+  return `${words.slice(0, 4).map(w => w.toString(16).padStart(4, '0')).join(':')}::/64`;
+}
+
 function getClientRateSubject(req: Request) {
   const forwarded = req.headers.get('x-vercel-forwarded-for')
     || req.headers.get('x-forwarded-for')
@@ -186,7 +226,16 @@ function getClientRateSubject(req: Request) {
     || req.headers.get('x-real-ip')
     || req.headers.get('cf-connecting-ip')
     || 'unknown-client';
-  return String(ip).slice(0, 128);
+  return normalizeClientRateIp(ip);
+}
+
+function constantTimeEqualStrings(a: string, b: string) {
+  const len = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
 }
 
 async function sha256Hex(value: unknown) {
@@ -232,9 +281,8 @@ function normalizeEnvelope(envelope: ShareEnvelope | null | undefined) {
 }
 
 async function parseRecord(path: string, options: StoreOptions): Promise<ShareRecord | null> {
-  const result = await getBlob(path, { ...options, access: 'private', useCache: false });
-  if (!result?.stream) return null;
-  const text = await new Response(result.stream).text();
+  const text = await options.get(path, { abortSignal: options.abortSignal });
+  if (text == null) return null;
   return JSON.parse(text);
 }
 
@@ -298,33 +346,72 @@ async function collectStaleBlobPaths(prefix: string, cursor: string, options: St
 }
 
 async function collectExpiredSharePaths(now: number, cursor: string, options: StoreOptions) {
+  // Never resume from a cursor parked in future timestamps; reset to start so
+  // newly expired shares are never starved behind live future entries.
+  const cursorSubject = cursor.startsWith(SHARE_EXPIRY_PREFIX) ? shareExpirySubject(cursor) : null;
+  const effectiveCursor = cursorSubject && Number.isFinite(cursorSubject.expiresAt) && cursorSubject.expiresAt > now
+    ? ''
+    : cursor;
   const page = await listCleanupPage(
     SHARE_EXPIRY_PREFIX,
-    cursor,
+    effectiveCursor,
     CLEANUP_SHARE_LIMIT,
     options,
   );
-  const markers = (page.blobs || [])
-    .map(blob => ({ ...shareExpirySubject(blob.pathname), pathname: blob.pathname }))
-    .filter(marker => (
-      Number.isFinite(marker.expiresAt)
-      && marker.expiresAt <= now
-      && validateId(marker.id)
-    ))
-    .slice(0, CLEANUP_SHARE_LIMIT);
+  const markers: Array<{ expiresAt: number; id: string; pathname: string }> = [];
+  let stoppedAtLive = false;
+  for (const blob of page.blobs || []) {
+    const subject = shareExpirySubject(blob.pathname);
+    if (!Number.isFinite(subject.expiresAt)) continue;
+    if (subject.expiresAt > now) {
+      stoppedAtLive = true;
+      break;
+    }
+    if (!validateId(subject.id)) continue;
+    markers.push({ ...subject, pathname: blob.pathname });
+    if (markers.length >= CLEANUP_SHARE_LIMIT) break;
+  }
   const staleGroups = await Promise.all(markers.map(async marker => {
     try {
       const path = sharePath(marker.id);
       const record = await parseRecord(path, options);
       const recordExpiresAt = Date.parse((record?.expiresAt || '') as string);
-      return record && recordExpiresAt === marker.expiresAt
-        ? [marker.pathname, path]
-        : [marker.pathname];
+      if (record && recordExpiresAt === marker.expiresAt) {
+        await writeShareTombstone(marker.id, 'expired', options);
+        return [marker.pathname, path];
+      }
+      return [marker.pathname];
     } catch {
       return [];
     }
   }));
-  return { cursor: nextCleanupCursor(page), paths: staleGroups.flat() };
+  return { cursor: stoppedAtLive ? '' : nextCleanupCursor(page), paths: staleGroups.flat() };
+}
+
+async function writeShareTombstone(id: unknown, reason: 'deleted' | 'expired', options: StoreOptions) {
+  try {
+    await putBlob(
+      shareTombstonePath(id),
+      JSON.stringify({ revokedAt: new Date().toISOString(), reason }),
+      privateJsonOptions(options, true),
+    );
+  } catch { /* Best effort when store is at capacity; deletion still proceeds. */ }
+}
+
+async function readShareTombstone(id: unknown, options: StoreOptions): Promise<{ reason?: unknown } | null> {
+  const path = shareTombstonePath(id);
+  try {
+    const record = await parseRecord(path, options);
+    return record as { reason?: unknown } | null;
+  } catch {
+    return null;
+  }
+}
+
+async function shareTombstoneExists(id: unknown, options: StoreOptions) {
+  const path = shareTombstonePath(id);
+  const record = await options.get(path, { abortSignal: options.abortSignal });
+  return record != null;
 }
 
 async function cleanupExpiredBlobState(now: number, currentWindowStart: number, options: StoreOptions) {
@@ -364,18 +451,29 @@ async function cleanupExpiredBlobState(now: number, currentWindowStart: number, 
       options,
       blob => maintenanceWindow(blob.pathname) < currentWindowStart,
     ),
+    collectStaleBlobPaths(
+      SHARE_TOMBSTONE_PREFIX,
+      cleanupCursor(state, 'tombstones'),
+      options,
+      blob => blob.uploadedAt?.getTime?.() + MAX_TTL_MS <= now,
+    ),
   ]);
   const stale = Array.from(new Set(groups.flatMap(group => group.paths)));
   if (stale.length) await deleteBlobs(stale, options);
-  await putBlob(MAINTENANCE_STATE_PATH, JSON.stringify({
-    shares: groups[0]!.cursor,
-    sharesV2: groups[1]!.cursor,
-    legacyShares: groups[2]!.cursor,
-    rateV2: groups[3]!.cursor,
-    rateV1: groups[4]!.cursor,
-    maintenance: groups[5]!.cursor,
-    updatedAt: new Date(now).toISOString(),
-  }), privateJsonOptions(options, true));
+  try {
+    await putBlob(MAINTENANCE_STATE_PATH, JSON.stringify({
+      shares: groups[0]!.cursor,
+      sharesV2: groups[1]!.cursor,
+      legacyShares: groups[2]!.cursor,
+      rateV2: groups[3]!.cursor,
+      rateV1: groups[4]!.cursor,
+      maintenance: groups[5]!.cursor,
+      tombstones: groups[6]!.cursor,
+      updatedAt: new Date(now).toISOString(),
+    }), privateJsonOptions(options, true));
+  } catch (error) {
+    if (!options.isCapacityFailure?.(error)) throw error;
+  }
 }
 
 async function runBoundedMaintenance(now: number, currentWindowStart: number, options: StoreOptions) {
@@ -410,7 +508,7 @@ async function legacyShareIdExists(id: unknown, options: StoreOptions) {
   return (page.blobs || []).some(blob => blob.pathname === path);
 }
 
-async function enforcePostRateLimit(req: Request, options: StoreOptions) {
+async function enforcePostRateLimit(req: Request, sizeBytes: number, options: StoreOptions) {
   const now = Date.now();
   const rateSubject = getClientRateSubject(req);
   const subjectHash = options.hashRateLimitSubject
@@ -419,11 +517,31 @@ async function enforcePostRateLimit(req: Request, options: StoreOptions) {
   const windowStart = rateLimitWindowStart(now);
   const resetAtMs = windowStart + POST_RATE_LIMIT_WINDOW_MS;
   const resetAt = new Date(resetAtMs).toISOString();
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAtMs - now) / 1000));
+  const subjectPrefix = `${RATE_LIMIT_PREFIX}${windowStart}/${subjectHash}/`;
+  const existingPage = await listBlobs({ ...options, prefix: subjectPrefix, limit: POST_RATE_LIMIT_MAX + 1 });
+  const existingMarkers = existingPage.blobs || [];
+  if (existingMarkers.length >= POST_RATE_LIMIT_MAX) {
+    return { limited: true, retryAfterSeconds };
+  }
+  if (existingMarkers.length > 0) {
+    const markerRecords = await Promise.all(
+      existingMarkers.map(blob => parseRecord(blob.pathname, options).catch(() => null)),
+    );
+    const usedBytes = markerRecords.reduce(
+      (sum, rec) => sum + (Number.isFinite(Number(rec?.sizeBytes)) ? Number(rec?.sizeBytes) : 0),
+      0,
+    );
+    if (usedBytes + sizeBytes > POST_RATE_LIMIT_MAX_BYTES) {
+      return { limited: true, retryAfterSeconds };
+    }
+  }
   const marker = {
     createdAt: new Date(now).toISOString(),
     windowStart,
     resetAt,
     updatedAt: new Date(now).toISOString(),
+    sizeBytes,
   };
   const offset = randomRateLimitSlotOffset();
   for (let attempt = 0; attempt < POST_RATE_LIMIT_MAX; attempt++) {
@@ -434,12 +552,17 @@ async function enforcePostRateLimit(req: Request, options: StoreOptions) {
       return { limited: false };
     } catch (err) {
       if (isRateLimitSlotTaken(err, options)) continue;
+      if (options.isCapacityFailure?.(err)) {
+        await runBoundedMaintenance(now, windowStart, options);
+        await putBlob(rateLimitMarkerPath(subjectHash, windowStart, slot), JSON.stringify(marker), privateJsonOptions(options, false));
+        return { limited: false };
+      }
       throw err;
     }
   }
   return {
     limited: true,
-    retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - now) / 1000)),
+    retryAfterSeconds,
   };
 }
 
@@ -464,7 +587,7 @@ async function handlePost(req: Request, options: StoreOptions | null) {
   // controls. Only a request that could create a share consumes a rate slot.
   let rateLimit;
   try {
-    rateLimit = await enforcePostRateLimit(req, options);
+    rateLimit = await enforcePostRateLimit(req, normalized.sizeBytes, options);
   } catch {
     return jsonResponse(req, 503, { error: 'Could not verify profile sharing rate limit.' });
   }
@@ -480,7 +603,7 @@ async function handlePost(req: Request, options: StoreOptions | null) {
     );
   }
   try {
-    if (await legacyShareIdExists(id, options)) {
+    if (await legacyShareIdExists(id, options) || await shareTombstoneExists(id, options)) {
       return jsonResponse(req, 409, { error: 'A shared profile with this id already exists.' });
     }
   } catch {
@@ -493,15 +616,26 @@ async function handlePost(req: Request, options: StoreOptions | null) {
     manageTokenHash,
     envelope: normalized.envelope,
   };
+  const putRecord = () => putBlob(sharePath(id), JSON.stringify(record), {
+    ...options,
+    access: 'private',
+    addRandomSuffix: false,
+    allowOverwrite: false,
+    contentType: 'application/json',
+    cacheControlMaxAge: 60,
+  });
   try {
-    await putBlob(sharePath(id), JSON.stringify(record), {
-      ...options,
-      access: 'private',
-      addRandomSuffix: false,
-      allowOverwrite: false,
-      contentType: 'application/json',
-      cacheControlMaxAge: 60,
-    });
+    try {
+      await putRecord();
+    } catch (err) {
+      if (options.isCapacityFailure?.(err)) {
+        const now = Date.now();
+        await runBoundedMaintenance(now, rateLimitWindowStart(now), options);
+        await putRecord();
+      } else {
+        throw err;
+      }
+    }
   } catch (err) {
     const status = isBlobPreconditionFailure(err, options) ? 409 : 503;
     const error = status === 409
@@ -526,32 +660,47 @@ async function handleGet(req: Request, options: StoreOptions | null) {
   if (!options) return jsonResponse(req, 503, { error: 'Profile sharing storage is not configured.' });
   const id = validateId(new URL(req.url).searchParams.get('id'));
   if (!id) return jsonResponse(req, 400, { error: 'Invalid share id.' });
-  let resolved;
+  if (activeGetRequests >= MAX_CONCURRENT_GETS) {
+    return jsonResponse(req, 503, { error: 'Profile sharing is busy. Try again shortly.' }, { 'Retry-After': '1' });
+  }
+  activeGetRequests++;
   try {
-    resolved = await resolveShareRecord(id, options);
-  } catch {
-    return jsonResponse(req, 500, { error: 'Could not load shared profile.' });
-  }
-  const { path, record } = resolved;
-  if (!record) return jsonResponse(req, 404, { error: 'Shared profile not found.' });
-  if (Date.parse((record.expiresAt || '') as string) <= Date.now()) {
+    let resolved;
     try {
-      const paths = path.startsWith(SHARE_PREFIX)
-        ? [path, shareExpiryPath(id, Date.parse((record.expiresAt || '') as string))]
-        : [path];
-      await deleteBlobs(paths, options);
+      resolved = await resolveShareRecord(id, options);
     } catch {
-      return jsonResponse(req, 503, {
-        error: 'The shared profile expired but could not be removed yet.',
-      });
+      return jsonResponse(req, 500, { error: 'Could not load shared profile.' });
     }
-    return jsonResponse(req, 410, { error: 'Shared profile link has expired.' });
+    const { path, record } = resolved;
+    if (!record) {
+      const tombstone = await readShareTombstone(id, options);
+      if (tombstone?.reason === 'expired') {
+        return jsonResponse(req, 410, { error: 'Shared profile link has expired.' });
+      }
+      return jsonResponse(req, 404, { error: 'Shared profile not found.' });
+    }
+    if (Date.parse((record.expiresAt || '') as string) <= Date.now()) {
+      try {
+        const paths = path.startsWith(SHARE_PREFIX)
+          ? [path, shareExpiryPath(id, Date.parse((record.expiresAt || '') as string))]
+          : [path];
+        await deleteBlobs(paths, options);
+        await writeShareTombstone(id, 'expired', options);
+      } catch {
+        return jsonResponse(req, 503, {
+          error: 'The shared profile expired but could not be removed yet.',
+        });
+      }
+      return jsonResponse(req, 410, { error: 'Shared profile link has expired.' });
+    }
+    return jsonResponse(req, 200, {
+      id,
+      expiresAt: record.expiresAt,
+      envelope: record.envelope,
+    });
+  } finally {
+    activeGetRequests--;
   }
-  return jsonResponse(req, 200, {
-    id,
-    expiresAt: record.expiresAt,
-    envelope: record.envelope,
-  });
 }
 
 async function handleDelete(req: Request, options: StoreOptions | null) {
@@ -571,7 +720,7 @@ async function handleDelete(req: Request, options: StoreOptions | null) {
     try { body = await req.json(); } catch {}
     const token = String(body?.manageToken || req.headers.get('x-profile-share-manage-token') || '');
     const tokenHash = token ? await sha256Hex(token) : '';
-    if (!token || tokenHash !== record.manageTokenHash) {
+    if (!token || !constantTimeEqualStrings(tokenHash, String(record.manageTokenHash))) {
       return jsonResponse(req, 403, { error: 'This link can only be stopped from the browser that created it.' });
     }
   }
@@ -580,6 +729,7 @@ async function handleDelete(req: Request, options: StoreOptions | null) {
       ? [path, shareExpiryPath(id, Date.parse((record.expiresAt || '') as string))]
       : [path];
     await deleteBlobs(paths, options);
+    await writeShareTombstone(id, 'deleted', options);
   } catch {
     return jsonResponse(req, 500, { error: 'Could not stop sharing link.' });
   }

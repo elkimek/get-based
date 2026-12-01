@@ -193,7 +193,12 @@ export function detectLocalAgents(options: LocalAgentDiscoveryOptions = {}): Det
     } catch { /* a resolvable executable is still useful */ }
     let status = 'available';
     let message = '';
-    if (spec.id === 'claude') {
+    let compatible = true;
+    if (spec.id === 'opencode' && !version) {
+      compatible = false;
+      status = 'unavailable';
+      message = 'OpenCode version could not be verified to enforce its restricted tool policy.';
+    } else if (spec.id === 'claude') {
       try {
         const auth = readCommandJson<{ loggedIn?: unknown } | null>(() => run(launch.command, [...launch.args, 'auth', 'status', '--json'], {
           encoding: 'utf8', env: childEnv, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'],
@@ -209,7 +214,7 @@ export function detectLocalAgents(options: LocalAgentDiscoveryOptions = {}): Det
     }
     return [{
       ...spec, args: [...launch.args, ...localAgentArguments(spec, version)], command: launch.command,
-      version, versionArgs: [...launch.args], compatible: true, status, ...(message ? { message } : {}),
+      version, versionArgs: [...launch.args], compatible, status, ...(message ? { message } : {}),
     }];
   });
 }

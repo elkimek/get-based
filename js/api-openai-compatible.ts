@@ -85,7 +85,7 @@ interface CompletionResponse { choices?: CompletionChoice[]; error?: { type?: un
   stats?: Record<string, unknown> }
 interface PerformanceDiagnostics { tokensPerSecond: number; timeToFirstTokenMs: number; modelLoadMs: number; reasoningTokens: number }
 
-export async function fetchWithApiRetry(url: RequestInfo | URL, options: RequestInit, retries = 2, useProxy = true, requestTimeoutMs = FETCH_REQUEST_TIMEOUT_MS) {
+export async function fetchWithApiRetry(url: RequestInfo | URL, options: RequestInit, retries = 2, useProxy = false, requestTimeoutMs = FETCH_REQUEST_TIMEOUT_MS) {
   return fetchWithRetry(url, options, {
     retries,
     useProxy,
@@ -142,7 +142,7 @@ function temperatureControlRejected(res: Response, errorText: string, providerNa
     && /temperature[^\n]{0,120}(?:not supported|unsupported|not permitted|not allowed|invalid|fixed)|(?:not supported|unsupported|invalid)[^\n]{0,120}temperature/i.test(errorText);
 }
 
-export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = true, extraBody = {}, fetchImpl = null, firstReadStallMs = 0 } : OpenAICompatibleTransportOptions = {}) {
+export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = false, extraBody = {}, fetchImpl = null, firstReadStallMs = 0 } : OpenAICompatibleTransportOptions = {}) {
   const directOpenAIGpt62 = endpoint === 'https://api.openai.com/v1/chat/completions' && !!gpt62BaseModelId(model);
   // OpenAI requires Responses for native tools on these models. Chat can use
   // its structured tool protocol on the same Chat Completions endpoint.

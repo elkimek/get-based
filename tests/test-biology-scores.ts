@@ -56,8 +56,13 @@ function markerValues(name: string, unit: string, refMin: number | null, refMax:
   return { name, unit, refMin, refMax, values };
 }
 
+const isoDaysAgo = (days: number) => new Date(Date.now() - (days * 86400000)).toISOString().slice(0, 10);
+const RECENT_BASE_DATE = isoDaysAgo(30);
+const RECENT_DAY10_DATE = isoDaysAgo(21);
+const RECENT_DAY21_DATE = isoDaysAgo(10);
+
 const data: FixtureBiologyData & { dates: string[]; categories: Record<string, { label: string; markers: Record<string, ReturnType<typeof marker>> }> } = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     biochemistry: { label: 'Biochemistry', markers: {
       glucose: marker('Glucose', 'mmol/l', 4.11, 5.60, 4.9),
@@ -253,16 +258,16 @@ assert('hormone axis core marker copy follows sex-specific requirements',
   && !(femaleHormoneCopyScore! as { basicInputs: string[] }).basicInputs.some(text => /testosterone/i.test(text)));
 const savedHormoneContextState = { sex: state.profileSex, dob: state.profileDob, importedData: state.importedData };
 state.profileSex = 'female'; state.profileDob = '1990-01-01';
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-21', markers: {
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, markers: {
   'hormones.estradiol': 420, 'hormones.progesterone': 35, 'hormones.lh': 4.5, 'hormones.fsh': 4.0, 'hormones.shbg': 70, 'hormones.prolactin': 12
-} }], menstrualCycle: { periods: [{ startDate: '2026-06-01' }], cycleLength: 28, periodLength: 5, cycleStatus: 'regular' }, diagnoses: null, contextNotes: '', interpretiveLens: '' };
+} }], menstrualCycle: { periods: [{ startDate: RECENT_BASE_DATE }], cycleLength: 28, periodLength: 5, cycleStatus: 'regular' }, diagnoses: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
 const lutealHormoneScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(getActiveData()).find(score => score.id === 'hormoneAxis');
 assert('cycling female hormone axis scores phase-resolved progesterone/LH/FSH when cycle phase is known',
   ['progesterone', 'lh', 'fsh'].every(key => lutealHormoneScore!.available.some(i => i.key === key && i.profileContextOnly !== true && i.phaseRange))
   && lutealHormoneScore!.flags.some(flag => /cycle-phase range|luteal/i.test(flag)),
   JSON.stringify(lutealHormoneScore!.available.filter(i => ['progesterone','lh','fsh'].includes(i.key))));
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-21', markers: {
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, markers: {
   'hormones.estradiol': 420, 'hormones.progesterone': 35, 'hormones.lh': 4.5, 'hormones.fsh': 4.0, 'hormones.shbg': 70, 'hormones.prolactin': 12
 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
@@ -272,8 +277,8 @@ assert('cycling female hormone axis makes phase-critical hormones context-only w
   && missingPhaseHormoneScore!.score === null && !!missingPhaseHormoneScore!.anchorWarning,
   JSON.stringify({ available: missingPhaseHormoneScore!.available, confidence: missingPhaseHormoneScore!.scoreConfidenceLabel }));
 const cycleMetadataNoRangeScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: ['2026-06-21'],
-  entryContextByDate: { '2026-06-21': { cyclePhase: 'luteal', cycleDay: 21 } },
+  dates: [RECENT_DAY21_DATE],
+  entryContextByDate: { [RECENT_DAY21_DATE]: { cyclePhase: 'luteal', cycleDay: 21 } },
   categories: { hormones: { label: 'Hormones', markers: {
     estradiol: marker('Estradiol', 'pmol/L', 40, 1500, 420),
     progesterone: marker('Progesterone', 'nmol/L', 0.3, 70, 35),
@@ -296,7 +301,7 @@ const missingPhaseHormonePlannerRow = missingPhasePlanner.scoreRows.find(row => 
 assert('coverage planner model preserves hormone context-needed gaps for chat and lab planning',
   missingPhaseHormonePlannerRow?.contextCount! > 0 || missingPhaseHormonePlannerRow?.coreContextCount! > 0,
   JSON.stringify(missingPhaseHormonePlannerRow));
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-21', markers: {
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, markers: {
   'hormones.estradiol': 35, 'hormones.progesterone': 0.3, 'hormones.lh': 42, 'hormones.fsh': 78, 'hormones.shbg': 70, 'hormones.prolactin': 12
 } }], diagnoses: { conditions: [], flags: { postmenopause: true } }, menstrualCycle: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
@@ -306,10 +311,10 @@ assert('postmenopause hormone axis does not punish expected high LH/FSH with cyc
   && postmenoHormoneScore!.flags.some(flag => /postmenopause context only/i.test(flag)),
   JSON.stringify(postmenoHormoneScore!.available.filter(i => ['estradiol','progesterone','lh','fsh'].includes(i.key))));
 state.profileSex = 'male';
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-21', markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
 const noTimeStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(getActiveData()).find(score => score.id === 'stressResilience');
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-21', context: { sampleTime: '08:30' }, markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, context: { sampleTime: '08:30' }, markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
 const timedStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(getActiveData()).find(score => score.id === 'stressResilience');
 assert('single-point cortisol is context-only without sample time and scored with sample-time context',
@@ -317,14 +322,14 @@ assert('single-point cortisol is context-only without sample time and scored wit
   && timedStressScore!.available.some(i => i.key === 'cortisol' && i.profileContextOnly !== true && i.partial! > 0)
   && timedStressScore!.flags.some(flag => /representative morning assay range/i.test(flag)),
   JSON.stringify({ noTime: noTimeStressScore!.available, timed: timedStressScore!.available, flags: timedStressScore!.flags }));
-const ambiguousSampleStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: ['2026-06-21'], entryContextByDate: { '2026-06-21': { sampleTime: 'sample time unknown' } }, categories: {
+const ambiguousSampleStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_DAY21_DATE], entryContextByDate: { [RECENT_DAY21_DATE]: { sampleTime: 'sample time unknown' } }, categories: {
   hormones: { label: 'Hormones', markers: { cortisol: marker('Cortisol', 'nmol/L', 140, 620, 500), dheaS: marker('DHEA-S', 'umol/L', 2.41, 11.6, 6) } },
   biochemistry: { label: 'Biochemistry', markers: { glucose: marker('Glucose', 'mmol/L', 4.11, 5.6, 4.8) } },
 } }).find(score => score.id === 'stressResilience');
 assert('cortisol sample-time parser does not treat the word sample as AM',
   ambiguousSampleStressScore!.available.some(i => i.key === 'cortisol' && i.profileContextOnly === true),
   JSON.stringify(ambiguousSampleStressScore!.available.find(i => i.key === 'cortisol')));
-const usCortisolScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: ['2026-06-21'], entryContextByDate: { '2026-06-21': { sampleTime: '08:30' } }, categories: {
+const usCortisolScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_DAY21_DATE], entryContextByDate: { [RECENT_DAY21_DATE]: { sampleTime: '08:30' } }, categories: {
   hormones: { label: 'Hormones', markers: { cortisol: marker('Cortisol', 'µg/dl', 5, 22, 18), dheaS: marker('DHEA-S', 'umol/L', 2.41, 11.6, 6) } },
   biochemistry: { label: 'Biochemistry', markers: { glucose: marker('Glucose', 'mmol/L', 4.11, 5.6, 4.8) } },
 } }).find(score => score.id === 'stressResilience');
@@ -355,7 +360,7 @@ state.importedData.contextNotes = savedContextNotes;
 const savedRichContextState = { importedData: state.importedData, sex: state.profileSex, dob: state.profileDob };
 state.profileSex = 'male'; state.profileDob = '1985-01-01';
 (state as { importedData: unknown }).importedData = { entries: [], genetics: { apoe: 'ε3/ε4', snps: { rs1801133: { gene: 'MTHFR', variant: 'C677T', genotype: 'TT', category: 'methylation', effect: 'significant', markers: ['coagulation.homocysteine'] }, rs2282679: { gene: 'GC', variant: 'Vitamin D binding protein', genotype: 'AC', category: 'vitaminD', effect: 'moderate', markers: ['vitamins.vitaminD'] } } }, contextNotes: '', interpretiveLens: '' };
-const geneticScoreData = { dates: ['2026-06-01'], categories: {
+const geneticScoreData = { dates: [RECENT_BASE_DATE], categories: {
   coagulation: { label: 'Coagulation', markers: { homocysteine: marker('Homocysteine', 'µmol/L', 5, 15, 10) } },
   vitamins: { label: 'Vitamins', markers: { vitaminB12: marker('Vitamin B12', 'pmol/L', 200, 650, 360), folate: marker('Folate', 'nmol/L', 10, 45, 25), vitaminD: marker('25-OH vitamin D', 'nmol/L', 50, 150, 80) } },
   electrolytes: { label: 'Electrolytes', markers: { calciumTotal: marker('Total calcium', 'mmol/L', 2.2, 2.6, 2.35), phosphorus: marker('Phosphorus', 'mmol/L', 0.8, 1.5, 1.1) } },
@@ -403,7 +408,7 @@ assert('iron genetic context applies to canonical transferrin saturation key',
   ironGeneticScore!.flags.some(flag => /iron-regulation/i.test(flag)),
   JSON.stringify(ironGeneticScore!.flags));
 (state as { importedData: unknown }).importedData = { entries: [], sunDefaults: { completedAt: Date.now() }, sunSessions: [], deviceSessions: [], lightMeasurements: [], contextNotes: '', interpretiveLens: '' };
-const lightScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: ['2026-06-01'], categories: {
+const lightScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_BASE_DATE], categories: {
   vitamins: { label: 'Vitamins', markers: { vitaminD: marker('25-OH vitamin D', 'nmol/L', 50, 150, 80) } },
   electrolytes: { label: 'Electrolytes', markers: { calciumTotal: marker('Total calcium', 'mmol/L', 2.2, 2.6, 2.35), phosphorus: marker('Phosphorus', 'mmol/L', 0.8, 1.5, 1.1) } },
 } });
@@ -414,7 +419,7 @@ assert('Light context is included by default and can raise vitamin D interpretat
   JSON.stringify({ flags: lightBone!.flags, vitaminD: lightBone!.available.find(i => i.dotKey === 'vitamins.vitaminD') }));
 state.importedData.biologyScoreContextSettings = { includeLightContext: false };
 const lightContextOffProfile = getBiologyProfileContext();
-const lightOffBone = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: ['2026-06-01'], categories: {
+const lightOffBone = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_BASE_DATE], categories: {
   vitamins: { label: 'Vitamins', markers: { vitaminD: marker('25-OH vitamin D', 'nmol/L', 50, 150, 80) } },
   electrolytes: { label: 'Electrolytes', markers: { calciumTotal: marker('Total calcium', 'mmol/L', 2.2, 2.6, 2.35), phosphorus: marker('Phosphorus', 'mmol/L', 0.8, 1.5, 1.1) } },
 } }).find(score => score.id === 'boneMineralSignal');
@@ -424,7 +429,7 @@ assert('Light context toggle suppresses low-light Biology Score warnings',
   && !lightOffBone!.flags.some(flag => /Light context/i.test(flag)),
   JSON.stringify({ profile: lightContextOffProfile.light, lowSunlightExposure: lightContextOffProfile.lowSunlightExposure, flags: lightOffBone!.flags }));
 state.importedData.biologyScoreContextSettings = { includeLightContext: true };
-const usVitaminDScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: ['2026-06-01'], categories: {
+const usVitaminDScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_BASE_DATE], categories: {
   vitamins: { label: 'Vitamins', markers: { vitaminD: marker('25-OH vitamin D', 'ng/ml', 20, 60, 42) } },
   electrolytes: { label: 'Electrolytes', markers: { calciumTotal: marker('Total calcium', 'mmol/L', 2.2, 2.6, 2.35), phosphorus: marker('Phosphorus', 'mmol/L', 0.8, 1.5, 1.1) } },
 } }).find(score => score.id === 'boneMineralSignal');
@@ -442,7 +447,7 @@ const savedImportedData = state.importedData;
 const savedDob = state.profileDob;
 const savedSex = state.profileSex;
 state.profileDob = '1990-01-01'; state.profileSex = 'male';
-(state as { importedData: unknown }).importedData = { entries: [{ date: '2026-06-01', markers: {
+(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_BASE_DATE, markers: {
   'proteins.albumin': 45, 'biochemistry.creatinine': 86, 'biochemistry.glucose': 4.9, 'proteins.hsCRP': 0.7,
   'differential.lymphocytesPct': 0.32, 'hematology.mcv': 88, 'hematology.rdwcv': 12.5, 'biochemistry.alp': 1.3, 'hematology.wbc': 5.8,
 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
@@ -457,7 +462,7 @@ assert('low-muscle profile suppresses creatinine-contaminated PhenoAge', lowMusc
 assert('lipid membrane remains partial when fatty acids are absent', byId.lipidMembrane!.coverage === 0, `got ${byId.lipidMembrane!.coverage}`);
 
 const spadiaData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     spadiaFA: { label: 'Spadia', markers: {
       omega3Index: marker('Omega-3 Index', '%', 8, 12, 9.1),
@@ -479,7 +484,7 @@ assert('lipid membrane derives Spadia AA/EPA ratio when AA and EPA are present',
 
 for (const prefix of ['fattyAcids', 'spadiaFA', 'omegaquantFA', 'zinzinoFA', 'metabolomixFA', 'fattyAcidsTest']) {
   const vendorScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-    dates: ['2026-06-01'],
+    dates: [RECENT_BASE_DATE],
     categories: { [prefix]: { label: `${prefix} fixture`, markers: {
       dhaC22_6: marker('DHA C22:6', '%', 3.95, 4.64, 4.2),
       epaC20_5: marker('EPA C20:5', '%', 3.23, 4.72, 3.6),
@@ -498,7 +503,7 @@ for (const prefix of ['fattyAcids', 'spadiaFA', 'omegaquantFA', 'zinzinoFA', 'me
 }
 
 const oatScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     oatMetabolic: { label: 'OAT Metabolic', markers: {
       lactic: marker('Lactic Acid', 'mmol/mol creatinine', 0, 48, 20),
@@ -532,7 +537,7 @@ assert('OAT adapter markers wire into cellular energy and gut scores',
   JSON.stringify(oatScores.filter(score => ['cellularEnergyCoherence', 'gutImmuneSignal'].includes(score.id)).map(score => [score.id, score.available.map(item => item.dotKey), score.missing])));
 
 const biostarksScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     biostarksFA: { label: 'BioStarks Fatty Acids', markers: {
       omega3Index: marker('Omega-3 Index', '%', 8, 15, 9.5),
@@ -559,7 +564,7 @@ assert('BioStarks adapter markers wire into biology scores',
   JSON.stringify(biostarksScores.map(score => [score.id, score.available.map(item => item.dotKey)])));
 
 const biostarksMembraneScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: { biostarksFA: { label: 'BioStarks Fatty Acids', markers: {
     dha: marker('DHA', '%', 0, 20, 4.2),
     epa: marker('EPA', '%', 0, 20, 3.6),
@@ -572,7 +577,7 @@ assert('BioStarks membrane-percent EPA and DHA derive omega-3 index',
   JSON.stringify({ available: biostarksMembraneLipid!.available.map(item => [item.key, item.dotKey, item.unit, item.value, item.derivedFrom]), missing: biostarksMembraneLipid!.missing }));
 
 const biostarksConcentrationScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: { biostarksFA: { label: 'BioStarks Fatty Acids', markers: {
     dha: marker('DHA', 'µmol/L', 40, 290, 120),
     epa: marker('EPA', 'µmol/L', 3, 20, 9),
@@ -584,7 +589,7 @@ assert('BioStarks concentration EPA and DHA do not fake omega-3 index',
   JSON.stringify({ available: biostarksConcentrationLipid!.available.map(item => [item.key, item.dotKey, item.unit, item.value, item.derivedFrom]), missing: biostarksConcentrationLipid!.missing }));
 
 const mixedDateData = {
-  dates: ['2025-06-01', '2026-06-01'],
+  dates: ['2025-06-01', RECENT_BASE_DATE],
   categories: {
     thyroid: { label: 'Thyroid', markers: {
       ft3: markerValues('Free T3', 'pmol/l', 3.1, 6.8, [4.8, null]),
@@ -598,7 +603,7 @@ assert('mixed-date Thyroid Coherence blocks score', mixedThyroid!.score === null
 assert('mixed-date Thyroid Coherence asks for retest together', mixedThyroid!.recencyStatus === 'mixed-dates' && mixedThyroid!.recencyBadge === 'Retest together');
 
 const oldMmaMethylationData = {
-  dates: ['2023-01-01', '2026-06-01'],
+  dates: ['2023-01-01', RECENT_BASE_DATE],
   categories: {
     coagulation: { label: 'Coagulation', markers: { homocysteine: markerValues('Homocysteine', 'umol/l', 5.2, 15, [null, 8.0]) } },
     vitamins: { label: 'Vitamins', markers: {
@@ -614,7 +619,7 @@ assert('old specialty MMA remains visible but non-throttling', oldMmaMethylation
 
 const savedUnitSystem = state.unitSystem;
 const savedUnitImported = state.importedData;
-const thyroidFixture = { entries: [{ date: '2026-06-01', markers: {
+const thyroidFixture = { entries: [{ date: RECENT_BASE_DATE, markers: {
   'thyroid.ft3': 4.8,
   'thyroid.ft4': 15.5,
   'thyroid.tsh': 1.5,
@@ -630,7 +635,7 @@ state.unitSystem = savedUnitSystem; (state as { importedData: unknown }).importe
 
 const savedSinglePointImported = state.importedData;
 (state as { importedData: unknown }).importedData = { entries: [
-  { date: '2026-06-01', markers: { 'coagulation.homocysteine': 8, 'vitamins.vitaminB12': 390, 'vitamins.folate': 24 } },
+  { date: RECENT_BASE_DATE, markers: { 'coagulation.homocysteine': 8, 'vitamins.vitaminB12': 390, 'vitamins.folate': 24 } },
   { date: '2025-06-01', markers: { 'oatNutritional.methylmalonic': 1.2 } },
 ], customMarkers: { 'oatNutritional.methylmalonic': { name: 'Methylmalonic Acid', categoryLabel: 'OAT Nutritional', unit: 'mmol/mol creatinine', refMin: 0, refMax: 2.3, singlePoint: true } }, diagnoses: null, contextNotes: '', interpretiveLens: '' };
 invalidateActiveDataCache();
@@ -661,7 +666,7 @@ const staleWidgetHtml = renderDashboardBiologicalCoherenceWidget({ data });
 assert('stale Biology Scores fingerprint keeps scores visible after the first context review',
   !(hasCurrentBiologyScoreContextReview as unknown as FixtureBiologyCall<typeof hasCurrentBiologyScoreContextReview>)(data) && !staleWidgetHtml.includes('Biology Scores locked') && staleWidgetHtml.includes('db-bio-coherence-hero'),
   staleWidgetHtml);
-state.importedData.supplements = [{ name: 'TRT note', dose: 'hormone therapy; low muscle mass; acute illness near draw', startDate: '2026-06-10', notes: 'context modifier terms' }];
+state.importedData.supplements = [{ name: 'TRT note', dose: 'hormone therapy; low muscle mass; acute illness near draw', startDate: RECENT_DAY10_DATE, notes: 'context modifier terms' }];
 const supplementChangedWidgetHtml = renderDashboardBiologicalCoherenceWidget({ data });
 assert('changed supplement context keeps Biology Scores visible and recommends a context refresh',
   (buildBiologyScoreContextMaterialSignature as unknown as FixtureBiologyCall<typeof buildBiologyScoreContextMaterialSignature>)(data) !== staleReview.contextSignature
@@ -1058,7 +1063,7 @@ const restoreContextAIDeps = configureBiologyScoreContextAIDeps({
     ] }) };
   },
 });
-const contextReviewData = { dates: ['2026-06-01'], categories: {
+const contextReviewData = { dates: [RECENT_BASE_DATE], categories: {
   biochemistry: { label: 'Biochemistry', markers: { creatinine: marker('Sensitive creatinine', 'umol/L', 50, 100, 42) } },
   hormones: { label: 'Hormones', markers: { testosterone: marker('Sensitive testosterone', 'nmol/L', 8, 30, 18) } },
 } };
@@ -1258,7 +1263,7 @@ assert('advanced specialty scores do not penalize baseline Biological Coherence 
   JSON.stringify(coherenceDomainsAfterAdvanced!.flags));
 
 const advancedEnergyData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     oatMetabolic: { label: 'OAT: Metabolic', markers: {
       lactic: marker('Lactic Acid', 'mmol/mol creatinine', 0.74, 19, 12),
@@ -1280,7 +1285,7 @@ const advancedEnergyScore = (computeBiologyScores as unknown as FixtureBiologyCa
 assert('cellular energy score computes from advanced OAT/metabolomics-style markers', Number.isFinite(advancedEnergyScore!.score) && advancedEnergyScore!.available.some(i => i.key === 'lactate') && advancedEnergyScore!.available.some(i => i.key === 'carnitine'), JSON.stringify(advancedEnergyScore));
 
 const thinHormoneData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: { hormones: { label: 'Hormones', markers: { testosterone: marker('Testosterone', 'nmol/l', 8.64, 29, 18) } } },
 };
 const savedSexForThinHormone = state.profileSex;
@@ -1293,7 +1298,7 @@ assert('thin male hormone axis reports missing core SHBG prolactin LH and FSH',
   JSON.stringify(thinHormoneScore));
 
 const advancedAndrogenData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: { hormones: { label: 'Hormones', markers: {
     testosterone: marker('Testosterone', 'nmol/l', 8.64, 29, 18),
     shbg: marker('SHBG', 'nmol/l', 14.5, 54.1, 30),
@@ -1314,7 +1319,7 @@ assert('hormone axis uses DHT and androstenedione as better-confidence androgen 
   JSON.stringify(advancedAndrogenScore!.available));
 
 const femaleHormoneData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: { hormones: { label: 'Hormones', markers: { estradiol: marker('Estradiol', 'pmol/l', 41.4, 159, 90), shbg: marker('SHBG', 'nmol/l', 14.5, 54.1, 30), prolactin: marker('Prolactin', 'ug/l', 4, 15.2, 8) } } },
 };
 const savedSexForFemaleHormone = state.profileSex;
@@ -1360,7 +1365,7 @@ assert('low-sunlight profile raises vitamin D floor to 100 nmol/L',
 
 // TSAT overload is now penalized more aggressively (was 71 at TSAT 55, should be lower now)
 const tsatOverloadData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     iron: { label: 'Iron', markers: {
       ferritin: marker('Ferritin', 'ug/l', 30, 400, 650),
@@ -1389,7 +1394,7 @@ assert('TSAT >= 50% triggers iron-loading context flag', tsatIronScore!.flags.so
 
 
 const directRatioCardioData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     lipids: { label: 'Lipids', markers: {
       apoB: marker('ApoB', 'g/l', 0.6, 1.1, 0.85),
@@ -1408,7 +1413,7 @@ assert('cardiovascular score accepts schema ApoB/ApoA-I ratio instead of flaggin
   JSON.stringify({ available: directRatioCardio!.available.map(i => i.dotKey), flags: directRatioCardio!.flags }));
 
 const staleRatioCardioData = {
-  dates: ['2025-01-01', '2026-06-01'],
+  dates: ['2025-01-01', RECENT_BASE_DATE],
   categories: {
     lipids: { label: 'Lipids', markers: {
       apoB: markerValues('ApoB', 'g/l', 0.6, 1.1, [0.85, null]),
@@ -1429,7 +1434,7 @@ assert('stale ApoB/ApoA-I ratio is treated as recency problem, not missing wirin
   JSON.stringify({ score: staleRatioCardio!.score, rawScore: staleRatioCardio!.rawScore, recencyStatus: staleRatioCardio!.recencyStatus, flags: staleRatioCardio!.flags }));
 
 const activeB12OnlyData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     coagulation: { label: 'Coagulation', markers: { homocysteine: marker('Homocysteine', 'umol/l', 5.2, 15, 8.0) } },
     vitamins: { label: 'Vitamins', markers: {
@@ -1446,7 +1451,7 @@ assert('active B12 can satisfy the B12 core group when total B12 is absent',
   JSON.stringify({ available: activeB12OnlyScore!.available.map(i => i.dotKey), missing: activeB12OnlyScore!.missing, flags: activeB12OnlyScore!.flags }));
 
 const customActiveB12OnlyData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     coagulation: { label: 'Coagulation', markers: { homocysteine: marker('Homocysteine', 'umol/l', 5.2, 15, 8.0) } },
     vitamins: { label: 'Vitamins', markers: { folate: marker('Folate', 'nmol/l', 7, 45.3, 24) } },
@@ -1460,7 +1465,7 @@ assert('legacy custom active B12 can satisfy the B12 core group',
   JSON.stringify({ available: customActiveB12OnlyScore!.available.map(i => i.dotKey), flags: customActiveB12OnlyScore!.flags }));
 
 const bothB12Data = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     coagulation: { label: 'Coagulation', markers: { homocysteine: marker('Homocysteine', 'umol/l', 5.2, 15, 8.0) } },
     vitamins: { label: 'Vitamins', markers: {
@@ -1476,7 +1481,7 @@ assert('one-carbon score uses active and total B12 when both are present',
   JSON.stringify(bothB12Score!.available.map(i => i.dotKey)));
 
 const thinMetabolicData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     biochemistry: { label: 'Biochemistry', markers: { glucose: marker('Glucose', 'mmol/l', 4.11, 5.60, 4.9) } },
   },
@@ -1487,7 +1492,7 @@ assert('glucose alone cannot create a fasting-regulation headline',
   JSON.stringify({ score: thinMetabolic!.score, confidence: thinMetabolic!.scoreConfidence, flags: thinMetabolic!.flags }));
 
 const dDimerData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     hematology: { label: 'Hematology', markers: {
       hematocrit: marker('Hematocrit', 'ratio', 0.40, 0.50, 0.45),
@@ -1503,7 +1508,7 @@ assert('elevated D-dimer triggers clinical guardrail independent of composite sc
   JSON.stringify(dDimerScore!.flags));
 
 const potassiumData = {
-  dates: ['2026-06-01'],
+  dates: [RECENT_BASE_DATE],
   categories: {
     biochemistry: { label: 'Biochemistry', markers: { egfr: marker('eGFR', 'ml/s/1.73m2', 1.0, 2.3, 1.5), creatinine: marker('Creatinine', 'umol/l', 62, 106, 85), urea: marker('Urea', 'mmol/l', 2.8, 8.3, 5) } },
     electrolytes: { label: 'Electrolytes', markers: { sodium: marker('Sodium', 'mmol/l', 136, 145, 140), potassium: marker('Potassium', 'mmol/l', 3.5, 5.1, 5.8), chloride: marker('Chloride', 'mmol/l', 97, 108, 103) } },
@@ -1514,7 +1519,7 @@ assert('out-of-range potassium triggers clinical guardrail',
   potassiumScore!.flags.some(f => f.includes('outside its reference range') && f.includes('Potassium')),
   JSON.stringify(potassiumScore!.flags));
 
-const severeContext = (buildBiologyScoresAIContext as unknown as FixtureBiologyCall<typeof buildBiologyScoresAIContext>)({ dates: ['2026-06-01'], categories: { proteins: { label: 'Proteins', markers: { hsCRP: marker('hs-CRP', 'mg/l', 0, 3, 30) } }, biochemistry: { label: 'Biochemistry', markers: { ggt: marker('GGT', 'ukat/l', 0.17, 1.19, 3.5) } } } });
+const severeContext = (buildBiologyScoresAIContext as unknown as FixtureBiologyCall<typeof buildBiologyScoresAIContext>)({ dates: [RECENT_BASE_DATE], categories: { proteins: { label: 'Proteins', markers: { hsCRP: marker('hs-CRP', 'mg/l', 0, 3, 30) } }, biochemistry: { label: 'Biochemistry', markers: { ggt: marker('GGT', 'ukat/l', 0.17, 1.19, 3.5) } } } });
 assert('AI context describes low range fit without implying clinical severity', !severeContext.includes('undefined') && /Inflammatory Load: 0\/100, Far from range/.test(severeContext), severeContext);
 
 {

@@ -76,7 +76,7 @@ describe('@vercel/blob server SDK contract', () => {
     const headers = requestHeaders(request);
     expect(headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
     expect(headers.get('x-vercel-blob-store-id')).toBe('store123');
-    expect(headers.get('x-api-version')).toBe('12');
+    expect(headers.get('x-api-version')).toBe('13');
     expect(page.blobs[0]!.uploadedAt).toEqual(new Date('2026-08-21T00:00:00.000Z'));
   });
 

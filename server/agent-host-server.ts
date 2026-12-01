@@ -5,7 +5,7 @@ import type { DetectedLocalAgent } from '../lib/local-agent-registry.js';
 
 import { createServer } from 'node:http';
 import { createCompanionRequestHandler } from '../lib/companion-http.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAppServerClient } from '../lib/codex-app-server-client.js';
@@ -43,6 +43,13 @@ const maxImageRequestBytes = 20 * 1024 * 1024;
 const allowedOrigins = String(process.env.GETBASED_AGENT_HOST_ALLOWED_ORIGINS || '')
   .split(',').map(value => value.trim()).filter(Boolean);
 const workspaceRoot = mkdtempSync(join(tmpdir(), 'getbased-agent-'));
+const privateRoot = join(workspaceRoot, 'private');
+mkdirSync(privateRoot, { recursive: true, mode: 0o700 });
+const agentCwdFor = (id: string) => {
+  const dir = join(workspaceRoot, 'workspaces', id);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+};
 let agentStorage;
 try {
   agentStorage = prepareAgentHostStorage({ requireCodexAuth: false });
@@ -67,12 +74,13 @@ const agentAdapters = detectedAgents.map<CompanionAdapter>(agent => {
   let client: CodexAppServerClient | ACPAgentClient | ClaudeAgentClient | OpenClawAgentClient | null = null;
   let status = agent.status;
   let message = agent.message;
+  const adapterCwd = agentCwdFor(agent.id);
   if (agent.compatible === false) {
     status = 'unavailable';
   } else if (agent.protocol === 'codex') {
     if (agentStorage.codexAuthenticated) {
       appServer = new CodexAppServerClient({
-        command: agent.command, cwd: workspaceRoot, args: [...agent.args, ...buildIsolatedCodexArgs()],
+        command: agent.command, cwd: adapterCwd, args: [...agent.args, ...buildIsolatedCodexArgs()],
         env: buildIsolatedCodexEnvironment(process.env, codexHome),
       });
       client = appServer;
@@ -84,18 +92,18 @@ const agentAdapters = detectedAgents.map<CompanionAdapter>(agent => {
     try {
       const baseEnvironment = buildLocalAgentEnvironment(process.env, agent);
       const env = agent.id === 'hermes' ? prepareHermesAgentEnvironment({
-        command: agent.command, launchArgs: agent.versionArgs, cwd: workspaceRoot, env: baseEnvironment,
+        command: agent.command, launchArgs: agent.versionArgs, cwd: adapterCwd, policyRoot: privateRoot, env: baseEnvironment,
         existingManagedDirectory: process.env.HERMES_MANAGED_DIR,
       }) : baseEnvironment;
-      client = new ACPAgentClient({ id: agent.id, command: agent.command, args: agent.args, cwd: workspaceRoot, env });
+      client = new ACPAgentClient({ id: agent.id, command: agent.command, args: agent.args, cwd: adapterCwd, env });
     } catch (error) {
       status = 'unavailable';
       message = error instanceof Error ? error.message : 'The agent tool scope could not be verified.';
     }
   } else if (agent.protocol === 'claude' && status === 'available') {
-    client = new ClaudeAgentClient({ command: agent.command, args: agent.args, cwd: workspaceRoot, env: localAgentEnvironment });
+    client = new ClaudeAgentClient({ command: agent.command, args: agent.args, cwd: adapterCwd, privateDir: privateRoot, env: localAgentEnvironment });
   } else if (agent.protocol === 'openclaw' && status === 'available') {
-    client = new OpenClawAgentClient({ command: agent.command, args: agent.args, cwd: workspaceRoot, env: localAgentEnvironment });
+    client = new OpenClawAgentClient({ command: agent.command, args: agent.args, cwd: adapterCwd, privateDir: privateRoot, env: localAgentEnvironment });
   }
   const routes: HostRoute[] = agent.id === 'openclaw' && client ? [{
     id: 'gateway-default',
@@ -104,14 +112,14 @@ const agentAdapters = detectedAgents.map<CompanionAdapter>(agent => {
     kind: 'gateway', status: 'available', supportsLocalTools: false, supportsFeatureJobs: false,
     protocol: ('openclaw' as const),
     client: new OpenClawAgentClient({
-      command: agent.command, args: agent.args, cwd: workspaceRoot, env: localAgentEnvironment, mode: 'gateway',
+      command: agent.command, args: agent.args, cwd: agentCwdFor('openclaw-gateway'), privateDir: privateRoot, env: localAgentEnvironment, mode: 'gateway',
     }),
   }] : [];
   return {
     ...agent, status, message, client, routes,
     ...(agent.protocol === 'acp' && usesOpenCodeV2Configuration(agent) ? {
       createTurnClient: createOpenCodeTurnClientFactory({
-        id: agent.id, command: agent.command, args: agent.args, cwd: workspaceRoot,
+        id: agent.id, command: agent.command, args: agent.args, cwd: adapterCwd,
         env: buildLocalAgentEnvironment(process.env, agent),
       }),
     } : {}),
@@ -154,7 +162,7 @@ const service = createAgentHostService({
   refreshAgentVersions: createAgentVersionRefresher(detectedAgents, { env: localAgentEnvironment }),
   bundlePath: bridgePath,
   token,
-  workspaceRoot,
+  workspaceRoot: privateRoot,
   allowedOrigins,
   runtimeInfo: runtimeController.getInfo,
   controlHandler: runtimeController.handle,
@@ -206,7 +214,9 @@ async function shutdown() {
     try {
       await Promise.allSettled(runtimeClients.map(async client => { await client.close?.(); }));
       await listenerClosed;
-    } finally { rmSync(workspaceRoot, { recursive: true, force: true }); }
+    } finally {
+      rmSync(workspaceRoot, { recursive: true, force: true });
+    }
   })();
   return shutdownPromise;
 }

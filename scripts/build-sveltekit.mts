@@ -75,7 +75,7 @@ export async function buildSvelteKit({ outputRoot = DEFAULT_OUTPUT, buildTag = '
       '  Content-Type: text/javascript; charset=utf-8',
       '',
     ].join('\n'));
-    await fs.writeFile(path.join(staticRoot, '_redirects'), '/app /index.html 200\n/app/ /index.html 200\n');
+    await fs.writeFile(path.join(staticRoot, '_redirects'), '/app /index.html 200\n/app/ /index.html 200\n/app/migration /app/migration.html 200\n');
     const [index, worker, workerAssets] = await Promise.all([
       fs.readFile(path.join(ROOT, 'index.html'), 'utf8'), fs.readFile(path.join(ROOT, 'service-worker.js'), 'utf8'),
       fs.readFile(path.join(ROOT, 'service-worker-assets.js'), 'utf8'),

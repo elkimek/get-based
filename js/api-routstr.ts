@@ -56,7 +56,7 @@ export async function fetchRoutstrModels({ isCurrent = () => true }: { isCurrent
   const ownsCatalog = () => request === catalogRequest && getRoutstrNodeUrl() === selectedNode && getRoutstrKey() === key && isCurrent();
   try {
     const nodeUrl = _requireNodeUrl();
-    const res = await fetch(nodeUrl + '/v1/models');
+    const res = await fetch(nodeUrl + '/v1/models', { redirect: 'error', cache: 'no-store', credentials: 'omit' });
     if (!res.ok) return [];
     const json = await res.json() as { data?: RoutstrCatalogModel[] };
     const enabled = (json.data || []).filter(function(m) { return m.id && modelMetadataIsAvailable(m); });
@@ -150,7 +150,7 @@ export async function callRoutstrAPI(opts: ProviderRequestOptions) {
     } catch (e) {
       throw new Error(`Routstr Private TEE setup failed: ${getErrorMessage(e)}`);
     }
-    apiWindow._routstrAttestation = secure.verification ?? apiWindow._routstrAttestation ?? null;
+    apiWindow._routstrAttestation = secure.verification ?? null;
     document.querySelector('.chat-header-model')?.dispatchEvent(new CustomEvent('e2ee-attestation'));
     const enclaveModelId = modelId.replace(/^tinfoil-/, '');
     const outputTokenField = needsMaxCompletionTokens(enclaveModelId) ? 'max_completion_tokens' : 'max_tokens';
@@ -205,7 +205,9 @@ export async function getRoutstrBalance() {
   try {
     const res = await fetch(_requireNodeUrl() + '/v1/balance/info', {
       headers: { 'Authorization': 'Bearer ' + key },
-      cache: 'no-store'
+      cache: 'no-store',
+      redirect: 'error',
+      credentials: 'omit',
     });
     if (!res.ok) return null;
     const json = await res.json() as { balance?: number | null; total_requests?: number; total_spent?: number };

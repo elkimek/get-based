@@ -209,6 +209,16 @@ function validateClientExportObject(exportObj: unknown) {
   return exportObj;
 }
 
+function buildShareEnvelopeAad(schema: string, version: number, expiresAt: string, compression: string, shareId?: string) {
+  return TEXT_ENCODER.encode(JSON.stringify({
+    schema,
+    version,
+    expiresAt,
+    compression,
+    ...(shareId ? { id: shareId } : {}),
+  }));
+}
+
 export async function encryptProfileShareEnvelope(exportObj: unknown, secret: unknown, options: EncryptShareOptions = {}): Promise<ShareEnvelope> {
   validateClientExportObject(exportObj);
   const shareSecret = validateSharePassword(secret);
@@ -219,15 +229,18 @@ export async function encryptProfileShareEnvelope(exportObj: unknown, secret: un
   const iterations = Number.isFinite(requestedIterations)
     ? Math.min(PROFILE_SHARE_KDF_ITERATIONS, Math.max(PROFILE_SHARE_MIN_KDF_ITERATIONS, Math.round(requestedIterations)))
     : PROFILE_SHARE_KDF_ITERATIONS;
-  const expiresAt = options.expiresAt || isoDaysFromNow(options.expiresDays || 7);
+  const expiresAt = String(options.expiresAt || isoDaysFromNow(options.expiresDays || 7));
+  const shareId = typeof options.id === 'string' && SHARE_ID_RE.test(options.id) ? options.id : '';
   const { compression, bytes } = await compressJsonText(JSON.stringify(exportObj));
   const key = await deriveShareKey(shareSecret, salt, iterations);
-  const ciphertext = new Uint8Array(await c.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+  const additionalData = buildShareEnvelopeAad(PROFILE_SHARE_SCHEMA, PROFILE_SHARE_VERSION, expiresAt, compression, shareId || undefined);
+  const ciphertext = new Uint8Array(await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes));
   return {
     schema: PROFILE_SHARE_SCHEMA,
     version: PROFILE_SHARE_VERSION,
     createdAt: new Date().toISOString(),
     expiresAt,
+    aad: shareId ? 'v1:id' : 'v1',
     kdf: {
       name: 'PBKDF2',
       hash: 'SHA-256',
@@ -243,17 +256,19 @@ export async function encryptProfileShareEnvelope(exportObj: unknown, secret: un
   };
 }
 
-export async function decryptProfileShareEnvelope(envelope: unknown, secret: unknown): Promise<unknown> {
+export async function decryptProfileShareEnvelope(envelope: unknown, secret: unknown, expectedShareId = ''): Promise<unknown> {
   const shareSecret = validateSharePassword(secret);
-  if (!envelope || (envelope as ShareEnvelopeReader).schema !== PROFILE_SHARE_SCHEMA || (envelope as ShareEnvelopeReader).version !== PROFILE_SHARE_VERSION) {
+  const reader = envelope as ShareEnvelopeReader;
+  if (!envelope || reader.schema !== PROFILE_SHARE_SCHEMA || reader.version !== PROFILE_SHARE_VERSION) {
     throw new Error('Invalid shared profile link.');
   }
-  const expiresAtMs = Date.parse(((envelope as ShareEnvelopeReader).expiresAt || '') as string);
+  const expiresAt = String(reader.expiresAt || '');
+  const expiresAtMs = Date.parse(expiresAt);
   if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
     throw new Error('This shared profile link has expired.');
   }
-  const kdf = ((envelope as ShareEnvelopeReader).kdf || {}) as NonNullable<ShareEnvelopeReader['kdf']>;
-  const cipher = ((envelope as ShareEnvelopeReader).cipher || {}) as NonNullable<ShareEnvelopeReader['cipher']>;
+  const kdf = (reader.kdf || {}) as NonNullable<ShareEnvelopeReader['kdf']>;
+  const cipher = (reader.cipher || {}) as NonNullable<ShareEnvelopeReader['cipher']>;
   if (kdf.name !== 'PBKDF2' || kdf.hash !== 'SHA-256' || cipher.name !== 'AES-GCM') {
     throw new Error('Unsupported shared profile encryption.');
   }
@@ -262,17 +277,41 @@ export async function decryptProfileShareEnvelope(envelope: unknown, secret: unk
   if (salt.length < 16 || iv.length !== 12) {
     throw new Error('Invalid shared profile encryption settings.');
   }
-  const ciphertext = base64UrlToBytes((envelope as ShareEnvelopeReader).ciphertext);
+  const ciphertext = base64UrlToBytes(reader.ciphertext);
   const iterations = Number(kdf.iterations);
   if (!Number.isInteger(iterations) || iterations < PROFILE_SHARE_MIN_KDF_ITERATIONS || iterations > PROFILE_SHARE_KDF_ITERATIONS) throw new Error('Invalid shared profile encryption settings.');
+  const compression = reader.compression;
+  if (compression && compression !== 'none' && compression !== 'gzip') {
+    throw new Error('Unsupported share compression.');
+  }
+  const aadMode = typeof reader.aad === 'string' ? reader.aad : '';
+  if (aadMode && aadMode !== 'v1' && aadMode !== 'v1:id') {
+    throw new Error('Invalid shared profile encryption settings.');
+  }
+  if (aadMode === 'v1:id' && !SHARE_ID_RE.test(expectedShareId)) {
+    throw new Error('Could not decrypt shared profile.');
+  }
+  const additionalData = aadMode
+    ? buildShareEnvelopeAad(
+      PROFILE_SHARE_SCHEMA,
+      PROFILE_SHARE_VERSION,
+      expiresAt,
+      String(compression || 'none'),
+      aadMode === 'v1:id' ? expectedShareId : undefined,
+    )
+    : undefined;
   const key = await deriveShareKey(shareSecret, salt, iterations);
   let plaintextBytes;
   try {
-    plaintextBytes = new Uint8Array(await getCrypto().subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext));
+    plaintextBytes = new Uint8Array(await getCrypto().subtle.decrypt(
+      additionalData ? { name: 'AES-GCM', iv, additionalData } : { name: 'AES-GCM', iv },
+      key,
+      ciphertext,
+    ));
   } catch {
     throw new Error('Could not decrypt shared profile.');
   }
-  const jsonText = await decompressJsonBytes(plaintextBytes, (envelope as ShareEnvelopeReader).compression);
+  const jsonText = await decompressJsonBytes(plaintextBytes, compression);
   return validateClientExportObject(JSON.parse(jsonText));
 }
 
@@ -323,7 +362,7 @@ export async function createProfileShare({ profileId = state.currentProfile, pas
   const manageTokenHash = await sha256Hex(manageToken);
   // Relay-backed shares exclude meals/photos; only explicit local JSON backups include them.
   const exportObj = await buildClientExportObject(profileId, false, false);
-  const envelope = await encryptProfileShareEnvelope(exportObj, secret, { expiresDays: clampExpiryDays(expiresDays) });
+  const envelope = await encryptProfileShareEnvelope(exportObj, secret, { expiresDays: clampExpiryDays(expiresDays), id });
   const result = {
     id,
     shareUrl: buildProfileShareUrl(id),
@@ -501,7 +540,7 @@ async function handleLoadSubmit(form: ShareFormTarget) {
     setStatus('Fetching encrypted profile...', 'info');
     const envelope = await fetchProfileShareEnvelope(id);
     setStatus('Decrypting profile...', 'info');
-    const exportObj = await decryptProfileShareEnvelope(envelope, password) as RawExportOperations;
+    const exportObj = await decryptProfileShareEnvelope(envelope, password, id) as RawExportOperations;
     const { importNewSharedProfile } = await loadExportImportModule();
     const receipt = await importNewSharedProfile(exportObj);
     if (!receipt.profileId) throw new Error('Shared profile could not be saved.');

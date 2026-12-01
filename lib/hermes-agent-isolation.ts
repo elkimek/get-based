@@ -9,6 +9,7 @@ interface HermesIsolationOptions {
   command: string;
   launchArgs?: readonly string[] | undefined;
   cwd: string;
+  policyRoot?: string | undefined;
   env: NodeJS.ProcessEnv;
   existingManagedDirectory?: string | undefined;
   execFileSyncImpl?: typeof execFileSync;
@@ -20,7 +21,7 @@ export function prepareHermesAgentEnvironment(options: HermesIsolationOptions): 
   if ((options.existingManagedDirectory || '').trim() || (options.existsSyncImpl || existsSync)('/etc/hermes')) {
     throw new Error('Hermes already has an administrator policy. getbased cannot replace that policy to configure its restricted ACP tools.');
   }
-  const directory = mkdtempSync(join(options.cwd, 'hermes-scope-'));
+  const directory = mkdtempSync(join(options.policyRoot || options.cwd, 'hermes-scope-'));
   const marker = randomUUID();
   const policy = {
     platform_toolsets: { acp: ['no_mcp'], getbased_scope_probe: [marker] },

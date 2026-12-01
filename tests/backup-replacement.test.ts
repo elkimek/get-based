@@ -82,7 +82,9 @@ it('restores a custom endpoint on an empty device and accepts only an endpoint-b
   const endpoint = 'https://fixture.invalid';
   backup.configureBackupRuntimeDeps({ isCredentialKey: key => key === 'labcharts-custom-key' });
   await backup.restoreAutoBackup(await storeBackup({
-    ...snapshot, encrypted: true, encryptionSalt: btoa('0'.repeat(16)), profileList: 'v1:synthetic',
+    ...snapshot,
+    wearableIDB: { 'test-person': { manual: [{ source: 'manual', date: '2026-01-01', _payload: { _enc: 'v1', iv: new Uint8Array(12), ct: new Uint8Array(16) } }] } },
+    encrypted: true, encryptionSalt: btoa('0'.repeat(16)), profileList: 'v1:synthetic',
     settings: { 'labcharts-custom-url': endpoint, 'labcharts-custom-key': 'v1:synthetic' },
   }));
   expect(localStorage.getItem('labcharts-custom-url')).toBe(endpoint);

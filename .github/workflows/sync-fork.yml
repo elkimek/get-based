@@ -37,7 +37,7 @@ jobs:
 
           trigger_deploy_hook() {
             if [ -n "${DEPLOY_HOOK_URL:-}" ]; then
-              curl --fail --silent --show-error -X POST "$DEPLOY_HOOK_URL" >/dev/null
+              curl --proto '=https' --max-time 30 --fail --silent --show-error -X POST "$DEPLOY_HOOK_URL" >/dev/null
             fi
           }
 

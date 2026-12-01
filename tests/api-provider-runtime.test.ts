@@ -508,7 +508,11 @@ describe('API provider runtime behavior', () => {
 
     const routstrModels = await fetchRoutstrModels();
 
-    expect(fetch).toHaveBeenCalledWith('https://node.example.com/v1/models');
+    expect(fetch).toHaveBeenCalledWith('https://node.example.com/v1/models', expect.objectContaining({
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+    }));
     expect(routstrModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-sonnet-5', 'anthropic/claude-fable-5.2', 'z-ai/glm-5.3-flash', 'grok-41-fast', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'llama-3.1-8b', 'qwen/qwen3.8-27b']);
     expect(localStorage.getItem('labcharts-routstr-model')).toBe('claude-sonnet-5');
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-4.6']).toEqual({ input: 3, output: 15 });
