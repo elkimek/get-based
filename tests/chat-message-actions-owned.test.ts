@@ -47,7 +47,7 @@ describe('owned message actions', () => {
     expect(toggleOwnedChatMessageContext(1)).toBe(true); expect(button.getAttribute('aria-expanded')).toBe('false'); expect(root.querySelector('.chat-context-toggle')).toBe(button);
   });
   it('keeps copy focus and node identity through feedback and its reset', () => {
-    vi.useFakeTimers(); const root = render(); const button = root.querySelector<HTMLButtonElement>('#chat-copy-btn-1')!; button.focus();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); const root = render(); const button = root.querySelector<HTMLButtonElement>('#chat-copy-btn-1')!; button.focus();
     const feedback = captureChatMessageCopyFeedback(1); expect(feedback('copied')).toBe(true); expect(button.textContent).toBe('Copied'); expect(document.activeElement).toBe(button);
     vi.advanceTimersByTime(1500); expect(button.textContent).toBe('Copy'); expect(root.querySelector('#chat-copy-btn-1')).toBe(button); expect(vi.getTimerCount()).toBe(0);
   });
@@ -65,7 +65,7 @@ describe('owned message actions', () => {
     expect(isChatMessageActionCurrent(button)).toBe(false); expect(captureChatMessageCopyFeedback(1)('copied')).toBe(false);
   });
   it('disposes a removed owner and cannot update the next render with its old timer or reply', () => {
-    vi.useFakeTimers(); const oldRoot = render(); const oldFeedback = captureChatMessageCopyFeedback(1); oldFeedback('copied');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); const oldRoot = render(); const oldFeedback = captureChatMessageCopyFeedback(1); oldFeedback('copied');
     const nextRoot = render(); expect(nextRoot).not.toBe(oldRoot); expect(vi.getTimerCount()).toBe(0); expect(oldFeedback('failed')).toBe(false);
     vi.advanceTimersByTime(2000); expect(nextRoot.querySelector('#chat-copy-btn-1')?.textContent).toBe('Copy');
   });

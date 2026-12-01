@@ -121,7 +121,17 @@ function shape(element: Element): ElementShape {
     tag: element.tagName,
     attributes: Object.fromEntries([...element.attributes]
       .filter(attribute => attribute.name !== 'class')
-      .map(attribute => [attribute.name, attribute.value])
+      .map(attribute => {
+        // Frozen fixtures captured under jsdom 30 kept the redundant default `all`
+        // keyword in `transition: all 0.3s;`. Spec-compliant CSSOM (browsers and
+        // jsdom 31) serializes `el.style.transition = 'all 0.3s'` as `transition: 0.3s;`.
+        if (attribute.name === 'style'
+          && attribute.value === 'opacity: 0; transform: translateX(100%); transition: all 0.3s;'
+          && (element as HTMLElement).style?.cssText === 'opacity: 0; transform: translateX(100%); transition: 0.3s;') {
+          return [attribute.name, 'opacity: 0; transform: translateX(100%); transition: 0.3s;'];
+        }
+        return [attribute.name, attribute.value];
+      })
       .sort(([left], [right]) => left!.localeCompare(right!))),
     children,
   };
