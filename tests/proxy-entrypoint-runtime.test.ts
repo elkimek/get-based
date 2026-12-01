@@ -79,9 +79,9 @@ describe('proxy production entrypoint', () => {
       'utf8',
     ));
 
-    expect(packageJson.dependencies['@vercel/blob']).toBe('2.8.0');
+    expect(packageJson.dependencies['@vercel/blob']).toBe('2.9.0');
     expect(packageJson.overrides['@vercel/blob'].undici).toBe('6.29.1');
-    expect(packageLock.packages['node_modules/@vercel/blob'].version).toBe('2.8.0');
+    expect(packageLock.packages['node_modules/@vercel/blob'].version).toBe('2.9.0');
     expect(packageLock.packages['node_modules/@vercel/blob/node_modules/undici'].version)
       .toBe('6.29.1');
   });
