@@ -143,7 +143,7 @@ export function selectReportGenomeFindings<Finding extends Pick<ReportGenomeFind
   if (options.genomeMode === 'all') return findings;
   if (options.genomeMode === 'risks') return findings.filter(finding => finding.tone === 'risk');
   if (options.genomeMode === 'traits') return findings.filter(finding => finding.tone === 'trait');
-  if (options.genomeMode === 'risks-traits') return findings.filter(finding => ['risk', 'protective', 'trait'].includes(finding.tone));
+  if (options.genomeMode === 'risks-traits') return findings.filter(finding => ['risk', 'trait'].includes(finding.tone));
   return findings.filter(finding => options.genomeVariants?.includes(finding.rsid));
 }
 

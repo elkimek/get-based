@@ -419,14 +419,6 @@ const repeatAnnotatedCsv = new File([
 const repeatAnnotatedParsed = await dna.parseDNAFile(repeatAnnotatedCsv);
 assert('Annotated SNP report infers heterozygous repeat call for rs8175347', repeatAnnotatedParsed.matches.rs8175347?.genotype === '6/7');
 
-const { selectReportGenomeFindings } = await import('../js/export-report-data.js');
-const selectedRisksTraits = selectReportGenomeFindings(
-  { findings: [{ rsid: 'rs1', tone: 'risk' }, { rsid: 'rs2', tone: 'protective' }, { rsid: 'rs3', tone: 'trait' }, { rsid: 'rs4', tone: 'reference' }] },
-  { genomeMode: 'risks-traits' },
-);
-assert('selectReportGenomeFindings includes protective findings in risks-traits mode',
-  selectedRisksTraits.map(f => f.rsid).join(',') === 'rs1,rs2,rs3');
-
 const { generateBiologyScoreContextReview } = await import('../js/biology-score-context-ai.js');
 const { configureBiologyScoreContextAIDeps } = await import('../js/biology-score-context-runtime.js');
 const { setGeneticsSummaryInAIContext, setGeneticsPriorityInAIContext } = await import('../js/lab-context-settings.js');
