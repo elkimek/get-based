@@ -399,13 +399,35 @@ const hcySnps = dna.getRelevantSNPs('coagulation.homocysteine');
 const mthfrPair = hcySnps.find(s => s.gene === 'MTHFR' && /double heterozygous \(phase unconfirmed\)/i.test(String(s.variant)));
 assert('getRelevantSNPs surfaces phase-qualified MTHFR C677T + A1298C pair on homocysteine',
   !!mthfrPair && mthfrPair.valence === 'informational' && /unphased/i.test(String(mthfrPair.note)) && /cis/i.test(String(mthfrPair.note)) && /trans/i.test(String(mthfrPair.note)));
-const ctxWithLightCard = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat'], {
-  activeContextCards: ['lightCircadian'],
-});
-assert('buildGeneticsContext preserves non-lab SNPs matching activeContextCards and qualifies paired-het phase',
-  ctxWithLightCard.includes('MC1R')
-  && ctxWithLightCard.includes('C282Y + H63D double heterozygous (phase unconfirmed)')
-  && ctxWithLightCard.includes('unphased paired heterozygous finding (phase unconfirmed)'));
+const {
+  setLightSunContextEnabled,
+  setInsightContextCardsEnabled,
+  isLightSunContextEnabled,
+  isInsightContextCardsEnabled,
+} = await import('../js/lab-context-settings.js');
+const prevLightCtx = isLightSunContextEnabled();
+const prevInsightCtx = isInsightContextCardsEnabled();
+try {
+  setLightSunContextEnabled(true);
+  setInsightContextCardsEnabled(false);
+  const ctxFromToggle = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat']);
+  assert('buildGeneticsContext retains enabled-card lifestyle SNPs by default without explicit activeContextCards',
+    ctxFromToggle.includes('MC1R')
+    && ctxFromToggle.includes('C282Y + H63D double heterozygous (phase unconfirmed)')
+    && ctxFromToggle.includes('unphased paired heterozygous finding (phase unconfirmed)'));
+  setLightSunContextEnabled(false);
+  const ctxWithLightOff = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat']);
+  assert('buildGeneticsContext omits lifestyle SNPs when their context card toggle is disabled',
+    !ctxWithLightOff.includes('MC1R'));
+  const ctxWithLightCard = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat'], {
+    activeContextCards: ['lightCircadian'],
+  });
+  assert('buildGeneticsContext supports explicit activeContextCards override',
+    ctxWithLightCard.includes('MC1R'));
+} finally {
+  setLightSunContextEnabled(prevLightCtx);
+  setInsightContextCardsEnabled(prevInsightCtx);
+}
 (state.importedData as {genetics: unknown}).genetics = prevGeneticsForAudit;
 
 assert('findSnpHint normalizes lowercase and spaced genotypes',

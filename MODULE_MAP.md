@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7205 |
+| Internal import edges | 7206 |
 | Dynamic internal edges | 228 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -79,7 +79,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`js/schema.ts`](js/schema.ts) | 45 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
 | [`js/data-merge.ts`](js/data-merge.ts) | 43 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 27 |
 | [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 39 | [`js/marker-detail-modal-impl.ts`](js/marker-detail-modal-impl.ts) | 27 |
-| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 36 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 26 |
+| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 37 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 26 |
 
 ## Existing cyclic components
 
@@ -2143,7 +2143,7 @@ Native browser modules shipped with the static application.
 - [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts) → [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts)
 - [`js/dna-runtime.ts`](js/dna-runtime.ts) → [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts), [`js/pdf-import-progress.ts`](js/pdf-import-progress.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile.ts`](js/profile.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/dna-ui.ts`](js/dna-ui.ts) → [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/dna-manual-presentation.ts`](js/dna-manual-presentation.ts), [`js/dna-mtdna.ts`](js/dna-mtdna.ts), [`js/dna-preview-presentation.ts`](js/dna-preview-presentation.ts), [`js/dna-runtime.ts`](js/dna-runtime.ts), [`js/genetics-section-presentation.ts`](js/genetics-section-presentation.ts), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts), [`js/state.ts`](js/state.ts)
-- [`js/dna.ts`](js/dna.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/dna-actions.ts`](js/dna-actions.ts), [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/dna-genotype.ts`](js/dna-genotype.ts), [`js/dna-mtdna.ts`](js/dna-mtdna.ts), [`js/dna-parser.ts`](js/dna-parser.ts), [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts), [`js/dna-runtime.ts`](js/dna-runtime.ts), [`js/dna-ui.ts`](js/dna-ui.ts), [`js/genetics-import-events.ts`](js/genetics-import-events.ts), [`js/genetics-lifecycle.ts`](js/genetics-lifecycle.ts), [`js/genetics-mutations.ts`](js/genetics-mutations.ts), [`js/genetics-record-store.ts`](js/genetics-record-store.ts), [`js/genetics-snp-lifecycle.ts`](js/genetics-snp-lifecycle.ts), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts), [`js/pdfjs-loader.ts`](js/pdfjs-loader.ts) *(dynamic)*, [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/dna.ts`](js/dna.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/dna-actions.ts`](js/dna-actions.ts), [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/dna-genotype.ts`](js/dna-genotype.ts), [`js/dna-mtdna.ts`](js/dna-mtdna.ts), [`js/dna-parser.ts`](js/dna-parser.ts), [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts), [`js/dna-runtime.ts`](js/dna-runtime.ts), [`js/dna-ui.ts`](js/dna-ui.ts), [`js/genetics-import-events.ts`](js/genetics-import-events.ts), [`js/genetics-lifecycle.ts`](js/genetics-lifecycle.ts), [`js/genetics-mutations.ts`](js/genetics-mutations.ts), [`js/genetics-record-store.ts`](js/genetics-record-store.ts), [`js/genetics-snp-lifecycle.ts`](js/genetics-snp-lifecycle.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts), [`js/pdfjs-loader.ts`](js/pdfjs-loader.ts) *(dynamic)*, [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 
 </details>
 

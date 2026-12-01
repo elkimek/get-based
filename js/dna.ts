@@ -15,6 +15,7 @@ interface ManualSnpRow { rsid: string; genotype: string; note: string; error?: s
 
 // dna.js — DNA storage, context assembly, and UI orchestration
 import { getErrorMessage } from './caught-error.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
 import { state } from './state.js';
 import { showNotification } from './utils.js';
 import { geneticsCatalogSignature, resolveGeneticsAPOE, resolveGeneticsCompoundHets, recalculateGenetics, upsertGeneticsWithCatalog } from './genetics-mutations.js';
@@ -288,6 +289,17 @@ function _geneticsStalenessHint(genetics: GeneticsData | null | undefined) {
 // CONTEXT ASSEMBLY
 // ═══════════════════════════════════════════════
 
+function resolveActiveContextCards(explicit: readonly string[] | null | undefined): readonly string[] {
+  if (Array.isArray(explicit)) return explicit;
+  const cards: string[] = [];
+  if (isLightSunContextEnabled()) cards.push('lightCircadian');
+  if (isInsightContextCardsEnabled()) cards.push('diet', 'sleepRest', 'stress', 'exercise', 'diagnoses');
+  if (isSupplementsMedsContextEnabled() && Array.isArray(state.importedData?.supplements) && state.importedData.supplements.length > 0 && !cards.includes('diagnoses')) {
+    cards.push('diagnoses');
+  }
+  return cards;
+}
+
 // Build genetics context string for AI. Priority findings stay limited to
 // effectful/protective SNPs relevant to current markers; callers can opt into
 // a compact all-imported-SNP inventory for lookup questions.
@@ -300,6 +312,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   const includePriorityFindings = options.includePriorityFindings !== false;
   const includeSnpInventory = options.includeSnpInventory === true;
   const includeEvidenceDetails = options.includeEvidenceDetails === true;
+  const activeContextCards = resolveActiveContextCards(options.activeContextCards);
   const maxPriorityFindings = Number.isFinite(options.maxPriorityFindings)
     ? Math.max(0, Math.floor(options.maxPriorityFindings!))
     : 12;
@@ -368,15 +381,14 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
     if (!genotypeInfo || (genotypeInfo.effect === 'none' && !['protective', 'informational'].includes(genotypeInfo.valence as string))) continue;
 
     // Filter to SNPs relevant to active markers (if provided), while preserving
-    // non-lab context SNPs (markers: []) whose contextCards match activeContextCards.
+    // non-lab context SNPs (markers: []) whose contextCards match enabled context cards.
     if (activeMarkerKeys && activeMarkerKeys.length > 0) {
       const markerKeys = entry?.markers || stored.markers || [];
       const hasRelevantMarker = markerKeys.some(m => activeMarkerKeys.includes(m));
       const contextCards = entry?.contextCards || [];
       const hasRelevantContext = markerKeys.length === 0
-        && Array.isArray(options.activeContextCards)
-        && options.activeContextCards.length > 0
-        && contextCards.some(c => options.activeContextCards!.includes(c));
+        && activeContextCards.length > 0
+        && contextCards.some(c => activeContextCards.includes(c));
       if (!hasRelevantMarker && !hasRelevantContext) continue;
     }
 
