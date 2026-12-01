@@ -8,5 +8,6 @@ export {
   generateKeypair,
   isE2EEModel,
   toHex,
+  VeniceStreamError,
   verifyAttestation,
 } from 'venice-e2ee';
