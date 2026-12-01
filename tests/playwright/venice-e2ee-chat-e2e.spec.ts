@@ -308,7 +308,8 @@ test('Venice E2EE v0.5.6 verifies TDX v5 + signed NRAS SPKI, encrypts chat promp
     expect(decryptedUserPrompt).toContain(promptText);
 
     // Venice E2EE carries getbased's structured chat envelope inside encrypted chunks.
-    const structuredReply = JSON.stringify({ reply: `${replyPart1}${replyPart2}`, calls: [] });
+    // Exercise real unconstrained model formatting (<think> + ```json fence) split across chunks.
+    const structuredReply = `<think>Evaluating ferritin privately.</think>\n\`\`\`json\n${JSON.stringify({ reply: `${replyPart1}${replyPart2}`, calls: [] })}\n\`\`\``;
     const splitAt = Math.floor(structuredReply.length / 2);
 
     // Encrypt two streaming chunks using fresh server ephemeral keys to the client's pubkey.
