@@ -10,7 +10,7 @@ export interface SnpAnnotation {
   [field: string]: unknown;
 }
 export interface SnpCatalogEntry extends SnpAnnotation, GenotypeEntry<SnpAnnotation> {
-  category?: string | null; markers?: string[] | null; references?: string[] | null;
+  category?: string | null; markers?: string[] | null; contextCards?: string[] | null; references?: string[] | null;
 }
 export type SnpCatalog = Record<string, SnpCatalogEntry>;
 
@@ -41,12 +41,21 @@ export const SNP_CATEGORY_LABELS = {
   methylation: 'Methylation',
   iron: 'Iron',
   lipids: 'Lipids',
+  liver: 'Liver & MASLD',
+  uricAcid: 'Uric Acid',
+  coagulation: 'Coagulation',
+  pharmacogenomics: 'Pharmacogenomics',
+  inflammation: 'Inflammation',
+  kidney: 'Kidney',
+  bone: 'Bone Health',
   vitaminD: 'Vitamin D',
   vitaminB12: 'Vitamin B12',
+  vitaminC: 'Vitamin C',
   bilirubin: 'Bilirubin',
   thyroid: 'Thyroid',
   fattyAcids: 'Fatty Acids',
   bloodSugar: 'Blood Sugar',
+  bloodPressure: 'Blood Pressure',
   sexHormones: 'Sex Hormones',
   alcohol: 'Alcohol',
   caffeine: 'Caffeine',

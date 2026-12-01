@@ -133,7 +133,7 @@ assert('rs708272 has GA key (forward strand)', cetp.genotypes!.GA != null);
 assert('rs708272 has AA key (forward strand)', cetp.genotypes!.AA != null);
 assert('rs708272 does NOT have old GT reverse-strand key', cetp.genotypes!.GT == null);
 assert('rs708272 does NOT have old TT reverse-strand key', cetp.genotypes!.TT == null);
-assert('rs708272 has strandNote acknowledging old G/T notation', /reverse strand|G\/T/i.test((cetp.strandNote || '') as string));
+assert('rs708272 has strandNote acknowledging reverse-strand complement', /reverse-strand|C\/T/i.test((cetp.strandNote || '') as string));
 assert('rs708272 is informational because the cited cohort found no MI difference',
   Object.values(cetp.genotypes!).every(info => info.valence === 'informational'));
 

@@ -40,7 +40,7 @@ self.onmessage = async function(e) {
       const parts = trimmed.split(',');
       if (parts.length < 6) continue;
       rsid = parts[1].trim();
-      const m = rsid.match(/(rs\\d+)/);
+      const m = rsid.match(/(rs\\d+)/i);
       if (m) rsid = m[1];
       const a1 = parts[4].trim();
       const a2 = parts[5].trim();
@@ -70,6 +70,7 @@ self.onmessage = async function(e) {
       continue;
     }
 
+    rsid = rsid.toLowerCase();
     if (!rsid.startsWith('rs')) { totalData++; continue; }
     totalData++;
 
@@ -142,10 +143,18 @@ function getReportCell(cells: readonly string[], index: number) {
 }
 
 function isHeterozygousGenotype(genotype: string) {
+  if (/^\d+\/\d+$/.test(genotype)) {
+    const [left, right] = genotype.split('/');
+    return left !== right;
+  }
   return /^[ACGT]{2}$/.test(genotype) && genotype[0] !== genotype[1];
 }
 
 function isHomozygousGenotype(genotype: string) {
+  if (/^\d+\/\d+$/.test(genotype)) {
+    const [left, right] = genotype.split('/');
+    return left === right;
+  }
   return /^[ACGT]{2}$/.test(genotype) && genotype[0] === genotype[1];
 }
 
@@ -183,7 +192,7 @@ function inferAnnotatedReportGenotype(rsid: string, entry: SnpCatalogEntry, cell
   const apoe = inferApoeReportGenotype(rsid, rawResult) || inferApoeReportGenotype(rsid, rawGenotype);
   if (apoe) return apoe;
 
-  const keys = Object.keys(entry?.genotypes || {}).filter(g => /^[ACGT]{2}$/.test(g));
+  const keys = Object.keys(entry?.genotypes || {}).filter(g => /^[ACGT]{2}$|^\d+\/\d+$/.test(g));
   if (!keys.length) return null;
 
   const riskAllele = normalizeReportAllele(rawRiskAllele);

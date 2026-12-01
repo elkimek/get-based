@@ -1,27 +1,36 @@
 {
   "_meta": {
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "Curated wellness SNP lookup table for DNA raw data import. Forward (+) strand alleles. Evidence strength and personal relevance are graded separately; legacy effect fields remain for compatibility and are not scientific evidence grades. snpHints connect genetics to supplement recommendation slots.",
-    "snpCount": 60,
+    "snpCount": 89,
     "categories": [
-      "methylation",
-      "iron",
-      "lipids",
-      "vitaminD",
-      "vitaminB12",
-      "bilirubin",
-      "thyroid",
-      "fattyAcids",
-      "bloodSugar",
-      "sexHormones",
       "alcohol",
+      "lipids",
+      "sexHormones",
+      "fattyAcids",
+      "thyroid",
+      "methylation",
+      "vitaminB12",
       "caffeine",
+      "iron",
+      "bloodSugar",
+      "skin",
+      "vitaminD",
+      "bilirubin",
       "bodyComposition",
       "neurotransmitters",
       "performance",
       "digestion",
       "vitaminA",
-      "skin"
+      "liver",
+      "uricAcid",
+      "coagulation",
+      "pharmacogenomics",
+      "inflammation",
+      "kidney",
+      "bone",
+      "vitaminC",
+      "bloodPressure"
     ],
     "sources": [
       "SNPedia",
@@ -32,7 +41,7 @@
     ],
     "evidenceFramework": {
       "version": "1.0.0",
-      "reviewedAt": "2026-08-10",
+      "reviewedAt": "2026-12-01",
       "reviewScope": "All retained links were checked for claim relevance at metadata and abstract level; full text or supporting tables were reviewed for targeted ambiguous or high-impact claims. This is not a systematic full-text review of every publication.",
       "methodology": "docs/genome-evidence-methodology.md",
       "evidenceLevels": [
@@ -155,7 +164,6 @@
     "genotypes": {
       "AA": {
         "effect": "none",
-        "valence": "informational",
         "note": "Ile/Ile reference genotype. Reported HDL, cardiovascular, and longevity associations vary across cohorts and ancestry groups."
       },
       "AG": {
@@ -224,7 +232,9 @@
       "lipids.ldl",
       "lipids.cholesterol",
       "lipids.triglycerides",
-      "lipids.hdl"
+      "lipids.hdl",
+      "lipids.apoB",
+      "lipids.nonHdl"
     ],
     "contextCards": [
       "diet"
@@ -259,14 +269,19 @@
         "effect": "moderate",
         "note": "APOE part 2 — ε2/ε2 possible"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: C (ref Arg158, ε3/ε4) / T (alt Cys158, ε2). Combine with rs429358 for APOE haplotype."
   },
   "rs174546": {
     "gene": "FADS1",
     "variant": "3'-UTR",
     "category": "fattyAcids",
     "markers": [
-      "fattyAcids.omega3Index"
+      "fattyAcids.omega3Index",
+      "fattyAcids.epaC20_5",
+      "fattyAcids.dhaC22_6",
+      "fattyAcids.arachidonicC20_4",
+      "biostarksFA.omega3Index"
     ],
     "contextCards": [
       "diet"
@@ -291,7 +306,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "C/C was the higher estimated delta-5 desaturase-activity comparison genotype in the cited European cohort."
       },
       "TC": {
@@ -325,7 +339,11 @@
     "variant": "intron 9",
     "category": "fattyAcids",
     "markers": [
-      "fattyAcids.omega3Index"
+      "fattyAcids.omega3Index",
+      "fattyAcids.epaC20_5",
+      "fattyAcids.dhaC22_6",
+      "fattyAcids.arachidonicC20_4",
+      "biostarksFA.omega3Index"
     ],
     "contextCards": [
       "diet"
@@ -360,7 +378,6 @@
       },
       "TT": {
         "effect": "none",
-        "valence": "informational",
         "note": "T/T was the higher estimated desaturase-activity comparison genotype in the cited study."
       }
     }
@@ -370,7 +387,11 @@
     "variant": "delta-6 desaturase",
     "category": "fattyAcids",
     "markers": [
-      "fattyAcids.omega3Index"
+      "fattyAcids.omega3Index",
+      "fattyAcids.epaC20_5",
+      "fattyAcids.dhaC22_6",
+      "fattyAcids.arachidonicC20_4",
+      "biostarksFA.omega3Index"
     ],
     "contextCards": [
       "diet"
@@ -394,7 +415,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype. In a small pregnancy cohort, maternal fatty-acid levels varied by rs174575 genotype."
       },
       "CG": {
@@ -407,7 +427,8 @@
         "valence": "informational",
         "note": "Associated with lower arachidonic acid, EPA, and DHA in breast milk in a small cohort of pregnant women; applicability outside that setting is uncertain."
       }
-    }
+    },
+    "strandNote": "Palindromic C/G SNP on plus-strand FADS2 gene (cannot be auto-complemented). Forward (+) strand (GRCh38): C (ref) / G (alt). Evidence is preliminary from a small pregnancy cohort."
   },
   "rs179247": {
     "gene": "TSHR",
@@ -416,7 +437,8 @@
     "markers": [
       "thyroid.tsh",
       "thyroid.ft3",
-      "thyroid.ft4"
+      "thyroid.ft4",
+      "thyroid.trab"
     ],
     "contextCards": [],
     "references": [
@@ -447,7 +469,8 @@
         "effect": "significant",
         "note": "Significantly elevated Graves' disease risk (~2-3×); no association with Hashimoto's"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (lower Graves risk allele) / A (Graves susceptibility allele)."
   },
   "rs225014": {
     "gene": "DIO2",
@@ -455,7 +478,9 @@
     "category": "thyroid",
     "markers": [
       "thyroid.ft3",
-      "thyroid.tsh"
+      "thyroid.tsh",
+      "thyroid.reverseT3",
+      "calculatedRatios.ft3ft4Ratio"
     ],
     "contextCards": [
       "sleepRest"
@@ -517,7 +542,7 @@
         "biomarker_association"
       ],
       "scope": "Evidence for a directional common-variant effect on CBS activity or homocysteine is limited and debated.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -530,11 +555,13 @@
       },
       "GA": {
         "effect": "moderate",
-        "note": "Altered CBS activity; clinical significance debated"
+        "note": "Altered CBS activity; clinical significance debated",
+        "valence": "informational"
       },
       "AA": {
         "effect": "moderate",
-        "note": "Altered CBS activity; may affect homocysteine clearance (direction uncertain)"
+        "note": "Altered CBS activity; may affect homocysteine clearance (direction uncertain)",
+        "valence": "informational"
       }
     },
     "snpHints": {
@@ -558,7 +585,9 @@
       "lipids.ldl",
       "lipids.cholesterol",
       "lipids.triglycerides",
-      "lipids.hdl"
+      "lipids.hdl",
+      "lipids.apoB",
+      "lipids.nonHdl"
     ],
     "contextCards": [
       "diet"
@@ -593,14 +622,18 @@
         "effect": "significant",
         "note": "APOE part 1 — ε4/ε4 possible"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: T (ref Cys112, ε2/ε3) / C (alt Arg112, ε4). Combine with rs7412 for APOE haplotype."
   },
   "rs526934": {
     "gene": "TCN1",
     "variant": "haptocorrin",
     "category": "vitaminB12",
     "markers": [
-      "vitamins.vitaminB12"
+      "vitamins.vitaminB12",
+      "vitamins.activeB12",
+      "vitamins.methylmalonicAcid",
+      "oatNutritional.methylmalonic"
     ],
     "contextCards": [
       "diet"
@@ -633,14 +666,18 @@
         "effect": "moderate",
         "note": "Lower haptocorrin; lower total serum B12 (holoTC may be less affected)"
       }
-    }
+    },
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (ref) / G (alt, associated with lower total serum B12 via haptocorrin)."
   },
   "rs601338": {
     "gene": "FUT2",
     "variant": "W154X",
     "category": "vitaminB12",
     "markers": [
-      "vitamins.vitaminB12"
+      "vitamins.vitaminB12",
+      "vitamins.activeB12",
+      "vitamins.methylmalonicAcid",
+      "oatNutritional.methylmalonic"
     ],
     "contextCards": [
       "diet"
@@ -655,7 +692,7 @@
         "biomarker_association"
       ],
       "scope": "FUT2 secretor status is functional and associated with B12-related biomarkers, but serum B12 direction can be misleading.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -681,9 +718,17 @@
       "GA": {
         "slotKey": "vitamins.vitaminB12",
         "direction": "form",
-        "text": "Your FUT2 W154X genotype can affect the interpretation of total B12; use functional markers such as methylmalonic acid or homocysteine rather than preferring one B12 form from genotype alone."
+        "text": "Your FUT2 W154X genotype can affect the interpretation of total B12; use functional markers such as methylmalonic acid or homocysteine rather than preferring one B12 form from genotype alone.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18776911/"
+      },
+      "AA": {
+        "slotKey": "vitamins.vitaminB12",
+        "direction": "form",
+        "text": "Your FUT2 W154X non-secretor genotype can raise total serum B12 via haptocorrin without reflecting better cellular status; check active B12 (holotranscobalamin), methylmalonic acid, or homocysteine.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18776911/"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref Trp154, secretor) / A (alt stop codon, non-secretor)."
   },
   "rs700518": {
     "gene": "CYP19A1",
@@ -714,7 +759,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype. The cited study found hormone associations for CYP19A1 haplotypes rather than a reliable standalone effect for rs700518."
       },
       "CT": {
@@ -740,7 +784,7 @@
     "contextCards": [
       "diet"
     ],
-    "strandNote": "dbSNP forward alleles G/A (= classical B2/B1). Old literature uses G/T (reverse strand) — A allele here is the same as the T allele in older papers.",
+    "strandNote": "dbSNP forward (+) strand: G (major, classical B1, retains TaqI cut site TCGA) / A (minor, classical B2, disrupts TaqI site TCAA). Reverse-strand complement is C/T. In the cited cohort, B2 (A) tracked with higher HDL than B1 (G) without a genotype-specific myocardial-infarction difference.",
     "references": [
       "https://pubmed.ncbi.nlm.nih.gov/11888533/"
     ],
@@ -752,7 +796,7 @@
         "null_or_mixed"
       ],
       "scope": "The cited cohort supports an HDL association but not a genotype-specific myocardial-infarction difference.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "trait",
@@ -762,7 +806,7 @@
       "GG": {
         "effect": "none",
         "valence": "informational",
-        "note": "B2/B2 was associated with higher HDL in the cited cohort, but not with a lower myocardial-infarction rate."
+        "note": "B1/B1 genotype; associated with higher CETP activity and lower HDL than B2/B2 in the cited cohort, while myocardial-infarction rates did not differ by genotype."
       },
       "GA": {
         "effect": "none",
@@ -772,7 +816,7 @@
       "AA": {
         "effect": "none",
         "valence": "informational",
-        "note": "B1/B1 genotype; associated with lower HDL than B2/B2 in the cited cohort, but myocardial-infarction rates did not differ by genotype."
+        "note": "B2/B2 genotype; associated with lower CETP activity and higher HDL in the cited cohort, but not with a lower myocardial-infarction rate."
       }
     }
   },
@@ -805,7 +849,6 @@
     "genotypes": {
       "AA": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype. A large study found no association between rs743572 and circulating sex hormones or prostate-cancer risk."
       },
       "AG": {
@@ -888,12 +931,13 @@
     "markers": [
       "iron.ferritin",
       "iron.transferrin",
-      "hematology.hemoglobin"
+      "hematology.hemoglobin",
+      "iron.transferrinSat"
     ],
     "contextCards": [
       "diet"
     ],
-    "strandNote": "Forward strand: G(ref=Ala736)/A(alt=Val736). Literature often cites T/C (complement).",
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (ref, coding T = Val736, higher hepcidin / lower iron absorption) / G (alt, coding C = Ala736, lower hepcidin). Literature often cites T/C (coding strand).",
     "references": [
       "https://pubmed.ncbi.nlm.nih.gov/19820698/"
     ],
@@ -944,7 +988,11 @@
     "variant": "elongase 2",
     "category": "fattyAcids",
     "markers": [
-      "fattyAcids.omega3Index"
+      "fattyAcids.omega3Index",
+      "fattyAcids.epaC20_5",
+      "fattyAcids.dhaC22_6",
+      "fattyAcids.arachidonicC20_4",
+      "biostarksFA.omega3Index"
     ],
     "contextCards": [
       "diet"
@@ -980,14 +1028,14 @@
       },
       "GG": {
         "effect": "none",
-        "valence": "informational",
         "note": "G/G genotype. The G allele increases enhancer binding and ELOVL2 expression in the mechanistic study; it should not be interpreted as reduced elongase activity."
       }
-    }
+    },
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (lower enhancer activity) / G (higher ELOVL2 enhancer activity)."
   },
   "rs1056836": {
     "gene": "CYP1B1",
-    "variant": "Leu432Val",
+    "variant": "Val432Leu",
     "category": "sexHormones",
     "markers": [
       "hormones.estradiol"
@@ -1002,38 +1050,43 @@
         "functional"
       ],
       "scope": "Laboratory evidence supports altered CYP1B1 catalytic activity, but the catalog does not establish a reliable personal health outcome.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "trait",
       "context": "Treat as enzyme-function context, not as a hormone diagnosis or treatment target."
     },
     "genotypes": {
-      "CC": {
+      "GG": {
         "effect": "none",
-        "note": "Lower CYP1B1 activity; less genotoxic 4-OH-estradiol production"
+        "note": "Leu432/Leu432; lower CYP1B1 catalytic activity in laboratory assays than Val432."
       },
       "CG": {
-        "effect": "moderate",
-        "note": "Intermediate estrogen 4-hydroxylation activity"
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Val432/Leu432; intermediate CYP1B1 estradiol 4-hydroxylation activity in laboratory assays; does not establish a personal clinical outcome."
       },
-      "GG": {
+      "CC": {
         "effect": "moderate",
-        "note": "~3× higher CYP1B1 activity; more 4-OH-estradiol (genotoxic metabolite)"
+        "valence": "informational",
+        "note": "Val432/Val432; ~2–3× higher CYP1B1 estradiol 4-hydroxylation activity in laboratory assays than Leu432, without establishing a personal clinical outcome or supplement need."
       }
     },
     "snpHints": {
       "CG": {
         "slotKey": "hormones.estradiol",
         "direction": "form",
-        "text": "Your CYP1B1 Leu432Val genotype changes enzyme activity in laboratory studies, but it does not establish that DIM or calcium D-glucarate will improve a clinical outcome."
+        "text": "Your CYP1B1 Val432Leu genotype changes enzyme activity in laboratory studies, but it does not establish that DIM or calcium D-glucarate will improve a clinical outcome.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/10910054/"
       },
-      "GG": {
+      "CC": {
         "slotKey": "hormones.estradiol",
         "direction": "form",
-        "text": "Your CYP1B1 Leu432Val genotype changes enzyme activity in laboratory studies; food-first cruciferous vegetables are reasonable, but this SNP does not prove a DIM or calcium D-glucarate need."
+        "text": "Your CYP1B1 Val432Leu genotype changes enzyme activity in laboratory studies; food-first cruciferous vegetables are reasonable, but this SNP does not prove a DIM or calcium D-glucarate need.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/10910054/"
       }
-    }
+    },
+    "strandNote": "Minus-strand gene and palindromic C/G SNP (cannot be auto-complemented). Forward (+) strand (GRCh38): C (ref, coding G = Val432, higher in-vitro estradiol 4-hydroxylation activity) / G (alt, coding C = Leu432, lower in-vitro activity). Verify strand orientation when importing from clinical reports."
   },
   "rs1501299": {
     "gene": "ADIPOQ",
@@ -1079,7 +1132,6 @@
       },
       "TT": {
         "effect": "none",
-        "valence": "informational",
         "note": "T/T was the lower-risk comparison genotype in the original Italian study, while broader studies show ancestry-dependent and sometimes conflicting associations."
       }
     }
@@ -1115,7 +1167,6 @@
     "genotypes": {
       "GG": {
         "effect": "none",
-        "valence": "informational",
         "note": "G/G is the lower-SHBG comparison genotype in the cited cohorts."
       },
       "GA": {
@@ -1137,7 +1188,8 @@
     "markers": [
       "iron.ferritin",
       "iron.transferrin",
-      "iron.iron"
+      "iron.iron",
+      "iron.transferrinSat"
     ],
     "contextCards": [
       "diet"
@@ -1154,7 +1206,7 @@
         "health_association"
       ],
       "scope": "HFE H63D is well established, but penetrance is usually low unless combined with other HFE risk variants or cofactors.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1185,7 +1237,8 @@
         "direction": "avoid",
         "text": "Your HFE H63D genotype suggests checking ferritin and transferrin saturation and avoiding unnecessary iron supplementation."
       }
-    }
+    },
+    "strandNote": "Palindromic C/G SNP on plus-strand gene (cannot be auto-complemented). Forward (+) strand (GRCh38): C (ref His63) / G (alt Asp63). Verify strand orientation if importing from non-standard clinical reports."
   },
   "rs1800562": {
     "gene": "HFE",
@@ -1194,7 +1247,8 @@
     "markers": [
       "iron.ferritin",
       "iron.transferrin",
-      "iron.iron"
+      "iron.iron",
+      "iron.transferrinSat"
     ],
     "contextCards": [
       "diet"
@@ -1209,7 +1263,7 @@
         "health_association"
       ],
       "scope": "HFE C282Y is a well-established hereditary-hemochromatosis variant with strongly genotype-dependent penetrance.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1226,7 +1280,7 @@
       },
       "AA": {
         "effect": "significant",
-        "note": "Hereditary hemochromatosis (type 1); progressive iron accumulation; monitor ferritin regularly"
+        "note": "High genetic predisposition for HFE-related hereditary hemochromatosis (incomplete clinical penetrance, especially lower in premenopausal women); monitor ferritin and transferrin saturation with a clinician rather than diagnosing from genotype alone."
       }
     },
     "snpHints": {
@@ -1240,7 +1294,8 @@
         "direction": "avoid",
         "text": "Your HFE C282Y genotype warrants clinician-guided ferritin and transferrin-saturation monitoring; avoid self-directed iron supplementation unless deficiency is confirmed."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref Cys282) / A (alt Tyr282)."
   },
   "rs1800588": {
     "gene": "LIPC",
@@ -1272,7 +1327,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "C/C reference genotype; associated with higher hepatic-lipase activity than T-allele genotypes in the cited study"
       },
       "CT": {
@@ -1285,7 +1339,8 @@
         "valence": "informational",
         "note": "Associated with lower hepatic-lipase activity and higher HDL2 in the cited cohort, but not with reduced coronary-heart-disease risk."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: C (ref, -514C) / T (alt, -514T, lower hepatic-lipase activity)."
   },
   "rs1801131": {
     "gene": "MTHFR",
@@ -1310,7 +1365,7 @@
         "biomarker_association"
       ],
       "scope": "A1298C has a modest functional association; common-genotype health effects are small and most relevant with C677T or adverse nutrient context.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1319,15 +1374,15 @@
     "genotypes": {
       "TT": {
         "effect": "none",
-        "note": "Normal BH4 production"
+        "note": "Normal MTHFR regulatory-domain genotype (A/A coding)."
       },
       "TG": {
         "effect": "mild",
-        "note": "Mildly reduced BH4 synthesis; homocysteine usually normal unless compound-het with C677T"
+        "note": "Mildly reduced in-vitro MTHFR activity; homocysteine is typically unaffected unless compound-heterozygous with C677T."
       },
       "GG": {
         "effect": "mild",
-        "note": "Reduced BH4; solo effect on homocysteine small in adequate-folate populations — compound-het with C677T is where clinically meaningful impairment appears"
+        "note": "Moderately reduced in-vitro MTHFR activity; solo effect on homocysteine is small when folate is adequate — compound heterozygosity with C677T is where clinically meaningful elevation can appear."
       }
     },
     "snpHints": {
@@ -1366,7 +1421,7 @@
         "biomarker_association"
       ],
       "scope": "C677T has a replicated effect on MTHFR activity and homocysteine, strongly modified by folate and other nutritional context.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1383,7 +1438,7 @@
       },
       "AA": {
         "effect": "significant",
-        "note": "~30% enzyme activity; likely elevated homocysteine; consider methylfolate over folic acid"
+        "note": "~30% in-vitro MTHFR activity; associated with higher homocysteine especially when folate intake is low, though homocysteine is often normal when folate-replete. Use labs rather than genotype alone to guide folate dosing or form."
       }
     },
     "snpHints": {
@@ -1405,7 +1460,10 @@
     "category": "vitaminB12",
     "markers": [
       "vitamins.vitaminB12",
-      "coagulation.homocysteine"
+      "coagulation.homocysteine",
+      "vitamins.activeB12",
+      "vitamins.methylmalonicAcid",
+      "oatNutritional.methylmalonic"
     ],
     "contextCards": [
       "diet"
@@ -1440,14 +1498,18 @@
         "effect": "moderate",
         "note": "Associated with lower holotranscobalamin and a small increase in homocysteine among participants of European ancestry in a meta-analysis; clinical status still requires biomarkers."
       }
-    }
+    },
+    "strandNote": "Palindromic C/G SNP on plus-strand TCN2 gene (cannot be auto-complemented). Forward (+) strand (GRCh38): C (Pro259, higher holotranscobalamin) / G (ref Arg259, lower holotranscobalamin). Verify strand if importing from non-standard reports."
   },
   "rs1801222": {
     "gene": "CUBN",
     "variant": "cubilin",
     "category": "vitaminB12",
     "markers": [
-      "vitamins.vitaminB12"
+      "vitamins.vitaminB12",
+      "vitamins.activeB12",
+      "vitamins.methylmalonicAcid",
+      "oatNutritional.methylmalonic"
     ],
     "contextCards": [
       "diet"
@@ -1531,7 +1593,8 @@
         "valence": "protective",
         "note": "Best insulin sensitivity; lowest T2D risk (protective)"
       }
-    }
+    },
+    "strandNote": "Palindromic C/G SNP on plus-strand PPARG gene (cannot be auto-complemented). Forward (+) strand (GRCh38): C (ref Pro12) / G (alt Ala12, modest protective insulin-sensitivity association). Verify strand if importing from non-standard reports."
   },
   "rs1801394": {
     "gene": "MTRR",
@@ -1539,7 +1602,10 @@
     "category": "methylation",
     "markers": [
       "coagulation.homocysteine",
-      "vitamins.vitaminB12"
+      "vitamins.vitaminB12",
+      "vitamins.activeB12",
+      "vitamins.methylmalonicAcid",
+      "oatNutritional.methylmalonic"
     ],
     "contextCards": [
       "diet"
@@ -1554,7 +1620,7 @@
         "biomarker_association"
       ],
       "scope": "Common-variant effects on B12 recycling and homocysteine are modest, context-dependent, and not consistently directional across studies.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1567,11 +1633,13 @@
       },
       "AG": {
         "effect": "moderate",
-        "note": "Modestly reduced B12 recycling"
+        "note": "Modestly reduced B12 recycling",
+        "valence": "informational"
       },
       "GG": {
         "effect": "significant",
-        "note": "Impaired B12 recycling; can elevate homocysteine especially with low B12/riboflavin"
+        "note": "Impaired B12 recycling; can elevate homocysteine especially with low B12/riboflavin",
+        "valence": "informational"
       }
     },
     "snpHints": {
@@ -1585,7 +1653,8 @@
         "direction": "form",
         "text": "Your MTRR A66G genotype is an association marker; use functional B12 and homocysteine results rather than assuming methylcobalamin or riboflavin is required."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: A (ref Ile22) / G (alt Met22)."
   },
   "rs1805007": {
     "gene": "MC1R",
@@ -1620,10 +1689,6 @@
         "note": "Wildtype α-MSH receptor; standard tan response"
       },
       "CT": {
-        "effect": "moderate",
-        "note": "One R151C red-hair-color allele; associated with fair pigmentation and greater UV sensitivity, with phenotype modified by other pigmentation variants and sun exposure"
-      },
-      "TC": {
         "effect": "moderate",
         "note": "One R151C red-hair-color allele; associated with fair pigmentation and greater UV sensitivity, with phenotype modified by other pigmentation variants and sun exposure"
       },
@@ -1669,10 +1734,6 @@
         "effect": "moderate",
         "note": "One R160W red-hair-color allele; associated with fair pigmentation and greater UV sensitivity, with phenotype modified by other pigmentation variants and sun exposure"
       },
-      "TC": {
-        "effect": "moderate",
-        "note": "One R160W red-hair-color allele; associated with fair pigmentation and greater UV sensitivity, with phenotype modified by other pigmentation variants and sun exposure"
-      },
       "TT": {
         "effect": "significant",
         "note": "Two R160W loss-of-function alleles; strongly associated with red hair and fair, UV-sensitive pigmentation. This genotype does not support calculating an exact personal burn time."
@@ -1708,7 +1769,6 @@
     "genotypes": {
       "AA": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype. The foundational study did not find an association between A2756G and homocysteine concentrations."
       },
       "AG": {
@@ -1721,7 +1781,8 @@
         "valence": "informational",
         "note": "Alternate homozygous genotype. The cited study does not support inferring reduced methionine-synthase activity or elevated homocysteine from this SNP alone."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: A (ref Asp919) / G (alt Gly919). Foundational human study found no homocysteine association."
   },
   "rs2228570": {
     "gene": "VDR",
@@ -1762,7 +1823,6 @@
       },
       "GG": {
         "effect": "none",
-        "valence": "informational",
         "note": "G/G encodes the shorter VDR isoform, which was more transcriptionally active in vitro; this is not a guaranteed health advantage."
       }
     }
@@ -1774,7 +1834,8 @@
     "markers": [
       "iron.ferritin",
       "hematology.hemoglobin",
-      "iron.transferrin"
+      "iron.transferrin",
+      "iron.transferrinSat"
     ],
     "contextCards": [
       "diet"
@@ -1799,7 +1860,6 @@
     "genotypes": {
       "GG": {
         "effect": "none",
-        "valence": "informational",
         "note": "G/G had higher baseline hepcidin than A/A in the cited Gambian studies, without a significant genotype effect on other iron-status indicators."
       },
       "GA": {
@@ -1837,7 +1897,7 @@
         "health_association"
       ],
       "scope": "Adiponectin and insulin-resistance associations are population-stratified, stronger in some Asian cohorts and weak elsewhere.",
-      "reviewedAt": "2026-08-10"
+      "reviewedAt": "2026-12-01"
     },
     "relevance": {
       "level": "health_context",
@@ -1850,20 +1910,24 @@
       },
       "TG": {
         "effect": "mild",
-        "note": "Modestly altered adiponectin; effect on insulin sensitivity is modest and mainly documented in Asian populations"
+        "note": "Modestly altered adiponectin; effect on insulin sensitivity is modest and mainly documented in Asian populations",
+        "valence": "informational"
       },
       "GG": {
         "effect": "mild",
-        "note": "Altered adiponectin; insulin-resistance effect is population-stratified — meaningful in Asian cohorts, weak elsewhere"
+        "note": "Altered adiponectin; insulin-resistance effect is population-stratified — meaningful in Asian cohorts, weak elsewhere",
+        "valence": "informational"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: T (ref, +45T) / G (alt, +45G). Associations vary substantially by ancestry."
   },
   "rs2282679": {
     "gene": "GC",
     "variant": "intronic VDBP marker",
     "category": "vitaminD",
     "markers": [
-      "vitamins.vitaminD"
+      "vitamins.vitaminD",
+      "vitamins.vitaminD3"
     ],
     "contextCards": [
       "lightCircadian"
@@ -1887,7 +1951,6 @@
     "genotypes": {
       "TT": {
         "effect": "none",
-        "valence": "informational",
         "note": "T/T is the higher-25(OH)D comparison genotype in the cited GWAS."
       },
       "GT": {
@@ -1944,7 +2007,6 @@
     "genotypes": {
       "GG": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype. The cited study found no significant homocysteine difference among rs3733890 genotypes."
       },
       "GA": {
@@ -1957,7 +2019,8 @@
         "valence": "informational",
         "note": "Alternate homozygous genotype; no significant homocysteine difference or genotype-specific folate response was demonstrated in the cited study."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref Arg239) / A (alt Gln239). Cited study found no significant homocysteine difference."
   },
   "rs3811647": {
     "gene": "TF",
@@ -1965,7 +2028,8 @@
     "category": "iron",
     "markers": [
       "iron.transferrin",
-      "iron.tibc"
+      "iron.tibc",
+      "iron.transferrinSat"
     ],
     "contextCards": [
       "diet"
@@ -1998,14 +2062,16 @@
         "effect": "moderate",
         "note": "~21% higher transferrin, ~24% higher TIBC, ~25% lower transferrin saturation"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref) / A (alt, associated with higher transferrin/TIBC and lower transferrin saturation)."
   },
   "rs4148323": {
     "gene": "UGT1A1",
     "variant": "G71R",
     "category": "bilirubin",
     "markers": [
-      "biochemistry.bilirubinTotal"
+      "biochemistry.bilirubinTotal",
+      "biochemistry.bilirubinIndirect"
     ],
     "contextCards": [],
     "references": [
@@ -2037,14 +2103,17 @@
         "effect": "significant",
         "note": "Gilbert syndrome equivalent (common in East Asian populations); markedly elevated bilirubin"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref Gly71) / A (alt Arg71, UGT1A1*6, common in East Asian populations)."
   },
   "rs6013897": {
     "gene": "CYP24A1",
     "variant": "near CYP24A1",
     "category": "vitaminD",
     "markers": [
-      "vitamins.vitaminD"
+      "vitamins.vitaminD",
+      "vitamins.calcitriol",
+      "vitamins.vitaminD3"
     ],
     "contextCards": [
       "lightCircadian"
@@ -2071,10 +2140,6 @@
         "note": "Typical population association for circulating 25(OH)D at this locus"
       },
       "AT": {
-        "effect": "mild",
-        "note": "One A allele is associated with modestly lower circulating 25(OH)D in population studies"
-      },
-      "TA": {
         "effect": "mild",
         "note": "One A allele is associated with modestly lower circulating 25(OH)D in population studies"
       },
@@ -2152,14 +2217,16 @@
         "direction": "increase",
         "text": "Your TCF7L2 genotype is associated with higher type-2-diabetes risk; follow glucose trends and prioritize established lifestyle measures. The genotype alone does not establish a berberine need."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: C (ref) / T (alt, replicated type-2-diabetes risk allele)."
   },
   "rs8175347": {
     "gene": "UGT1A1",
     "variant": "TA repeat",
     "category": "bilirubin",
     "markers": [
-      "biochemistry.bilirubinTotal"
+      "biochemistry.bilirubinTotal",
+      "biochemistry.bilirubinIndirect"
     ],
     "contextCards": [],
     "repeatPolymorphism": true,
@@ -2192,7 +2259,8 @@
         "effect": "significant",
         "note": "Gilbert syndrome; UGT1A1 ~30-60% of normal; bilirubin 2-3× elevated; benign but affects drug metabolism"
       }
-    }
+    },
+    "strandNote": "Promoter TA-repeat polymorphism in UGT1A1: 6/6 (*1/*1), 6/7 (*1/*28), 7/7 (*28/*28). Rarely genotyped directly on consumer SNP arrays (23andMe/Ancestry); see tag SNP rs887829 for array-based imports or enter clinically reported repeat calls."
   },
   "rs9939609": {
     "gene": "FTO",
@@ -2202,7 +2270,9 @@
       "bodyComposition.bodyFatPct",
       "bodyComposition.bmiDexa",
       "bodyComposition.fatMass",
-      "diabetes.hba1c"
+      "diabetes.hba1c",
+      "bodyComposition.visceralFatArea",
+      "biochemistry.glucose"
     ],
     "contextCards": [
       "diet",
@@ -2246,7 +2316,8 @@
     "variant": "25-hydroxylase",
     "category": "vitaminD",
     "markers": [
-      "vitamins.vitaminD"
+      "vitamins.vitaminD",
+      "vitamins.vitaminD3"
     ],
     "contextCards": [
       "lightCircadian"
@@ -2270,7 +2341,6 @@
     "genotypes": {
       "AA": {
         "effect": "none",
-        "valence": "informational",
         "note": "A/A is the higher-25(OH)D comparison genotype in the cited GWAS."
       },
       "AG": {
@@ -2301,7 +2371,7 @@
   },
   "rs10830963": {
     "gene": "MTNR1B",
-    "variant": "intron 1 (G>C)",
+    "variant": "intron 1 (C>G)",
     "category": "bloodSugar",
     "markers": [
       "biochemistry.glucose",
@@ -2367,7 +2437,9 @@
     "variant": "1-alpha hydroxylase",
     "category": "vitaminD",
     "markers": [
-      "vitamins.vitaminD"
+      "vitamins.vitaminD",
+      "vitamins.calcitriol",
+      "vitamins.vitaminD3"
     ],
     "contextCards": [
       "lightCircadian"
@@ -2401,7 +2473,6 @@
       },
       "TT": {
         "effect": "none",
-        "valence": "informational",
         "note": "Forward T/T (literature A/A) had higher promoter-reporter activity than C/C in vitro. It should not be interpreted as guaranteed compensation for low 25(OH)D."
       }
     }
@@ -2412,7 +2483,9 @@
     "category": "thyroid",
     "markers": [
       "thyroid.ft3",
-      "thyroid.ft4"
+      "thyroid.ft4",
+      "thyroid.reverseT3",
+      "calculatedRatios.ft3ft4Ratio"
     ],
     "contextCards": [],
     "references": [
@@ -2434,7 +2507,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "Reference genotype in the cited study of women with hypothyroidism; rs11206244 was not associated with T3, T4, or levothyroxine response."
       },
       "CT": {
@@ -2447,7 +2519,8 @@
         "valence": "informational",
         "note": "T/T genotype. In a small study, the T allele was associated with higher reverse T3 but not lower T3/T4 or a different levothyroxine response; no genotype-specific treatment follows from it."
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: C (ref) / T (alt). Preliminary small-cohort reverse-T3 association without T3/T4 or treatment effect."
   },
   "rs11591147": {
     "gene": "PCSK9",
@@ -2456,7 +2529,10 @@
     "markers": [
       "lipids.ldl",
       "lipids.cholesterol",
-      "lipids.lpA"
+      "lipids.lpA",
+      "lipids.apoB",
+      "lipids.nonHdl",
+      "lipids.lpAMass"
     ],
     "contextCards": [
       "diet"
@@ -2494,14 +2570,16 @@
         "valence": "protective",
         "note": "Very rare; very low LDL; strong protective effect"
       }
-    }
+    },
+    "strandNote": "Forward (+) strand: G (ref Arg46) / T (alt Leu46, replicated loss-of-function protective allele)."
   },
   "rs12785878": {
     "gene": "DHCR7",
     "variant": "NADSYN1/DHCR7 locus marker",
     "category": "vitaminD",
     "markers": [
-      "vitamins.vitaminD"
+      "vitamins.vitaminD",
+      "vitamins.vitaminD3"
     ],
     "contextCards": [
       "lightCircadian"
@@ -2525,13 +2603,7 @@
     "genotypes": {
       "TT": {
         "effect": "none",
-        "valence": "informational",
         "note": "T/T is the higher-25(OH)D comparison genotype in the cited GWAS."
-      },
-      "TG": {
-        "effect": "mild",
-        "valence": "informational",
-        "note": "One G allele is associated with modestly lower circulating 25(OH)D; the mechanism and personal effect size are not established by this marker."
       },
       "GT": {
         "effect": "mild",
@@ -2563,7 +2635,11 @@
     "gene": "COMT",
     "variant": "Val158Met",
     "category": "neurotransmitters",
-    "markers": [],
+    "markers": [
+      "oatNeuro.hva",
+      "oatNeuro.vma",
+      "oatNeuro.dopac"
+    ],
     "contextCards": [
       "stress"
     ],
@@ -2674,7 +2750,7 @@
     },
     "genotypes": {
       "GG": {
-        "effect": "none",
+        "effect": "mild",
         "valence": "informational",
         "note": "Associated with adult lactase non-persistence in many European-ancestry populations. It predicts enzyme persistence, not whether dairy actually causes symptoms; ancestry and the food matrix matter."
       },
@@ -2687,6 +2763,14 @@
         "effect": "none",
         "valence": "informational",
         "note": "Two lactase-persistence alleles; usually associated with continued adult lactase expression in populations where this variant is informative."
+      }
+    },
+    "snpHints": {
+      "GG": {
+        "slotKey": "diet.lactase",
+        "direction": "form",
+        "text": "Your MCM6/LCT genotype is associated with adult lactase non-persistence in many European-ancestry populations; if dairy causes symptoms, fermented dairy, lactose-free options, or lactase enzymes may help.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/29063188/"
       }
     }
   },
@@ -2768,7 +2852,6 @@
     "genotypes": {
       "AA": {
         "effect": "none",
-        "valence": "informational",
         "note": "Arg/Arg at BCO1 R267S; no reduced-conversion allele at this site. Other BCO1 variants and dietary factors still affect beta-carotene conversion."
       },
       "AT": {
@@ -2777,9 +2860,17 @@
         "note": "One Ser267 allele; associated with less efficient beta-carotene conversion, especially when combined with rs7501331. Vitamin A status is better assessed from diet and appropriate labs than genotype alone."
       },
       "TT": {
-        "effect": "none",
+        "effect": "mild",
         "valence": "informational",
         "note": "Two Ser267 alleles; associated with less efficient beta-carotene conversion. This does not automatically indicate deficiency or justify high-dose preformed vitamin A."
+      }
+    },
+    "snpHints": {
+      "TT": {
+        "slotKey": "vitamins.vitaminA",
+        "direction": "form",
+        "text": "Your BCO1 R267S genotype is associated with less efficient beta-carotene conversion; use dietary context and measured status rather than assuming high-dose preformed vitamin A is needed.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/19103647/"
       }
     }
   },
@@ -2814,7 +2905,6 @@
     "genotypes": {
       "CC": {
         "effect": "none",
-        "valence": "informational",
         "note": "Ala/Ala at BCO1 A379V; no reduced-conversion allele at this site. Other variants and dietary factors can still influence carotenoid conversion."
       },
       "CT": {
@@ -2823,9 +2913,17 @@
         "note": "Ala/Val; associated with reduced beta-carotene conversion. The practical effect depends on the rest of the BCO1 haplotype and diet."
       },
       "TT": {
-        "effect": "none",
+        "effect": "mild",
         "valence": "informational",
         "note": "Val/Val; associated with reduced beta-carotene conversion. This does not by itself diagnose vitamin A deficiency or establish a supplement dose."
+      }
+    },
+    "snpHints": {
+      "TT": {
+        "slotKey": "vitamins.vitaminA",
+        "direction": "form",
+        "text": "Your BCO1 A379V genotype is associated with reduced beta-carotene conversion; combine with dietary intake and measured vitamin A context before choosing preformed vitamin A supplements.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/19103647/"
       }
     }
   },
@@ -2876,7 +2974,9 @@
     "variant": "Lp(a)-raising intronic variant",
     "category": "lipids",
     "markers": [
-      "lipids.lpA"
+      "lipids.lpA",
+      "lipids.lpAMass",
+      "lipids.apoB"
     ],
     "contextCards": [
       "diet",
@@ -2920,7 +3020,9 @@
     "variant": "Ile1891Met",
     "category": "lipids",
     "markers": [
-      "lipids.lpA"
+      "lipids.lpA",
+      "lipids.lpAMass",
+      "lipids.apoB"
     ],
     "contextCards": [
       "diet",
@@ -2957,6 +3059,1375 @@
       "CC": {
         "effect": "significant",
         "note": "Two Met1891 alleles, an exceptionally rare genotype associated with high Lp(a). A direct Lp(a) blood measurement is needed for the actual level."
+      }
+    }
+  },
+  "rs887829": {
+    "gene": "UGT1A1",
+    "variant": "*80 (-364C>T, *28 tag)",
+    "category": "bilirubin",
+    "markers": [
+      "biochemistry.bilirubinTotal",
+      "biochemistry.bilirubinIndirect"
+    ],
+    "contextCards": [],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref) / T (alt, UGT1A1*80). In very strong linkage disequilibrium (r² ≈ 0.99) with the UGT1A1*28 TA-repeat (rs8175347) across major ancestries and widely genotyped on DTC arrays where rs8175347 is absent.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/26417955/",
+      "https://pubmed.ncbi.nlm.nih.gov/7565971/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "functional"
+      ],
+      "scope": "UGT1A1*80 tightly tags the reduced-expression *28 promoter allele associated with benign unconjugated hyperbilirubinemia and UGT1A1 drug metabolism.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Interpret with total and indirect bilirubin, liver enzymes, and UGT1A1-metabolized medications."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "No UGT1A1*80/*28 tag allele detected; typical UGT1A1 promoter expression."
+      },
+      "CT": {
+        "effect": "moderate",
+        "note": "One UGT1A1*80 allele (tags *1/*28); mildly reduced glucuronidation and modestly higher unconjugated bilirubin possible."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "Two UGT1A1*80 alleles (tags *28/*28, Gilbert-syndrome genotype); reduced UGT1A1 expression causing benign unconjugated bilirubin elevation and relevant to UGT1A1-metabolized drugs."
+      }
+    }
+  },
+  "rs738409": {
+    "gene": "PNPLA3",
+    "variant": "I148M",
+    "category": "liver",
+    "markers": [
+      "biochemistry.alt",
+      "biochemistry.ast",
+      "biochemistry.ggt",
+      "calculatedRatios.fib4Index"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Palindromic C/G SNP on plus-strand PNPLA3 gene (cannot be auto-complemented). Forward (+) strand (GRCh38): C (ref Ile148) / G (alt Met148, hepatic steatosis risk allele). Verify strand orientation on non-standard reports.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18820647/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association",
+        "health_association",
+        "exposure_interaction"
+      ],
+      "scope": "PNPLA3 I148M is the strongest replicated common genetic risk factor for hepatic fat accumulation, elevated transaminases, and MASLD progression across ancestries.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Liver enzymes, metabolic health, adiposity, alcohol intake, and refined-carbohydrate exposure strongly modify expression of this risk."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Ile/Ile reference genotype; baseline genetic predisposition for hepatic fat accumulation."
+      },
+      "CG": {
+        "effect": "moderate",
+        "note": "Ile/Met; associated with higher hepatic fat content and elevated susceptibility to MASLD and transaminase elevation, amplified by adiposity or alcohol."
+      },
+      "GG": {
+        "effect": "significant",
+        "note": "Met/Met; strongly associated with higher liver fat, elevated ALT/AST, and greater MASLD fibrosis risk—especially with excess adiposity, high refined carbohydrates, or alcohol."
+      }
+    },
+    "snpHints": {
+      "CG": {
+        "slotKey": "biochemistry.alt",
+        "direction": "avoid",
+        "text": "Your PNPLA3 I148M genotype is associated with higher hepatic fat susceptibility; tracking ALT, AST, GGT, metabolic health, and limiting alcohol or excess refined sugars is practical.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18820647/"
+      },
+      "GG": {
+        "slotKey": "biochemistry.alt",
+        "direction": "avoid",
+        "text": "Your PNPLA3 I148M homozygous genotype is strongly associated with hepatic fat accumulation; prioritize liver-enzyme tracking, metabolic health, and minimizing alcohol and excess fructose/refined carbs.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18820647/"
+      }
+    }
+  },
+  "rs58542926": {
+    "gene": "TM6SF2",
+    "variant": "E167K",
+    "category": "liver",
+    "markers": [
+      "biochemistry.alt",
+      "biochemistry.ast",
+      "lipids.ldl",
+      "lipids.apoB",
+      "lipids.triglycerides",
+      "calculatedRatios.fib4Index"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (ref Glu167) / T (alt Lys167, reduced hepatic VLDL export).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/24531328/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Replicated exome and cohort evidence links the T allele to impaired hepatic VLDL secretion, raising liver fat and ALT while lowering circulating LDL, ApoB, and triglycerides.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Interpret liver enzymes and circulating lipids together—lower serum lipids do not exclude hepatic fat accumulation in carriers."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Glu/Glu reference genotype; standard hepatic VLDL triglyceride export."
+      },
+      "CT": {
+        "effect": "moderate",
+        "note": "Glu/Lys; associated with higher hepatic fat content and ALT alongside modestly lower circulating LDL, ApoB, and triglycerides."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "Lys/Lys (uncommon); strongly associated with hepatic fat accumulation and elevated transaminases despite lower circulating LDL and triglycerides."
+      }
+    },
+    "snpHints": {
+      "CT": {
+        "slotKey": "biochemistry.alt",
+        "direction": "avoid",
+        "text": "Your TM6SF2 E167K carrier genotype can raise liver fat even when circulating LDL and triglycerides look low; follow ALT, AST, and metabolic context.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/24531328/"
+      },
+      "TT": {
+        "slotKey": "biochemistry.alt",
+        "direction": "avoid",
+        "text": "Your TM6SF2 E167K homozygous genotype is associated with hepatic triglyceride retention despite lower blood lipids; monitor liver enzymes and discuss imaging with a clinician if ALT is elevated.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/24531328/"
+      }
+    }
+  },
+  "rs7946": {
+    "gene": "PEMT",
+    "variant": "V175M",
+    "category": "liver",
+    "markers": [
+      "biochemistry.alt",
+      "biochemistry.ast",
+      "hormones.estradiol",
+      "coagulation.homocysteine"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (coding G = Val175, higher activity) / T (coding A = Met175, lower endogenous phosphatidylcholine synthesis). Estrogen upregulates PEMT expression.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/16816108/",
+      "https://pubmed.ncbi.nlm.nih.gov/24671709/"
+    ],
+    "evidence": {
+      "level": "supported",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction",
+        "health_association"
+      ],
+      "scope": "Controlled human choline-depletion studies and hepatic-steatosis associations support higher dietary choline sensitivity in carriers, particularly in low-estrogen or postmenopausal states.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Dietary choline intake, sex, and estrogen status (such as postmenopause) strongly determine practical relevance."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Val/Val; typical endogenous hepatic phosphatidylcholine synthesis via PEMT."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Val/Met; modestly lower endogenous PEMT capacity; adequate dietary choline is relevant especially when estrogen is lower."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Met/Met; associated with reduced endogenous phosphatidylcholine synthesis and greater susceptibility to liver fat accumulation under low-choline intake, especially in postmenopausal or low-estrogen states."
+      }
+    }
+  },
+  "rs2231142": {
+    "gene": "ABCG2",
+    "variant": "Q141K",
+    "category": "uricAcid",
+    "markers": [
+      "biochemistry.uricAcid"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): G (ref, coding C = Gln141) / T (alt, coding A = Lys141, reduced urate export). Common in East Asian (~30%) and European (~10–12%) populations.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18834626/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Replicated multi-ancestry GWAS and functional studies link the T (Q141K) allele to reduced intestinal and renal urate export, higher serum uric acid, and elevated gout risk.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Measured serum uric acid, kidney function, alcohol, purine/fructose intake, and medications determine clinical relevance."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "Gln/Gln; normal ABCG2 urate transporter function."
+      },
+      "GT": {
+        "effect": "moderate",
+        "note": "Gln/Lys; reduced ABCG2 urate export associated with higher serum uric acid and elevated gout risk (~1.7–2× in population studies)."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "Lys/Lys; substantially reduced ABCG2 urate export associated with higher serum uric acid and elevated gout risk. Confirm status with measured serum uric acid."
+      }
+    },
+    "snpHints": {
+      "GT": {
+        "slotKey": "biochemistry.uricAcid",
+        "direction": "avoid",
+        "text": "Your ABCG2 Q141K carrier genotype is associated with slower urate clearance; monitor serum uric acid and watch high-fructose, beer, and high-purine triggers if levels trend high.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18834626/"
+      },
+      "TT": {
+        "slotKey": "biochemistry.uricAcid",
+        "direction": "avoid",
+        "text": "Your ABCG2 Q141K homozygous genotype is strongly associated with elevated serum uric acid and gout risk; track uric acid labs and discuss management with a clinician if elevated.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/18834626/"
+      }
+    }
+  },
+  "rs16890979": {
+    "gene": "SLC2A9",
+    "variant": "V253I (GLUT9)",
+    "category": "uricAcid",
+    "markers": [
+      "biochemistry.uricAcid"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (ref, higher baseline urate) / T (alt, protective lower serum uric acid).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18834626/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "SLC2A9 is the largest-effect common GWAS locus for serum uric acid concentration and gout susceptibility.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Measured serum uric acid and metabolic/dietary context remain essential regardless of genotype."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Common reference genotype at SLC2A9 V253I; standard baseline renal urate reabsorption."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "protective",
+        "note": "One T allele; associated with lower serum uric acid and lower gout risk in population studies."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "protective",
+        "note": "Two T alleles; associated with notably lower baseline serum uric acid and reduced gout risk."
+      }
+    }
+  },
+  "rs12740374": {
+    "gene": "SORT1",
+    "variant": "1p13.3 C/EBPα enhancer",
+    "category": "lipids",
+    "markers": [
+      "lipids.ldl",
+      "lipids.apoB",
+      "lipids.cholesterol",
+      "lipids.nonHdl"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): G (ref, higher LDL/ApoB) / T (alt, creates hepatic C/EBPα binding site → higher SORT1 expression and lower LDL/ApoB).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/20686566/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Replicated GWAS and hepatocyte functional evidence link the T allele to higher hepatic SORT1 expression, lower LDL-C/ApoB, and lower myocardial-infarction risk.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "A measured lipid panel (LDL, ApoB, non-HDL) remains necessary because protective alleles do not cancel other cardiovascular risk factors."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "Common reference genotype at the 1p13 SORT1 enhancer; typical baseline LDL and ApoB clearance."
+      },
+      "GT": {
+        "effect": "mild",
+        "valence": "protective",
+        "note": "One T allele; associated with higher hepatic SORT1 expression, modestly lower LDL/ApoB, and reduced coronary risk."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "protective",
+        "note": "Two T alleles; associated with higher hepatic SORT1 expression, lower LDL/ApoB, and lower myocardial-infarction risk in population studies."
+      }
+    }
+  },
+  "rs662799": {
+    "gene": "APOA5",
+    "variant": "-1131T>C",
+    "category": "lipids",
+    "markers": [
+      "lipids.triglycerides",
+      "calculatedRatios.tgHdlRatio",
+      "lipids.hdl",
+      "lipids.apoB"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (ref, literature -1131T) / G (alt, literature -1131C, triglyceride-raising risk allele). Particularly common in East Asian populations (~25–30%).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Large collaborative analyses (>100 studies) associate the G (-1131C) allele with higher fasting triglycerides and elevated coronary heart disease risk.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Fasting triglycerides, TG/HDL ratio, refined carbohydrate/alcohol intake, insulin sensitivity, and omega-3 intake determine practical management."
+    },
+    "genotypes": {
+      "AA": {
+        "effect": "none",
+        "note": "Reference genotype (-1131T/T); typical APOA5-mediated triglyceride clearance."
+      },
+      "AG": {
+        "effect": "moderate",
+        "note": "One G (-1131C) allele; associated with ~15–20% higher fasting triglycerides on average and modestly higher coronary risk."
+      },
+      "GG": {
+        "effect": "significant",
+        "note": "Two G (-1131C) alleles; associated with substantially higher fasting triglycerides and elevated coronary risk. Use measured lipid panels to guide diet and clinical care."
+      }
+    },
+    "snpHints": {
+      "AG": {
+        "slotKey": "lipids.triglycerides",
+        "direction": "form",
+        "text": "Your APOA5 -1131T>C genotype is associated with higher fasting triglycerides; track triglycerides and TG/HDL alongside carbohydrate, alcohol, activity, and omega-3 intake.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+      },
+      "GG": {
+        "slotKey": "lipids.triglycerides",
+        "direction": "form",
+        "text": "Your APOA5 -1131T>C homozygous genotype is strongly associated with elevated fasting triglycerides; measured triglycerides and metabolic habits should guide diet and clinician follow-up.",
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+      }
+    }
+  },
+  "rs1260326": {
+    "gene": "GCKR",
+    "variant": "P446L",
+    "category": "bloodSugar",
+    "markers": [
+      "biochemistry.glucose",
+      "lipids.triglycerides",
+      "biochemistry.alt",
+      "biochemistry.uricAcid",
+      "proteins.hsCRP"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (Pro446) / T (Leu446). Classic pleiotropic metabolic variant: T lowers fasting glucose while raising triglycerides, liver fat, uric acid, and hs-CRP.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18678680/",
+      "https://pubmed.ncbi.nlm.nih.gov/19641011/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association"
+      ],
+      "scope": "Replicated GWAS and functional studies establish opposite pleiotropic effects of P446L on fasting glucose (lower) versus triglycerides, CRP, and hepatic lipogenesis (higher).",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Useful when interpreting normal/low fasting glucose alongside unexpectedly elevated triglycerides, ALT, uric acid, or hs-CRP."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Pro/Pro; tighter hepatic glucokinase inhibition—baseline fasting glucose and triglyceride balance."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Pro/Leu; pleiotropic trade-off associated with slightly lower fasting glucose alongside modestly higher triglycerides, hs-CRP, and hepatic lipogenesis."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Leu/Leu; associated with lower fasting glucose and modestly lower T2D risk, paired with higher fasting triglycerides, liver fat/ALT, uric acid, and hs-CRP."
+      }
+    }
+  },
+  "rs6025": {
+    "gene": "F5",
+    "variant": "Factor V Leiden (R506Q)",
+    "category": "coagulation",
+    "markers": [
+      "coagulation.dDimer",
+      "coagulation.fibrinogen",
+      "coagulation.aptt"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (ref, coding G = Arg506) / T (alt, coding A = Gln506, Factor V Leiden). Most common in European-ancestry populations (~3–5% carrier rate). Consumer array calls must be confirmed clinically.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/8164741/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "health_association",
+        "exposure_interaction"
+      ],
+      "scope": "Well-established activated-protein-C resistance variant associated with increased venous thromboembolism (VTE) risk; penetrance is incomplete and strongly modified by cofactors.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Personal/family clot history, estrogen-containing contraception or hormone therapy, pregnancy, surgery, and prolonged immobility materially change risk. Confirm consumer calls clinically."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "No Factor V Leiden variant detected at rs6025. Does not rule out other clotting risk factors."
+      },
+      "CT": {
+        "effect": "significant",
+        "note": "Heterozygous Factor V Leiden predisposition (~3–7× relative VTE risk, incomplete penetrance). Relevant context for estrogen-containing therapies, pregnancy, surgery, or long immobility; confirm DTC calls with a clinician."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "Homozygous Factor V Leiden predisposition (substantially elevated VTE risk, incomplete penetrance). Discuss confirmatory clinical testing and clotting-risk contexts with a healthcare professional."
+      }
+    }
+  },
+  "rs1799963": {
+    "gene": "F2",
+    "variant": "Prothrombin G20210A",
+    "category": "coagulation",
+    "markers": [
+      "coagulation.pt",
+      "coagulation.dDimer",
+      "coagulation.fibrinogen"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): G (ref) / A (alt, 3'-UTR G20210A variant raising prothrombin levels). Consumer array calls require clinical confirmation.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/8916933/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "health_association",
+        "exposure_interaction"
+      ],
+      "scope": "Well-established 3'-UTR variant associated with higher circulating prothrombin and elevated venous thrombosis risk, with incomplete penetrance.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Factor V Leiden co-carriage, personal/family clot history, estrogen therapy, pregnancy, and surgery strongly modify risk. Confirm consumer calls clinically."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "No Prothrombin G20210A variant detected at rs1799963."
+      },
+      "GA": {
+        "effect": "significant",
+        "note": "Heterozygous Prothrombin G20210A predisposition (~2–3× relative VTE risk, higher if combined with Factor V Leiden or estrogen therapy). Confirm consumer calls with a clinician."
+      },
+      "AA": {
+        "effect": "significant",
+        "note": "Homozygous Prothrombin G20210A predisposition (rare, substantially elevated VTE risk). Discuss clinical confirmation and situational clot-prevention context with a physician."
+      }
+    }
+  },
+  "rs2187668": {
+    "gene": "HLA-DQA1",
+    "variant": "HLA-DQ2.5 tag",
+    "category": "digestion",
+    "markers": [
+      "stool.calprotectin",
+      "stool.zonulin",
+      "stool.secretoryIgA",
+      "iron.ferritin"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref, non-DQ2.5) / T (alt, tags HLA-DQ2.5 in European-ancestry populations). High negative predictive value when both DQ2.5 and DQ8 are absent, but low positive predictive value (~30% population carrier rate; most carriers never develop celiac disease).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18509540/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "health_association"
+      ],
+      "scope": "rs2187668 reliably tags HLA-DQ2.5 in European-ancestry cohorts; carrying DQ2.5 is permissive for celiac disease but not diagnostic.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Most carriers do not develop celiac disease. Celiac evaluation requires serology (tTG-IgA) while consuming gluten, not a genetic test or self-directed gluten elimination."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "HLA-DQ2.5 tag absent. Combined with negative HLA-DQ8 (rs7454108), celiac disease is very unlikely in European-ancestry populations (rare non-DQ2.5/DQ8 exceptions exist)."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "One HLA-DQ2.5 tag allele (common—~25–30% of Europeans). Permissive genetic background for celiac disease, not a diagnosis; only a small minority of carriers develop celiac disease."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Two HLA-DQ2.5 tag alleles; higher celiac predisposition than single-copy carriage, though still non-diagnostic. If symptomatic or investigating unexplained iron deficiency, discuss celiac serology while on gluten."
+      }
+    }
+  },
+  "rs7454108": {
+    "gene": "HLA-DQB1",
+    "variant": "HLA-DQ8 tag",
+    "category": "digestion",
+    "markers": [
+      "stool.calprotectin",
+      "stool.zonulin",
+      "stool.secretoryIgA",
+      "iron.ferritin"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): T (ref, non-DQ8) / C (alt, tags HLA-DQ8). Interpret alongside HLA-DQ2.5 (rs2187668); ancestry limits apply and carrying DQ8 is permissive, not diagnostic.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18509540/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "health_association"
+      ],
+      "scope": "rs7454108 reliably tags HLA-DQ8 in European-ancestry cohorts; presence is permissive for celiac disease (~5–10% of cases) but non-diagnostic.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Most carriers never develop celiac disease; evaluation requires clinical serology while consuming gluten."
+    },
+    "genotypes": {
+      "TT": {
+        "effect": "none",
+        "note": "HLA-DQ8 tag absent. Check rs2187668 (HLA-DQ2.5) alongside this marker."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "One HLA-DQ8 tag allele; common permissive genetic background for celiac disease, not a diagnosis."
+      },
+      "CC": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Two HLA-DQ8 tag alleles; permissive genetic background for celiac disease, not a diagnosis. Discuss celiac serology with a clinician only if symptoms, labs, or family history warrant testing."
+      }
+    }
+  },
+  "rs4149056": {
+    "gene": "SLCO1B1",
+    "variant": "*5 (Val174Ala)",
+    "category": "pharmacogenomics",
+    "markers": [
+      "biochemistry.creatineKinase",
+      "lipids.ldl",
+      "lipids.apoB"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): T (ref Val174, normal function) / C (alt Ala174, decreased hepatic uptake transporter function). DTC array calls are not clinical PGx certification and must never be used to start, stop, or adjust medication without a clinician.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/35152405/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction",
+        "health_association"
+      ],
+      "scope": "CPIC Level A guideline links decreased-function SLCO1B1 Val174Ala alleles to higher systemic statin exposure and elevated risk of statin-associated musculoskeletal symptoms, strongest for simvastatin.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant only when prescribing or evaluating statins (especially simvastatin, atorvastatin, lovastatin). Never alter prescribed medication from consumer raw data without clinical confirmation."
+    },
+    "genotypes": {
+      "TT": {
+        "effect": "none",
+        "note": "Normal SLCO1B1 Val174 function at rs4149056; standard hepatic statin uptake (does not rule out non-genetic muscle symptoms or ungenotyped variants)."
+      },
+      "CT": {
+        "effect": "moderate",
+        "note": "Decreased-function SLCO1B1 carrier (*1/*5 or *1/*15); CPIC notes higher systemic exposure and musculoskeletal symptom risk with certain statins (especially simvastatin). Discuss clinical confirmation before medication decisions."
+      },
+      "CC": {
+        "effect": "significant",
+        "note": "Poor-function SLCO1B1 homozygote; CPIC associates this genotype with markedly increased myopathy risk on standard-to-high-dose simvastatin and certain other statins. Never change prescriptions without a clinician."
+      }
+    }
+  },
+  "rs4244285": {
+    "gene": "CYP2C19",
+    "variant": "*2 (loss-of-function)",
+    "category": "pharmacogenomics",
+    "markers": [],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): G (ref, functional) / A (alt, *2 splicing defect causing no enzyme activity). Consumer arrays do not capture all rare CYP2C19 alleles (*3, *4, etc.) and are not a substitute for clinical pharmacogenetic testing.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/35034351/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction"
+      ],
+      "scope": "CPIC Level A guidelines establish reduced activation of clopidogrel and altered clearance of select PPIs and SSRIs in CYP2C19*2 carriers.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant only for CYP2C19-substrate medications (e.g., clopidogrel, omeprazole, citalopram/escitalopram, sertraline) and requires clinical confirmation before acting."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "No CYP2C19*2 loss-of-function allele detected at rs4244285 (does not rule out rarer ungenotyped alleles such as *3)."
+      },
+      "GA": {
+        "effect": "moderate",
+        "note": "One CYP2C19*2 no-function allele (intermediate metabolizer if paired with a normal allele); CPIC highlights reduced clopidogrel activation and slower clearance of select PPIs/SSRIs. Confirm clinically before medication changes."
+      },
+      "AA": {
+        "effect": "significant",
+        "note": "Two CYP2C19*2 no-function alleles (poor metabolizer); CPIC recommends alternative antiplatelet therapy to clopidogrel and dose review for certain PPIs/SSRIs upon clinical confirmation. Never change prescriptions unilaterally."
+      }
+    }
+  },
+  "rs12248560": {
+    "gene": "CYP2C19",
+    "variant": "*17 (increased-function)",
+    "category": "pharmacogenomics",
+    "markers": [],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref) / T (alt, *17 promoter variant increasing transcription). Interpret alongside *2 (rs4244285); consumer array calls are not clinical PGx certification.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/35034351/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction"
+      ],
+      "scope": "CPIC Level A guidelines recognize CYP2C19*17 as an increased-function allele affecting metabolism of select PPIs, SSRIs, and voriconazole.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant only for CYP2C19-metabolized drugs and must be interpreted with *2/other star alleles and clinician guidance."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "No CYP2C19*17 increased-function allele detected."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "One CYP2C19*17 allele (rapid metabolizer if no loss-of-function allele is present); faster clearance of certain PPIs and SSRIs possible. Confirm clinically before medication changes."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Two CYP2C19*17 alleles (ultrarapid metabolizer); CPIC notes lower exposure to certain PPIs and SSRIs. Never adjust prescribed medication without clinician confirmation."
+      }
+    }
+  },
+  "rs9923231": {
+    "gene": "VKORC1",
+    "variant": "-1639G>A",
+    "category": "pharmacogenomics",
+    "markers": [
+      "coagulation.inr",
+      "coagulation.pt"
+    ],
+    "contextCards": [
+      "diagnoses",
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (ref, promoter -1639G, standard warfarin dose requirement) / T (alt, promoter -1639A, heightened warfarin sensitivity). Consumer array calls require clinical confirmation.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/28198005/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction"
+      ],
+      "scope": "CPIC Level A warfarin guidelines establish VKORC1 -1639G>A as the single largest genetic determinant of stable warfarin dose requirements.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant primarily for coumarin anticoagulants (warfarin) alongside INR, CYP2C9, and dietary vitamin K—never change anticoagulation without a clinician."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Typical VKORC1 expression (-1639G/G); standard baseline warfarin sensitivity."
+      },
+      "CT": {
+        "effect": "moderate",
+        "note": "Intermediate warfarin sensitivity (-1639G/A); CPIC algorithms typically anticipate lower initial warfarin doses. Confirm clinically if warfarin is ever prescribed."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "High warfarin sensitivity (-1639A/A); CPIC algorithms anticipate substantially lower warfarin dose requirements to avoid supratherapeutic INR. Never alter anticoagulation without a clinician."
+      }
+    }
+  },
+  "rs1799853": {
+    "gene": "CYP2C9",
+    "variant": "*2 (Arg144Cys)",
+    "category": "pharmacogenomics",
+    "markers": [
+      "coagulation.inr",
+      "coagulation.pt"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref Arg144) / T (alt Cys144, *2 decreased-function allele). Interpret alongside CYP2C9*3 (rs1057910) and VKORC1 (rs9923231); consumer data requires clinical confirmation.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/28198005/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction"
+      ],
+      "scope": "CPIC Level A guidelines link CYP2C9*2 to decreased clearance of S-warfarin, phenytoin, and several NSAIDs.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant only when taking CYP2C9-substrate drugs (warfarin, certain NSAIDs, phenytoin); confirm clinically before acting."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "No CYP2C9*2 decreased-function allele detected at rs1799853 (check rs1057910 for *3)."
+      },
+      "CT": {
+        "effect": "moderate",
+        "note": "One CYP2C9*2 decreased-function allele; slower clearance of warfarin and certain NSAIDs possible. Discuss clinical confirmation if prescribing CYP2C9 substrates."
+      },
+      "TT": {
+        "effect": "significant",
+        "note": "Two CYP2C9*2 decreased-function alleles; reduced CYP2C9 activity relevant to warfarin and select NSAIDs under CPIC guidance. Never change prescriptions without a clinician."
+      }
+    }
+  },
+  "rs1057910": {
+    "gene": "CYP2C9",
+    "variant": "*3 (Ile359Leu)",
+    "category": "pharmacogenomics",
+    "markers": [
+      "coagulation.inr",
+      "coagulation.pt"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): A (ref Ile359) / C (alt Leu359, *3 markedly decreased-function allele). Interpret alongside CYP2C9*2 (rs1799853) and VKORC1 (rs9923231); consumer data requires clinical confirmation.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/28198005/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "exposure_interaction"
+      ],
+      "scope": "CPIC Level A guidelines establish markedly reduced clearance of S-warfarin, phenytoin, and several NSAIDs in CYP2C9*3 carriers.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Relevant only for CYP2C9-metabolized drugs (warfarin, select NSAIDs, phenytoin); confirm clinically before medication changes."
+    },
+    "genotypes": {
+      "AA": {
+        "effect": "none",
+        "note": "No CYP2C9*3 allele detected at rs1057910 (check rs1799853 for *2)."
+      },
+      "AC": {
+        "effect": "moderate",
+        "note": "One CYP2C9*3 markedly decreased-function allele; slower clearance of warfarin and select NSAIDs. Discuss clinical confirmation if taking CYP2C9 substrates."
+      },
+      "CC": {
+        "effect": "significant",
+        "note": "Two CYP2C9*3 alleles (poor metabolizer); CPIC flags substantially slower warfarin and NSAID clearance. Never change prescriptions without clinician guidance."
+      }
+    }
+  },
+  "rs965513": {
+    "gene": "FOXE1",
+    "variant": "9q22.33 thyroid locus",
+    "category": "thyroid",
+    "markers": [
+      "thyroid.tsh",
+      "thyroid.ft4",
+      "thyroid.ft3"
+    ],
+    "contextCards": [],
+    "strandNote": "Forward (+) strand (GRCh38): G / A. Bidirectional thyroid locus: G is associated with slightly higher TSH and hypothyroidism susceptibility in GWAS, whereas A is associated with lower TSH and higher thyroid-nodule/carcinoma risk (non-diagnostic).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/19198613/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Replicated GWAS studies link the FOXE1 9q22.33 locus to baseline TSH and thyroid-condition susceptibility, without diagnostic power in isolation.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Measured thyroid panels (TSH, Free T4, Free T3, antibodies), symptoms, and clinical exams outweigh this common locus."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "valence": "informational",
+        "note": "G/G; associated with slightly higher baseline TSH and modestly higher hypothyroidism susceptibility in GWAS than A-allele genotypes."
+      },
+      "AG": {
+        "effect": "none",
+        "valence": "informational",
+        "note": "A/G; intermediate baseline TSH association at the FOXE1 locus; non-diagnostic on its own."
+      },
+      "AA": {
+        "effect": "none",
+        "valence": "informational",
+        "note": "A/A; associated with slightly lower baseline TSH and modestly higher relative risk of thyroid neoplasms in GWAS, though absolute risk remains low and non-diagnostic."
+      }
+    }
+  },
+  "rs2476601": {
+    "gene": "PTPN22",
+    "variant": "R620W (1858C>T)",
+    "category": "thyroid",
+    "markers": [
+      "thyroid.tpoAb",
+      "thyroid.tgAb",
+      "thyroid.tsh",
+      "thyroid.trab"
+    ],
+    "contextCards": [
+      "diagnoses"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): G (ref, coding C = Arg620) / A (alt, coding T = Trp620, broad autoimmune susceptibility allele). Most informative in European-ancestry populations.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/15004560/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "health_association"
+      ],
+      "scope": "PTPN22 R620W is one of the strongest replicated non-HLA autoimmune susceptibility variants across autoimmune thyroid disease (Hashimoto and Graves), type 1 diabetes, and rheumatoid arthritis.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Most carriers do not develop autoimmune disease; interpret alongside thyroid antibodies (TPOAb, TgAb), symptoms, and family history."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "Arg/Arg reference genotype; baseline non-HLA autoimmune susceptibility at PTPN22."
+      },
+      "GA": {
+        "effect": "moderate",
+        "note": "Arg/Trp; associated with modestly elevated susceptibility to autoimmune thyroiditis, Graves disease, type 1 diabetes, and rheumatoid arthritis (~1.4–1.8× relative odds). Most carriers remain unaffected."
+      },
+      "AA": {
+        "effect": "significant",
+        "note": "Trp/Trp (uncommon); stronger genetic predisposition for autoimmune conditions including autoimmune thyroid disease. Use antibody labs and clinical evaluation rather than genotype alone."
+      }
+    }
+  },
+  "rs2228145": {
+    "gene": "IL6R",
+    "variant": "Asp358Ala",
+    "category": "inflammation",
+    "markers": [
+      "proteins.hsCRP",
+      "proteins.crp",
+      "coagulation.fibrinogen"
+    ],
+    "contextCards": [],
+    "strandNote": "Forward (+) strand (GRCh38): A (ref Asp358) / C (alt Ala358, increases soluble IL-6R shedding and lowers classical IL-6 signaling, baseline hs-CRP, and coronary risk).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/22421339/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Large collaborative Mendelian-randomization and functional studies link the C (Ala358) allele to lower baseline hs-CRP/fibrinogen and modestly lower coronary heart disease risk.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Helpful baseline context for interpreting hs-CRP; acute infection, injury, adiposity, and lifestyle still dominate measured hs-CRP."
+    },
+    "genotypes": {
+      "AA": {
+        "effect": "none",
+        "note": "Asp/Asp; typical classical IL-6 receptor signaling and baseline hs-CRP response."
+      },
+      "AC": {
+        "effect": "mild",
+        "valence": "protective",
+        "note": "Asp/Ala; associated with modestly lower baseline hs-CRP and slightly lower coronary heart disease risk in large studies."
+      },
+      "CC": {
+        "effect": "moderate",
+        "valence": "protective",
+        "note": "Ala/Ala; associated with measurably lower baseline hs-CRP and fibrinogen and modestly lower coronary risk, without preventing acute inflammatory elevations."
+      }
+    }
+  },
+  "rs1205": {
+    "gene": "CRP",
+    "variant": "3'-UTR",
+    "category": "inflammation",
+    "markers": [
+      "proteins.hsCRP",
+      "proteins.crp"
+    ],
+    "contextCards": [],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (higher baseline CRP allele) / T (lower baseline CRP allele). Modulates basal CRP expression without proving lower cardiovascular risk.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/21300969/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association"
+      ],
+      "scope": "Large GWAS meta-analyses replicate lower basal circulating CRP concentrations with the T allele; this reflects CRP gene expression rather than immunity from inflammation.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Useful for interpreting persistently low or slightly elevated baseline hs-CRP alongside clinical context and other inflammatory markers."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Higher-baseline comparison genotype at CRP rs1205; basal hs-CRP averages slightly higher than in T-allele carriers."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "One T allele; associated with modestly lower basal hs-CRP concentrations (~10–15% lower baseline on average)."
+      },
+      "TT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Two T alleles; associated with ~20–30% lower basal hs-CRP expression—a lower baseline does not rule out active inflammation."
+      }
+    }
+  },
+  "rs5751876": {
+    "gene": "ADORA2A",
+    "variant": "1976T>C",
+    "category": "caffeine",
+    "markers": [],
+    "contextCards": [
+      "sleepRest",
+      "stress",
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): T / C. Candidate-gene and controlled human caffeine trials link TT to greater caffeine-induced anxiety and sleep sensitivity, though effect sizes vary across individuals.",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/12825092/",
+      "https://pubmed.ncbi.nlm.nih.gov/18305461/",
+      "https://pubmed.ncbi.nlm.nih.gov/17329997/"
+    ],
+    "evidence": {
+      "level": "supported",
+      "claimTypes": [
+        "exposure_interaction",
+        "trait_association"
+      ],
+      "scope": "Controlled human caffeine-challenge studies support higher caffeine-induced anxiety and sleep-architecture sensitivity in TT carriers; lived caffeine response and CYP1A2 clearance also matter.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Caffeine dose, timing, habitual tolerance, wearable sleep/HRV trends, and CYP1A2 status determine practical relevance."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Lower predisposition to caffeine-induced anxiety and adenosine-receptor sleep disruption in controlled challenge studies."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Intermediate adenosine A2A receptor genotype; caffeine sleep and anxiety sensitivity depend largely on dose, timing, and tolerance."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Associated with greater caffeine-induced anxiety and sleep-architecture disruption in human challenge studies; pairing caffeine timing with wearable sleep/HRV tracking can test personal sensitivity."
+      }
+    }
+  },
+  "rs13266634": {
+    "gene": "SLC30A8",
+    "variant": "R325W (ZnT8)",
+    "category": "bloodSugar",
+    "markers": [
+      "biochemistry.glucose",
+      "diabetes.hba1c",
+      "diabetes.insulin",
+      "electrolytes.zinc"
+    ],
+    "contextCards": [
+      "diet",
+      "exercise"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref Arg325, common T2D risk allele) / T (alt Trp325, protective lower T2D risk).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/17293876/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Replicated multi-ancestry GWAS link the T (Trp325) allele of the pancreatic beta-cell zinc transporter ZnT8 to ~12–15% lower type-2-diabetes odds per allele.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Measured glucose, HbA1c, insulin, body composition, and overall diet/activity dominate diabetes risk."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Arg/Arg; most common reference genotype (~12–15% higher relative T2D odds per C allele compared to T in population studies)."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "protective",
+        "note": "Arg/Trp; one protective T allele associated with modestly lower type-2-diabetes risk."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "protective",
+        "note": "Trp/Trp; associated with modestly improved beta-cell insulin processing and lower type-2-diabetes risk in GWAS."
+      }
+    }
+  },
+  "rs12917707": {
+    "gene": "UMOD",
+    "variant": "upstream uromodulin locus",
+    "category": "kidney",
+    "markers": [
+      "biochemistry.egfr",
+      "biochemistry.creatinine",
+      "biochemistry.cystatinC",
+      "biochemistry.egfrCombined"
+    ],
+    "contextCards": [],
+    "strandNote": "Forward (+) strand (GRCh38): G (major, higher uromodulin / baseline CKD risk allele) / T (minor, protective—lower uromodulin expression, slightly higher eGFR, ~20% lower CKD odds).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/19430482/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "UMOD is the strongest common GWAS locus for eGFR and chronic kidney disease across large population cohorts.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "Blood pressure, glycemic control, eGFR, cystatin C, and urine albumin-to-creatinine ratio determine actual kidney health."
+    },
+    "genotypes": {
+      "GG": {
+        "effect": "none",
+        "note": "Common G/G reference genotype at UMOD; standard baseline kidney-function monitoring applies."
+      },
+      "GT": {
+        "effect": "mild",
+        "valence": "protective",
+        "note": "One protective T allele; associated with lower urinary uromodulin, slightly higher eGFR, and lower chronic kidney disease odds in GWAS."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "protective",
+        "note": "Two protective T alleles; associated with lower chronic kidney disease odds in population studies, though blood pressure and metabolic health still govern kidney outcomes."
+      }
+    }
+  },
+  "rs3736228": {
+    "gene": "LRP5",
+    "variant": "Ala1330Val",
+    "category": "bone",
+    "markers": [
+      "boneDensity.bmdSpine",
+      "boneDensity.bmdFemurNeck",
+      "boneDensity.bmdFemurTotal",
+      "boneMetabolism.osteocalcin",
+      "boneMetabolism.p1np",
+      "boneMetabolism.ctx"
+    ],
+    "contextCards": [
+      "exercise",
+      "diet"
+    ],
+    "strandNote": "Forward (+) strand (GRCh38): C (ref Ala1330) / T (alt Val1330, modest association with lower bone mineral density and slightly higher fracture odds).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/18433849/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Large GWAS and meta-analyses link the T (Val1330) allele in the Wnt co-receptor LRP5 to lower lumbar-spine and femoral-neck BMD and modestly higher osteoporotic fracture risk.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "health_context",
+      "context": "DEXA bone density, resistance training, protein/calcium/vitamin D adequacy, and sex-hormone status dominate bone health."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Ala/Ala reference genotype; standard Wnt/LRP5 bone-mineral-density predisposition."
+      },
+      "CT": {
+        "effect": "mild",
+        "note": "Ala/Val; associated with modestly lower lumbar-spine and femoral-neck bone mineral density in GWAS."
+      },
+      "TT": {
+        "effect": "moderate",
+        "note": "Val/Val; associated with lower bone mineral density and modestly higher fracture odds in GWAS. Use DEXA, resistance training, and nutritional/hormonal context to assess bone health."
+      }
+    }
+  },
+  "rs33972313": {
+    "gene": "SLC23A1",
+    "variant": "Val264Met (SVCT1)",
+    "category": "vitaminC",
+    "markers": [
+      "vitamins.vitaminC",
+      "oatNutritional.ascorbic"
+    ],
+    "contextCards": [
+      "diet"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): C (ref, coding G = Val264) / T (alt, coding A = Met264, uncommon ~3–4% in Europeans, associated with ~10–15% lower circulating vitamin C).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/20519558/"
+    ],
+    "evidence": {
+      "level": "strong",
+      "claimTypes": [
+        "functional",
+        "biomarker_association"
+      ],
+      "scope": "Large multi-cohort meta-analysis (>15,000 participants) links the uncommon T (Met264) allele in the vitamin C transporter SVCT1 to lower circulating L-ascorbic acid.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Dietary fruit and vegetable intake and smoking status strongly influence circulating vitamin C levels."
+    },
+    "genotypes": {
+      "CC": {
+        "effect": "none",
+        "note": "Val/Val; normal SVCT1 intestinal and renal vitamin C transport."
+      },
+      "CT": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Val/Met; associated with ~10–15% lower circulating plasma vitamin C in population studies. Consistent vitamin-C-rich whole foods remain the primary determinant."
+      },
+      "TT": {
+        "effect": "moderate",
+        "valence": "informational",
+        "note": "Met/Met (rare); associated with lower circulating plasma vitamin C due to reduced SVCT1 transport. Use dietary intake and measured vitamin C status if concerned."
+      }
+    }
+  },
+  "rs699": {
+    "gene": "AGT",
+    "variant": "M235T (Met268Thr)",
+    "category": "bloodPressure",
+    "markers": [
+      "electrolytes.sodium",
+      "electrolytes.potassium",
+      "hormones.aldosterone",
+      "hormones.renin"
+    ],
+    "contextCards": [
+      "diet",
+      "exercise",
+      "stress"
+    ],
+    "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (coding T = Met235, lower plasma angiotensinogen) / G (coding C = Thr235, higher plasma angiotensinogen and modest hypertension association).",
+    "references": [
+      "https://pubmed.ncbi.nlm.nih.gov/12814986/",
+      "https://pubmed.ncbi.nlm.nih.gov/1381509/"
+    ],
+    "evidence": {
+      "level": "supported",
+      "claimTypes": [
+        "biomarker_association",
+        "health_association"
+      ],
+      "scope": "Meta-analyses link the G (Thr235) allele to higher plasma angiotensinogen and modestly higher hypertension odds (~1.1–1.2×), with ancestry and lifestyle variation.",
+      "reviewedAt": "2026-12-01"
+    },
+    "relevance": {
+      "level": "contextual",
+      "context": "Home blood pressure readings, sodium/potassium balance, aerobic fitness, sleep, and body composition are far more informative than genotype alone."
+    },
+    "genotypes": {
+      "AA": {
+        "effect": "none",
+        "note": "Met/Met; lower baseline plasma angiotensinogen comparison genotype."
+      },
+      "AG": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Met/Thr; associated with modestly higher plasma angiotensinogen; measured blood pressure is the relevant guide."
+      },
+      "GG": {
+        "effect": "mild",
+        "valence": "informational",
+        "note": "Thr/Thr; associated with higher plasma angiotensinogen and a modest population-level increase in hypertension odds. Track actual blood pressure alongside sodium, potassium, and fitness."
       }
     }
   }

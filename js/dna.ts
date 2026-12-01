@@ -9,14 +9,16 @@ type UpsertSnpResult = { ok: false; error: string } | { ok: true; rsid: string; 
 interface GeneticsContextOptions {
   includeGenomeSummary?: boolean; includePriorityFindings?: boolean; includeSnpInventory?: boolean;
   includeEvidenceDetails?: boolean; maxPriorityFindings?: number;
+  activeContextCards?: readonly string[] | null;
 }
 interface ManualSnpRow { rsid: string; genotype: string; note: string; error?: string }
 
 // dna.js — DNA storage, context assembly, and UI orchestration
 import { getErrorMessage } from './caught-error.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
 import { state } from './state.js';
 import { showNotification } from './utils.js';
-import { geneticsCatalogSignature, resolveGeneticsAPOE, recalculateGenetics, upsertGeneticsWithCatalog } from './genetics-mutations.js';
+import { geneticsCatalogSignature, resolveGeneticsAPOE, resolveGeneticsCompoundHets, recalculateGenetics, upsertGeneticsWithCatalog } from './genetics-mutations.js';
 import { prepareGeneticsWrite, commitGeneticsWrite } from './genetics-record-store.js';
 import { mergeGeneticsSnpStates, geneticsSnpRemoved, geneticsSnpAllowed, geneticsSnpMutationTime } from './genetics-snp-lifecycle.js';
 import { publishGeneticsImport } from './genetics-import-events.js';
@@ -287,6 +289,17 @@ function _geneticsStalenessHint(genetics: GeneticsData | null | undefined) {
 // CONTEXT ASSEMBLY
 // ═══════════════════════════════════════════════
 
+function resolveActiveContextCards(explicit: readonly string[] | null | undefined): readonly string[] {
+  if (Array.isArray(explicit)) return explicit;
+  const cards: string[] = [];
+  if (isLightSunContextEnabled()) cards.push('lightCircadian');
+  if (isInsightContextCardsEnabled()) cards.push('diet', 'sleepRest', 'stress', 'exercise', 'diagnoses');
+  if (isSupplementsMedsContextEnabled() && Array.isArray(state.importedData?.supplements) && state.importedData.supplements.length > 0 && !cards.includes('diagnoses')) {
+    cards.push('diagnoses');
+  }
+  return cards;
+}
+
 // Build genetics context string for AI. Priority findings stay limited to
 // effectful/protective SNPs relevant to current markers; callers can opt into
 // a compact all-imported-SNP inventory for lookup questions.
@@ -299,6 +312,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   const includePriorityFindings = options.includePriorityFindings !== false;
   const includeSnpInventory = options.includeSnpInventory === true;
   const includeEvidenceDetails = options.includeEvidenceDetails === true;
+  const activeContextCards = resolveActiveContextCards(options.activeContextCards);
   const maxPriorityFindings = Number.isFinite(options.maxPriorityFindings)
     ? Math.max(0, Math.floor(options.maxPriorityFindings!))
     : 12;
@@ -366,11 +380,16 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
     if (!includePriorityFindings || apoeComponent) continue;
     if (!genotypeInfo || (genotypeInfo.effect === 'none' && !['protective', 'informational'].includes(genotypeInfo.valence as string))) continue;
 
-    // Filter to SNPs relevant to active markers (if provided)
+    // Filter to SNPs relevant to active markers (if provided), while preserving
+    // non-lab context SNPs (markers: []) whose contextCards match enabled context cards.
     if (activeMarkerKeys && activeMarkerKeys.length > 0) {
       const markerKeys = entry?.markers || stored.markers || [];
       const hasRelevantMarker = markerKeys.some(m => activeMarkerKeys.includes(m));
-      if (!hasRelevantMarker) continue;
+      const contextCards = entry?.contextCards || [];
+      const hasRelevantContext = markerKeys.length === 0
+        && activeContextCards.length > 0
+        && contextCards.some(c => activeContextCards.includes(c));
+      if (!hasRelevantMarker && !hasRelevantContext) continue;
     }
 
     const evidenceScope = includeEvidenceDetails && evidenceProfile.scope ? ` Scope: ${evidenceProfile.scope}` : '';
@@ -380,6 +399,20 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
       rank: snpFindingRank(evidenceProfile, presentation),
       text: `${gene} ${variant}: ${genotype} — ${presentation.label}; ${genotypeInfo.note} [Evidence: ${evidenceProfile.evidenceLabel}. Relevance: ${evidenceProfile.relevanceLabel}.${evidenceScope}${relevanceContext}]`,
     });
+  }
+
+  // Paired double-heterozygous summaries (phase unconfirmed in unphased imports)
+  if (includePriorityFindings && genetics.snps) {
+    for (const compound of resolveGeneticsCompoundHets(genetics.snps)) {
+      if (activeMarkerKeys && activeMarkerKeys.length > 0 && !compound.markers.some(m => activeMarkerKeys.includes(m))) {
+        continue;
+      }
+      priorityFindings.push({
+        cat: compound.category,
+        rank: 5,
+        text: `${compound.gene} ${compound.label} (${compound.genotypes}) — unphased paired heterozygous finding (phase unconfirmed); ${compound.note} [Evidence: Strong / replicated if trans phase confirmed. Relevance: Health / lab context.]`,
+      });
+    }
   }
 
   priorityFindings.sort((a, b) => a.rank - b.rank || String(a.text).localeCompare(String(b.text)));
@@ -609,12 +642,73 @@ export async function confirmDNAImport() {
 // DETAIL MODAL HELPER
 // ═══════════════════════════════════════════════
 
+const APOE_LIPID_MARKERS = new Set([
+  'lipids.ldl', 'lipids.apoB', 'lipids.cholesterol', 'lipids.nonHdl', 'lipids.triglycerides', 'lipids.hdl',
+]);
+
+function buildApoeRelevantFinding(apoe: string, snpTable: SnpCatalog): RelevantSnpFinding {
+  const entry = snpTable.rs429358 || snpTable.rs7412 || {};
+  const isE4 = apoe.includes('\u03B54');
+  const isE2E2 = apoe === '\u03B52/\u03B52';
+  const isE2E3 = apoe === '\u03B52/\u03B53';
+  const effect = isE4 ? (apoe === '\u03B54/\u03B54' ? 'significant' : 'moderate') : isE2E2 ? 'moderate' : isE2E3 ? 'mild' : 'none';
+  const valence = isE2E3 ? 'protective' : undefined;
+  const note = isE4
+    ? `APOE ${apoe} is associated with higher average LDL/ApoB and cardiovascular/neurodegenerative risk context; use measured ApoB, LDL, and personal/family context rather than genotype alone.`
+    : isE2E2
+      ? `APOE ${apoe} is associated with lower LDL in most people, but in a subset (especially with metabolic stressors) predisposes to elevated triglycerides and remnant lipoproteins (type III dysbetalipoproteinemia).`
+      : isE2E3
+        ? `APOE ${apoe} is associated with modestly lower average LDL cholesterol than ε3/ε3; a measured lipid panel remains essential.`
+        : `APOE ${apoe} is the most common reference haplotype; interpret lipids using measured ApoB, LDL, triglycerides, and HDL.`;
+  const presentation = snpFindingPresentation(effect, valence);
+  const evidenceProfile = resolveSnpEvidenceProfile(entry);
+  return {
+    rsid: 'rs429358',
+    gene: 'APOE',
+    variant: 'haplotype',
+    genotype: apoe,
+    effect,
+    valence,
+    note,
+    references: entry.references || ['https://pubmed.ncbi.nlm.nih.gov/8346443/'],
+    evidence: entry.evidence,
+    relevance: entry.relevance,
+    presentation,
+    evidenceProfile,
+    rank: (presentation.rank * 100) + (evidenceProfile.relevanceRank * 10) + evidenceProfile.evidenceRank,
+  };
+}
+
 // Get SNPs relevant to a specific marker dotKey (e.g. "coagulation.homocysteine")
 export function getRelevantSNPs(dotKey: string) {
   const genetics = state.importedData.genetics as GeneticsData | null | undefined;
   if (!genetics || !genetics.snps || !_snpTable) return [];
   const results: RelevantSnpFinding[] = [];
   const apoeRsids = new Set(['rs429358', 'rs7412']);
+  if (genetics.apoe && APOE_LIPID_MARKERS.has(dotKey)) {
+    results.push(buildApoeRelevantFinding(genetics.apoe, _snpTable));
+  }
+  for (const compound of resolveGeneticsCompoundHets(genetics.snps)) {
+    if (!compound.markers.includes(dotKey)) continue;
+    const primaryEntry = _snpTable[compound.rsids[0]] || {};
+    const presentation = snpFindingPresentation(compound.effect, compound.valence);
+    const evidenceProfile = resolveSnpEvidenceProfile(primaryEntry);
+    results.push({
+      rsid: compound.rsids[0],
+      gene: compound.gene,
+      variant: compound.label,
+      genotype: compound.genotypes,
+      effect: compound.effect,
+      valence: compound.valence,
+      note: compound.note,
+      references: primaryEntry.references || [],
+      evidence: primaryEntry.evidence,
+      relevance: primaryEntry.relevance,
+      presentation,
+      evidenceProfile,
+      rank: (presentation.rank * 100) + (evidenceProfile.relevanceRank * 10) + evidenceProfile.evidenceRank - 1,
+    });
+  }
   for (const [rsid, stored] of Object.entries(genetics.snps)) {
     if (genetics.apoe && apoeRsids.has(rsid)) continue;
     const entry = _snpTable[rsid];

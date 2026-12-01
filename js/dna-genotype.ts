@@ -89,7 +89,9 @@ export function findGenotypeInfo<Info>(entry: GenotypeEntry<Info> | null | undef
 
 export function findSnpHint<Hint>(entry: GenotypeEntry<unknown, Hint> | null | undefined, genotype: string | null | undefined) {
   if (!entry || !entry.snpHints) return null;
-  return findStrandAwareEntry(entry.snpHints, genotype, isPalindromicEntry(entry))?.value || null;
+  const raw = normalizeGenotype(genotype);
+  if (!raw) return null;
+  return findStrandAwareEntry(entry.snpHints, raw, isPalindromicEntry(entry))?.value || null;
 }
 
 export function parseClinicalSnpGenotypeTail(tail: unknown) {
