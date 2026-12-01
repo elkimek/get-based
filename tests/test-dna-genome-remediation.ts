@@ -392,16 +392,20 @@ const apoBSnps = dna.getRelevantSNPs('lipids.apoB');
 assert('getRelevantSNPs synthesizes combined APOE finding for lipids.apoB',
   apoBSnps.some(s => s.gene === 'APOE' && s.genotype === 'ε3/ε4'));
 const tsatSnps = dna.getRelevantSNPs('iron.transferrinSat');
-assert('getRelevantSNPs surfaces HFE C282Y/H63D compound-het on iron.transferrinSat',
-  tsatSnps.some(s => s.gene === 'HFE' && /compound heterozygous/i.test(String(s.variant))));
+const hfePair = tsatSnps.find(s => s.gene === 'HFE' && /double heterozygous \(phase unconfirmed\)/i.test(String(s.variant)));
+assert('getRelevantSNPs surfaces phase-qualified HFE C282Y + H63D pair on iron.transferrinSat',
+  !!hfePair && hfePair.valence === 'informational' && /unphased/i.test(String(hfePair.note)) && /cis/i.test(String(hfePair.note)) && /trans/i.test(String(hfePair.note)));
 const hcySnps = dna.getRelevantSNPs('coagulation.homocysteine');
-assert('getRelevantSNPs surfaces MTHFR C677T/A1298C compound-het on homocysteine',
-  hcySnps.some(s => s.gene === 'MTHFR' && /compound heterozygous/i.test(String(s.variant))));
+const mthfrPair = hcySnps.find(s => s.gene === 'MTHFR' && /double heterozygous \(phase unconfirmed\)/i.test(String(s.variant)));
+assert('getRelevantSNPs surfaces phase-qualified MTHFR C677T + A1298C pair on homocysteine',
+  !!mthfrPair && mthfrPair.valence === 'informational' && /unphased/i.test(String(mthfrPair.note)) && /cis/i.test(String(mthfrPair.note)) && /trans/i.test(String(mthfrPair.note)));
 const ctxWithLightCard = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat'], {
   activeContextCards: ['lightCircadian'],
 });
-assert('buildGeneticsContext preserves non-lab SNPs matching activeContextCards and includes compound-het',
-  ctxWithLightCard.includes('MC1R') && ctxWithLightCard.includes('C282Y/H63D compound heterozygous'));
+assert('buildGeneticsContext preserves non-lab SNPs matching activeContextCards and qualifies paired-het phase',
+  ctxWithLightCard.includes('MC1R')
+  && ctxWithLightCard.includes('C282Y + H63D double heterozygous (phase unconfirmed)')
+  && ctxWithLightCard.includes('unphased paired heterozygous finding (phase unconfirmed)'));
 (state.importedData as {genetics: unknown}).genetics = prevGeneticsForAudit;
 
 assert('findSnpHint normalizes lowercase and spaced genotypes',

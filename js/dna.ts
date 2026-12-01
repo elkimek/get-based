@@ -389,7 +389,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
     });
   }
 
-  // Deterministic compound-heterozygous summaries (HFE C282Y/H63D, MTHFR C677T/A1298C)
+  // Paired double-heterozygous summaries (phase unconfirmed in unphased imports)
   if (includePriorityFindings && genetics.snps) {
     for (const compound of resolveGeneticsCompoundHets(genetics.snps)) {
       if (activeMarkerKeys && activeMarkerKeys.length > 0 && !compound.markers.some(m => activeMarkerKeys.includes(m))) {
@@ -398,7 +398,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
       priorityFindings.push({
         cat: compound.category,
         rank: 5,
-        text: `${compound.gene} ${compound.label} (${compound.genotypes}) — risk association; ${compound.note} [Evidence: Strong / replicated. Relevance: Health / lab context.]`,
+        text: `${compound.gene} ${compound.label} (${compound.genotypes}) — unphased paired heterozygous finding (phase unconfirmed); ${compound.note} [Evidence: Strong / replicated if trans phase confirmed. Relevance: Health / lab context.]`,
       });
     }
   }
@@ -679,7 +679,7 @@ export function getRelevantSNPs(dotKey: string) {
   for (const compound of resolveGeneticsCompoundHets(genetics.snps)) {
     if (!compound.markers.includes(dotKey)) continue;
     const primaryEntry = _snpTable[compound.rsids[0]] || {};
-    const presentation = snpFindingPresentation(compound.effect, undefined);
+    const presentation = snpFindingPresentation(compound.effect, compound.valence);
     const evidenceProfile = resolveSnpEvidenceProfile(primaryEntry);
     results.push({
       rsid: compound.rsids[0],
@@ -687,7 +687,7 @@ export function getRelevantSNPs(dotKey: string) {
       variant: compound.label,
       genotype: compound.genotypes,
       effect: compound.effect,
-      valence: undefined,
+      valence: compound.valence,
       note: compound.note,
       references: primaryEntry.references || [],
       evidence: primaryEntry.evidence,
