@@ -173,9 +173,10 @@ export async function replayNativeTransform(root: string, relative: string, cano
   const url = snapshot.metadata.sourceMapURL; assert(typeof url === 'string' && url.startsWith('data:application/json;base64,'));
   const inline: unknown = JSON.parse(decode64(url.slice('data:application/json;base64,'.length), 2 * 1024 * 1024).toString('utf8')); assert(inline && typeof inline === 'object' && 'version' in inline && inline.version === 3 && 'mappings' in inline && typeof inline.mappings === 'string');
   const trailer = '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + url + '\n', withoutCache = body.slice(0, cacheAt); assert(withoutCache.endsWith(trailer) && withoutCache.indexOf('\n//# sourceMappingSource=') === withoutCache.length - trailer.length);
-  const generated = edited.generateMap({hires: true, includeContent: true, source: file, file: path.basename(file) + '.post-import.js'});
-  assert(generated.sourcesContent); assert.equal(generated.version, 3);
-  let initialMap: EncodedSourceMap = {file: generated.file, version: 3, sources: generated.sources, sourcesContent: generated.sourcesContent, names: generated.names, mappings: generated.mappings};
+  const generatedFile = path.basename(file) + '.post-import.js';
+  const generated = edited.generateMap({hires: true, includeContent: true, source: file, file: generatedFile});
+  assert(generated.sourcesContent); assert.equal(generated.version, 3); assert.equal(generated.file, generatedFile);
+  let initialMap: EncodedSourceMap = {file: generatedFile, version: 3, sources: generated.sources, sourcesContent: generated.sourcesContent, names: generated.names, mappings: generated.mappings};
   if (defineProjection) {
     const names = ordering.map(plugin => plugin.name), define = names.indexOf('vite:define');
     assert(define >= 0 && names.lastIndexOf('vite:define') === define && define < analysisIndex, 'Qualified server identity-define order');
@@ -186,7 +187,7 @@ export async function replayNativeTransform(root: string, relative: string, cano
   }
   assert(initialMap.sources.length === 1 && initialMap.sources[0] === file && initialMap.sourcesContent?.length === 1 && initialMap.sourcesContent[0] === canonical, 'Canonical map before public runtime transform');
   // The public runtime API requires serialization methods as well as encoded fields.
-  const mapData = {...initialMap, file: initialMap.file ?? generated.file, sources: [file], sourcesContent: [canonical], names: [...initialMap.names]};
+  const mapData = {...initialMap, file: initialMap.file ?? generatedFile, sources: [file], sourcesContent: [canonical], names: [...initialMap.names]};
   const serializedMap = JSON.stringify(mapData);
   const runnerMap = {...mapData, toString: () => serializedMap, toUrl: () => 'data:application/json;charset=utf-8;base64,' + Buffer.from(serializedMap).toString('base64')};
   const result = await moduleRunnerTransform(post, runnerMap, file, post); assert(result?.map && 'version' in result.map && result.map.version === 3);
