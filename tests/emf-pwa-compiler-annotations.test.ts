@@ -17,7 +17,18 @@ it('qualifies every original EMF state and tooltip branch before adding exact sa
  expect(Object.keys(expected)).toHaveLength(11);
  for(const[name,row]of Object.entries(expected)){
   const branch=name==='import-preview-desktop'?tooltip.desktop:name==='import-preview-recentTouch'?tooltip.recentTouch:null;
-  expect(row.nativeReceipt,name).toEqual(branch?.receipt??oracle.receipts[name]);expect(row.nativeRaw,name).toBe(branch?.raw??oracle.raw[name]);expect(row.markers.length,name).toBeGreaterThan(0);
+  expect(row.nativeReceipt,name).toEqual(branch?.receipt??oracle.receipts[name]);
+  const expectedRaw=branch?.raw??oracle.raw[name]!;
+  // Current HTML serializers (browsers and jsdom 31 / parse5 8.1) escape angle brackets in attribute values.
+  // Qualify only the two original label INPUT lexemes, matching tests/pwa/sveltekit-emf-comparison.spec.ts.
+  if(name==='editor-after-bedroom'||name==='editor-after-study'){
+   const legacyAttr='value="After <&amp;> &quot;"',browserAttr='value="After &lt;&amp;&gt; &quot;"';
+   expect(expectedRaw.split(legacyAttr),name).toHaveLength(2);
+   expect(row.nativeRaw,name).toBe(expectedRaw.replace(legacyAttr,browserAttr));
+   expect(row.nativeRaw.split(browserAttr),name).toHaveLength(2);
+   expect(row.nativeRaw.replace(browserAttr,legacyAttr),name).toBe(expectedRaw);
+  }else expect(row.nativeRaw,name).toBe(expectedRaw);
+  expect(row.markers.length,name).toBeGreaterThan(0);
  }
  expect(expected['editor-collapsed']!.markers).toHaveLength(44);expect(expected['editor-after-bedroom']!.accessibilityChanges).toBe(3);expect(expected['editor-after-study']!.accessibilityChanges).toBe(3);expect(Object.values(expected).filter(row=>row.accessibilityChanges!==0)).toHaveLength(2);
  expect(createHash('sha256').update(readFileSync('tests/fixtures/emf-comparison-pwa-native.json')).digest('hex')).toBe('0e665a93e8aac4019491b38646722747c3c2421cb08a9dd13702addec1a2b6c9');
