@@ -229,7 +229,7 @@ describe('Venice report transport', () => {
     expect(sdk.decrypt).not.toHaveBeenCalled();
   });
 
-  it('snapshots privateKey for active streams and parses CRLF and space-free SSE data lines', async () => {
+  it('snapshots privateKey before awaiting response headers so model switches cannot break streaming or non-streaming replies', async () => {
     clearVeniceE2EESession();
     const privateKeyBytes = new Uint8Array(32).fill(7);
     const liveSession = { ...session, privateKey: privateKeyBytes as unknown as string };
@@ -244,27 +244,58 @@ describe('Venice report transport', () => {
       const bytes = key as Uint8Array;
       expect(bytes.every(byte => byte === 7)).toBe(true);
       observedKeys.push(bytes);
-      if (observedKeys.length === 1) {
-        clearVeniceE2EESession();
-        expect(privateKeyBytes.every(byte => byte === 0)).toBe(true);
-      }
       return text.replace(/^synthetic-cipher:/, '');
     });
     const encoder = new TextEncoder();
-    fetchMock.mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encoder.encode('data:{"choices":[{"delta":{"content":"synthetic-cipher:Part 1 "}}]}\r\n\r\n'));
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"synthetic-cipher:Part 2"},"finish_reason":"stop"}]}\r\ndata:[DONE]\r\n'));
-        controller.close();
-      },
-    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+    // Simulate a model switch calling clearVeniceE2EESession() while fetch awaits response headers.
+    fetchMock.mockImplementationOnce(async () => {
+      clearVeniceE2EESession();
+      expect(privateKeyBytes.every(byte => byte === 0)).toBe(true);
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data:{"choices":[{"delta":{"content":"synthetic-cipher:Part 1 "}}]}\r\n\r\n'));
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"synthetic-cipher:Part 2"},"finish_reason":"stop"}]}\r\ndata:[DONE]\r\n'));
+          controller.close();
+        },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    });
 
     await expect(callVeniceAPI(reportRequest())).resolves.toMatchObject({
       text: 'Part 1 Part 2',
       finishReason: 'stop',
     });
-    expect(privateKeyBytes.every(byte => byte === 0)).toBe(true);
     expect(observedKeys).toHaveLength(2);
     expect(observedKeys[0]!.every(byte => byte === 0)).toBe(true);
+
+    // Non-streaming path also survives clearVeniceE2EESession() before response headers arrive.
+    const nonStreamKeyBytes = new Uint8Array(32).fill(9);
+    sdk.createSession.mockResolvedValue({ ...session, privateKey: nonStreamKeyBytes as unknown as string });
+    sdk.createClient.mockReturnValue({
+      createSession: sdk.createSession,
+      clearSession: () => { nonStreamKeyBytes.fill(0); },
+    });
+    const observedNonStreamKeys: Uint8Array[] = [];
+    sdk.decrypt.mockImplementationOnce(async (key: unknown, text: string) => {
+      expect(key).toBeInstanceOf(Uint8Array);
+      const bytes = key as Uint8Array;
+      expect(bytes.every(byte => byte === 9)).toBe(true);
+      observedNonStreamKeys.push(bytes);
+      return text.replace(/^synthetic-cipher:/, '');
+    });
+    fetchMock.mockImplementationOnce(async () => {
+      clearVeniceE2EESession();
+      expect(nonStreamKeyBytes.every(byte => byte === 0)).toBe(true);
+      return jsonResponse({
+        choices: [{ message: { content: 'synthetic-cipher:Non-stream reply' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 4 },
+      });
+    });
+
+    await expect(callVeniceAPI(reportRequest({ forceNonStream: true }))).resolves.toMatchObject({
+      text: 'Non-stream reply',
+      finishReason: 'stop',
+    });
+    expect(observedNonStreamKeys).toHaveLength(1);
+    expect(observedNonStreamKeys[0]!.every(byte => byte === 0)).toBe(true);
   });
 });

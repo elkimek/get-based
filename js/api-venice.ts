@@ -244,197 +244,203 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   apiWindow._veniceAttestation = session.attestation ?? null;
   document.querySelector('.chat-header-model')?.dispatchEvent(new CustomEvent('e2ee-attestation'));
 
-  const contentStr = (c: unknown) => typeof c === 'string'
-    ? c
-    : Array.isArray(c)
-      ? c.filter((b: { type?: unknown; text?: unknown }) => b.type === 'text').map((b: { text?: unknown }) => b.text).join('')
-      : String(c);
-  const { system, messages, maxTokens, onStream, signal, forceNonStream, requestTimeoutMs } = opts;
-  const apiMessages: Array<{ role: unknown; content: string }> = [];
-  if (system) apiMessages.push({ role: 'system', content: await encryptMessage(session.aesKey, session.publicKey, system as string) });
-  for (const msg of messages) {
-    apiMessages.push({ role: msg.role, content: await encryptMessage(session.aesKey, session.publicKey, contentStr(msg.content)) });
-  }
-
-  opts.signal?.throwIfAborted();
-  if (opts.requestCurrent && !opts.requestCurrent()) throw new Error('The AI request recipient or owner changed.');
-  const useStream = !forceNonStream;
-  const isGlmE2EE = /(?:^|-)glm(?:-|$)/i.test(modelId);
-  const isGlm52E2EE = /(?:^|-)glm-5-2(?:-|$)/i.test(modelId);
-  // Venice's live GLM 5.2 E2EE gateway currently converts its thinking-disable
-  // controls into an invalid zero-token reasoning budget. Let that model use its
-  // native reasoning path; the stream reader below handles reasoning_content.
-  const disableGlmThinking = isGlmE2EE && !isGlm52E2EE;
-  const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
-  const disableRequestedReasoning = requestedReasoningEffort === 'none';
-  const body: EncryptedRequest = {
-    model: modelId,
-    messages: apiMessages,
-    max_tokens: maxTokens || 4096,
-    stream: useStream,
-    venice_parameters: {
-      enable_e2ee: true,
-      ...(disableGlmThinking || disableRequestedReasoning
-        ? { disable_thinking: true, strip_thinking_response: true } : {}),
-    },
-  };
-  if (disableRequestedReasoning) body.reasoning = { enabled: false };
-  else if (requestedReasoningEffort) body.reasoning_effort = requestedReasoningEffort;
-  if (useStream) body.stream_options = { include_usage: true };
-  let res;
-  try {
-    res = await fetchWithApiRetry('https://api.venice.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${key}`,
-        'X-Venice-TEE-Client-Pub-Key': session.pubKeyHex,
-        'X-Venice-TEE-Model-Pub-Key': session.modelPubKeyHex,
-        'X-Venice-TEE-Signing-Algo': 'ecdsa'
-      },
-      body: JSON.stringify(body),
-      redirect: 'error',
-      signal
-    } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
-  } catch (e) {
-    throw new Error(`Cannot reach Venice API: ${redactApiSecretText(getErrorMessage(e), [key])}`);
-  }
-
-  if (!res.ok) {
-    if (res.status === 401) throw new Error('Invalid Venice API key. Check your settings.');
-    if (res.status === 429) throw new Error('Rate limited. Please wait a moment and try again.');
-    let errMsg = `Venice API error (${res.status})`;
-    try {
-      const b = await res.json();
-      errMsg += `: ${redactApiSecretText(b.error?.message || JSON.stringify(b.error), [key])}`;
-    } catch {}
-    throw new Error(errMsg);
-  }
-
-  if (!useStream) {
-    const data = await res.json() as EncryptedResponse;
-    const usage = data.usage || {};
-    const choice = data.choices?.[0];
-    const encryptedContent = choice?.message?.content || choice?.message?.reasoning_content || '';
-    if (!encryptedContent) throw new Error('Venice E2EE returned no encrypted response content.');
-    const text = await decryptChunk(session.privateKey, encryptedContent);
-    const finishReason = choice?.finish_reason || choice?.native_finish_reason || null;
-    return {
-      text,
-      usage: { inputTokens: usage.prompt_tokens || 0, outputTokens: usage.completion_tokens || 0 },
-      finishReason,
-      truncated: isTokenLimitFinish(finishReason)
-    };
-  }
-
-  if (!res.body) throw new Error('Venice E2EE returned no response stream.');
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  const streamKey = session.privateKey instanceof Uint8Array
+  // Snapshot the session private key before any further awaits so a model switch
+  // or clearVeniceE2EESession() while awaiting headers or streaming cannot zeroize
+  // the key needed to decrypt this in-flight reply.
+  const requestKey = session.privateKey instanceof Uint8Array
     ? new Uint8Array(session.privateKey)
     : session.privateKey;
-  let buffer = '';
-  let fullText = '';
-  let reasoningBuf = '';
-  let hasContent = false;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let finishReason: unknown = null;
-  let streamDone = false;
-  const streamDiagnostics: StreamDiagnostics = {
-    model: modelId,
-    eventCount: 0,
-    contentChunks: 0,
-    reasoningChunks: 0,
-    deltaFields: [],
-    finishReason: null,
-    usageSeen: false,
-    doneSeen: false,
-    status: 'reading',
-  };
-  apiWindow._veniceLastStreamDiagnostics = streamDiagnostics;
-  const handleVeniceLine = async (line: string, boundary: boolean) => {
-    if (!line.startsWith('data:')) return;
-    const data = (line.startsWith('data: ') ? line.slice(6) : line.slice(5)).trim();
-    if (data === '[DONE]') {
-      streamDiagnostics.doneSeen = true;
-      return;
-    }
-    try {
-      const parsed = JSON.parse(data) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Venice E2EE stream contained a malformed event.');
-      }
-      const event = parsed as EncryptedResponse;
-      streamDiagnostics.eventCount += 1;
-      if (event.error) throw new Error(redactApiSecretText(event.error.message || JSON.stringify(event.error), [key]));
-      const choice = event.choices?.[0];
-      if (choice?.finish_reason) finishReason = choice.finish_reason;
-      else if (choice?.native_finish_reason) finishReason = choice.native_finish_reason;
-      streamDiagnostics.finishReason = finishReason;
-      const delta = choice?.delta || choice?.message;
-      if (delta && typeof delta === 'object') {
-        for (const field of Object.keys(delta)) {
-          if (!streamDiagnostics.deltaFields.includes(field)) streamDiagnostics.deltaFields.push(field);
-        }
-      }
-      if (delta?.content) {
-        streamDiagnostics.contentChunks += 1;
-        const chunk = await decryptChunk(streamKey, delta.content);
-        hasContent = true;
-        fullText += chunk;
-        if (onStream) onStream(fullText);
-      } else if (delta?.reasoning_content && !hasContent) {
-        streamDiagnostics.reasoningChunks += 1;
-        // SSE chunk boundaries are transport details, not token counts. Long but
-        // valid GLM reasoning can span hundreds of small chunks; max_tokens
-        // bounds generation while readWithStallTimeout bounds a stalled stream.
-        const reasoningChunk = await decryptChunk(streamKey, delta.reasoning_content);
-        reasoningBuf += reasoningChunk;
-      }
-      if (event.usage) {
-        streamDiagnostics.usageSeen = true;
-        inputTokens = event.usage.prompt_tokens || inputTokens;
-        outputTokens = event.usage.completion_tokens || outputTokens;
-      }
-    } catch (e) {
-      if (getErrorName(e) === 'OperationError') throw new Error('E2EE decryption failed - session may be stale. Try sending again.');
-      if (boundary && e instanceof SyntaxError) return;
-      if (streamDiagnostics.status === 'reading') streamDiagnostics.status = 'error';
-      throw e;
-    }
-  };
   try {
-    while (true) {
-      const { done, value } = await readWithStallTimeout<Uint8Array>(reader, 'Venice stream');
-      if (done) {
-        streamDone = true;
-        buffer += decoder.decode();
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      if (buffer.length > VENICE_MAX_SSE_BUFFER) {
-        throw new Error('Venice E2EE stream exceeded maximum SSE buffer size.');
-      }
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) await handleVeniceLine(line, true);
+    const contentStr = (c: unknown) => typeof c === 'string'
+      ? c
+      : Array.isArray(c)
+        ? c.filter((b: { type?: unknown; text?: unknown }) => b.type === 'text').map((b: { text?: unknown }) => b.text).join('')
+        : String(c);
+    const { system, messages, maxTokens, onStream, signal, forceNonStream, requestTimeoutMs } = opts;
+    const apiMessages: Array<{ role: unknown; content: string }> = [];
+    if (system) apiMessages.push({ role: 'system', content: await encryptMessage(session.aesKey, session.publicKey, system as string) });
+    for (const msg of messages) {
+      apiMessages.push({ role: msg.role, content: await encryptMessage(session.aesKey, session.publicKey, contentStr(msg.content)) });
     }
-    if (buffer.startsWith('data:')) await handleVeniceLine(buffer, false);
+
+    opts.signal?.throwIfAborted();
+    if (opts.requestCurrent && !opts.requestCurrent()) throw new Error('The AI request recipient or owner changed.');
+    const useStream = !forceNonStream;
+    const isGlmE2EE = /(?:^|-)glm(?:-|$)/i.test(modelId);
+    const isGlm52E2EE = /(?:^|-)glm-5-2(?:-|$)/i.test(modelId);
+    // Venice's live GLM 5.2 E2EE gateway currently converts its thinking-disable
+    // controls into an invalid zero-token reasoning budget. Let that model use its
+    // native reasoning path; the stream reader below handles reasoning_content.
+    const disableGlmThinking = isGlmE2EE && !isGlm52E2EE;
+    const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
+    const disableRequestedReasoning = requestedReasoningEffort === 'none';
+    const body: EncryptedRequest = {
+      model: modelId,
+      messages: apiMessages,
+      max_tokens: maxTokens || 4096,
+      stream: useStream,
+      venice_parameters: {
+        enable_e2ee: true,
+        ...(disableGlmThinking || disableRequestedReasoning
+          ? { disable_thinking: true, strip_thinking_response: true } : {}),
+      },
+    };
+    if (disableRequestedReasoning) body.reasoning = { enabled: false };
+    else if (requestedReasoningEffort) body.reasoning_effort = requestedReasoningEffort;
+    if (useStream) body.stream_options = { include_usage: true };
+    let res;
+    try {
+      res = await fetchWithApiRetry('https://api.venice.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${key}`,
+          'X-Venice-TEE-Client-Pub-Key': session.pubKeyHex,
+          'X-Venice-TEE-Model-Pub-Key': session.modelPubKeyHex,
+          'X-Venice-TEE-Signing-Algo': 'ecdsa'
+        },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal
+      } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
+    } catch (e) {
+      throw new Error(`Cannot reach Venice API: ${redactApiSecretText(getErrorMessage(e), [key])}`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('Invalid Venice API key. Check your settings.');
+      if (res.status === 429) throw new Error('Rate limited. Please wait a moment and try again.');
+      let errMsg = `Venice API error (${res.status})`;
+      try {
+        const b = await res.json();
+        errMsg += `: ${redactApiSecretText(b.error?.message || JSON.stringify(b.error), [key])}`;
+      } catch {}
+      throw new Error(errMsg);
+    }
+
+    if (!useStream) {
+      const data = await res.json() as EncryptedResponse;
+      const usage = data.usage || {};
+      const choice = data.choices?.[0];
+      const encryptedContent = choice?.message?.content || choice?.message?.reasoning_content || '';
+      if (!encryptedContent) throw new Error('Venice E2EE returned no encrypted response content.');
+      const text = await decryptChunk(requestKey, encryptedContent);
+      const finishReason = choice?.finish_reason || choice?.native_finish_reason || null;
+      return {
+        text,
+        usage: { inputTokens: usage.prompt_tokens || 0, outputTokens: usage.completion_tokens || 0 },
+        finishReason,
+        truncated: isTokenLimitFinish(finishReason)
+      };
+    }
+
+    if (!res.body) throw new Error('Venice E2EE returned no response stream.');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullText = '';
+    let reasoningBuf = '';
+    let hasContent = false;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let finishReason: unknown = null;
+    let streamDone = false;
+    const streamDiagnostics: StreamDiagnostics = {
+      model: modelId,
+      eventCount: 0,
+      contentChunks: 0,
+      reasoningChunks: 0,
+      deltaFields: [],
+      finishReason: null,
+      usageSeen: false,
+      doneSeen: false,
+      status: 'reading',
+    };
+    apiWindow._veniceLastStreamDiagnostics = streamDiagnostics;
+    const handleVeniceLine = async (line: string, boundary: boolean) => {
+      if (!line.startsWith('data:')) return;
+      const data = (line.startsWith('data: ') ? line.slice(6) : line.slice(5)).trim();
+      if (data === '[DONE]') {
+        streamDiagnostics.doneSeen = true;
+        return;
+      }
+      try {
+        const parsed = JSON.parse(data) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Venice E2EE stream contained a malformed event.');
+        }
+        const event = parsed as EncryptedResponse;
+        streamDiagnostics.eventCount += 1;
+        if (event.error) throw new Error(redactApiSecretText(event.error.message || JSON.stringify(event.error), [key]));
+        const choice = event.choices?.[0];
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        else if (choice?.native_finish_reason) finishReason = choice.native_finish_reason;
+        streamDiagnostics.finishReason = finishReason;
+        const delta = choice?.delta || choice?.message;
+        if (delta && typeof delta === 'object') {
+          for (const field of Object.keys(delta)) {
+            if (!streamDiagnostics.deltaFields.includes(field)) streamDiagnostics.deltaFields.push(field);
+          }
+        }
+        if (delta?.content) {
+          streamDiagnostics.contentChunks += 1;
+          const chunk = await decryptChunk(requestKey, delta.content);
+          hasContent = true;
+          fullText += chunk;
+          if (onStream) onStream(fullText);
+        } else if (delta?.reasoning_content && !hasContent) {
+          streamDiagnostics.reasoningChunks += 1;
+          // SSE chunk boundaries are transport details, not token counts. Long but
+          // valid GLM reasoning can span hundreds of small chunks; max_tokens
+          // bounds generation while readWithStallTimeout bounds a stalled stream.
+          const reasoningChunk = await decryptChunk(requestKey, delta.reasoning_content);
+          reasoningBuf += reasoningChunk;
+        }
+        if (event.usage) {
+          streamDiagnostics.usageSeen = true;
+          inputTokens = event.usage.prompt_tokens || inputTokens;
+          outputTokens = event.usage.completion_tokens || outputTokens;
+        }
+      } catch (e) {
+        if (getErrorName(e) === 'OperationError') throw new Error('E2EE decryption failed - session may be stale. Try sending again.');
+        if (boundary && e instanceof SyntaxError) return;
+        if (streamDiagnostics.status === 'reading') streamDiagnostics.status = 'error';
+        throw e;
+      }
+    };
+    try {
+      while (true) {
+        const { done, value } = await readWithStallTimeout<Uint8Array>(reader, 'Venice stream');
+        if (done) {
+          streamDone = true;
+          buffer += decoder.decode();
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        if (buffer.length > VENICE_MAX_SSE_BUFFER) {
+          throw new Error('Venice E2EE stream exceeded maximum SSE buffer size.');
+        }
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) await handleVeniceLine(line, true);
+      }
+      if (buffer.startsWith('data:')) await handleVeniceLine(buffer, false);
+    } finally {
+      if (!streamDone) await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+    if (!fullText && reasoningBuf) {
+      fullText = reasoningBuf;
+      if (onStream) onStream(fullText);
+    }
+    if (!fullText.trim()) {
+      streamDiagnostics.status = 'empty';
+      const fields = streamDiagnostics.deltaFields.length ? streamDiagnostics.deltaFields.join(', ') : 'none';
+      throw new Error(`Venice E2EE stream ended without encrypted response content (events: ${streamDiagnostics.eventCount}, fields: ${fields}, finish: ${finishReason || 'none'}, usage: ${streamDiagnostics.usageSeen ? 'yes' : 'no'}).`);
+    }
+    streamDiagnostics.status = 'complete';
+    return { text: fullText, usage: { inputTokens, outputTokens }, finishReason, truncated: isTokenLimitFinish(finishReason) };
   } finally {
-    if (streamKey instanceof Uint8Array) streamKey.fill(0);
-    if (!streamDone) await reader.cancel().catch(() => {});
-    reader.releaseLock();
+    if (requestKey instanceof Uint8Array) requestKey.fill(0);
   }
-  if (!fullText && reasoningBuf) {
-    fullText = reasoningBuf;
-    if (onStream) onStream(fullText);
-  }
-  if (!fullText.trim()) {
-    streamDiagnostics.status = 'empty';
-    const fields = streamDiagnostics.deltaFields.length ? streamDiagnostics.deltaFields.join(', ') : 'none';
-    throw new Error(`Venice E2EE stream ended without encrypted response content (events: ${streamDiagnostics.eventCount}, fields: ${fields}, finish: ${finishReason || 'none'}, usage: ${streamDiagnostics.usageSeen ? 'yes' : 'no'}).`);
-  }
-  streamDiagnostics.status = 'complete';
-  return { text: fullText, usage: { inputTokens, outputTokens }, finishReason, truncated: isTokenLimitFinish(finishReason) };
 }

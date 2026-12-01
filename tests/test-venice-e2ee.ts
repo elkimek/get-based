@@ -57,7 +57,7 @@ assert('Venice E2EE supports forced non-stream retry path',
   && /requestTimeoutMs/.test(apiVeniceSrc)
   && /stream:\s*useStream/.test(apiVeniceSrc)
   && /if\s*\(!useStream\)/.test(apiVeniceSrc)
-  && /decryptChunk\(session\.privateKey,\s*encryptedContent\)/.test(apiVeniceSrc));
+  && /decryptChunk\(requestKey,\s*encryptedContent\)/.test(apiVeniceSrc));
 const e2eeGlmStart = apiVeniceSrc.indexOf('const isGlmE2EE');
 const e2eeGlmEnd = apiVeniceSrc.indexOf('let res;', e2eeGlmStart);
 const e2eeGlmRequestSrc = apiVeniceSrc.slice(e2eeGlmStart, e2eeGlmEnd);
