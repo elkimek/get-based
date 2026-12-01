@@ -20,9 +20,11 @@ import type {NativeEnvironment, NativeGeometry, NativeObservation, NativeSnapsho
 async function fixture(canonical: string, post = canonical, client = false) {
   const root = process.cwd(), relative = 'js/__native-coverage-syntax-fixture.js', file = path.join(root, relative);
   const environment: NativeEnvironment = client ? {name: 'jsdom', viteEnvironment: 'client', consumer: 'client'} : {name: 'node', viteEnvironment: 'ssr', consumer: 'server'};
-  const initial = new MagicString(canonical), generated = initial.generateMap({hires: true, includeContent: true, source: file});
-  if (!generated.sourcesContent) throw new Error('Missing synthetic source-map content');
-  const initialMap = {file: generated.file, version: generated.version, sources: generated.sources, sourcesContent: generated.sourcesContent, names: generated.names, mappings: generated.mappings, toString: () => generated.toString(), toUrl: () => generated.toUrl()};
+  const mapFile = path.basename(file);
+  const initial = new MagicString(canonical), generated = initial.generateMap({hires: true, includeContent: true, source: file, file: mapFile});
+  if (!generated.sourcesContent || generated.sourcesContent.some(entry => typeof entry !== 'string')) throw new Error('Missing synthetic source-map content');
+  const sourcesContent = generated.sourcesContent.filter((entry): entry is string => typeof entry === 'string');
+  const initialMap = {file: mapFile, version: generated.version, sources: generated.sources, sourcesContent, names: generated.names, mappings: generated.mappings, toString: () => generated.toString(), toUrl: () => generated.toUrl()};
   const transformed = await moduleRunnerTransform(post, initialMap, file, post); expect(transformed?.map).toBeTruthy();
   const map = transformed!.map as EncodedSourceMap, inline = 'data:application/json;base64,' + Buffer.from(JSON.stringify(map)).toString('base64');
   const trailer = '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + inline + '\n', cache = '\n//# vitestCache=' + Buffer.from('{}').toString('base64');
