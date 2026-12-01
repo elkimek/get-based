@@ -397,12 +397,17 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     const activeMarkerKeys = hasLabData ? Object.entries(data.categories).flatMap(([catKey, cat]) =>
       Object.entries(cat.markers).filter(([_, m]) => m.values.some(v => v !== null)).map(([key]) => `${catKey}.${key}`)
     ) : [];
+    const activeContextCards: string[] = [];
+    if (ignoreContextToggles || isLightSunContextEnabled()) activeContextCards.push('lightCircadian');
+    if (includeInsightCards) activeContextCards.push('diet', 'sleepRest', 'stress', 'exercise', 'diagnoses');
+    if (includeSupplementsMeds && allSupps.length > 0 && !activeContextCards.includes('diagnoses')) activeContextCards.push('diagnoses');
     const buildGeneticsContext = getDnaModuleFunction('buildGeneticsContext');
     const geneticsCtx = buildGeneticsContext
       ? buildGeneticsContext(genetics, activeMarkerKeys, {
         includeGenomeSummary: includeGeneticsSummary,
         includePriorityFindings: includeGeneticsPriority,
         includeSnpInventory,
+        activeContextCards,
       })
       : '';
     if (geneticsCtx) {

@@ -221,15 +221,22 @@ export function buildDNAHints(slotKey: string) {
 
   const hints: RecommendationDNAHint[] = [];
 
-  // APOE haplotype — special handling
-  if (genetics.apoe && slotKey === 'lipids.ldl') {
+  // APOE haplotype — special handling across primary lipid slots
+  if (genetics.apoe) {
     const hap = genetics.apoe;
-    if (hap.includes('\u03B54')) {
-      const apoeEntry = snpTable.rs429358 || snpTable.rs7412 || {};
-      const evidenceProfile = resolveSnpEvidenceProfile(apoeEntry);
+    const apoeEntry = snpTable.rs429358 || snpTable.rs7412 || {};
+    const evidenceProfile = resolveSnpEvidenceProfile(apoeEntry);
+    if (hap.includes('\u03B54') && (slotKey === 'lipids.ldl' || slotKey === 'lipids.apoB' || slotKey === 'lipids.cholesterol')) {
       hints.push({
-        gene: 'APOE', variant: hap, genotype: hap, direction: 'form',
+        rsid: 'rs429358', gene: 'APOE', variant: hap, genotype: hap, direction: 'form',
         text: `Your APOE ${hap} is health context, not a genotype-specific diet prescription. Use measured LDL, ApoB, and personal or family context to evaluate your response to dietary changes.`,
+        ref: 'https://pubmed.ncbi.nlm.nih.gov/8346443/',
+        evidenceProfile,
+      });
+    } else if (hap === '\u03B52/\u03B52' && (slotKey === 'lipids.triglycerides' || slotKey === 'lipids.cholesterol')) {
+      hints.push({
+        rsid: 'rs429358', gene: 'APOE', variant: hap, genotype: hap, direction: 'form',
+        text: `Your APOE ${hap} genotype is associated with lower LDL in most people, but in a subset (especially with metabolic stressors) can predispose to elevated triglycerides and remnant lipoproteins; track measured triglycerides, non-HDL, and ApoB.`,
         ref: 'https://pubmed.ncbi.nlm.nih.gov/8346443/',
         evidenceProfile,
       });

@@ -97,10 +97,13 @@ function geneticsSummary(imported: ContextProfile | null | undefined) {
   if (!genetics && !Object.keys(snps).length) return null;
   const out: Record<string, unknown> = {};
   if (includeSummary) {
-    const source = safeContextText(genetics?.source, 80);
+    // Stored source labels can be private filenames or paths; keep them out of AI context.
     const apoe = safeContextText(genetics?.apoe, 40);
-    const mtdna = safeContextText(genetics?.mtdna || genetics?.mtDNA || genetics?.mtdnaHaplogroup || genetics?.mtDnaHaplogroup, 40);
-    if (source) out.source = source;
+    const rawMtdna = genetics?.mtdna ?? genetics?.mtDNA ?? genetics?.mtdnaHaplogroup ?? genetics?.mtDnaHaplogroup;
+    const mtdnaValue = rawMtdna && typeof rawMtdna === 'object'
+      ? (rawMtdna as { haplogroup?: unknown }).haplogroup
+      : rawMtdna;
+    const mtdna = safeContextText(mtdnaValue, 40);
     if (apoe) out.apoe = apoe;
     if (mtdna) out.mtdna = mtdna;
   }

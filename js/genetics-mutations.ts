@@ -18,7 +18,7 @@ export function geneticsCatalogSignature(table: SnpCatalog | null | undefined) {
   for (let i = 0; i < content.length; i++) hash = ((hash << 5) + hash) + content.charCodeAt(i);
   return { size: ids.length, hash: (hash >>> 0).toString(36) };
 }
-export { resolveGeneticsAPOE, recalculateGenetics } from './genetics-summary.js';
+export { resolveGeneticsAPOE, resolveGeneticsCompoundHets, recalculateGenetics } from './genetics-summary.js';
 
 export type UpsertGeneticsResult = { ok: false; error: string } | { ok: true; rsid: string; snp: StoredSnpCall };
 export function upsertGeneticsWithCatalog(data: DnaProfileData, rsidInput: unknown, genotypeInput: unknown, source: SnpSource, table: SnpCatalog | null | undefined, at = Date.now(), options: { restoreRemoved?: boolean; restoreGenome?: boolean } = {}): UpsertGeneticsResult {

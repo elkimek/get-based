@@ -7,7 +7,7 @@ interface RawGenomeGenotype {effect?: unknown;valence?: unknown;note?: unknown}
 interface RawGenomeSnp {
  category?: unknown;references: unknown[];genotypes: Record<string, RawGenomeGenotype>;
  evidence: {level?: unknown;claimTypes?: unknown;scope?: unknown;reviewedAt?: unknown};relevance: {level?: unknown;context?: unknown};
- strandNote?: unknown;variant?: unknown;snpHints?: Record<string, {ref?: unknown}>;
+ strandNote?: unknown;variant?: unknown;snpHints?: Record<string, {ref?: unknown; slotKey?: unknown}>;
 }
 type RawGenomeCatalog = Record<`rs${string}`, RawGenomeSnp> & {_meta: {snpCount?: unknown;categories: unknown[];evidenceFramework: {evidenceLevels: unknown[];relevanceLevels: unknown[];claimTypes: unknown[]}}};
 interface ReferenceStringOperations {match(regex: RegExp): RegExpMatchArray | null;includes(value: string): unknown}
@@ -49,7 +49,7 @@ const actualCategories = new Set(rsids.map(rsid => catalog[rsid]!.category).filt
 console.log('1. Catalog additions and semantics');
 assert('Catalog metadata count matches actual entries', catalog._meta.snpCount === rsids.length,
   `meta=${catalog._meta.snpCount}, actual=${rsids.length}`);
-assert('Catalog contains 60 curated SNPs', rsids.length === 60, `actual=${rsids.length}`);
+assert('Catalog contains 89 curated SNPs', rsids.length === 89, `actual=${rsids.length}`);
 assert('Catalog metadata lists every used category',
   [...actualCategories].every(category => catalog._meta.categories.includes(category)));
 const evidenceLevels = new Set(catalog._meta.evidenceFramework.evidenceLevels);
@@ -107,9 +107,45 @@ assert('ALDH2 links direct variant, risk, and mechanism evidence',
 assert('DIO2 presents both large null and mechanistic evidence',
   ['27786042', '28324063'].every(pmid => catalog.rs225014!.references.some(reference => (reference as ReferenceStringOperations).includes(pmid))) &&
   Object.values(catalog.rs225014!.genotypes).every(info => info.valence === 'informational'));
-assert('CETP TaqIB direction and outcome are not reversed',
-  /higher HDL/i.test((catalog.rs708272!.genotypes.GG!.note as string)) &&
-  /not.*lower myocardial-infarction|did not differ/i.test((catalog.rs708272!.genotypes.GG!.note as string)));
+assert('CETP TaqIB forward-strand direction (G=B1 lower HDL, A=B2 higher HDL) and null MI outcome are accurate',
+  /B1\/B1.*lower HDL/i.test((catalog.rs708272!.genotypes.GG!.note as string)) &&
+  /B2\/B2.*higher HDL/i.test((catalog.rs708272!.genotypes.AA!.note as string)) &&
+  /not.*lower myocardial-infarction|did not differ/i.test((catalog.rs708272!.genotypes.AA!.note as string)));
+assert('CYP1B1 rs1056836 palindromic minus-strand direction (C=Val432 higher, G=Leu432 lower) is corrected and informational',
+  /Val432\/Val432/i.test((catalog.rs1056836!.genotypes.CC!.note as string)) &&
+  /Leu432\/Leu432/i.test((catalog.rs1056836!.genotypes.GG!.note as string)) &&
+  catalog.rs1056836!.genotypes.CC!.valence === 'informational' &&
+  catalog.rs1056836!.genotypes.CG!.valence === 'informational' &&
+  /minus-strand|palindromic/i.test(String(catalog.rs1056836!.strandNote || '')));
+assert('FUT2 rs601338 includes snpHint for homozygous AA non-secretor',
+  Boolean(catalog.rs601338!.snpHints?.AA));
+assert('MTHFR A1298C removes unsupported BH4 claim and C677T avoids prescriptive methylfolate wording',
+  !/\bBH4\b/i.test(JSON.stringify(catalog.rs1801131!.genotypes)) &&
+  !/consider methylfolate over folic acid/i.test(String(catalog.rs1801133!.genotypes.AA!.note || '')));
+assert('HFE C282Y AA avoids diagnostic wording and notes incomplete penetrance',
+  /predisposition/i.test(String(catalog.rs1800562!.genotypes.AA!.note || '')) &&
+  /penetrance/i.test(String(catalog.rs1800562!.genotypes.AA!.note || '')));
+assert('Every curated SNP has a strandNote, 3 genotype keys, and no red risk badge on weak evidence',
+  rsids.every(rsid => {
+    const entry = catalog[rsid]!;
+    const weak = ['preliminary', 'mechanistic', 'mixed'].includes(String(entry.evidence?.level || ''));
+    const noWeakRed = !weak || Object.values(entry.genotypes).every(info =>
+      info.effect === 'none' || ['protective', 'informational', 'neutral'].includes(String(info.valence || '')));
+    return Boolean(entry.strandNote) && Object.keys(entry.genotypes).length === 3 && noWeakRed;
+  }));
+const tierAdditions = [
+  'rs887829', 'rs738409', 'rs58542926', 'rs7946', 'rs2231142', 'rs16890979',
+  'rs12740374', 'rs662799', 'rs1260326', 'rs6025', 'rs1799963', 'rs2187668',
+  'rs7454108', 'rs4149056', 'rs4244285', 'rs12248560', 'rs9923231', 'rs1799853',
+  'rs1057910', 'rs965513', 'rs2476601', 'rs2228145', 'rs1205', 'rs5751876',
+  'rs13266634', 'rs12917707', 'rs3736228', 'rs33972313', 'rs699',
+] as const;
+assert('All 29 Tier 1 + Tier 2 SNPs are present with references and complete genotypes',
+  tierAdditions.every(rsid => {
+    const entry = catalog[rsid];
+    return Boolean(entry && Array.isArray(entry.references) && entry.references.length > 0 &&
+      Object.values(entry.genotypes || {}).every(info => info.effect && info.note));
+  }));
 assert('ELOVL2 G allele is described as increasing expression',
   /G allele increases.*ELOVL2 expression/i.test((catalog.rs953413!.genotypes.GG!.note as string)));
 assert('ADIPOQ does not claim GG has higher adiponectin',
@@ -164,7 +200,7 @@ const repeatProfile: DnaProfileData = {};
 const repeatUpsert = dna.upsertGeneticsSnp(repeatProfile, 'rs8175347', '7|6', { type: 'manual', label: 'Lab report' });
 assert('Manual repeat genotype can be saved', repeatUpsert.ok && repeatProfile.genetics!.snps!.rs8175347!.normalizedGenotype === '6/7', (repeatUpsert as {error?: unknown}).error);
 assert('A manual-only genome records its source and current catalog',
-  repeatProfile.genetics!.source === 'Lab report' && repeatProfile.genetics!.catalogVersion?.size === 60);
+  repeatProfile.genetics!.source === 'Lab report' && repeatProfile.genetics!.catalogVersion?.size === 89);
 
 assert('CYP24A1 T/T is the baseline genotype', catalog.rs6013897!.genotypes.TT!.effect === 'none');
 assert('CYP24A1 A/A is the lower-25(OH)D association', catalog.rs6013897!.genotypes.AA!.effect === 'moderate');
@@ -272,7 +308,7 @@ assert('Autosomal re-import keeps an overlapping report SNP authoritative',
   profile.genetics.snps.rs1815739?.genotype === 'CC' && profile.genetics.snps.rs1815739?.source?.type === 'report');
 assert('Autosomal re-import replaces stale raw-file SNP calls', profile.genetics.snps.rs1801133 == null);
 assert('Autosomal re-import stores the fresh raw-file call', profile.genetics.snps.rs1229984?.genotype === 'CT');
-assert('Coverage is recalculated after merging preserved manual and report SNPs', profile.genetics.coverage.found === 3 && profile.genetics.coverage.total === 60,
+assert('Coverage is recalculated after merging preserved manual and report SNPs', profile.genetics.coverage.found === 3 && profile.genetics.coverage.total === 89,
   JSON.stringify(profile.genetics.coverage));
 
 console.log('\n5. mtDNA routing and display UX');
@@ -336,6 +372,95 @@ assert('AI context receives complete Wallace-lens details and interpretation gui
   context.includes('Wallace coupling context: Coupling description retained.') &&
   context.includes('Wallace lens implications: Coupling implications retained.') &&
   context.includes('not as a direct measurement'));
+
+console.log('\n6. Audit fixes: APOE modal, compound-hets, context cards, parser, and report parity');
+const prevGeneticsForAudit = state.importedData.genetics;
+(state.importedData as {genetics: unknown}).genetics = {
+  source: 'AuditFixture',
+  apoe: 'ε3/ε4',
+  snps: {
+    rs429358: { genotype: 'TC', normalizedGenotype: 'TC', gene: 'APOE', variant: 'APOE-part1', category: 'lipids', effect: 'moderate' },
+    rs7412: { genotype: 'CC', normalizedGenotype: 'CC', gene: 'APOE', variant: 'APOE-part2', category: 'lipids', effect: 'none' },
+    rs1800562: { genotype: 'GA', normalizedGenotype: 'GA', gene: 'HFE', variant: 'C282Y', category: 'iron', effect: 'moderate' },
+    rs1799945: { genotype: 'CG', normalizedGenotype: 'CG', gene: 'HFE', variant: 'H63D', category: 'iron', effect: 'moderate' },
+    rs1801133: { genotype: 'GA', normalizedGenotype: 'GA', gene: 'MTHFR', variant: 'C677T', category: 'methylation', effect: 'moderate' },
+    rs1801131: { genotype: 'TG', normalizedGenotype: 'TG', gene: 'MTHFR', variant: 'A1298C', category: 'methylation', effect: 'mild' },
+    rs1805007: { genotype: 'CT', normalizedGenotype: 'CT', gene: 'MC1R', variant: 'R151C (RHC)', category: 'skin', effect: 'moderate' },
+  },
+};
+const apoBSnps = dna.getRelevantSNPs('lipids.apoB');
+assert('getRelevantSNPs synthesizes combined APOE finding for lipids.apoB',
+  apoBSnps.some(s => s.gene === 'APOE' && s.genotype === 'ε3/ε4'));
+const tsatSnps = dna.getRelevantSNPs('iron.transferrinSat');
+assert('getRelevantSNPs surfaces HFE C282Y/H63D compound-het on iron.transferrinSat',
+  tsatSnps.some(s => s.gene === 'HFE' && /compound heterozygous/i.test(String(s.variant))));
+const hcySnps = dna.getRelevantSNPs('coagulation.homocysteine');
+assert('getRelevantSNPs surfaces MTHFR C677T/A1298C compound-het on homocysteine',
+  hcySnps.some(s => s.gene === 'MTHFR' && /compound heterozygous/i.test(String(s.variant))));
+const ctxWithLightCard = dna.buildGeneticsContext(state.importedData.genetics, ['iron.transferrinSat'], {
+  activeContextCards: ['lightCircadian'],
+});
+assert('buildGeneticsContext preserves non-lab SNPs matching activeContextCards and includes compound-het',
+  ctxWithLightCard.includes('MC1R') && ctxWithLightCard.includes('C282Y/H63D compound heterozygous'));
+(state.importedData as {genetics: unknown}).genetics = prevGeneticsForAudit;
+
+assert('findSnpHint normalizes lowercase and spaced genotypes',
+  dna.findSnpHint(catalog.rs601338, ' aa ')?.slotKey === 'vitamins.vitaminB12');
+const upperRsidFile = new File(['# This data file generated by 23andMe\nRS1801133\t1\t11856378\tGA\n'], '23andme-upper.txt');
+const upperRsidParsed = await dna.parseDNAFile(upperRsidFile);
+assert('parseDNAFile matches uppercase RSIDs case-insensitively', upperRsidParsed.matches.rs1801133?.genotype === 'GA');
+const repeatAnnotatedCsv = new File([
+  'rsID,Gene,Category,Genotype,Zygosity,Risk_Allele,Result\nrs8175347,UGT1A1,Bilirubin,-,heterozygous,-,Gilbert carrier\n',
+], 'repeat-annotated.csv');
+const repeatAnnotatedParsed = await dna.parseDNAFile(repeatAnnotatedCsv);
+assert('Annotated SNP report infers heterozygous repeat call for rs8175347', repeatAnnotatedParsed.matches.rs8175347?.genotype === '6/7');
+
+const { selectReportGenomeFindings } = await import('../js/export-report-data.js');
+const selectedRisksTraits = selectReportGenomeFindings(
+  { findings: [{ rsid: 'rs1', tone: 'risk' }, { rsid: 'rs2', tone: 'protective' }, { rsid: 'rs3', tone: 'trait' }, { rsid: 'rs4', tone: 'reference' }] },
+  { genomeMode: 'risks-traits' },
+);
+assert('selectReportGenomeFindings includes protective findings in risks-traits mode',
+  selectedRisksTraits.map(f => f.rsid).join(',') === 'rs1,rs2,rs3');
+
+const { generateBiologyScoreContextReview } = await import('../js/biology-score-context-ai.js');
+const { configureBiologyScoreContextAIDeps } = await import('../js/biology-score-context-runtime.js');
+const { setGeneticsSummaryInAIContext, setGeneticsPriorityInAIContext } = await import('../js/lab-context-settings.js');
+setGeneticsSummaryInAIContext(true);
+setGeneticsPriorityInAIContext(true);
+state.importedData = {
+  ...state.importedData,
+  entries: [],
+  genetics: {
+    source: 'private-user-file-2026.txt',
+    apoe: 'ε3/ε4',
+    mtdna: { haplogroup: 'H1a1', confidence: 'high' },
+    snps: {
+      rs429358: { genotype: 'CT', gene: 'APOE', variant: 'Cys112Arg', category: 'lipids', effect: 'moderate', valence: 'risk', note: 'APOE e4' },
+    },
+  },
+} as typeof state.importedData;
+let capturedBiologyPrompt = '';
+const prevBiologyDeps = configureBiologyScoreContextAIDeps({
+  hasAIProvider: () => true,
+  isAIPaused: () => false,
+  callClaudeAPI: async (req: unknown) => {
+    const messages = (req as { messages?: Array<{ content?: string }> })?.messages || [];
+    capturedBiologyPrompt = String(messages[0]?.content || '');
+    return { text: JSON.stringify({ summary: 'Reviewed context.', suggestions: [] }) };
+  },
+});
+try {
+  await generateBiologyScoreContextReview({ dates: [], categories: {} } as never);
+} finally {
+  configureBiologyScoreContextAIDeps(prevBiologyDeps);
+}
+assert('biology-score-context-ai serializes mtdna.haplogroup instead of [object Object]',
+  capturedBiologyPrompt.includes('"mtdna": "H1a1"') && !capturedBiologyPrompt.includes('[object Object]'),
+  capturedBiologyPrompt.slice(0, 400));
+assert('biology-score-context-ai omits private genetics.source filename from AI payload',
+  !capturedBiologyPrompt.includes('private-user-file-2026.txt') && !capturedBiologyPrompt.includes('"source"'),
+  capturedBiologyPrompt.slice(0, 400));
 
 console.log(`\nResults: ${pass} passed, ${fail} failed, ${pass + fail} total`);
 process.exit(fail > 0 ? 1 : 0);
