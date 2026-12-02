@@ -36,7 +36,7 @@ const activeDeps: ActiveSessionCalls = {
   ocularActinicUVdose: () => 0,
   fractionOfMED: () => 0, solarZenithAngle: () => 90,
   interpolateAtmosphere: () => null,
-  vitaminDIU: channelAu => channelAu * 60,
+  vitaminDIU: channelAu => channelAu * 12,
   vitaminDIUPerSession: null,
   skinTypeToFitzpatrick: (skinType) => (String(skinType || '').match(/^(I{1,3}|IV|VI?)\b/) || [])[1] || null,
   renderLightChannelsLive: () => {}, renderLightTodayStrip: () => '',
@@ -47,22 +47,29 @@ export function configureSunActiveSession(deps: unknown = {}) { Object.assign(ac
 export { POSTURE_MULTIPLIERS, SURFACE_ALBEDO } from './sun-session-model.js';
 export { _formatElapsed };
 
+let _quickLogInFlight = false;
 export async function quickLogSunSession() {
-  const active = activeDeps.getActiveSession();
-  if (active) {
-    const isCurrent = activeSessionOwnership(active);
-    await activeDeps.stopSession(active.id);
-    if (!isCurrent()) return false;
-    await hydrateSunSessionFromProfileCoords(active.id);
-    if (!isCurrent()) return false;
-    const sess = activeDeps.getSessions().find(s => s.id === active.id);
-    const dur = Math.round(sess?.durationMin || 0);
-    const summary = _plainStopSummary(sess, dur);
-    showNotification(summary, summary.includes('stop UV exposure') ? 'error' : 'success', 7000);
-    activeDeps.refreshSurfaces();
-    return true;
+  if (_quickLogInFlight) return false;
+  _quickLogInFlight = true;
+  try {
+    const active = activeDeps.getActiveSession();
+    if (active) {
+      const isCurrent = activeSessionOwnership(active);
+      await activeDeps.stopSession(active.id);
+      if (!isCurrent()) return false;
+      await hydrateSunSessionFromProfileCoords(active.id);
+      if (!isCurrent()) return false;
+      const sess = activeDeps.getSessions().find(s => s.id === active.id);
+      const dur = Math.round(sess?.durationMin || 0);
+      const summary = _plainStopSummary(sess, dur);
+      showNotification(summary, summary.includes('stop UV exposure') ? 'error' : 'success', 7000);
+      activeDeps.refreshSurfaces();
+      return true;
+    }
+    return openStartSunSessionDialog();
+  } finally {
+    _quickLogInFlight = false;
   }
-  return openStartSunSessionDialog();
 }
 
 async function _fetchCurrentUVI() {
@@ -167,6 +174,16 @@ export async function openStartSunSessionDialog() {
     const eyeMode = (overlay.querySelector('#start-eye-mode') as HTMLSelectElement | null)?.value || 'direct';
     const lensTint = (overlay.querySelector('#start-lens-tint') as HTMLSelectElement | null)?.value || 'clear';
     const glassBetween = !!(overlay.querySelector('#start-glass') as HTMLInputElement | null)?.checked;
+    const spfRaw = ((overlay.querySelector('#start-spf') as HTMLInputElement | null)?.value || '').trim();
+    let sunscreenSPF: number | null = null;
+    if (spfRaw !== '') {
+      const parsedSpf = Number(spfRaw);
+      if (!Number.isFinite(parsedSpf) || parsedSpf < 0 || parsedSpf > 100) {
+        showNotification('Enter an SPF between 0 and 100 (or leave blank for none).', 'error');
+        return;
+      }
+      sunscreenSPF = parsedSpf > 0 ? Math.round(parsedSpf) : null;
+    }
     const posture = (overlay.querySelector('#start-posture') as HTMLSelectElement | null)?.value || 'standing';
     const surfaceAlbedo = (overlay.querySelector('#start-surface') as HTMLSelectElement | null)?.value || 'grass';
     const modeledEyeMode = glassBetween && eyeMode === 'direct' ? 'glass-window' : eyeMode;
@@ -178,7 +195,7 @@ export async function openStartSunSessionDialog() {
       return;
     }
     let id: unknown;
-    try { id = await activeDeps.startSession({ regions, eyeMode: modeledEyeMode, lensTint, glassBetween, posture, surfaceAlbedo, rotatedSides: false, location: startCoords }, { expected: structuredClone(origin), authorized: isCurrent }); }
+    try { id = await activeDeps.startSession({ regions, eyeMode: modeledEyeMode, lensTint, glassBetween, sunscreenSPF, posture, surfaceAlbedo, rotatedSides: false, location: startCoords }, { expected: structuredClone(origin), authorized: isCurrent }); }
     catch { if (!isCurrent()) closeDialog(); showNotification('The Sun timer could not be started. Check the current profile and try again.', 'error', 5000); return; }
     if (!isCurrent()) { closeDialog(); return; }
     closeDialog();
@@ -266,7 +283,11 @@ function liveSkinInputs() {
 function nextSunSliceStart(sess: SessionOperations, existing: LiveOperations, recovered: LiveOperations, now: number) {
   const resumed = Number.isFinite(sess.resumedAt) && sess.resumedAt! >= sess.startedAt && sess.resumedAt! <= now ? sess.resumedAt! : null;
   if (existing.committedDoses) {
-    return resumed !== null && resumed > (existing.snapshotAt || 0) ? resumed : now;
+    // Preserve continuous slice boundary at existing.snapshotAt across 5-min
+    // persists and mid-session fetches; only advance to resumedAt after a pause.
+    const anchor = existing.snapshotAt || recovered.snapshotAt || sess.startedAt;
+    if (resumed !== null && resumed > anchor) return resumed;
+    return Math.min(now, Math.max(sess.startedAt, anchor));
   }
   // Old records lack the last resume timestamp. Accruing from now preserves
   // saved doses without assigning an unknown paused interval to UV exposure.
@@ -384,13 +405,15 @@ function _rateAtInstant(sess: SessionOperations, instantMs: number, snapshotAtmo
 
   const exposure = sunSessionExposure(sess);
   const zenith = solarZenithAngle(when, coords.lat, coords.lon);
+  const overridesActive = !!(atmAtT as { _cloudOverridden?: unknown; _ozoneOverridden?: unknown })._cloudOverridden
+    || !!(atmAtT as { _cloudOverridden?: unknown; _ozoneOverridden?: unknown })._ozoneOverridden;
   const spectrum = reconstructSpectrum({
     zenithDeg: zenith,
     ozoneDU: atmAtT.ozoneDU ?? 300,
     altitudeM: coords.altitudeM ?? 0,
     cloudCover: (atmAtT.cloudCover ?? 0) / 100,
     aod: atmAtT?.airQuality?.aod ?? null,
-    targetUVI: atmAtT.uvIndex ?? null,
+    targetUVI: overridesActive ? null : (atmAtT.uvIndex ?? null),
   });
   const rate = computeChannelDoses({
     spectrum,
@@ -411,39 +434,60 @@ function _rateAtInstant(sess: SessionOperations, instantMs: number, snapshotAtmo
   return { rate, sedPerMin, retinalUVPerMin, zenith };
 }
 
+function _compactPersistedAtmosphere(atm: AtmosphereOperations | null | undefined) {
+  if (!atm) return null;
+  const { hourly: _hourly, _requestCoords: _coords, _cloudOverridden: _co, _ozoneOverridden: _oo, ...compact } = atm as Record<string, unknown>;
+  return compact;
+}
+
+// Composite Simpson's integration over <= 15-minute sub-intervals so long
+// backgrounded or overnight gaps never hallucinate daytime UV across sunset/night.
 function _integrateSlice(sess: SessionOperations, startMs: number, endMs: number) {
-  const durationMin = Math.max(0, (endMs - startMs) / 60000);
-  if (durationMin <= 0) return { doses: {}, sed: 0, retinalUV: 0 };
-  const midMs = (startMs + endMs) / 2;
-  const r0 = _rateAtInstant(sess, startMs);
-  const r1 = _rateAtInstant(sess, midMs);
-  const r2 = _rateAtInstant(sess, endMs);
-  if (!r0 || !r1 || !r2) return { doses: {}, sed: 0, retinalUV: 0 };
+  const totalMin = Math.max(0, (endMs - startMs) / 60000);
+  if (totalMin <= 0) return { doses: {}, sed: 0, retinalUV: 0 };
+  const steps = Math.max(1, Math.min(96, Math.ceil(totalMin / 15)));
+  const stepMs = (endMs - startMs) / steps;
+  const stepMin = totalMin / steps;
   const doses: Record<string, number> = {};
-  for (const k of Object.keys(r1.rate)) {
-    const a = r0.rate[k] ?? 0;
-    const m = r1.rate[k] ?? 0;
-    const b = r2.rate[k] ?? 0;
-    doses[k] = durationMin * (a + 4 * m + b) / 6;
+  let sed = 0;
+  let retinalUV = 0;
+  for (let i = 0; i < steps; i++) {
+    const t0 = startMs + i * stepMs;
+    const t2 = i === steps - 1 ? endMs : startMs + (i + 1) * stepMs;
+    const t1 = (t0 + t2) / 2;
+    const r0 = _rateAtInstant(sess, t0);
+    const r1 = _rateAtInstant(sess, t1);
+    const r2 = _rateAtInstant(sess, t2);
+    if (!r0 || !r1 || !r2) return { doses: {}, sed: 0, retinalUV: 0 };
+    for (const k of Object.keys(r1.rate)) {
+      const a = r0.rate[k] ?? 0;
+      const m = r1.rate[k] ?? 0;
+      const b = r2.rate[k] ?? 0;
+      doses[k] = (doses[k] || 0) + stepMin * (a + 4 * m + b) / 6;
+    }
+    sed += stepMin * (r0.sedPerMin + 4 * r1.sedPerMin + r2.sedPerMin) / 6;
+    retinalUV += stepMin * (r0.retinalUVPerMin + 4 * r1.retinalUVPerMin + r2.retinalUVPerMin) / 6;
   }
-  const sed = durationMin * (r0.sedPerMin + 4 * r1.sedPerMin + r2.sedPerMin) / 6;
-  const retinalUV = durationMin * (r0.retinalUVPerMin + 4 * r1.retinalUVPerMin + r2.retinalUVPerMin) / 6;
   return { doses, sed, retinalUV };
 }
 
 export function stageSunLiveSlice(sess: unknown): { segment: SunLiveSegmentReader; publish: () => void } | null {
-  const live = _getLiveState((sess as SessionOperations)?.id);
+  const session = sess as SessionOperations;
+  const live = _getLiveState(session?.id);
   if (!live || !live.ratePerMin || !live.snapshotAt) return null;
   const sliceStart = live.snapshotAt;
   const sliceEnd = Date.now();
   if (sliceEnd <= sliceStart) return null;
-  const { doses, sed, retinalUV } = _integrateSlice((sess as SessionOperations), sliceStart, sliceEnd);
+  const { doses, sed, retinalUV } = _integrateSlice(session, sliceStart, sliceEnd);
   const committedDoses = { ...(live.committedDoses || {}) };
   for (const [k, v] of Object.entries(doses)) {
     committedDoses[k] = (committedDoses[k] || 0) + v;
   }
   const committedSED = (live.committedSED || 0) + sed;
   const committedRetinalUV = (live.committedRetinalUV || 0) + retinalUV;
+  const midZenith = session.location
+    ? activeDeps.solarZenithAngle(new Date((sliceStart + sliceEnd) / 2), session.location.lat, session.location.lon)
+    : (live.zenith ?? null);
   const segment = {
     startedAt: sliceStart,
     endedAt: sliceEnd,
@@ -451,16 +495,17 @@ export function stageSunLiveSlice(sess: unknown): { segment: SunLiveSegmentReade
     doses: { ...doses },
     sed,
     ocularActinicUV: retinalUV,
-    bodyExposure: { ...((sess as SessionOperations).bodyExposure || {}), regions: [...((sess as SessionOperations).bodyExposure?.regions || [])] },
-    eyeExposure: { ...((sess as SessionOperations).eyeExposure || {}) },
-    posture: (sess as SessionOperations).posture || 'standing',
-    surfaceAlbedo: (sess as SessionOperations).surfaceAlbedo || 'grass',
-    atmosphere: live.atm ? { ...live.atm } : null,
-    zenith: live.zenith ?? null,
+    bodyExposure: { ...(session.bodyExposure || {}), regions: [...(session.bodyExposure?.regions || [])] },
+    eyeExposure: { ...(session.eyeExposure || {}) },
+    posture: session.posture || 'standing',
+    surfaceAlbedo: session.surfaceAlbedo || 'grass',
+    location: session.location ? { ...session.location } : null,
+    atmosphere: _compactPersistedAtmosphere(live.atm),
+    zenith: midZenith,
   };
-  if (!Array.isArray((sess as SessionOperations).exposureSegments)) (sess as SessionOperations).exposureSegments = [];
-  (sess as SessionOperations).exposureSegments!.push(segment);
-  return { segment, publish: () => setSunLiveState((sess as SessionOperations).id, { committedDoses, committedSED, committedRetinalUV, snapshotAt: sliceEnd }) };
+  if (!Array.isArray(session.exposureSegments)) session.exposureSegments = [];
+  session.exposureSegments!.push(segment);
+  return { segment, publish: () => setSunLiveState(session.id, { committedDoses, committedSED, committedRetinalUV, snapshotAt: sliceEnd }) };
 }
 
 export function commitSunLiveSlice(sess: unknown): SunLiveSegmentReader | null {
@@ -509,8 +554,13 @@ function _renderActiveCardBody(sess: SessionOperations) {
     const fitz = live.fitzpatrick || sess.safety?.fitzpatrick || 'I';
     const uvi = live.atm?.uvIndex ?? sess.atmosphere?.uvIndex ?? null;
     const rotated = !!sess.bodyExposure?.rotatedSides;
-    const bf = sess.bodyExposure?.fraction as number;
-    const iu = (Number.isFinite(bf) && bf > 0 && typeof activeDeps.vitaminDIUPerSession === 'function')
+    const segMaxBf = (sess.exposureSegments || []).reduce<number>((mx, seg) => {
+      const f = Number((seg as { bodyExposure?: { fraction?: unknown } } | null)?.bodyExposure?.fraction);
+      return Number.isFinite(f) && f > mx ? f : mx;
+    }, 0);
+    const curBf = Number(sess.bodyExposure?.fraction);
+    const bf = Math.max(Number.isFinite(curBf) && curBf > 0 ? curBf : 0, segMaxBf);
+    const iu = (bf > 0 && typeof activeDeps.vitaminDIUPerSession === 'function')
       ? activeDeps.vitaminDIUPerSession(live.doses.vitamin_d!, fitz, uvi, rotated, state.importedData?.genetics || null, bf)
       : activeDeps.vitaminDIU(live.doses.vitamin_d!, fitz, uvi, rotated, state.importedData?.genetics || null);
     vitaminD = { iu, ratePerMin: elapsedMin > 0 ? iu / elapsedMin : 0 };
@@ -522,6 +572,24 @@ function _renderActiveCardBody(sess: SessionOperations) {
 }
 
 let _lastChannelRefreshAt = 0;
+const _persistBackoff = new Map<string, { lastAttemptAt: number; failures: number }>();
+const _pendingHydrateRetry = new Map<string, number>();
+let _visibilityFlushBound = false;
+
+function _bindVisibilityFlush() {
+  if (_visibilityFlushBound || typeof document === 'undefined') return;
+  _visibilityFlushBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    const active = activeDeps.getActiveSession();
+    if (!active || active.paused || active.endedAt) return;
+    const live = _getLiveState(active.id);
+    if (live && live.ratePerMin && !live.pending && Date.now() - (live.snapshotAt || 0) > 15_000 && activeDeps.canPersistActiveSlice()) {
+      Promise.resolve(activeDeps.persistActiveSlice(active.id)).catch(() => {});
+    }
+  });
+}
+
 function _tickActiveCards() {
   const sessions = activeDeps.getSessions().filter(s => !s.endedAt);
   if (sessions.length === 0) {
@@ -531,10 +599,25 @@ function _tickActiveCards() {
   for (const sess of sessions) {
     const live = _getLiveState(sess.id);
     if (!sess.paused && (!live || !live.ratePerMin) && (!live || !live.pending)) _snapshotActiveRate(sess);
+    if (sunSessionHasPendingIntervals(sess) && sess.location?.lat != null && sess.location?.lon != null) {
+      const lastTry = _pendingHydrateRetry.get(sess.id) || 0;
+      if (Date.now() - lastTry >= 60_000 && activeDeps.canPersistActiveSlice()) {
+        _pendingHydrateRetry.set(sess.id, Date.now());
+        Promise.resolve(activeDeps.hydrateSession(sess.id)).catch(() => {});
+      }
+    }
     if (live && live.ratePerMin && !live.pending && !sess.paused) {
       const last = live.snapshotAt || 0;
-      if (Date.now() - last > 5 * 60 * 1000 && activeDeps.canPersistActiveSlice()) {
-        Promise.resolve(activeDeps.persistActiveSlice(sess.id)).catch(error => { globalThis.console?.warn?.('Sun slice could not be saved', error); });
+      const backoff = _persistBackoff.get(sess.id);
+      const retryDelayMs = backoff ? Math.min(300_000, 15_000 * Math.pow(2, Math.max(0, backoff.failures - 1))) : 0;
+      const canRetry = !backoff || (Date.now() - backoff.lastAttemptAt >= retryDelayMs);
+      if (Date.now() - last > 5 * 60 * 1000 && canRetry && activeDeps.canPersistActiveSlice()) {
+        _persistBackoff.set(sess.id, { lastAttemptAt: Date.now(), failures: (backoff?.failures || 0) + 1 });
+        Promise.resolve(activeDeps.persistActiveSlice(sess.id)).then(saved => {
+          if (saved) _persistBackoff.delete(sess.id);
+        }).catch(error => {
+          globalThis.console?.warn?.('Sun slice could not be saved', error);
+        });
       }
     }
 
@@ -662,6 +745,7 @@ function _refreshLiveChannelSurfaces() {
 
 export function ensureActiveTicker() {
   if (_activeTicker || !activeDeps.getActiveSession()) return;
+  _bindVisibilityFlush();
   _tickActiveCards();
   _activeTicker = setInterval(_tickActiveCards, 1000);
 }
@@ -671,14 +755,20 @@ export function resumeActiveTickerIfNeeded() {
 }
 
 export async function hydrateSunSessionFromProfileCoords(id: unknown) {
-  const coords = activeDeps.getSunCoords();
-  if (!coords) return;
   const sess = activeDeps.getSessions().find(s => s.id === id);
   if (!sess) return;
   const isCurrent = activeSessionOwnership(sess);
-  sess.location = { lat: coords.lat, lon: coords.lon, altitudeM: 0, source: coords.source };
-  await activeDeps.saveImportedData();
-  if (!isCurrent()) return;
+  const coords = activeDeps.getSunCoords();
+  const hasRecordedLocation = sess.location?.lat != null && sess.location?.lon != null;
+  if (coords && (!hasRecordedLocation || sess.location?.altitudeM == null)) {
+    const altM = Number(coords.altitudeM);
+    const altitudeM = Number.isFinite(altM) ? altM : 0;
+    sess.location = hasRecordedLocation
+      ? { ...sess.location, altitudeM }
+      : { lat: coords.lat, lon: coords.lon, altitudeM, source: coords.source };
+    await activeDeps.saveImportedData();
+    if (!isCurrent()) return;
+  }
   await activeDeps.hydrateSession(id);
 }
 

@@ -232,16 +232,32 @@ export function renderLightChannelsLive() {
   const row = section.querySelector('.light-pills-row');
   const slot = (section.querySelector('[data-channel-detail-slot]') as HTMLElement | null);
   const openChannel = slot?.dataset.openChannel || '';
+  const openDetailsIndices: number[] = [];
+  if (slot && openChannel) {
+    slot.querySelectorAll('details').forEach((details, idx) => {
+      if ((details as HTMLDetailsElement).open) openDetailsIndices.push(idx);
+    });
+  }
   if (row) {
     const wrap = document.createElement('div') as PageInnerHTMLWriter;
     wrap.innerHTML = renderChannelPills(totals7d, devTotals7d);
     const newRow = wrap.querySelector('.light-pills-row');
     if (newRow) row.replaceWith(newRow);
-      // Replace the slot with the freshly-built one too, then re-render the
-      // open panel if there was one. This keeps the source/rhythm state live.
+    // Replace the slot with the freshly-built one too, then re-render the
+    // open panel if there was one without stealing focus or collapsing <details>.
     const newSlot = wrap.querySelector('[data-channel-detail-slot]');
     if (slot && newSlot) slot.replaceWith(newSlot);
-    if (openChannel) _toggleChannelDetail(openChannel);
+    if (openChannel) {
+      _toggleChannelDetail(openChannel, { restoreFocus: false });
+      if (openDetailsIndices.length > 0) {
+        const refreshedSlot = section.querySelector('[data-channel-detail-slot]');
+        const refreshedDetails = refreshedSlot ? refreshedSlot.querySelectorAll('details') : [];
+        for (const idx of openDetailsIndices) {
+          const el = refreshedDetails[idx] as HTMLDetailsElement | undefined;
+          if (el) el.open = true;
+        }
+      }
+    }
   }
 }
 

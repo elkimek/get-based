@@ -49,16 +49,21 @@ export function retainUnmeasuredSunInterval(row: SunSessionRecord, source: Profi
 }
 export function transitionSunLiveSession(row: SunSessionRecord, action: SunLiveAction, patch: SunLivePatch, at: number) {
   if (!canApplySunLiveAction(row, action)) throw new Error('This live Sun action is no longer available. Read the timer again.');
-  if (!Number.isFinite(at) || !Number.isFinite(row.startedAt) || at < row.startedAt) throw new Error('The timer start is after this action time.');
-  if (action === 'pause') { row.paused = true; row.pausedAt = at; }
+  if (!Number.isFinite(at) || !Number.isFinite(row.startedAt)) throw new Error('The timer start is after this action time.');
+  // Handle slight backward wall-clock skew gracefully on pause/stop so users
+  // are never trapped unable to stop an active timer after NTP/DST adjustments.
+  const effectiveAt = at < row.startedAt
+    ? ((action === 'stop' || action === 'pause') ? row.startedAt : (() => { throw new Error('The timer start is after this action time.'); })())
+    : at;
+  if (action === 'pause') { row.paused = true; row.pausedAt = effectiveAt; }
   if (action === 'resume') {
-    row.accumulatedPausedMs = (row.accumulatedPausedMs || 0) + Math.max(0, at - (row.pausedAt || at));
-    row.paused = false; row.resumedAt = at; delete row.pausedAt;
+    row.accumulatedPausedMs = (row.accumulatedPausedMs || 0) + Math.max(0, effectiveAt - (row.pausedAt || effectiveAt));
+    row.paused = false; row.resumedAt = effectiveAt; delete row.pausedAt;
   }
   if (action === 'stop') {
-    if (row.paused && Number.isFinite(row.pausedAt)) row.accumulatedPausedMs = (row.accumulatedPausedMs || 0) + Math.max(0, at - row.pausedAt!);
-    row.endedAt = at; row.paused = false; delete row.pausedAt;
-    row.durationMin = Math.max(0, at - row.startedAt - (row.accumulatedPausedMs || 0)) / 60000; row.calculationStatus = 'pending';
+    if (row.paused && Number.isFinite(row.pausedAt)) row.accumulatedPausedMs = (row.accumulatedPausedMs || 0) + Math.max(0, effectiveAt - row.pausedAt!);
+    row.endedAt = effectiveAt; row.paused = false; delete row.pausedAt;
+    row.durationMin = Math.max(0, effectiveAt - row.startedAt - (row.accumulatedPausedMs || 0)) / 60000; row.calculationStatus = 'pending';
     if (row.eyeExposure && row.eyeExposure.durationSec == null) row.eyeExposure.durationSec = row.reportedInputsVersion === 1 ? row.durationMin * 60 : Math.round(row.durationMin * 60);
   }
   if (action === 'setCoverage') {
@@ -67,6 +72,6 @@ export function transitionSunLiveSession(row: SunSessionRecord, action: SunLiveA
   }
   if (action === 'setSunscreen') { row.bodyExposure ||= {}; row.bodyExposure.sunscreenSPF = patch.sunscreenSPF!; }
   if (action === 'rotateSides') { row.bodyExposure ||= {}; row.bodyExposure.rotatedSides = true; }
-  row.updatedAt = at; delete row.aiAnalysis;
+  row.updatedAt = effectiveAt; delete row.aiAnalysis;
   if (row.reportedInputsVersion === 1) row.calculationStatus = sunSessionMissingInputs(row).length ? 'needs-inputs' : 'pending';
 }

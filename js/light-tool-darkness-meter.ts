@@ -35,10 +35,18 @@ export async function openDarknessMeter(opts: DarknessMeterOptions = {}, deps: M
   overlay.className = 'modal-overlay light-tool-overlay';
   overlay.innerHTML = renderCameraToolHTML({kind: 'shell', view: {tool: 'darkness', guide: getAimingGuideView('darkness')}});
   let closed = false;
+  let blackoutVeil: HTMLElement | null = null;
+  const removeBlackoutVeil = () => {
+    if (blackoutVeil) {
+      blackoutVeil.remove();
+      blackoutVeil = null;
+    }
+  };
   const closeDarknessOverlay = () => {
     if (closed) return;
     closed = true;
     darknessState.running = false;
+    removeBlackoutVeil();
     if (darknessState.stream) {
       try { darknessState.stream.getTracks().forEach(track => track.stop()); } catch (error) {}
       darknessState.stream = null;
@@ -85,6 +93,22 @@ export async function openDarknessMeter(opts: DarknessMeterOptions = {}, deps: M
       canvas.width = 32;
       canvas.height = 24;
       const context = getRequired2DContext(canvas);
+      // Black out the screen during capture so screen glow does not bounce off
+      // the ceiling/walls into the front-facing camera. Tapping cancels.
+      removeBlackoutVeil();
+      blackoutVeil = document.createElement('div');
+      blackoutVeil.className = 'light-darkness-blackout';
+      blackoutVeil.setAttribute('role', 'status');
+      blackoutVeil.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;color:#222;display:flex;align-items:flex-end;justify-content:center;padding:24px;font-size:12px;user-select:none;cursor:pointer;';
+      blackoutVeil.textContent = 'Measuring darkness… tap anywhere to cancel';
+      let userCancelled = false;
+      blackoutVeil.addEventListener('click', () => {
+        userCancelled = true;
+        darknessState.running = false;
+      });
+      document.body.appendChild(blackoutVeil);
+      // Brief settle so display dims before sampling begins
+      await new Promise<void>(resolve => setTimeout(resolve, 400));
       const lumas: number[] = [];
       const peaks: number[] = [];
       const startTime = performance.now();
@@ -97,20 +121,32 @@ export async function openDarknessMeter(opts: DarknessMeterOptions = {}, deps: M
           break;
         }
         const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const pixelCount = data.length / 4;
+        const framePixels = new Float32Array(pixelCount);
         let sum = 0;
-        let max = 0;
-        for (let index = 0; index < data.length; index += 4) {
+        for (let index = 0, p = 0; index < data.length; index += 4, p++) {
           const luma = 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
+          framePixels[p] = luma;
           sum += luma;
-          if (luma > max) max = luma;
         }
-        lumas.push(sum / (data.length / 4));
-        peaks.push(max);
+        // Use 99th-percentile pixel instead of single-pixel max to reject isolated hot pixels.
+        framePixels.sort();
+        const p99 = framePixels[Math.min(pixelCount - 1, Math.floor(pixelCount * 0.99))] || 0;
+        lumas.push(sum / pixelCount);
+        peaks.push(p99);
         await new Promise<void>(resolve => setTimeout(resolve, 200));
       }
-      if (cancelled || !darknessState.running) return;
+      removeBlackoutVeil();
       try { stream.getTracks().forEach(track => track.stop()); } catch (error) {}
       if (darknessState.stream === stream) darknessState.stream = null;
+      if (cancelled || userCancelled || !darknessState.running) {
+        darknessState.running = false;
+        if (!closed) {
+          statusEl.textContent = userCancelled ? 'Measurement cancelled.' : 'Camera capture interrupted.';
+          startBtn.disabled = false;
+        }
+        return;
+      }
       darknessState.running = false;
 
       const meanLuma = lumas.reduce((sum, value) => sum + value, 0) / Math.max(1, lumas.length);
@@ -152,6 +188,7 @@ export async function openDarknessMeter(opts: DarknessMeterOptions = {}, deps: M
       startBtn.disabled = false;
       saveBtn.disabled = false;
     } catch (error) {
+      removeBlackoutVeil();
       darknessState.running = false;
       if (darknessState.stream) {
         try { darknessState.stream.getTracks().forEach(track => track.stop()); } catch (stopError) {}

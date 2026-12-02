@@ -41,6 +41,7 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
   let _dashboardGenomeDataLoadPromise: Promise<void> | null = null;
   let _dashboardGenomeEvidence: GenomeEvidence | null = null;
   let _lightSunModulesLoadPromise: unknown = null;
+  let _lightSunModulesLoadFailed = false;
 
   const {
     markerHasData,
@@ -67,18 +68,26 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
   } = deps as WidgetRendererDependencies;
 
   function projectLightSunLoadingState():DashboardLightWidgetView {
+    if (_lightSunModulesLoadFailed) return {kind:'loading',failed:true};
     if (!_lightSunModulesLoadPromise) {
       _lightSunModulesLoadPromise = loadLightSunUI()
-        .then(() => rerenderDashboardFromWidgetChange())
-        .catch(err => console.error('Failed to load Light & Sun dashboard modules', err))
+        .then(() => {
+          _lightSunModulesLoadFailed = false;
+          rerenderDashboardFromWidgetChange();
+        })
+        .catch(err => {
+          console.error('Failed to load Light & Sun dashboard modules', err);
+          _lightSunModulesLoadFailed = true;
+          rerenderDashboardFromWidgetChange();
+        })
         .finally(() => { _lightSunModulesLoadPromise = null; });
     }
     return {kind:'loading'};
   }
 
   function renderLightSunLoadingState() {
-    projectLightSunLoadingState();
-    return renderDashboardLoadingState({kind:'light-sun-loading'});
+    const stateView = projectLightSunLoadingState();
+    return renderDashboardLoadingState({kind:'light-sun-loading', failed: stateView.kind === 'loading' && !!stateView.failed});
   }
 
   function lightSunModulesReady() {

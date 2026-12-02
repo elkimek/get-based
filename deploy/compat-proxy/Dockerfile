@@ -17,6 +17,7 @@ FROM node:24-bookworm-slim@sha256:3638d9a6fe4030bd716be989438248074489337ba32756
 
 WORKDIR /app
 ENV NODE_ENV=production
+ENV COMPAT_PROXY_BIND=0.0.0.0
 
 COPY package.json package-lock.json ./
 COPY tooling/svelte/package.json ./tooling/svelte/

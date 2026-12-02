@@ -167,6 +167,16 @@ export interface AIVerdictConfig<T> {
 // for testing or per-environment tuning.
 let _activeAICalls = 0;
 const _aiCallWaiters: Array<() => void> = [];
+const _activeAborters = new Set<{ aborter: AbortController; onCancel: () => void }>();
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    for (const entry of Array.from(_activeAborters)) {
+      try { entry.onCancel(); } catch (_) {}
+      try { entry.aborter.abort(); } catch (_) {}
+    }
+    _activeAborters.clear();
+  });
+}
 function _aiCap() {
   const w = getAIVerdictConcurrencyCapRuntime(2);
   // Clamp to [1, 8] — Number.isFinite already excludes Infinity/NaN, but a
@@ -339,6 +349,8 @@ export function createAIVerdict<T>(cfg: AIVerdictConfig<T>): AIVerdictEngine<T> 
     // even after the user has moved on. Audit P2 from the 2026-05-10
     // review.
     const aborter = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const aborterEntry = aborter ? { aborter, onCancel: () => { abandoned = true; } } : null;
+    if (aborterEntry) _activeAborters.add(aborterEntry);
     let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
     // Single watchdog covering BOTH the slot wait AND the API call.
     // Earlier draft only raced the API call against the timeout — a
@@ -445,6 +457,7 @@ export function createAIVerdict<T>(cfg: AIVerdictConfig<T>): AIVerdictEngine<T> 
       // handles release once the slot eventually frees. Don't double-
       // release here.
       abandoned = true;
+      if (aborterEntry) _activeAborters.delete(aborterEntry);
       if (watchdogTimer) { try { clearTimeout(watchdogTimer); } catch (_) {} }
       if (slotHeld) _releaseAISlot();
       inflight.delete(key);

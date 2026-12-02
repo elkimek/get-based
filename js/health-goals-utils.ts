@@ -20,15 +20,19 @@ export function sortHealthGoalsByPriority<T extends HealthGoal | null | undefine
     .map(item => item.goal);
 }
 
+function sanitizeGoalInline(value: unknown): string {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function formatHealthGoalsText(healthGoals: unknown, limit = 3): string {
   if (Array.isArray(healthGoals)) {
     return sortHealthGoalsByPriority(healthGoals as HealthGoal[])
-      .map(g => g?.text == null ? '' : String(g.text).trim())
+      .map(g => g?.text == null ? '' : sanitizeGoalInline(g.text))
       .filter(Boolean)
       .slice(0, limit)
       .join('; ');
   }
-  return (healthGoals as { goals?: unknown } | null | undefined)?.goals == null ? '' : String((healthGoals as { goals: unknown }).goals).trim();
+  return (healthGoals as { goals?: unknown } | null | undefined)?.goals == null ? '' : sanitizeGoalInline((healthGoals as { goals: unknown }).goals);
 }
 
 export const HEALTH_GOAL_STARTERS = [

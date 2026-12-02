@@ -17,7 +17,7 @@ export interface SunCorrelationPair {
 }
 export interface SunCorrelations {pairs: SunCorrelationPair[]; computedAt: number; weeks?: unknown}
 type DoseSession = Pick<SunSessionRecord | DeviceSessionRecord, 'doses' | 'endedAt'>;
-interface WeeklyChannelSlot {startMs: number; endMs: number; channels: Record<string, unknown>}
+interface WeeklyChannelSlot {startMs: number; endMs: number; hasSession: boolean; channels: Record<string, number>}
 
 // Schema keys for the biomarkers most coupled to light exposure. Keys must
 // match `category.markerKey` exactly as stored on entries — see js/schema.js.
@@ -40,38 +40,48 @@ const TARGET_BIOMARKERS = [
 // Original unchecked dose additions and arithmetic can coerce raw stored
 // values. These operation assertions do not validate or normalize inputs.
 // Pearson correlation
-function pearson(xs: readonly unknown[], ys: readonly unknown[]) {
+function pearson(xs: readonly number[], ys: readonly number[]) {
   if (xs.length !== ys.length || xs.length < 4) return null;
   const n = xs.length;
-  const mx = (xs.reduce((a, b) => (a as number) + (b as number), 0) as number) / n;
-  const my = (ys.reduce((a, b) => (a as number) + (b as number), 0) as number) / n;
+  let sx = 0, sy = 0;
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) return null;
+    sx += xs[i]!;
+    sy += ys[i]!;
+  }
+  const mx = sx / n;
+  const my = sy / n;
   let num = 0, dx2 = 0, dy2 = 0;
   for (let i = 0; i < n; i++) {
-    const ax = (xs[i] as number) - mx;
-    const ay = (ys[i] as number) - my;
+    const ax = xs[i]! - mx;
+    const ay = ys[i]! - my;
     num += ax * ay;
     dx2 += ax * ax;
     dy2 += ay * ay;
   }
   if (dx2 === 0 || dy2 === 0) return null;
-  return num / Math.sqrt(dx2 * dy2);
+  const r = num / Math.sqrt(dx2 * dy2);
+  return Number.isFinite(r) ? r : null;
 }
 
-// Bin sessions into N-day windows ending now
-function weeklyChannelSeries(sessions: readonly DoseSession[] | null | undefined, deviceSessions: readonly DoseSession[] | null | undefined, weeks: unknown = 12) {
-  const now = Date.now();
-  const series: WeeklyChannelSlot[] = []; // [{startMs, endMs, channels: {}}, ...]
-  for (let w = 0; w < (weeks as number); w++) {
+// Bin sessions into N-day windows ending at `now`
+function weeklyChannelSeries(sessions: readonly DoseSession[] | null | undefined, deviceSessions: readonly DoseSession[] | null | undefined, weeks = 26, now = Date.now()) {
+  const count = Math.max(4, Math.min(104, Math.floor(Number(weeks) || 26)));
+  const series: WeeklyChannelSlot[] = []; // [{startMs, endMs, hasSession, channels: {}}, ...]
+  for (let w = 0; w < count; w++) {
     const endMs = now - w * 7 * 86400 * 1000;
     const startMs = endMs - 7 * 86400 * 1000;
-    series.unshift({ startMs, endMs, channels: {} });
+    series.unshift({ startMs, endMs, hasSession: false, channels: {} });
   }
   const accumulate = (sess: DoseSession | null | undefined) => {
-    if (!sess?.doses || !sess.endedAt) return;
+    if (!sess?.doses || !sess.endedAt || !Number.isFinite(sess.endedAt)) return;
     for (const slot of series) {
       if (sess.endedAt >= slot.startMs && sess.endedAt < slot.endMs) {
+        slot.hasSession = true;
         for (const [k, v] of Object.entries(sess.doses)) {
-          slot.channels[k] = ((slot.channels[k] || 0) as number) + v;
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            slot.channels[k] = (slot.channels[k] || 0) + v;
+          }
         }
         return;
       }
@@ -82,53 +92,47 @@ function weeklyChannelSeries(sessions: readonly DoseSession[] | null | undefined
   return series;
 }
 
-// Pull weekly biomarker values from importedData.entries. Entries store
-// markers as a flat object keyed by `category.markerKey` (single dotted
-// string), not nested by category — earlier draft read e.values?.[cat]?.[m]
-// which never resolved.
-function weeklyBiomarkerValues(catKey: string, mKey: string, weeks: unknown = 12) {
+// Pull weekly biomarker values from importedData.entries aligned to `now`.
+function weeklyBiomarkerValues(catKey: string, mKey: string, weeks = 26, now = Date.now()) {
   const entries = state.importedData?.entries || [];
   const flatKey = `${catKey}.${mKey}`;
-  const now = Date.now();
+  const count = Math.max(4, Math.min(104, Math.floor(Number(weeks) || 26)));
   const values: (number | null)[] = [];
-  for (let w = (weeks as number) - 1; w >= 0; w--) {
+  for (let w = count - 1; w >= 0; w--) {
     const endMs = now - w * 7 * 86400 * 1000;
     const startMs = endMs - 7 * 86400 * 1000;
-    let sum = 0, count = 0;
+    let sum = 0, hits = 0;
     for (const e of entries) {
       const t = new Date(e.date).getTime();
       if (!Number.isFinite(t) || t < startMs || t >= endMs) continue;
       const v = e.markers?.[flatKey];
-      if (typeof v === 'number' && Number.isFinite(v)) { sum += v; count++; }
+      if (typeof v === 'number' && Number.isFinite(v)) { sum += v; hits++; }
     }
-    values.push(count > 0 ? sum / count : null);
+    values.push(hits > 0 ? sum / hits : null);
   }
   return values;
 }
 
 // Compute correlation pairs (channel × biomarker). Skips pairs with <4
-// overlapping non-null weeks.
-export function computeSunCorrelations({ weeks = 12 }: {weeks?: unknown} = {}): SunCorrelations {
+// overlapping logged weeks and never treats unlogged weeks as zero dose.
+export function computeSunCorrelations({ weeks = 26 }: {weeks?: unknown} = {}): SunCorrelations {
+  const now = Date.now();
   const sessions = getSessions();
   const devSessions = state.importedData?.deviceSessions || [];
-  if (sessions.length === 0 && devSessions.length === 0) return { pairs: [], computedAt: Date.now() };
-  const series = weeklyChannelSeries(sessions, devSessions, weeks);
-  // Include the two PBM channels (660 nm / 810-850 nm) — they're the
-  // only channels device-heavy users (Joovv, Mito Red, Chroma) populate
-  // meaningfully, and the correlation engine is the surface where
-  // "this PBM panel moved my HRV" can show up. Excluding them silenced
-  // the entire device-PBM × biomarker signal for device-only users.
+  if (sessions.length === 0 && devSessions.length === 0) return { pairs: [], computedAt: now };
+  const resolvedWeeks = Math.max(4, Math.min(104, Math.floor(Number(weeks) || 26)));
+  const series = weeklyChannelSeries(sessions, devSessions, resolvedWeeks, now);
   const channels = ['vitamin_d', 'pomc', 'no_cv', 'violet_eye', 'circadian', 'nir_solar', 'pbm_red', 'pbm_nir'];
 
   const pairs: SunCorrelationPair[] = [];
   for (const ch of channels) {
     const xs = series.map(s => s.channels[ch] || 0);
     for (const m of TARGET_BIOMARKERS) {
-      const ys = weeklyBiomarkerValues(m.cat, m.key, weeks);
-      // Filter to weeks where biomarker has data
-      const x: unknown[] = [], y: number[] = [];
+      const ys = weeklyBiomarkerValues(m.cat, m.key, resolvedWeeks, now);
+      // Filter to weeks where both a lab entry and at least one logged light session exist
+      const x: number[] = [], y: number[] = [];
       for (let i = 0; i < xs.length; i++) {
-        if (ys[i] != null) { x.push(xs[i]); y.push(ys[i]!); }
+        if (ys[i] != null && series[i]!.hasSession) { x.push(xs[i]!); y.push(ys[i]!); }
       }
       if (x.length < 4) continue;
       const r = pearson(x, y);
@@ -137,17 +141,21 @@ export function computeSunCorrelations({ weeks = 12 }: {weeks?: unknown} = {}): 
     }
   }
   pairs.sort((a, b) => Math.abs(b.r) - Math.abs(a.r));
-  return { pairs, weeks, computedAt: Date.now() };
+  return { pairs, weeks: resolvedWeeks, computedAt: now };
 }
 
-// Cache helpers
+// Cache helpers — include lightweight content checksums so in-place edits
+// or replacements invalidate the cache, not just array length changes.
 let _cache: {key: string; value: SunCorrelations; computedAt: number} | null = null;
 function cacheKey() {
   const p = state.currentProfile || 'default';
-  const s = state.importedData?.sunSessions?.length || 0;
-  const d = state.importedData?.deviceSessions?.length || 0;
-  const e = state.importedData?.entries?.length || 0;
-  return `${p}-${s}-${d}-${e}`;
+  const sun = state.importedData?.sunSessions || [];
+  const dev = state.importedData?.deviceSessions || [];
+  const entries = state.importedData?.entries || [];
+  const sunSig = sun.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}`).join(',');
+  const devSig = dev.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}`).join(',');
+  const entrySig = entries.map(e => `${e?.date || ''}:${e?.markers ? Object.keys(e.markers).length : 0}`).join(',');
+  return `${p}|${sun.length}|${dev.length}|${entries.length}|${sunSig}|${devSig}|${entrySig}`;
 }
 
 export function getSunCorrelations() {

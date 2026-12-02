@@ -299,6 +299,11 @@ export function closeEyeLevelAudit() {
   if (typeof activeEyeLevelAuditCloser === 'function') activeEyeLevelAuditCloser();
 }
 
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => closeEyeLevelAudit());
+  globalThis.addEventListener('pagehide', () => closeEyeLevelAudit());
+}
+
 export async function openEyeLevelAudit() {
   closeEyeLevelAudit();
   const owner = captureLightMeasurementOwner();
@@ -338,16 +343,37 @@ export async function openEyeLevelAudit() {
   };
 
   function renderAuditList() {
-    listEl.innerHTML = renderLightToolHTML({ kind: 'audit-rows', rows: projectAuditPauseRows(pauseDetections) });
-    // Wire up the inputs every render — DOM was just rebuilt.
-    listEl.querySelectorAll('.audit-room-label-input').forEach((input) => {
-      const labelInput = (input as HTMLInputElement);
-      labelInput.addEventListener('change', () => {
+    // Capture any in-progress typed text before updating, and only append
+    // newly detected rows so we never wipe focus or typed input mid-walkthrough.
+    const existingInputs = listEl.querySelectorAll<HTMLInputElement>('.audit-room-label-input');
+    existingInputs.forEach(input => {
+      const idx = parseInt(input.dataset.idx || '', 10);
+      if (!isNaN(idx) && pauseDetections[idx]) pauseDetections[idx].label = input.value;
+    });
+    const renderedCount = existingInputs.length;
+    const allRows = projectAuditPauseRows(pauseDetections);
+    if (renderedCount === 0 || renderedCount > allRows.length) {
+      listEl.innerHTML = renderLightToolHTML({ kind: 'audit-rows', rows: allRows });
+    } else if (allRows.length > renderedCount) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = renderLightToolHTML({ kind: 'audit-rows', rows: allRows });
+      const children = Array.from(wrap.children);
+      for (let i = renderedCount; i < children.length; i++) {
+        listEl.appendChild(children[i]!);
+      }
+    }
+    // Bind `input` (and `change`) on any rows not yet bound so typing updates live state.
+    listEl.querySelectorAll<HTMLInputElement>('.audit-room-label-input').forEach(labelInput => {
+      if (labelInput.dataset.bound === '1') return;
+      labelInput.dataset.bound = '1';
+      const sync = () => {
         const idx = parseInt(labelInput.dataset.idx || '', 10);
         if (!isNaN(idx) && pauseDetections[idx]) {
           pauseDetections[idx].label = labelInput.value.trim();
         }
-      });
+      };
+      labelInput.addEventListener('input', sync);
+      labelInput.addEventListener('change', sync);
     });
   }
 

@@ -74,7 +74,7 @@ function _estimateMedMinutes(
 ) {
   if (!Number.isFinite(uvi) || uvi! <= 0) return null;
   const fitzMED: Record<string, number> = { I: 200, II: 250, III: 300, IV: 450, V: 600, VI: 1000 };
-  const baseMED = fitzMED[fitzpatrick] ?? fitzMED.III!;
+  const baseMED = fitzMED[fitzpatrick] ?? fitzMED.I!;
   const med = baseMED * (photosensitiveMedScale(psmTier) || 1.0);
   const irradiance = uvi! * 25; // 1 UVI unit = 25 mW/m² CIE-erythemal irradiance.
   const seconds = (med * 1000) / irradiance;
@@ -90,7 +90,7 @@ export function _renderUVIPreflightBanner(
   const fairSkin = fitzpatrick === 'I' || fitzpatrick === 'II';
   if (uvi! < 8 && !psmHigh && !fairSkin) return '';
   if (uvi! < 5 && !psmHigh) return '';
-  const medMin = _estimateMedMinutes(uvi, fitzpatrick, psmTier, photosensitiveMedScale);
+  const medMin = uvi! > 0.5 ? _estimateMedMinutes(uvi, fitzpatrick, psmTier, photosensitiveMedScale) : null;
   let cls: SunPreflightBannerView['className'] = 'sun-uvi-warn';
   let icon = '☀';
   let title = '';

@@ -108,9 +108,17 @@ export async function handlePostalGeocode(
 ) {
   const country = typeof payload.country === 'string' ? payload.country.trim() : '';
   const postalCode = typeof payload.postalCode === 'string' ? payload.postalCode.trim() : '';
-  const responseHeaders = () => ({ ...helpers.corsHeaders(req), 'Content-Type': 'application/json' });
+  const responseHeaders = () => ({
+    ...helpers.corsHeaders(req),
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Content-Type': 'application/json',
+  });
   if (!country || !postalCode || country.length > 80 || postalCode.length > 24) {
     return new Response(JSON.stringify({ error: 'Invalid country/postal code' }), { status: 400, headers: responseHeaders() });
+  }
+  if (!/^[\p{L}\p{N} .'-]+$/u.test(country)) {
+    return new Response(JSON.stringify({ error: 'Invalid country characters' }), { status: 400, headers: responseHeaders() });
   }
   if (!/^[\p{L}\p{N} .-]+$/u.test(postalCode)) {
     return new Response(JSON.stringify({ error: 'Invalid postal code characters' }), { status: 400, headers: responseHeaders() });

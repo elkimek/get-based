@@ -171,9 +171,9 @@ type FixtureMeasurementStream = Omit<NonNullable<Parameters<typeof lockCameraFor
     getVideoTracks: () => [cameraTrack],
   }, { shortExposure: true });
   assert('Camera lock result preserves numeric frame-rate, exposure, and ISO metadata',
-    lockedCamera.frameRate === 120 && lockedCamera.exposureTime === 83 && lockedCamera.iso === 100);
+    lockedCamera.frameRate === 120 && lockedCamera.exposureTime === 10 && lockedCamera.iso === 100);
   assert('Short-exposure camera lock sends the matching numeric constraints',
-    appliedCameraConstraints[0]?.advanced?.some(item => item.exposureTime === 83)
+    appliedCameraConstraints[0]?.advanced?.some(item => item.exposureTime === 10)
     && appliedCameraConstraints[0]?.advanced?.some(item => item.iso === 100));
   cameraTrack.applyConstraints = async () => { throw new Error('constraints rejected'); };
   const rejectedCameraLock = await (lockCameraForMeasurement as (stream: FixtureMeasurementStream, options?: Parameters<typeof lockCameraForMeasurement>[1]) => ReturnType<typeof lockCameraForMeasurement>)({

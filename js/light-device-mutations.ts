@@ -15,7 +15,8 @@ import {
   resolveDeviceMode,
 } from './light-device-session-engine.js';
 import { createUniqueId } from './unique-id.js';
-import { LIGHT_DEVICE_SPEC_FIELDS, validDeviceBodyPlacements } from './light-device-fields.js';
+import { LIGHT_DEVICE_SPEC_FIELDS, LIGHT_DEVICE_TYPES, validDeviceBodyPlacements } from './light-device-fields.js';
+import { safeHttpUrl } from './light-device-view-formatters.js';
 import { validateModeCoupling } from './sun-spectrum.js';
 import { BODY_REGIONS } from './sun-body-silhouette.js';
 
@@ -168,6 +169,7 @@ function computeRecordedSessionDoses(device: LightDeviceRecord, sess: DeviceSess
     bodyPlacements: sess.bodyPlacements,
     eyesProtected: sess.eyesProtected,
     mode: sess.mode,
+    startedAt: sess.startedAt,
   });
 }
 
@@ -277,11 +279,13 @@ export function deleteDevice(data: ProfileData, id: string, now = Date.now()) {
   return true;
 }
 
-export function logDeviceSession(data: ProfileData, { deviceId, durationMin = 0, distanceCm = 15, bodyArea = 'torso', bodyAreas = null, bodyPlacements, eyesProtected = true, notes = '', mode = null }: DeviceSessionInput = {}, {
+export function logDeviceSession(data: ProfileData, { deviceId, durationMin = 0, distanceCm = 15, bodyArea = 'torso', bodyAreas = null, bodyPlacements, eyesProtected, notes = '', mode = null }: DeviceSessionInput = {}, {
   now = Date.now(), endedAt = now, id = createUniqueId('devsess_'),
 }: { now?: number; endedAt?: number; id?: string } = {}) {
   const device = getDevices(data).find(d => d.id === deviceId);
   if (!device) return null;
+  const resolvedMode = resolveDeviceMode(device, mode);
+  const safeEyesProtected = eyesProtected === undefined ? !deviceEmitsUV(device, resolvedMode) : !!eyesProtected;
   const safeDuration = validDuration(durationMin);
   const safeDistance = validDistance(distanceCm);
   if (bodyPlacements != null && !validDeviceBodyPlacements(bodyPlacements)) return null;
@@ -304,7 +308,7 @@ export function logDeviceSession(data: ProfileData, { deviceId, durationMin = 0,
     // denormalized broad-zone hint for legacy readers + listing rows.
     bodyAreas: safeBodyAreas,
     ...(placements ? { bodyPlacements: placements } : {}),
-    eyesProtected: !!eyesProtected,
+    eyesProtected: safeEyesProtected,
     fitzpatrick: data?.sunDefaults?.fitzpatrick || null,
     mode,
     deviceSnapshot: deviceSnapshot(device),
@@ -315,7 +319,7 @@ export function logDeviceSession(data: ProfileData, { deviceId, durationMin = 0,
   // Remember user params for the next log dialog. Notes intentionally stay
   // per-session and are not carried forward.
   device.lastSession = { durationMin: safeDuration, distanceCm: safeDistance, bodyArea: safeBodyArea, bodyAreas: session.bodyAreas,
-    ...(session.bodyPlacements ? { bodyPlacements: session.bodyPlacements } : {}), eyesProtected: !!eyesProtected, mode: session.mode };
+    ...(session.bodyPlacements ? { bodyPlacements: session.bodyPlacements } : {}), eyesProtected: safeEyesProtected, mode: session.mode };
   device.updatedAt = Math.max(now, (device.updatedAt || 0) + 1);
   return session;
 }
@@ -367,7 +371,7 @@ export function getActiveDeviceSession(data: ProfileData) {
   return getDeviceSessions(data).find(s => !s.endedAt) || null;
 }
 
-export function startDeviceSession(data: ProfileData, { deviceId, distanceCm = 15, bodyAreas = null, bodyArea = 'torso', eyesProtected = true, mode = null }: Omit<DeviceSessionInput, 'durationMin' | 'notes' | 'bodyPlacements'> = {}, { now = Date.now(), id = createUniqueId('devsess_') } = {}) {
+export function startDeviceSession(data: ProfileData, { deviceId, distanceCm = 15, bodyAreas = null, bodyArea = 'torso', eyesProtected, mode = null }: Omit<DeviceSessionInput, 'durationMin' | 'notes' | 'bodyPlacements'> = {}, { now = Date.now(), id = createUniqueId('devsess_') } = {}) {
   // Reject a second active timer - one session at a time keeps the
   // active-card UI unambiguous and matches sun-session semantics.
   if (getActiveDeviceSession(data)) return null;
@@ -376,13 +380,14 @@ export function startDeviceSession(data: ProfileData, { deviceId, distanceCm = 1
   const safeDistance = validDistance(distanceCm);
   const safeBodyAreas = normalizedBodyAreas(bodyAreas);
   if (safeDistance == null) return null;
-  if (deviceProgramMinutes(device, resolveDeviceMode(device, mode)) !== null) return null;
+  const resolvedMode = resolveDeviceMode(device, mode);
+  if (deviceProgramMinutes(device, resolvedMode) !== null) return null;
   if (Array.isArray(bodyAreas) && (!safeBodyAreas || safeBodyAreas.length === 0)) return null;
   const safeBodyArea = VALID_BROAD_AREAS.has(bodyArea) ? bodyArea : 'targeted';
-  const resolvedMode = resolveDeviceMode(device, mode);
+  const safeEyesProtected = eyesProtected === undefined ? !deviceEmitsUV(device, resolvedMode) : !!eyesProtected;
   // Enforce this below the modal too so programmatic callers cannot start a
   // UV-emitting timer while recording unprotected eyes.
-  if (deviceEmitsUV(device, resolvedMode) && !eyesProtected) return null;
+  if (deviceEmitsUV(device, resolvedMode) && !safeEyesProtected) return null;
   const sess: DeviceSessionRecord = {
     id,
     deviceId,
@@ -392,7 +397,7 @@ export function startDeviceSession(data: ProfileData, { deviceId, distanceCm = 1
     distanceCm: safeDistance,
     bodyArea: safeBodyArea,
     bodyAreas: safeBodyAreas,
-    eyesProtected: !!eyesProtected,
+    eyesProtected: safeEyesProtected,
     fitzpatrick: data?.sunDefaults?.fitzpatrick || null,
     mode: resolvedMode,
     deviceSnapshot: deviceSnapshot(device),
@@ -548,7 +553,8 @@ export function rollingDeviceTotals(data: ProfileData, days = 7, now = Date.now(
   const cutoff = now - days * 86400 * 1000;
   const totals: Record<string, number> = {};
   for (const sess of getDeviceSessions(data)) {
-    if (!sess.doses || (sess.endedAt && sess.endedAt < cutoff)) continue;
+    const ts = sess.endedAt || sess.startedAt || 0;
+    if (!sess.doses || ts < cutoff) continue;
     for (const [k, v] of Object.entries(sess.doses)) {
       totals[k] = (totals[k] || 0) + (Number.isFinite(v) ? v : 0);
     }
@@ -610,28 +616,73 @@ export function addCustomDevice(data: ProfileData, spec: CustomDeviceInput | nul
         && Array.isArray(r.requires) && r.requires.every(req => validGroupIds.has(req))
       )
     : null;
+  const boundedNum = (value: unknown, min: number, max: number) => (
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null
+  );
+  const safeType = typeof spec.type === 'string' && LIGHT_DEVICE_TYPES.includes(spec.type as typeof LIGHT_DEVICE_TYPES[number])
+    ? spec.type
+    : 'combined';
+  const mw = boundedNum(spec.mwPerCm2At15cm, 0, 5000);
+  const luxVal = boundedNum(spec.lux, 0, 500000);
+  const recDist = spec.recommendedDistanceCm === null
+    ? null
+    : boundedNum(spec.recommendedDistanceCm, 1, 1000) ?? 15;
+  const der = boundedNum(spec.melanopicDER, Number.MIN_VALUE, 10);
+  const medi = boundedNum(spec.melanopicEdiLux, Number.MIN_VALUE, 500000);
+  const safeIrrTable = Array.isArray(spec.irradianceByDistanceCm)
+    ? (() => {
+        const seen = new Set<number>();
+        const rows = spec.irradianceByDistanceCm
+          .filter(row => row && typeof row === 'object')
+          .map(row => ({
+            distanceCm: boundedNum((row as { distanceCm?: unknown }).distanceCm, 1, 1000),
+            mwPerCm2: boundedNum((row as { mwPerCm2?: unknown }).mwPerCm2, 0, 5000),
+          }))
+          .filter((row): row is { distanceCm: number; mwPerCm2: number } =>
+            row.distanceCm != null && row.mwPerCm2 != null && !seen.has(row.distanceCm) && (seen.add(row.distanceCm), true));
+        return rows.length > 0 ? rows : null;
+      })()
+    : null;
+  const safeShares = Array.isArray(spec.peakShares) && Array.isArray(spec.peakWavelengths)
+    && spec.peakShares.length === spec.peakWavelengths.length && peaks.length === spec.peakWavelengths.length
+    ? (() => {
+        const mapped = peaks.map(peak => {
+          const raw = Number(spec.peakShares![spec.peakWavelengths!.indexOf(peak)]);
+          return Number.isFinite(raw) && raw >= 0 && raw <= 1e6 ? raw : null;
+        });
+        return mapped.every((v): v is number => v !== null) ? mapped : null;
+      })()
+    : null;
+  let safeSourceUrl: string | null = null;
+  if (spec.specSourceUrl) {
+    const candidate = safeHttpUrl(spec.specSourceUrl);
+    if (candidate) {
+      try {
+        const u = new URL(candidate);
+        if (!u.username && !u.password) safeSourceUrl = candidate;
+      } catch {}
+    }
+  }
   const device: LightDeviceRecord = {
     id,
     presetId: null,
     brand: safeText(spec.brand),
     model: safeText(spec.model),
-    type: spec.type || 'combined',
+    type: safeType,
     peakWavelengths: peaks,
-    peakShares: Array.isArray(spec.peakShares) && Array.isArray(spec.peakWavelengths) && spec.peakShares.length === spec.peakWavelengths.length && peaks.length === spec.peakWavelengths.length
-      ? peaks.map(peak => Math.max(0, Number(spec.peakShares![spec.peakWavelengths!.indexOf(peak)]) || 0))
-      : null,
-    peakShareBasis: spec.peakShareBasis || null,
-    mwPerCm2At15cm: Number.isFinite(spec.mwPerCm2At15cm) ? spec.mwPerCm2At15cm as number : null,
-    lux: Number.isFinite(spec.lux) ? spec.lux as number : null,
-    recommendedDistanceCm: Number.isFinite(spec.recommendedDistanceCm) && (spec.recommendedDistanceCm as number) > 0 ? spec.recommendedDistanceCm as number : 15,
-    irradianceByDistanceCm: Array.isArray(spec.irradianceByDistanceCm) ? spec.irradianceByDistanceCm : null,
+    peakShares: safeShares,
+    peakShareBasis: safeShares ? (spec.peakShareBasis || null) : null,
+    mwPerCm2At15cm: mw,
+    lux: luxVal,
+    recommendedDistanceCm: recDist,
+    irradianceByDistanceCm: safeIrrTable,
     distanceModel: spec.distanceModel === 'point-source' ? 'point-source' : 'reference-only',
-    melanopicDER: Number.isFinite(spec.melanopicDER) && (spec.melanopicDER as number) > 0 ? spec.melanopicDER as number : null,
-    melanopicEdiLux: Number.isFinite(spec.melanopicEdiLux) && (spec.melanopicEdiLux as number) > 0 ? spec.melanopicEdiLux as number : null,
-    melanopicBasis: spec.melanopicBasis || (Number.isFinite(spec.melanopicEdiLux) && (spec.melanopicEdiLux as number) > 0 ? 'user-entered' : null),
-    irradianceBasis: spec.irradianceBasis || 'user-entered',
-    specSourceUrl: spec.specSourceUrl || null,
-    channels: channelsForDevice(spec.type || 'combined', peaks),
+    melanopicDER: der,
+    melanopicEdiLux: medi,
+    melanopicBasis: spec.melanopicBasis || (medi != null ? 'user-entered' : null),
+    irradianceBasis: mw != null ? (spec.irradianceBasis || 'user-entered') : null,
+    specSourceUrl: safeSourceUrl,
+    channels: channelsForDevice(safeType, peaks),
     channelGroups: channelGroups && channelGroups.length > 0 ? channelGroups : null,
     modes: modes && modes.length > 0 ? modes : null,
     coupling: coupling && coupling.length > 0 ? coupling : null,

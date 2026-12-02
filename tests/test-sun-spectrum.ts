@@ -576,7 +576,7 @@ assert('CALIBRATION GATE: Maxi UVB 6min/60cm/37% lands in 3k–7k IU',
 
 // ─── 11. Heuristic peakShares (hybrid vs pure) ──────────────────────
 console.log('\n11. Heuristic peakShares');
-const dosesAt = (sp: ReturnType<typeof reconstructSpectrum>) => computeChannelDoses({
+const dosesAt = (sp: ReturnType<typeof synthesizeDeviceSpectrum>) => computeChannelDoses({
   spectrum: sp, durationMin: 5, bodyExposureFraction: 0.4,
   eyeExposure: { mode: 'direct', durationSec: 300 },
 });
@@ -678,13 +678,13 @@ assert('Same action-weighted channel dose is not re-gated by UVI',
 assert('UVI 2.5 does not halve an already-integrated spectral dose',
   vitaminDIU(100, 'II', 2.5) === vitaminDIU(100, 'II', 4.0));
 assert('UVI 3 → full yield', vitaminDIU(100, 'II', 3.0) === vitaminDIU(100, 'II', 8.0));
-assert('UVI 8 → full yield (above threshold)', vitaminDIU(100, 'II', 8.0) === 6000);
+assert('UVI 8 → full yield (above threshold)', vitaminDIU(100, 'II', 8.0) === 1200);
 assert('UVI null → no gating (trust channel-au)',
   vitaminDIU(100, 'II', null) === vitaminDIU(100, 'II', 8.0));
 assert('Type VI at UVI 6 = 30% of Type II yield',
   Math.abs(vitaminDIU(100, 'VI', 6.0) - vitaminDIU(100, 'II', 6.0) * 0.30) < 1);
-assert('UVI 8, Type II, 1000 channel-au → 20k IU saturation cap',
-  vitaminDIU(1000, 'II', 8.0) === 20000);
+assert('UVI 8, Type II, 2000 channel-au → 20k IU saturation cap',
+  vitaminDIU(2000, 'II', 8.0) === 20000);
 
 // ─── 14. Rotation is a segment boundary, not a multiplier ──────────
 console.log('\n14. Rotation does not double dose');
@@ -693,7 +693,7 @@ assert('rotatedSides=true does not double the same integrated dose',
 assert('rotatedSides default (no arg) = false (single position)',
   vitaminDIU(100, 'II', 8.0) === vitaminDIU(100, 'II', 8.0, false));
 assert('rotatedSides remains neutral at the reporting cap',
-  vitaminDIU(1000, 'II', 8.0, true) === 20000);
+  vitaminDIU(2000, 'II', 8.0, true) === 20000);
 assert('Rotation remains neutral at low UVI too',
   vitaminDIU(100, 'II', 1.0, true) === vitaminDIU(100, 'II', 8.0, false));
 

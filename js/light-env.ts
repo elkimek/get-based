@@ -433,3 +433,6 @@ if (typeof window !== 'undefined') {
     refresh: refreshOpenLightEnvironmentAssessmentOnSync,
   });
 }
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => closeLightEnvironmentAssessment());
+}

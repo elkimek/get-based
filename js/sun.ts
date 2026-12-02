@@ -450,8 +450,12 @@ export function rollingChannelTotals(days: unknown = 7) {
   return totals;
 }
 
+function _localDayKey(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // Per-day channel breakdown for the rolling-N chart. Returns an array of
-// length `days` (oldest → newest), each element { date: 'YYYY-MM-DD',
+// length `days` (oldest → newest), each element { date, key: 'YYYY-MM-DD',
 // sun: <au>, device: <au> } for the requested channelKey. Today is the
 // last bucket. Used by the weekly bar chart in the channel drill-down.
 export function dailyChannelBreakdown(channelKey: unknown, days: unknown = 7) {
@@ -459,7 +463,7 @@ export function dailyChannelBreakdown(channelKey: unknown, days: unknown = 7) {
   const now = new Date();
   for (let i = (days as number) - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    buckets.push({ date: d, key: d.toISOString().slice(0, 10), sun: 0, device: 0 });
+    buckets.push({ date: d, key: _localDayKey(d), sun: 0, device: 0 });
   }
   const startOf = (ts: number) => {
     const d = new Date(ts);
@@ -470,7 +474,7 @@ export function dailyChannelBreakdown(channelKey: unknown, days: unknown = 7) {
     return buckets.findIndex(b => b.date.getTime() === day);
   };
   for (const sess of getSessions()) {
-    const ts = sess.endedAt || sess.startedAt;
+    const ts = sess.startedAt || sess.endedAt;
     if (!ts) continue;
     const i = idxFor(ts);
     if (i < 0) continue;
@@ -488,7 +492,7 @@ export function dailyChannelBreakdown(channelKey: unknown, days: unknown = 7) {
   }
   const devSessions = getSunDeviceSessionsRuntime();
   for (const ds of devSessions || []) {
-    const ts = ds.endedAt || ds.startedAt;
+    const ts = ds.startedAt || ds.endedAt;
     if (!ts || !ds.doses) continue;
     const i = idxFor(ts);
     if (i < 0) continue;
@@ -500,29 +504,55 @@ export function dailyChannelBreakdown(channelKey: unknown, days: unknown = 7) {
 
 // Vitamin-D channel rollups live in sun-channel-metrics.js.
 
+function _deviceSessionMedFraction(ds: Record<string, unknown>, fallbackFitz: string): number {
+  const safety = ds?.safety as { erythemalSED?: unknown; conservativeBaseMedFraction?: unknown } | null | undefined;
+  const sed = Number(safety?.erythemalSED);
+  if (Number.isFinite(sed) && sed > 0) {
+    const fitz = (typeof ds.fitzpatrick === 'string' && ds.fitzpatrick) ? ds.fitzpatrick : fallbackFitz;
+    return fractionOfMED({ sed, fitzpatrick: fitz });
+  }
+  const baseMed = Number(safety?.conservativeBaseMedFraction);
+  return Number.isFinite(baseMed) && baseMed > 0 ? baseMed : 0;
+}
+
 // Cumulative MED today (for the safety gauge and pre-session warnings).
-// Includes the in-progress session's live partial burn-dose so the gauge
-// fills as you sit in the sun.
+// Includes the in-progress sun session's live partial burn-dose AND completed
+// UV-emitting light-device sessions logged today.
 export function cumulativeMEDToday(): unknown {
   const now = new Date();
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
   let total = 0;
   for (const sess of getSessions()) {
     if (!sess.endedAt) {
+      const startedAt = sess.startedAt || 0;
+      if (startedAt < yStart) continue; // ignore multi-day forgotten sessions
       const live = _liveDosesFor(sess) as LiveFacadeOperations | null;
-      if (live && Number.isFinite(live.medFraction)) total += live.medFraction;
+      if (!live || !Number.isFinite(live.medFraction)) continue;
+      if (startedAt < dayStart) {
+        const totalElapsedMs = Math.max(1, Date.now() - startedAt);
+        const todayMs = Math.max(0, Date.now() - dayStart);
+        total += live.medFraction * (todayMs / totalElapsedMs);
+      } else {
+        total += live.medFraction;
+      }
       continue;
     }
     if (!sess.safety) continue;
     if (sess.endedAt < dayStart) continue;
     total += sess.safety.medFraction || 0;
   }
+  const fallbackFitz = state.importedData?.sunDefaults?.fitzpatrick || 'I';
+  for (const ds of (getSunDeviceSessionsRuntime() || []) as Array<Record<string, unknown>>) {
+    const endedAt = Number(ds?.endedAt);
+    if (!Number.isFinite(endedAt) || endedAt < dayStart) continue;
+    total += _deviceSessionMedFraction(ds, fallbackFitz);
+  }
   return total;
 }
 
-// Cumulative MED for the prior day. Skin doesn't fully reset overnight —
-// a yesterday-MED of 0.9 plus today-MED of 0.5 = ~1.4 cumulative,
-// well into burn territory. Surfaced as a "carry-over" warning chip when
+// Cumulative MED for the prior day (outdoor sun + UV devices). Skin doesn't
+// fully reset overnight — surfaced as a "carry-over" warning when
 // yesterday + today exceeds 100%.
 export function cumulativeMEDYesterday(): unknown {
   const now = new Date();
@@ -530,8 +560,6 @@ export function cumulativeMEDYesterday(): unknown {
   const yStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
   let total = 0;
   for (const sess of getSessions()) {
-    // In-progress session that started yesterday and is still running today
-    // contributes its dose proportionally (yesterday's portion to yesterday).
     if (!sess.endedAt) {
       const startedAt = sess.startedAt || 0;
       if (startedAt < yStart || startedAt >= todayStart) continue;
@@ -546,6 +574,12 @@ export function cumulativeMEDYesterday(): unknown {
     if (!sess.safety) continue;
     if (sess.endedAt < yStart || sess.endedAt >= todayStart) continue;
     total += sess.safety.medFraction || 0;
+  }
+  const fallbackFitz = state.importedData?.sunDefaults?.fitzpatrick || 'I';
+  for (const ds of (getSunDeviceSessionsRuntime() || []) as Array<Record<string, unknown>>) {
+    const endedAt = Number(ds?.endedAt);
+    if (!Number.isFinite(endedAt) || endedAt < yStart || endedAt >= todayStart) continue;
+    total += _deviceSessionMedFraction(ds, fallbackFitz);
   }
   return total;
 }

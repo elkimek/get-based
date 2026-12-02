@@ -86,7 +86,8 @@ export function projectConditions(atm: ConditionsAtmosphere, coords: SolarCoordi
   const uviLabel = _uviConditionLabel(uvi);
   const peakAt = atm.daily?.peakAt;
   const peakUvi = atm.daily?.uvIndexMax;
-  const peakIsNow = peakAt && uvi != null && peakUvi != null && uvi >= (peakUvi as number) - 0.3;
+  const peakIsNow = !!(peakAt && uvi != null && peakUvi != null
+    && (peakUvi as number) >= 0.5 && uvi > 0 && uvi >= (peakUvi as number) - 0.3);
   const peakChip = peakAt && peakUvi != null && !peakIsNow
     ? `peak ${_fmtTime(peakAt as string)} · UVI ${(peakUvi as number).toFixed(1)}`
     : (peakIsNow ? 'at today\'s peak' : '');
@@ -109,7 +110,7 @@ export function projectConditions(atm: ConditionsAtmosphere, coords: SolarCoordi
   const sunsetMs = parseProviderTimeMs(sunset, locationOffsetSeconds);
   const peakAtMs = parseProviderTimeMs(peakAt, locationOffsetSeconds);
   const uvaAnchor = Number.isFinite(sunriseMs) ? new Date(sunriseMs) : new Date();
-  const { firstUVA, lastUVA } = _computeUvaWindow(coords, uvaAnchor, locationOffsetSeconds);
+  const { firstUVA, lastUVA, continuousUva } = _computeUvaWindow(coords, uvaAnchor, locationOffsetSeconds);
   const events: SunEvent[] = [];
   if (sunrise) {
     events.push({
@@ -125,7 +126,7 @@ export function projectConditions(atm: ConditionsAtmosphere, coords: SolarCoordi
     const shifted = new Date(date.getTime() + locationOffsetSeconds * 1000);
     return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
   };
-  if (firstUVA) {
+  if (firstUVA && !continuousUva) {
     events.push({
       icon: '◐',
       label: `${localHHMM(firstUVA)} · UV-A on`,
@@ -145,7 +146,7 @@ export function projectConditions(atm: ConditionsAtmosphere, coords: SolarCoordi
       tooltip: 'Solar noon — UVI at its daily maximum.',
     });
   }
-  if (lastUVA) {
+  if (lastUVA && !continuousUva) {
     events.push({
       icon: '◑',
       label: `${localHHMM(lastUVA)} · UV-A off`,

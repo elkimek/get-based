@@ -26,8 +26,8 @@ function historyCount(row: Record<string, unknown>, field: string) {
 function readingPublic(row: LightMeasurementRecord): Record<string, unknown> {
   if (typeof row.tool !== 'string' || !Number.isFinite(row.capturedAt) || !['number', 'string'].includes(typeof row.value) || typeof row.value === 'number' && !Number.isFinite(row.value)) throw new Error('Review this older reading in its ordinary editor.');
   for (const field of ['roomId', 'label', 'notes']) if (row[field] != null && typeof row[field] !== 'string') throw new Error('Review this older reading field in its editor.');
-  const extra = object(row.extra) ? row.extra : {}, known = ['AmbientLightSensor', 'manual-entry', 'meter-entry', 'camera-estimate'];
-  const details = Object.fromEntries(Object.entries(extra).filter(([key, value]) => ['cameraLevel', 'cameraBlueRatioProxy', 'inside', 'outside', 'peakBanding', 'stripes', 'frameRatio', 'calibrationFactor'].includes(key) && typeof value === 'number' && Number.isFinite(value)));
+  const extra = object(row.extra) ? row.extra : {}, known = ['AmbientLightSensor', 'manual-entry', 'meter-entry', 'camera-estimate', 'reported'];
+  const details = Object.fromEntries(Object.entries(extra).filter(([key, value]) => ['cameraLevel', 'cameraBlueRatioProxy', 'inside', 'outside', 'peakBanding', 'bandingRatio', 'stripes', 'frameRatio', 'calibrationFactor'].includes(key) && typeof value === 'number' && Number.isFinite(value)));
   return { id: row.id, tool: ['lux', 'darkness', 'cct', 'flicker', 'spectrum', 'brightness-proxy', 'glass-transmission', 'audit'].includes(row.tool) ? row.tool : 'unknown', value: row.value, unit: measurementUnit(row), capturedAt: new Date(row.capturedAt).toISOString(), roomId: row.roomId ?? null,
     label: row.label ?? '', notes: row.notes ?? '', source: known.includes(String(extra.source)) ? extra.source : 'reported/unknown',
     context: ['daytime', 'evening', 'sleep'].includes(String(extra.context)) ? extra.context : null, confidence: typeof row.confidence === 'number' && Number.isFinite(row.confidence) ? row.confidence : null,
@@ -59,7 +59,7 @@ function normalizeReading(patch: Record<string, unknown>, existing?: LightMeasur
     }
     if (existing?.tool === 'audit') throw new Error('A captured camera walkthrough keeps its original samples. Its label, notes, time and room assignment can be corrected.');
     if (existing) {
-      for (const field of ['cameraLevel', 'cameraBlueRatioProxy', 'melanopic', 'inside', 'outside', 'peakBanding', 'stripes', 'frameRatio', 'calibrationFactor', 'calibrationConfirmed', 'levelLabel', 'reason', 'label', 'r', 'g', 'b', 'circadian', 'temperatureTone', 'bandingDetected', 'pwmActive']) delete extra[field];
+      for (const field of ['cameraLevel', 'cameraBlueRatioProxy', 'melanopic', 'inside', 'outside', 'peakBanding', 'bandingRatio', 'stripes', 'frameRatio', 'calibrationFactor', 'calibrationConfirmed', 'levelLabel', 'reason', 'label', 'r', 'g', 'b', 'circadian', 'temperatureTone', 'bandingDetected', 'pwmActive']) delete extra[field];
       extra.userCorrected = true;
       if (tool === 'darkness' && unit === 'camera-percent') extra.cameraLevel = patch.value;
       if (tool === 'glass-transmission') { extra.method = 'reported-relative-ratio'; delete extra.lockMode; }
@@ -87,7 +87,8 @@ function compute(data: ProfileData, proposal: AgentDataProposal): { next: Profil
     if (operation === 'remove') result = mutations.deleteMeasurementRecord(next, proposal.recordId);
     else {
       const normalized = normalizeReading(patch, raw as LightMeasurementRecord | undefined), roomId = normalized.roomId ?? ('roomId' in normalized ? null : raw?.roomId);
-      if (roomId != null && !data.lightEnvironment?.rooms?.some((room: { id?: unknown }) => room?.id === roomId)) throw new Error('Select a current room ID, or explicitly unassign this historical reading.');
+      const roomChanged = operation === 'add' || ('roomId' in normalized && normalized.roomId !== raw?.roomId);
+      if (roomChanged && roomId != null && !data.lightEnvironment?.rooms?.some((room: { id?: unknown }) => room?.id === roomId)) throw new Error('Select a current room ID, or explicitly unassign this historical reading.');
       const at = normalized.capturedAt ?? raw?.capturedAt;
       if (typeof at !== 'number' || at < 0 || at > proposal.recordedAt) throw new Error('A recorded measurement needs an actual time that is not in the future.');
       const tool = raw?.tool || patch.tool;

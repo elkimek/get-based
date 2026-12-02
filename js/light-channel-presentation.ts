@@ -36,7 +36,7 @@ export function projectChannelChart(channel: string, days: ChannelDay[] | null, 
       if (iu >= 100) return String(Math.round(iu / 10) * 10);
       return String(Math.round(iu));
     }
-    if (channel === 'nir_solar' && pbmJoulesPerCm2) {
+    if ((channel === 'nir_solar' || channel === 'pbm_red' || channel === 'pbm_nir') && pbmJoulesPerCm2) {
       const j = pbmJoulesPerCm2(n);
       if (j < 0.05) return '';
       if (j >= 10) return String(Math.round(j));
@@ -87,7 +87,16 @@ export function projectChannelDetail(input: ChannelDetailInput, now = new Date()
     note: CHANNEL_READING_NOTES[channel] || '',
     takeaway: text ? { text, matchingDevice: input.matchingDevice,
       peakTime: channel === 'vitamin_d' && !hasSun && input.peakAt && (input.peakUV as number) >= 3
-        ? new Date(input.peakAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '' } : null,
+        ? (() => {
+            if (typeof input.peakAt === 'string') {
+              const m = input.peakAt.match(/T(\d{2}:\d{2})/);
+              if (m) return m[1]!;
+            }
+            const parsed = new Date(input.peakAt);
+            return Number.isFinite(parsed.getTime())
+              ? parsed.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+              : '';
+          })() : '' } : null,
     research: citation ? { ...citation, suggestURL: `https://github.com/elkimek/get-based/issues/new?title=${issueTitle}&body=${issueBody}&labels=enhancement` } : null,
   };
 }

@@ -16,7 +16,17 @@ export function auditRecords(data: ProfileData): LightAuditRecord[] {
   return data.lightAudits;
 }
 const key = (row: LightMeasurementRecord) => JSON.stringify([row.roomId || null, row.tool]);
-const time = (row: LightMeasurementRecord) => typeof row.capturedAt === 'number' ? row.capturedAt : Number(row.capturedAt || row.takenAt || 0);
+const time = (row: LightMeasurementRecord) => {
+  const raw = row.capturedAt ?? row.takenAt;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : (Number(raw) || 0);
+  }
+  return 0;
+};
+const MAX_READING_HISTORY = 20;
+const MAX_METADATA_HISTORY = 20;
 export function latestMeasurementRecords(data: ProfileData): LightMeasurementRecord[] {
   const rows = measurementRecords(data), winners = new Map<string, LightMeasurementRecord>();
   for (const row of rows) {
@@ -32,7 +42,8 @@ function history(row: Record<string, unknown>, field: string): unknown[] {
 function retainReading(target: LightMeasurementRecord, source: LightMeasurementRecord, at: number) {
   const { readingHistory: _history, ...record } = structuredClone(source);
   const prior = history(source, 'readingHistory');
-  target.readingHistory = [...history(target, 'readingHistory'), ...prior, { at, record }];
+  const combined = [...history(target, 'readingHistory'), ...prior, { at, record }];
+  target.readingHistory = combined.length > MAX_READING_HISTORY ? combined.slice(-MAX_READING_HISTORY) : combined;
 }
 function removeReading(data: ProfileData, row: LightMeasurementRecord) {
   const index = measurementRecords(data).indexOf(row); if (index >= 0) deleteImportedArrayItem(data, 'lightMeasurements', index);
@@ -62,7 +73,9 @@ export function updateMeasurementRecord(data: ProfileData, id: string, patch: Re
   history(row, 'readingHistory');
   // Keep the original acquisition and earlier corrected inputs as evidence.
   const { readingHistory: _history, ...record } = before;
-  Object.assign(row, patch); row.readingHistory = [...history(before, 'readingHistory'), { at, record }];
+  Object.assign(row, patch);
+  const nextHistory = [...history(before, 'readingHistory'), { at, record }];
+  row.readingHistory = nextHistory.length > MAX_READING_HISTORY ? nextHistory.slice(-MAX_READING_HISTORY) : nextHistory;
   delete row.aiAnalysis; row.updatedAt = Math.max(at, Number(before.updatedAt || 0) + 1);
   if (row.tool !== 'audit') for (const peer of measurementRecords(data).slice()) if (peer !== row && object(peer) && key(peer) === key(row)) {
     if (typeof peer.id !== 'string' || !peer.id) throw new Error('Review older measurement identities before replacing them.');
@@ -78,8 +91,14 @@ export function captureAuditRecord(data: ProfileData, id: string, label: string,
   const rooms = environment.rooms ?? [], screens = environment.screens ?? [];
   if (!Array.isArray(rooms) || !Array.isArray(screens)) throw new Error('Review the environment before saving a checkpoint.');
   const ids = new Set(rooms.filter(object).map(room => room.id).filter(Boolean));
+  const snapshotMeasurements = readings
+    .filter(row => object(row) && !!row.roomId && ids.has(row.roomId))
+    .map(row => {
+      const { readingHistory: _rh, aiAnalysis: _ai, ...compact } = structuredClone(row);
+      return compact as LightMeasurementRecord;
+    });
   const audit: LightAuditRecord = { id, date, label, notes, rooms: structuredClone(rooms), screens: structuredClone(screens),
-    measurements: structuredClone(readings.filter(row => object(row) && !!row.roomId && ids.has(row.roomId))), createdAt: at };
+    measurements: snapshotMeasurements, createdAt: at };
   if (auditRecords(data).some(row => row?.id === id)) throw new Error('This checkpoint identity already exists.');
   (data.lightAudits ??= []).push(audit); return audit;
 }
@@ -91,7 +110,8 @@ export function updateAuditRecord(data: ProfileData, id: string, patch: Record<s
   if ('date' in patch) { if (!validAgentDate(patch.date)) throw new Error('Supply a valid checkpoint date.'); normalized.date = patch.date; }
   if (!Object.entries(normalized).some(([key, value]) => JSON.stringify(row[key]) !== JSON.stringify(value))) return row;
   const previous = { date: row.date, label: row.label, notes: row.notes, ...(row.aiAnalysis ? { aiAnalysis: structuredClone(row.aiAnalysis) } : {}) };
-  row.metadataHistory = [...history(row, 'metadataHistory'), { at, record: previous }];
+  const nextMetaHistory = [...history(row, 'metadataHistory'), { at, record: previous }];
+  row.metadataHistory = nextMetaHistory.length > MAX_METADATA_HISTORY ? nextMetaHistory.slice(-MAX_METADATA_HISTORY) : nextMetaHistory;
   Object.assign(row, normalized); delete row.aiAnalysis; row.updatedAt = Math.max(at, Number(row.updatedAt || 0) + 1); return row;
 }
 export function deleteAuditRecord(data: ProfileData, id: string) {

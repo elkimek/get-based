@@ -17,6 +17,10 @@
       <span>Camera</span>
       <small id="lux-source-camera-detail">Approximate fallback</small>
     </button>
+    <button type="button" id="lux-source-manual" aria-pressed="false" class={c('lux-source-option camera-focus')}>
+      <span>Lux meter</span>
+      <small id="lux-source-manual-detail">Enter reading</small>
+    </button>
   </div>
   <p id="lux-source-line" class={c('modal-body-hint')}>Initializing…</p>
   <div id="lux-live-dial" class={c('lux-dial')}>

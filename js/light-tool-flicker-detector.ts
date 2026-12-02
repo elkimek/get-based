@@ -59,7 +59,7 @@ export async function openFlickerDetector(opts: { roomId?: unknown } = {}, deps:
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', frameRate: { ideal: 240, min: 60 }, width: 320, height: 240 },
+      video: { facingMode: 'environment', frameRate: { ideal: 240 }, width: 320, height: 240 },
     });
     if (closed) {
       try { stream.getTracks().forEach(track => track.stop()); } catch (error) {}
@@ -74,28 +74,49 @@ export async function openFlickerDetector(opts: { roomId?: unknown } = {}, deps:
     resultEl.innerHTML = renderCameraToolHTML({kind: 'flicker-wait', lock});
 
     const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 48;
+    // Keep full vertical height (240 rows) so high-frequency rolling-shutter
+    // stripes aren't aliased away by aggressive vertical downsampling.
+    canvas.width = 32;
+    canvas.height = 240;
     const context = getRequired2DContext(canvas);
     const frameSamples: FrameSample[] = [];
     const bandingSamples: BandingSample[] = [];
+    let prevRowMeans: Float32Array | null = null;
     const startTime = performance.now();
     const tick = () => {
-      if (!flickerState.running) return;
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-      const { frameMean, bandingRatio, stripes } = computeRowBanding(data, canvas.width, canvas.height);
-      frameSamples.push({ t: performance.now() - startTime, v: frameMean * canvas.height });
-      bandingSamples.push({ t: performance.now() - startTime, banding: bandingRatio, stripes });
-      if (frameSamples.length > 240) frameSamples.shift();
-      if (bandingSamples.length > 240) bandingSamples.shift();
-      if (frameSamples.length >= 60) renderFlicker(frameSamples, bandingSamples, lock);
+      if (!flickerState.running || closed) return;
+      try {
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const { frameMean, bandingRatio, stripes, rowMeans } = computeRowBanding(data, canvas.width, canvas.height, prevRowMeans);
+        const hasTemporalRef = prevRowMeans !== null;
+        prevRowMeans = rowMeans;
+        if (hasTemporalRef) {
+          frameSamples.push({ t: performance.now() - startTime, v: frameMean * canvas.height });
+          bandingSamples.push({ t: performance.now() - startTime, banding: bandingRatio, stripes });
+          if (frameSamples.length > 240) frameSamples.shift();
+          if (bandingSamples.length > 240) bandingSamples.shift();
+          if (frameSamples.length >= 60) renderFlicker(frameSamples, bandingSamples, lock);
+        }
+      } catch (error) {
+        // Video frame may not be ready yet; keep sampling.
+      }
       if (flickerState.running && !closed) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   } catch (error) {
+    flickerState.running = false;
+    if (flickerState.stream) {
+      try { flickerState.stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+      flickerState.stream = null;
+    }
     if (closed) return;
-    resultEl.innerHTML = renderCameraToolHTML({kind: 'flicker-denied'});
+    const errName = error instanceof Error ? error.name : '';
+    if (errName === 'OverconstrainedError' || errName === 'NotFoundError') {
+      resultEl.textContent = 'No compatible rear camera was found on this device.';
+    } else {
+      resultEl.innerHTML = renderCameraToolHTML({kind: 'flicker-denied'});
+    }
   }
 
   function renderFlicker(frameSamples: FrameSample[], bandingSamples: BandingSample[], lock: CameraLockResult | null | undefined) {

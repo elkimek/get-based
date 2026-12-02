@@ -8,6 +8,7 @@ import {
   computeRowBanding,
   getRequired2DContext,
   lockCameraForMeasurement,
+  srgbToLinear,
 } from './light-tool-camera.js';
 import {
   clearCameraToolCloser,
@@ -60,7 +61,7 @@ export async function openSpectrumClassifier(opts: { roomId?: unknown } = {}, de
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', frameRate: { ideal: 240, min: 60 }, width: 320, height: 240 },
+      video: { facingMode: 'environment', frameRate: { ideal: 240 }, width: 320, height: 240 },
     });
     if (closed) {
       try { stream.getTracks().forEach(track => track.stop()); } catch (error) {}
@@ -80,39 +81,53 @@ export async function openSpectrumClassifier(opts: { roomId?: unknown } = {}, de
     canvas.height = 48;
     const context = getRequired2DContext(canvas);
     const bandingPeaks: number[] = [];
+    let prevRowMeans: Float32Array | null = null;
     const tick = () => {
-      if (!spectrumState.running) return;
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-      let red = 0;
-      let green = 0;
-      let blue = 0;
-      for (let index = 0; index < data.length; index += 4) {
-        red += data[index]!;
-        green += data[index + 1]!;
-        blue += data[index + 2]!;
+      if (!spectrumState.running || closed) return;
+      try {
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let red = 0;
+        let green = 0;
+        let blue = 0;
+        for (let index = 0; index < data.length; index += 4) {
+          red += srgbToLinear(data[index]!);
+          green += srgbToLinear(data[index + 1]!);
+          blue += srgbToLinear(data[index + 2]!);
+        }
+        const pixels = data.length / 4;
+        red /= pixels;
+        green /= pixels;
+        blue /= pixels;
+        const { bandingRatio, stripes, rowMeans } = computeRowBanding(data, canvas.width, canvas.height, prevRowMeans);
+        const hasTemporalRef = prevRowMeans !== null;
+        prevRowMeans = rowMeans;
+        if (hasTemporalRef) {
+          bandingPeaks.push(bandingRatio);
+          if (bandingPeaks.length > 60) bandingPeaks.shift();
+        }
+        const peakBanding = bandingPeaks.reduce((maximum, value) => Math.max(maximum, value), 0);
+        result = classifyLight({ r: red, g: green, b: blue, peakBanding, stripes });
+        if (lock.whiteBalance !== 'manual') {
+          result = {
+            ...result,
+            confidence: result.confidence * 0.7,
+            reason: result.reason + ' (camera auto-WB → low confidence)',
+          };
+        }
+        resultEl.innerHTML = renderCameraToolHTML({kind: 'spectrum-reading', result});
+      } catch (error) {
+        // Frame may not be ready yet.
       }
-      const pixels = data.length / 4;
-      red /= pixels;
-      green /= pixels;
-      blue /= pixels;
-      const { bandingRatio, stripes } = computeRowBanding(data, canvas.width, canvas.height);
-      bandingPeaks.push(bandingRatio);
-      if (bandingPeaks.length > 60) bandingPeaks.shift();
-      const peakBanding = bandingPeaks.reduce((maximum, value) => Math.max(maximum, value), 0);
-      result = classifyLight({ r: red, g: green, b: blue, peakBanding, stripes });
-      if (lock.whiteBalance !== 'manual') {
-        result = {
-          ...result,
-          confidence: result.confidence * 0.7,
-          reason: result.reason + ' (camera auto-WB → low confidence)',
-        };
-      }
-      resultEl.innerHTML = renderCameraToolHTML({kind: 'spectrum-reading', result});
       if (spectrumState.running && !closed) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   } catch (error) {
+    spectrumState.running = false;
+    if (spectrumState.stream) {
+      try { spectrumState.stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+      spectrumState.stream = null;
+    }
     if (closed) return;
     video.style.display = 'none';
     resultEl.innerHTML = renderCameraToolHTML({kind: 'spectrum-denied'});
@@ -160,7 +175,8 @@ function classifyLight({ r, g, b, peakBanding, stripes }: SpectrumSample): Spect
   const normalizedGreen = g / sum;
   const normalizedBlue = b / sum;
   const melanopic = normalizedBlue;
-  const circadian = melanopic < 0.25 ? 'blue-poor' : melanopic > 0.32 ? 'blue-rich' : 'mixed';
+  // In linear RGB (D65 white = 0.333/0.333/0.333), blue-poor is < 0.24, blue-rich > 0.36.
+  const circadian = melanopic < 0.24 ? 'blue-poor' : melanopic > 0.36 ? 'blue-rich' : 'mixed';
   const hasBanding = peakBanding > 0.10 && stripes >= 2;
 
   if (hasBanding && normalizedGreen > 0.36) {

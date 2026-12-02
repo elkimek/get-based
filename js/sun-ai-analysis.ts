@@ -156,7 +156,7 @@ export function buildSingleSessionContext(sess: SunSessionRecord | null | undefi
         zenith = solarZenithAngle(mid, sess.location.lat as number, sess.location.lon as number);
       }
     } catch (_) {}
-    const fitz = sess.safety?.fitzpatrick || sd.fitzpatrick || 'III';
+    const fitz = sess.safety?.fitzpatrick || sd.fitzpatrick || 'I';
     const uvi = sess.atmosphere?.uvIndex ?? null;
     const dur = sess.durationMin || 0;
     const rotated = !!sess.bodyExposure?.rotatedSides;

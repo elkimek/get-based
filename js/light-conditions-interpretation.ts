@@ -45,38 +45,39 @@ export function _uviConditionLabel(uvi: NumericReading) {
 
 // Format minutes as "Xh Ym" / "Xm" / "<1m"
 export function _fmtMinutes(minutes: NumericReading) {
-  if (minutes == null) return '—';
-  if (minutes < 1) return '<1 min';
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = Math.round(minutes - hours * 60);
+  if (!Number.isFinite(minutes)) return '—';
+  const rounded = Math.round(minutes!);
+  if (rounded < 1) return '<1 min';
+  if (rounded < 60) return `${rounded} min`;
+  const hours = Math.floor(rounded / 60);
+  const remainingMinutes = rounded - hours * 60;
   return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
 }
 
 // Sun-position headline — what the sun's doing, in plain English. Used
 // as the value cell instead of bare degrees.
 export function _sunPositionLabel(elevationDegrees: NumericReading) {
-  if (elevationDegrees == null) return '—';
-  if (elevationDegrees < 0) return 'Sun set';
-  if (elevationDegrees < 5) return 'At horizon';
-  if (elevationDegrees < 15) return 'Very low';
-  if (elevationDegrees < 30) return 'Low';
-  if (elevationDegrees < 50) return 'Mid-sky';
-  if (elevationDegrees < 70) return 'High';
+  if (!Number.isFinite(elevationDegrees)) return '—';
+  if (elevationDegrees! < 0) return 'Sun set';
+  if (elevationDegrees! < 5) return 'At horizon';
+  if (elevationDegrees! < 15) return 'Very low';
+  if (elevationDegrees! < 30) return 'Low';
+  if (elevationDegrees! < 50) return 'Mid-sky';
+  if (elevationDegrees! < 70) return 'High';
   return 'Overhead';
 }
 
 // Sun-position sub — geometry-only context. Actual UVI also depends on
 // clouds, ozone, aerosols, altitude, and reflection.
 export function _sunPositionSub(elevationDegrees: NumericReading) {
-  if (elevationDegrees == null || elevationDegrees < 0) return 'solar UV potential absent';
-  if (elevationDegrees < 5) return 'solar UV potential minimal';
-  const ratio = 1 / Math.tan(elevationDegrees * Math.PI / 180);
+  if (!Number.isFinite(elevationDegrees) || elevationDegrees! < 0) return 'solar UV potential absent';
+  if (elevationDegrees! < 5) return 'solar UV potential minimal';
+  const ratio = 1 / Math.tan(elevationDegrees! * Math.PI / 180);
   const roundedRatio = ratio.toFixed(1);
-  if (elevationDegrees >= 70) return `UV potential peak · shadow ${roundedRatio}× height`;
-  if (elevationDegrees >= 50) return `UV potential high · shadow ${roundedRatio}× height`;
-  if (elevationDegrees >= 30) return `UV potential building · shadow ${roundedRatio}× height`;
-  if (elevationDegrees >= 15) return `UV potential moderate · shadow ${roundedRatio}× height`;
+  if (elevationDegrees! >= 70) return `UV potential peak · shadow ${roundedRatio}× height`;
+  if (elevationDegrees! >= 50) return `UV potential high · shadow ${roundedRatio}× height`;
+  if (elevationDegrees! >= 30) return `UV potential building · shadow ${roundedRatio}× height`;
+  if (elevationDegrees! >= 15) return `UV potential moderate · shadow ${roundedRatio}× height`;
   return `UV potential low · shadow ${roundedRatio}× height`;
 }
 
@@ -85,12 +86,13 @@ export function _sunPositionSub(elevationDegrees: NumericReading) {
 // photobiological input, not a claim that UV-A is literally absent outside
 // the window or that downstream biology flips as one whole-body switch.
 //
-// Returns { firstUVA: <Date>, lastUVA: <Date> } for the day, or nulls if
-// the sun never rises high enough (polar winter) or coords unavailable.
+// Returns { firstUVA: <Date>, lastUVA: <Date>, continuousUva: <boolean> }
+// for the day, or nulls if the sun never rises high enough (polar winter),
+// stays above 5° all 24h (polar midnight sun), or coords are unavailable.
 //
 export function _computeUvaWindow(coords: SolarCoordinates | null | undefined, dateLike?: string | number | Date | null, offsetSeconds: unknown = 0) {
   if (!coords || typeof interpretationDeps.solarZenithAngle !== 'function') {
-    return { firstUVA: null, lastUVA: null };
+    return { firstUVA: null, lastUVA: null, continuousUva: false };
   }
   const baseDate = dateLike ? new Date(dateLike as string | number) : new Date();
   const offsetMs = (Number(offsetSeconds) || 0) * 1000;
@@ -104,17 +106,24 @@ export function _computeUvaWindow(coords: SolarCoordinates | null | undefined, d
   const ELEVATION_THRESHOLD_DEG = 5;
   let firstUVA: Date | null = null;
   let lastUVA: Date | null = null;
+  let validSamples = 0;
+  let aboveSamples = 0;
   for (let minute = 0; minute < 24 * 60; minute += SAMPLE_STEP_MIN) {
     const time = new Date(dayStartMs + minute * 60_000);
     const zenith = _solarZenithAngle(time, coords);
-    if (zenith == null) continue;
+    if (zenith == null || !Number.isFinite(zenith)) continue;
+    validSamples += 1;
     const elevation = 90 - zenith;
     if (elevation >= ELEVATION_THRESHOLD_DEG) {
+      aboveSamples += 1;
       if (!firstUVA) firstUVA = time;
       lastUVA = time;
     }
   }
-  return { firstUVA, lastUVA };
+  if (validSamples > 0 && aboveSamples === validSamples) {
+    return { firstUVA: null, lastUVA: null, continuousUva: true };
+  }
+  return { firstUVA, lastUVA, continuousUva: false };
 }
 
 export const SHADOW_RULE_HINT = 'Shadow rule: when your shadow is shorter than you, UV is high (strong sunburn risk). When shadow is longer than you, UV is weak. Used by dermatology orgs as a no-meter outdoor heuristic.';

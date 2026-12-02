@@ -112,7 +112,7 @@ export function buildOnboardingContext() {
     if (absLat > 50) latNote = ' (high latitude — strong seasonal change in day length and UVB availability)';
     else if (absLat > 35) latNote = ' (mid latitude — meaningful seasonal change in day length and UVB availability)';
     else if (absLat < 23) latNote = ' (low latitude — smaller seasonal solar-angle change)';
-    lines.push(`Resolved latitude: ${latitude.toFixed(2)}°${latNote}; source: ${resolvedCoords.source || 'unknown'}`);
+    lines.push(`Resolved latitude: ${latitude.toFixed(1)}°${latNote}; source: ${resolvedCoords.source || 'unknown'}`);
   }
 
   const vitaminD = latestVitaminDContext(state.importedData?.entries);

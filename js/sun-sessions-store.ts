@@ -7,7 +7,7 @@ import type { ProfileData } from '../types/app-state.js';
 import { getErrorMessage } from './caught-error.js';
 import { state } from './state.js';
 import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
-import { solarZenithAngle as solarZenith } from './sun-uvdata-atmosphere.js';
+import { interpolateAtmosphere, solarZenithAngle as solarZenith } from './sun-uvdata-atmosphere.js';
 import { stageSunSessionChange } from './sun-session-record-store.js';
 import { canApplySunLiveAction, transitionSunLiveSession, retainUnmeasuredSunInterval, createSunLiveSession, assertReportedSunStart } from './sun-session-lifecycle.js';
 import type { SunLiveAction, SunLivePatch, SunLiveStartInput } from './sun-session-lifecycle.js';
@@ -77,7 +77,7 @@ interface SunSessionsStoreDeps {
 }
 interface StartSessionOptions {
   exposurePreset?: string; regions?: string[]; eyeMode?: string; lensTint?: string;
-  glassBetween?: boolean; location?: SunSessionRecord['location']; posture?: string;
+  glassBetween?: boolean; sunscreenSPF?: number | null; location?: SunSessionRecord['location']; posture?: string;
   surfaceAlbedo?: string; rotatedSides?: boolean;
 }
 type SessionCoordinates = { lat?: number | undefined; lon?: number | undefined };
@@ -113,11 +113,9 @@ function runSessionAnalysis(session: SunSessionRecord) {
 }
 
 export function getSessions(data: Pick<ProfileData, 'sunSessions'> = state.importedData): SunSessionRecord[] {
-  if (!data) return [];
-  if (!Array.isArray(data.sunSessions)) data.sunSessions = [];
+  if (!data || !Array.isArray(data.sunSessions)) return [];
   // Strip runtime-only ticker fields that earlier dev builds may have
-  // accidentally persisted onto session objects. One-time cleanup on
-  // first read; no-op on records written after the fix.
+  // accidentally persisted onto session objects.
   for (const sess of data.sunSessions as SunSessionRecord[]) {
     if (sess && (sess._activeRate || sess._activeRatePending || sess._fractionOfMED)) {
       delete sess._activeRate;
@@ -126,6 +124,11 @@ export function getSessions(data: Pick<ProfileData, 'sunSessions'> = state.impor
     }
   }
   return data.sunSessions;
+}
+
+function writableSessions(data: Pick<ProfileData, 'sunSessions'>): SunSessionRecord[] {
+  if (!Array.isArray(data.sunSessions)) data.sunSessions = [];
+  return getSessions(data);
 }
 
 export function getActiveSession() {
@@ -150,15 +153,18 @@ async function changeSession(id: string, mutate: (row: SunSessionRecord, source:
 }
 
 // Native pickers supply their chosen defaults; chat adds use explicit source commands.
-export async function startSession({ exposurePreset = 'face_hands', regions, eyeMode = 'direct', lensTint = 'clear', glassBetween = false, location, posture = 'standing', surfaceAlbedo = 'grass', rotatedSides = false }: StartSessionOptions = {}, guard?: SunSessionWriteGuard) {
+export async function startSession({ exposurePreset = 'face_hands', regions, eyeMode = 'direct', lensTint = 'clear', glassBetween = false, sunscreenSPF = null, location, posture = 'standing', surfaceAlbedo = 'grass', rotatedSides = false }: StartSessionOptions = {}, guard?: SunSessionWriteGuard) {
   const id = createUniqueId('sun_');
   let preset: string, fraction: number, regionsArr: string[];
   if (Array.isArray(regions)) {
     regionsArr = normalizedRegionList(regions); if (!regionsArr.length) throw new Error('Empty regions: pick a body region or pass exposurePreset');
     fraction = bodyFractionForRegions(regionsArr); preset = 'detailed';
   } else { const selected = EXPOSURE_PRESETS.find(option => option.key === exposurePreset) || EXPOSURE_PRESETS[0]!; fraction = selected.fraction; preset = selected.key; regionsArr = []; }
+  const spfVal = sunscreenSPF != null && Number.isFinite(Number(sunscreenSPF)) && Number(sunscreenSPF) > 0
+    ? Math.min(100, Math.round(Number(sunscreenSPF)))
+    : null;
   return insertLiveSunSession(id, () => createSunLiveSession(id, Date.now(), { location: location || null,
-    bodyExposure: { preset, fraction, regions: regionsArr, sunscreenSPF: null, glassBetween, rotatedSides: !!rotatedSides },
+    bodyExposure: { preset, fraction, regions: regionsArr, sunscreenSPF: spfVal, glassBetween, rotatedSides: !!rotatedSides },
     eyeExposure: { mode: glassBetween && eyeMode === 'direct' ? 'glass-window' : eyeMode, lensTint, durationSec: null }, posture, surfaceAlbedo }), guard);
 }
 export async function startReportedSunSession(id: string, input: SunLiveStartInput, locationSpecific: boolean, guard: SunSessionWriteGuard) {
@@ -169,7 +175,7 @@ async function insertLiveSunSession(id: string, create: (source: ProfileData) =>
   const result = await stageSunSessionChange((next, source) => {
     if (getSessions(next).some(row => !row.endedAt)) throw new Error('A Sun session is already active.');
     if (getSessions(next).some(row => row.id === id) || next._deleted?.sunSessions?.includes(id)) throw new Error('This Sun session identity is already recorded. Read it again.');
-    getSessions(next).push(create(source)); return { value: id };
+    writableSessions(next).push(create(source)); return { value: id };
   }, current, current, guard?.expected, () => { accepted = true; guard?.onSaved?.(); });
   if (!result && !accepted) throw Object.assign(new Error('This Sun session owner is no longer current.'), { noChangeApplied: true }); return id;
 }
@@ -181,7 +187,7 @@ export async function logCompletedSession(payload: Partial<SunSessionRecord>) {
       bodyExposure: { preset: 'face_hands', fraction: 0.05, regions: [], sunscreenSPF: null, glassBetween: false, rotatedSides: false },
       eyeExposure: { mode: 'indoor', lensTint: 'clear', durationSec: 0 }, atmosphere: null, doses: null, safety: null, notes: '', exposureSegments: [], accumulatedPausedMs: 0, ...structuredClone(payload), id };
     if (!row.durationMin) row.durationMin = Math.max(0, (row.endedAt! - row.startedAt) / 60000);
-    row.calculationStatus = row.location ? 'pending' : 'needs-location'; getSessions(next).push(row); return { value: id };
+    row.calculationStatus = row.location ? 'pending' : 'needs-location'; writableSessions(next).push(row); return { value: id };
   });
   if (!result) throw new Error('This Sun session owner is no longer current.'); return result;
 }
@@ -323,7 +329,7 @@ function _runHydrateSession(id: string, coords: SessionCoordinates, { queueAfter
 //   9: behind-glass sessions now apply glass to both skin and eye paths;
 //      ocular actinic UV is attenuated wavelength-by-wavelength rather than
 //      being falsely zeroed, and legacy direct-eye/glass records are normalized.
-export const SUN_ENGINE_VERSION = 9;
+export const SUN_ENGINE_VERSION = 10;
 
 // Override advanced scenario inputs when present in sunDefaults. Manual UVI
 // was retired: old saved `overrides.uvIndex` values are intentionally ignored
@@ -380,7 +386,10 @@ function finalizeSegmentedSession(sess: SunSessionRecord, fractionOfMED: SunSess
   sess.durationMin = durationMin;
   sess.doses = doses;
   const lastAtmosphere = [...segments].reverse().find(segment => segment.atmosphere)?.atmosphere;
-  if (lastAtmosphere) sess.atmosphere = { ...lastAtmosphere };
+  if (lastAtmosphere) {
+    const { hourly: _h, _requestCoords: _rc, ...compact } = lastAtmosphere as Record<string, unknown>;
+    sess.atmosphere = compact as SessionAtmosphere;
+  }
   sess.safety = sessionSafety(sed, ocularActinicUV, fractionOfMED, source);
   sess.engineVersion = SUN_ENGINE_VERSION;
   sess.calculationStatus = 'computed';
@@ -404,32 +413,87 @@ export async function hydrateSession(id: string, coords: SessionCoordinates = {}
     await persist(draft => { resetSunSessionCalculation(draft); draft.calculationStatus = 'needs-inputs'; }); return null;
   }
   const calculate = async (interval: SunSessionRecord, inputs: Pick<ProfileData, 'sunDefaults' | 'lightCircadian'>) => {
-    const midpoint = new Date((interval.startedAt + interval.endedAt!) / 2).toISOString();
+    const startMs = interval.startedAt;
+    const endMs = interval.endedAt!;
+    const midpoint = new Date((startMs + endMs) / 2).toISOString();
     let atm = await fetchAtmosphere({ lat: interval.location!.lat!, lon: interval.location!.lon!, isoTime: midpoint });
     if (!isCurrent() || !atm) return null;
     atm = _applyAtmOverrides(atm, inputs);
-    const { _cloudOverridden, _ozoneOverridden, ...persistedAtm } = atm;
-    const zenith = solarZenithAngle(new Date(midpoint), interval.location!.lat!, interval.location!.lon!);
-    const spectrum = reconstructSpectrum({ zenithDeg: zenith, ozoneDU: atm.ozoneDU ?? 300, altitudeM: interval.location?.altitudeM ?? 0,
-      cloudCover: (atm.cloudCover ?? 0) / 100, aod: atm.airQuality?.aod ?? null, targetUVI: atm.uvIndex ?? null });
+    const { _cloudOverridden, _ozoneOverridden, hourly: _hourly, _requestCoords: _rc, ...persistedAtm } = atm as Record<string, unknown>;
+    const overridesActive = Boolean(_cloudOverridden || _ozoneOverridden);
     const exposure = sunSessionExposure(interval);
-    const doses = computeChannelDoses({ spectrum, durationMin: interval.durationMin!, ...exposure } as Parameters<typeof spectrumMath.computeChannelDoses>[0]);
-    const sed = erythemalSED({ spectrum, durationMin: interval.durationMin!, ...exposure } as Parameters<typeof spectrumMath.erythemalSED>[0]);
-    const ocularActinicUV = retinalUVdose({ spectrum, eyeExposure: exposure.eyeExposure as SpectrumEyeExposure | null, zenithDeg: zenith, glassBetween: exposure.bodyModifiers.glassBetween });
-    return { atmosphere: persistedAtm, doses, sed, ocularActinicUV, safety: sessionSafety(sed, ocularActinicUV, fractionOfMED, inputs) };
+    const totalMin = Math.max(0, Number(interval.durationMin) || (endMs - startMs) / 60000);
+    const steps = totalMin > 15 && endMs > startMs ? Math.max(1, Math.min(96, Math.ceil(totalMin / 15))) : 1;
+    const stepMs = steps > 1 ? (endMs - startMs) / steps : 0;
+    const stepMin = totalMin / steps;
+    const doses: SessionDoses = {};
+    let sed = 0;
+    let ocularActinicUV = 0;
+    const loggedEyeSec = exposure.eyeExposure?.durationSec;
+    const totalEyeSec = typeof loggedEyeSec === 'number' && Number.isFinite(loggedEyeSec) && loggedEyeSec >= 0
+      ? Math.min(totalMin * 60, loggedEyeSec)
+      : totalMin * 60;
+    const eyeRatio = totalMin > 0 ? totalEyeSec / (totalMin * 60) : 0;
+    for (let i = 0; i < steps; i++) {
+      const sampleMs = steps === 1 ? (startMs + endMs) / 2 : startMs + (i + 0.5) * stepMs;
+      const sampleDate = new Date(sampleMs);
+      let atmAtT = atm;
+      if (steps > 1 && typeof atm.hourly === 'object' && atm.hourly) {
+        const interp = interpolateAtmosphere(atm as Parameters<typeof interpolateAtmosphere>[0], sampleDate.toISOString());
+        if (interp) {
+          atmAtT = _applyAtmOverrides({
+            ...atm,
+            uvIndex: interp.uvIndex ?? atm.uvIndex,
+            cloudCover: interp.cloudCover ?? atm.cloudCover,
+            temperatureC: interp.temperatureC ?? atm.temperatureC,
+          }, inputs)!;
+        }
+      }
+      const zenith = solarZenithAngle(sampleDate, interval.location!.lat!, interval.location!.lon!);
+      const spectrum = reconstructSpectrum({
+        zenithDeg: zenith,
+        ozoneDU: atmAtT.ozoneDU ?? 300,
+        altitudeM: interval.location?.altitudeM ?? 0,
+        cloudCover: (atmAtT.cloudCover ?? 0) / 100,
+        aod: atmAtT.airQuality?.aod ?? null,
+        targetUVI: overridesActive ? null : (atmAtT.uvIndex ?? null),
+      });
+      const stepEye = exposure.eyeExposure
+        ? { ...exposure.eyeExposure, durationSec: stepMin * 60 * eyeRatio }
+        : null;
+      const stepDoses = computeChannelDoses({ spectrum, durationMin: stepMin, ...exposure, eyeExposure: stepEye } as Parameters<typeof spectrumMath.computeChannelDoses>[0]);
+      for (const [k, v] of Object.entries(stepDoses)) {
+        if (Number.isFinite(v)) doses[k] = (doses[k] || 0) + v;
+      }
+      sed += erythemalSED({ spectrum, durationMin: stepMin, ...exposure } as Parameters<typeof spectrumMath.erythemalSED>[0]);
+      ocularActinicUV += retinalUVdose({ spectrum, eyeExposure: stepEye as SpectrumEyeExposure | null, zenithDeg: zenith, glassBetween: exposure.bodyModifiers.glassBetween });
+    }
+    return { atmosphere: persistedAtm as SessionAtmosphere, doses, sed, ocularActinicUV, safety: sessionSafety(sed, ocularActinicUV, fractionOfMED, inputs) };
   };
   if (sess.exposureSegments?.some(segment => segment && Number(segment.durationMin) > 0)) {
     const segments = structuredClone(sess.exposureSegments);
-    if (segments.some(segment => segment.calculationStatus === 'pending')) {
+    const engineStale = (sess.engineVersion ?? 0) < SUN_ENGINE_VERSION;
+    const isPendingSegment = (segment: NonNullable<SunSessionRecord['exposureSegments']>[number]) =>
+      segment.calculationStatus === 'pending';
+    const isStaleComputedSegment = (segment: NonNullable<SunSessionRecord['exposureSegments']>[number]) =>
+      engineStale && (!segment.calculationStatus || segment.calculationStatus === 'computed')
+      && Number.isFinite(segment.startedAt) && Number.isFinite(segment.endedAt)
+      && Number(segment.durationMin) > 0
+      && Math.abs(segment.endedAt! - segment.startedAt! - segment.durationMin! * 60000) <= 1
+      && (segment.location?.lat != null || (segment.location === undefined && sess.location?.lat != null));
+    const needsSegmentCalc = (segment: NonNullable<SunSessionRecord['exposureSegments']>[number]) =>
+      isPendingSegment(segment) || isStaleComputedSegment(segment);
+    if (segments.some(needsSegmentCalc)) {
       if (!await persist(draft => { resetSunSessionCalculation(draft); draft.calculationStatus = 'pending'; })) return null;
       try {
         for (const segment of segments) {
-          if (segment.calculationStatus !== 'pending') continue;
-          if (segment.location?.lat == null || segment.location.lon == null) { await persist(draft => { draft.calculationStatus = 'needs-location'; }); return null; }
+          if (!needsSegmentCalc(segment)) continue;
+          const segLoc = segment.location === undefined ? sess.location : segment.location;
+          if (segLoc?.lat == null || segLoc.lon == null) { await persist(draft => { draft.calculationStatus = 'needs-location'; }); return null; }
           if (!Number.isFinite(segment.startedAt) || !Number.isFinite(segment.endedAt) || !Number.isFinite(segment.durationMin) || segment.durationMin! <= 0
             || Math.abs(segment.endedAt! - segment.startedAt! - segment.durationMin! * 60000) > 1) throw new Error('Invalid saved Sun interval.');
           const interval: SunSessionRecord = { id: sess.id, startedAt: segment.startedAt!, endedAt: segment.endedAt!, durationMin: segment.durationMin!,
-            location: segment.location, bodyExposure: segment.bodyExposure ?? null, eyeExposure: segment.eyeExposure ?? null, posture: segment.posture ?? null, surfaceAlbedo: segment.surfaceAlbedo ?? null };
+            location: segLoc, bodyExposure: segment.bodyExposure ?? null, eyeExposure: segment.eyeExposure ?? null, posture: segment.posture ?? null, surfaceAlbedo: segment.surfaceAlbedo ?? null };
           if (segment.reportedInputsVersion === 1) interval.reportedInputsVersion = 1;
           if (sunSessionMissingInputs(interval).length) { await persist(draft => { resetSunSessionCalculation(draft); draft.calculationStatus = 'needs-inputs'; }); return null; }
           const result = await calculate(interval, segment.modelInputs || physical); if (!isCurrent()) return null;

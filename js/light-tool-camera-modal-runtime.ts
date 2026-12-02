@@ -32,6 +32,10 @@ export function installLightToolModalDelegates(overlay: Element) {
 }
 
 export function registerCameraToolCloser(action: string, close: () => unknown) {
+  const existing = activeCameraToolClosers.get(action);
+  if (typeof existing === 'function' && existing !== close) {
+    try { existing(); } catch (_) {}
+  }
   activeCameraToolClosers.set(action, close);
 }
 
@@ -42,6 +46,18 @@ export function clearCameraToolCloser(action: string, close: () => unknown) {
 export function closeCameraTool(action: string) {
   const close = activeCameraToolClosers.get(action);
   if (typeof close === 'function') close();
+}
+
+export function closeAllCameraTools() {
+  for (const close of Array.from(activeCameraToolClosers.values())) {
+    try { close(); } catch (_) {}
+  }
+  activeCameraToolClosers.clear();
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => closeAllCameraTools());
+  globalThis.addEventListener('pagehide', () => closeAllCameraTools());
 }
 
 export function getSaveMeasurement(deps: { saveMeasurement?: SaveLightMeasurement; isCurrent?: () => boolean } = {}): SaveLightMeasurement {

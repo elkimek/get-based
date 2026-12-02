@@ -56,7 +56,7 @@ export function validateSunSessionPatch(operation: string, patch: Record<string,
 }
 export function parseSunSessionSnapshot(proposal: AgentDataProposal): SunSessionSnapshot {
   const snapshot = agentDataObject(JSON.parse(proposal.baseline));
-  if (proposal.resource !== 'sunSessions' || snapshot.version !== 1 && snapshot.version !== 2 || snapshot.id !== proposal.recordId || typeof snapshot.revision !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.revision) || typeof snapshot.savedLocationAvailable !== 'boolean') throw new Error('Read the exact Sun session again for a current review.');
+  if (proposal.resource !== 'sunSessions' || snapshot.version !== 1 && snapshot.version !== 2 || typeof snapshot.id !== 'string' || !snapshot.id.trim() || snapshot.id !== proposal.recordId || typeof snapshot.revision !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.revision) || typeof snapshot.savedLocationAvailable !== 'boolean') throw new Error('Read the exact Sun session again for a current review.');
   if (snapshot.version === 2) {
     const start = agentDataObject(snapshot.start);
     if (typeof start.skinTypeConfigured !== 'boolean' || typeof start.savedLocationSpecific !== 'boolean' || !(start.activeSessionId === null || typeof start.activeSessionId === 'string')) throw new Error('Invalid Sun timer prerequisite review.');

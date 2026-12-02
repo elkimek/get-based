@@ -66,7 +66,9 @@ export interface StartSunSessionFormOptions extends Pick<PastSessionLogOptions, 
 }
 export function projectStartSunSessionForm(options: StartSunSessionFormOptions) {
   const last = options.lastUsed;
+  const lastSpf = Number(last?.bodyExposure?.sunscreenSPF);
   return { glass: !!last?.bodyExposure?.glassBetween,
+    sunscreenSPF: Number.isFinite(lastSpf) && lastSpf > 0 ? String(Math.round(lastSpf)) : '',
     eyeModes: sessionChoices(options.eyeModes, last?.eyeExposure?.mode || 'direct', true),
     lensTints: sessionChoices(options.lensTints, last?.eyeExposure?.lensTint || 'clear'),
     postures: sessionChoices(options.postureOptions, last?.posture || 'standing'),

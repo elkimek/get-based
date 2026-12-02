@@ -50,7 +50,7 @@
     <label class="ctx-label gb:light-session:text-secondary"><span id="dev-session-duration-label">Duration (minutes)</span><input type="number" id="dev-session-duration" class={`ctx-input ${input}`} min="0.1" max="600" step="0.1" value={view.duration}/><span class={hint} id="dev-session-timing">Record the time actually used. This is not a suggested exposure time; follow the device timer and instructions.</span></label>
     <div class="ctx-label gb:light-session:text-secondary"><label for="dev-session-distance">Distance from device</label>
       <div class={distanceClass}>
-        <input type="number" id="dev-session-distance" class={`ctx-input ${input} gb:light-session:flex-1`} min="2" max="200" step="0.5" value={view.distance} data-unit={view.unit} data-base-cm={view.referenceCm}/>
+        <input type="number" id="dev-session-distance" class={`ctx-input ${input} gb:light-session:flex-1`} min="0.5" max="400" step="0.5" value={view.distance} data-unit={view.unit} data-base-cm={view.referenceCm}/>
         <div class={unitGroupClass} role="group" aria-label="Distance unit">
           {#each ['cm', 'in'] as unit}<button type="button" class={`dev-unit-btn${unit === view.unit ? ' active' : ''} ${unitClass}`} data-unit={unit} aria-pressed={unit === view.unit}>{unit}</button>{/each}
         </div>

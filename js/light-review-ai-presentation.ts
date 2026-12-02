@@ -25,13 +25,75 @@ export interface WeeklyFallbackView {
   readonly empty: boolean;
 }
 declare const publicFallbackOwnership:unique symbol;
-/** Existing exported API accepts trusted caller-owned HTML. Ownership is not sanitization. */
+/** Sanitized benign presentation HTML for legacy weekly fallback compatibility. */
 export type LightPublicFallbackHTML=string & {readonly [publicFallbackOwnership]:true};
 export interface WeeklyPublicFallbackView {readonly kind:'weekly-public-fallback';readonly html:LightPublicFallbackHTML}
 export interface DashboardLightFallbackView { readonly kind: 'dashboard-fallback' }
 export type ReviewPresentation = ReviewAIView | WeeklyFallbackView | DashboardLightFallbackView;
 type SavedAnalysis = Partial<Record<'dot' | 'tip' | 'detail' | 'errorMessage', unknown>>;
 const actions = { today: 'refresh-day', dashboard: 'refresh-day', weekly: 'refresh-channel-mix', burden: 'refresh-burden' } as const;
+
+const SAFE_FALLBACK_TAGS = new Set(['div', 'p', 'span', 'strong', 'em', 'b', 'i', 'br', 'ul', 'ol', 'li']);
+const VOID_FALLBACK_TAGS = new Set(['br']);
+
+function escapeFallbackText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Strict allowlist sanitizer for legacy weekly fallback HTML: preserves only
+// simple structural/text formatting tags and safe `class` tokens, stripping
+// scripts, event handlers, and all other elements/attributes in both browser
+// and SSR environments.
+function sanitizePublicFallbackHtml(raw: unknown): LightPublicFallbackHTML {
+  const input = String(raw || '');
+  if (!input) return '' as LightPublicFallbackHTML;
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(input, 'text/html');
+      const serialize = (node: Node): string => {
+        if (node.nodeType === 3) return escapeFallbackText(node.textContent || '');
+        if (node.nodeType !== 1) return '';
+        const el = node as Element;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'template') return '';
+        const children = Array.from(el.childNodes).map(serialize).join('');
+        if (!SAFE_FALLBACK_TAGS.has(tag)) return children;
+        const rawClass = el.getAttribute('class') || '';
+        const safeClass = rawClass.split(/\s+/).filter(tok => /^[A-Za-z0-9_-]+$/.test(tok)).join(' ');
+        const attr = safeClass ? ` class="${safeClass}"` : '';
+        return VOID_FALLBACK_TAGS.has(tag) ? `<${tag}${attr}>` : `<${tag}${attr}>${children}</${tag}>`;
+      };
+      return Array.from(doc.body?.childNodes || []).map(serialize).join('') as LightPublicFallbackHTML;
+    } catch {
+      return escapeFallbackText(input) as LightPublicFallbackHTML;
+    }
+  }
+  // SSR fallback when DOMParser is unavailable: strip executable blocks and
+  // allow only simple benign tags with class attributes.
+  const withoutDangerous = input.replace(/<(script|style|iframe|object|embed|template)\b[\s\S]*?<\/\1>/gi, '');
+  let out = '';
+  let lastIndex = 0;
+  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+  let match: RegExpExecArray | null;
+  while ((match = tagRe.exec(withoutDangerous)) !== null) {
+    out += escapeFallbackText(withoutDangerous.slice(lastIndex, match.index));
+    lastIndex = match.index + match[0].length;
+    const isClose = match[0].startsWith('</');
+    const tag = match[1]!.toLowerCase();
+    if (!SAFE_FALLBACK_TAGS.has(tag)) continue;
+    if (isClose) {
+      if (!VOID_FALLBACK_TAGS.has(tag)) out += `</${tag}>`;
+      continue;
+    }
+    const clsMatch = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(match[2] || '');
+    const rawClass = clsMatch ? (clsMatch[1] ?? clsMatch[2] ?? '') : '';
+    const safeClass = rawClass.split(/\s+/).filter(tok => /^[A-Za-z0-9_-]+$/.test(tok)).join(' ');
+    const attr = safeClass ? ` class="${safeClass}"` : '';
+    out += `<${tag}${attr}>`;
+  }
+  out += escapeFallbackText(withoutDangerous.slice(lastIndex));
+  return out as LightPublicFallbackHTML;
+}
 
 // Data/provider/fingerprint gates and requests belong to the stable adapters.
 export function projectReviewAI(input: {
@@ -60,7 +122,7 @@ export function projectReviewAI(input: {
     dot, prefix: dot === 'green' ? '✓' : dot === 'yellow' ? '⚠' : dot === 'red' ? '▲' : '·',
     tip: String(analysis?.tip || ''), detail: String(analysis?.detail || ''), message, buttonLabel,
     helper: variant === 'stale' ? 'Your logs changed since this review was generated.' : 'Compares the past 7 days with the 7 before them.',
-    heuristic: String(input.heuristic || ''), fallback: input.fallback?.kind === 'public-html' ? {kind:'weekly-public-fallback',html:String(input.fallback.value || '') as LightPublicFallbackHTML} : input.fallback || null,
+    heuristic: String(input.heuristic || ''), fallback: input.fallback?.kind === 'public-html' ? {kind:'weekly-public-fallback',html:sanitizePublicFallbackHtml(input.fallback.value)} : input.fallback || null,
     trends: status === 'ok' && dot === 'green' ? [] : (input.trends || []).slice(0, 2),
   };
 }

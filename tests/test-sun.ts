@@ -196,10 +196,10 @@ const {
   const sess2 = getSessions().find(s => s.id === id2);
   assert('startSession accepts regions array',
     Array.isArray(sess2!.bodyExposure!.regions!) && sess2!.bodyExposure!.regions.length === 2);
-  // face=0.04 + arms-front=0.05 = 0.09 exactly; local-dose calculations
-  // must not inflate small selected areas to a hidden 5% floor.
+  // face=0.04 + arms-front=0.09 = 0.13 exactly (Lund-Browder BSA); local-dose
+  // calculations must not inflate small selected areas to a hidden 5% floor.
   assert('Region fraction sums exact selected anatomical areas',
-    Math.abs(sess2!.bodyExposure!.fraction! - 0.09) < 1e-9);
+    Math.abs(sess2!.bodyExposure!.fraction! - 0.13) < 1e-9);
   assert('Region path marks preset === "detailed"',
     sess2!.bodyExposure!.preset! === 'detailed');
 
@@ -238,7 +238,7 @@ const {
   assert('setSessionCoverage stores deduped allowlisted regions',
     JSON.stringify(sess2!.bodyExposure!.regions!) === JSON.stringify(['face', 'arms-front']));
   assert('setSessionCoverage recalculates body fraction',
-    Math.abs(sess2!.bodyExposure!.fraction! - 0.09) < 1e-9);
+    Math.abs(sess2!.bodyExposure!.fraction! - 0.13) < 1e-9);
   assert('setSessionCoverage uses detailed preset for selected regions',
     sess2!.bodyExposure!.preset! === 'detailed');
   await setSessionCoverage(id2, []);
@@ -600,8 +600,11 @@ const {
       return { uvIndex: 6, ozoneDU: 300, cloudCover: 10, airQuality: { aod: 0.1 } };
     },
     reconstructSpectrum: () => ({ wavelengths: [300, 305], irradiance: [1, 1] }),
-    computeChannelDoses: () => ({ vitamin_d: 42, circadian: 10 }),
-    erythemalSED: () => 12,
+    computeChannelDoses: ({ durationMin = 30 }: { durationMin?: number } = {}) => ({
+      vitamin_d: 42 * (durationMin / 30),
+      circadian: 10 * (durationMin / 30),
+    }),
+    erythemalSED: ({ durationMin = 30 }: { durationMin?: number } = {}) => 12 * (durationMin / 30),
     fractionOfMED: () => 0.2,
     retinalUVdose: () => 0.01,
     solarZenithAngle: () => 30,

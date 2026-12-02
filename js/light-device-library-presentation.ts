@@ -52,8 +52,14 @@ export function projectDeviceLibrary(input: {
 }
 
 export function projectDevicePicker(devices: readonly LightDeviceRecord[]): LightDevicePickerRow[] {
-  return devices.slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).map(device => ({
-    id: text(device.id), name: `${text(device.brand)} ${text(device.model)}`,
-    specification: `${text(device.type || '')}${device.peakWavelengths?.length ? ' · ' + device.peakWavelengths.join('/') + 'nm' : ''}${device.mwPerCm2At15cm ? ' · ' + device.mwPerCm2At15cm + ' mW/cm²' : ''}`,
-  }));
+  return devices.slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).map(device => {
+    const intensity = device.mwPerCm2At15cm
+      ? ` · ${device.mwPerCm2At15cm} mW/cm²`
+      : device.lux ? ` · ${device.lux} lux`
+      : device.melanopicEdiLux ? ` · ${device.melanopicEdiLux} lx M-EDI` : '';
+    return {
+      id: text(device.id), name: `${text(device.brand)} ${text(device.model)}`,
+      specification: `${text(device.type || '')}${device.peakWavelengths?.length ? ' · ' + device.peakWavelengths.join('/') + 'nm' : ''}${intensity}`,
+    };
+  });
 }

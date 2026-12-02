@@ -140,7 +140,12 @@ export function getLightConditionsWidgetView({ variant = 'full', slotId = '' }: 
 // coords) doesn't serve another profile/location's UVI/AQ/etc. Provider-side
 // caching still uses the configured privacy-rounded request coordinates.
 let _conditionsCache: ConditionsCacheReader | null = null; // { coordKey, atm, fetchedAt }
-let _conditionsFetchInFlight = false;
+interface ConditionsFetchResult {
+  atm: AtmosphereOperationReader | null;
+  online: boolean;
+  fetchError: string | null;
+}
+let _conditionsInFlight: { key: string | null; force: boolean; promise: Promise<ConditionsFetchResult> } | null = null;
 // Per-slot 5min refresh intervals — keyed by deterministic slotId
 // ('cond-now-compact' / 'cond-now-full'). Survives strip re-renders
 // so a single interval handles auto-refresh for the slot's lifetime.
@@ -218,7 +223,48 @@ function conditionsSlot(opts: ConditionsNowOptions): ConditionsSlotView {
   return { id: slotId, variant, view: null };
 }
 
-async function _refreshConditions(slotId: string, variant: string, opts: { force?: unknown } = {}) {
+async function _fetchConditionsShared(coords: CoordinateOperationReader, key: string | null, force: boolean): Promise<ConditionsFetchResult> {
+  if (_conditionsInFlight && _conditionsInFlight.key === key && (!force || _conditionsInFlight.force)) {
+    return _conditionsInFlight.promise;
+  }
+  const promise = (async (): Promise<ConditionsFetchResult> => {
+    if (force) _bustMeteoCacheForCoords(coords);
+    let atm: AtmosphereOperationReader | null = null;
+    let online = true;
+    let fetchError: string | null = null;
+    try {
+      if (typeof lightConditionsDeps.fetchAtmosphere !== 'function') {
+        throw new Error('fetchAtmosphere unavailable');
+      }
+      atm = await (lightConditionsDeps.fetchAtmosphere as (input: { lat: unknown; lon: unknown; isoTime: string; noCache: boolean }) => unknown)({
+        lat: coords.lat,
+        lon: coords.lon,
+        isoTime: new Date().toISOString(),
+        noCache: force,
+      }) as AtmosphereOperationReader | null;
+      if (atm?._stale || atm?._offline || /(?:zenith_offline|offline)/.test(String(atm?.source || ''))) online = false;
+      if (atm && typeof lightConditionsDeps.applyAtmOverrides === 'function') {
+        atm = (lightConditionsDeps.applyAtmOverrides as (atm: unknown) => unknown)(atm) as AtmosphereOperationReader | null;
+      }
+    } catch (e) {
+      online = false;
+      fetchError = String(getErrorMessage(e, e));
+      atm = (_conditionsCache && _conditionsCache.coordKey === key) ? _conditionsCache.atm : null;
+    }
+    if (atm && _coordKey(_getSunCoords() as CoordinateOperationReader | null | undefined) === key) {
+      _conditionsCache = { coordKey: key, atm, fetchedAt: Date.now() };
+    }
+    return { atm, online, fetchError };
+  })();
+  const entry = { key, force, promise };
+  _conditionsInFlight = entry;
+  promise.finally(() => {
+    if (_conditionsInFlight === entry) _conditionsInFlight = null;
+  });
+  return promise;
+}
+
+async function _refreshConditions(slotId: string, variant: string, opts: { force?: unknown; notify?: boolean } = {}) {
   const slot = document.getElementById(slotId);
   if (!slot) return;
   // Clear aria-busy on every exit path — the slot was created with
@@ -232,8 +278,8 @@ async function _refreshConditions(slotId: string, variant: string, opts: { force
     return;
   }
   // Throttle: serve in-memory cache if we fetched recently (5 min) AND the
-  // coords match the cached entry (within 0.5° bucket). Different coords
-  // (profile swap) bust the cache. Force=true bypasses the throttle.
+  // coords match the cached entry. Different coords (profile swap) bust the
+  // cache. Force=true bypasses the throttle.
   const now = Date.now();
   const key = _coordKey(coords);
   if (!opts.force && _conditionsCache && _conditionsCache.coordKey === key && (now - _conditionsCache.fetchedAt) < 5 * 60 * 1000) {
@@ -242,11 +288,6 @@ async function _refreshConditions(slotId: string, variant: string, opts: { force
     _centerConditionsNowMarker(slot);
     return;
   }
-  if (_conditionsFetchInFlight) {
-    setTimeout(() => _refreshConditions(slotId, variant, opts), 180);
-    return;
-  }
-  _conditionsFetchInFlight = true;
   // For a user-triggered refresh, mark the slot busy + add a guaranteed
   // minimum visible-spinner duration. Otherwise a fast fetch (50ms) replaces
   // the DOM before the browser can render the loading state, and the click
@@ -255,83 +296,57 @@ async function _refreshConditions(slotId: string, variant: string, opts: { force
   if (opts.force) {
     slot.classList.add('is-refreshing');
     minSpinUntil = Date.now() + 600;
-    // Also visually mark the existing data as "refreshing" without nuking
-    // the strip so the user keeps their UVI/clouds/etc visible during the
-    // fetch — we only swap content once the new payload arrives.
     const trustFooter = slot.querySelector('.conditions-now-trust');
     if (trustFooter) trustFooter.classList.add('is-refreshing');
   }
-  try {
-    // For a forced refresh, wipe the localStorage cache for current coords
-    // so the providers are actually re-hit (not served from the 1hr TTL).
-    if (opts.force) _bustMeteoCacheForCoords(coords);
-    let atm: AtmosphereOperationReader | null = null, online = true, fetchError: string | null = null;
-    try {
-      if (typeof lightConditionsDeps.fetchAtmosphere !== 'function') {
-        throw new Error('fetchAtmosphere unavailable');
-      }
-      atm = await (lightConditionsDeps.fetchAtmosphere as (input: { lat: unknown; lon: unknown; isoTime: string; noCache: boolean }) => unknown)({
-        lat: coords.lat,
-        lon: coords.lon,
-        isoTime: new Date().toISOString(),
-        noCache: !!opts.force, // user-triggered refresh skips both fresh + stale cache
-      }) as AtmosphereOperationReader | null;
-      if (atm?._stale || atm?._offline || /(?:zenith_offline|offline)/.test(String(atm?.source || ''))) online = false;
-      if (atm && typeof lightConditionsDeps.applyAtmOverrides === 'function') {
-        atm = (lightConditionsDeps.applyAtmOverrides as (atm: unknown) => unknown)(atm) as AtmosphereOperationReader | null;
-      }
-    } catch (e) {
-      online = false;
-      fetchError = String(getErrorMessage(e, e));
-      atm = (_conditionsCache && _conditionsCache.coordKey === key) ? _conditionsCache.atm : null;
-    }
-    // Honor the minimum spin duration so the user can actually see feedback
-    if (minSpinUntil) {
-      const remaining = minSpinUntil - Date.now();
-      if (remaining > 0) await new Promise(r => setTimeout(r, remaining));
-    }
-    if (!atm) {
-      slot.classList.remove('is-refreshing');
-      slot.setAttribute('aria-busy', 'false');
-      slot.innerHTML = renderHTML({ kind: 'message', message: "Conditions data unavailable offline. Reconnect once and we'll cache it.", error: fetchError });
-      return;
-    }
-    _conditionsCache = { coordKey: key, atm, fetchedAt: Date.now() };
-    slot.setAttribute('aria-busy', 'false');
-    slot.innerHTML = renderConditionsHTML(atm, coords, variant, !online);
-    _centerConditionsNowMarker(slot);
+  const { atm, online, fetchError } = await _fetchConditionsShared(coords, key, !!opts.force);
+  // Honor the minimum spin duration so the user can actually see feedback
+  if (minSpinUntil) {
+    const remaining = minSpinUntil - Date.now();
+    if (remaining > 0) await new Promise(r => setTimeout(r, remaining));
+  }
+  // Re-verify slot is still mounted and profile/location didn't change mid-flight
+  if (!slot.isConnected || _coordKey(_getSunCoords() as CoordinateOperationReader | null | undefined) !== key) {
     slot.classList.remove('is-refreshing');
-    // Brief "✓ Updated" flash on user-triggered refresh — the new content
-    // already shows "just now" but a green tick gives explicit confirmation.
-    if (opts.force) {
-      const src = slot.querySelector('.conditions-now-source, .conditions-now-source-compact');
-      if (src) {
-        src.classList.add('just-refreshed');
-        setTimeout(() => src.classList.remove('just-refreshed'), 1500);
-      }
+    slot.setAttribute('aria-busy', 'false');
+    return;
+  }
+  if (!atm) {
+    slot.classList.remove('is-refreshing');
+    slot.setAttribute('aria-busy', 'false');
+    slot.innerHTML = renderHTML({ kind: 'message', message: "Conditions data unavailable offline. Reconnect once and we'll cache it.", error: fetchError });
+    return;
+  }
+  slot.setAttribute('aria-busy', 'false');
+  slot.innerHTML = renderConditionsHTML(atm, coords, variant, !online);
+  _centerConditionsNowMarker(slot);
+  slot.classList.remove('is-refreshing');
+  // Brief "✓ Updated" flash on user-triggered refresh — the new content
+  // already shows "just now" but a green tick gives explicit confirmation.
+  if (opts.force) {
+    const src = slot.querySelector('.conditions-now-source, .conditions-now-source-compact');
+    if (src) {
+      src.classList.add('just-refreshed');
+      setTimeout(() => src.classList.remove('just-refreshed'), 1500);
+    }
+    if (opts.notify !== false) {
       _notify(online ? '✓ Conditions refreshed' : '✓ Cached values reloaded (offline)');
     }
-  } finally {
-    _conditionsFetchInFlight = false;
   }
 }
 
 // User-triggered: force a re-fetch of conditions, bypassing all caches.
 // Re-renders every conditions-now slot on the page (dashboard + Light page
-// can both have one mounted at the same time). Also wipes the localStorage
-// meteo cache so a device that latched onto a degraded provider
-// (e.g. an Open-Meteo-only response cached while CAMS was unreachable
-// during a relay-side outage) can recover without tab-killing — the
-// next fetch hits the provider chain fresh.
+// can both have one mounted at the same time), sharing one network request.
 export function _refreshConditionsNow() {
   if (typeof lightConditionsDeps.purgeMeteoCache === 'function') {
     try { (lightConditionsDeps.purgeMeteoCache as () => unknown)(); } catch {}
   }
-  document.querySelectorAll('.conditions-now').forEach(el => {
-    const slot = el as HTMLElement;
+  const slots = Array.from(document.querySelectorAll('.conditions-now')) as HTMLElement[];
+  slots.forEach((slot, index) => {
     const id = slot.id;
     const variant = slot.dataset.variant || 'full';
-    if (id) _refreshConditions(id, variant, { force: true });
+    if (id) _refreshConditions(id, variant, { force: true, notify: index === 0 });
   });
 }
 
@@ -339,11 +354,13 @@ function conditionsConfidence(atm: InspectionAtmosphereReader | null, coords: Co
   // Computed real-time confidence — weights snapshot age, cloud
   // cover, solar elevation, and UVI band so a low-sun heavy-cloud
   // CAMS reading isn't dishonestly reported as 95%.
+  const zenithDegRaw = coords && (atm?.validAt || atm?.fetchedAt) ? _solarZenithAngle(new Date(atm.validAt || atm.fetchedAt), coords) : null;
+  const zenithDeg = typeof zenithDegRaw === 'number' && Number.isFinite(zenithDegRaw) ? zenithDegRaw : null;
   const computed = typeof lightConditionsDeps.computeUVConfidence === 'function' ? lightConditionsDeps.computeUVConfidence({
     source: atm?.source,
     snapshotAgeSec: atm?._camsMeta?.ageSec ?? null,
     cloudCover: atm?.cloudCover ?? null,
-    zenithDeg: coords && (atm?.validAt || atm?.fetchedAt) ? _solarZenithAngle(new Date(atm.validAt || atm.fetchedAt), coords) : null,
+    zenithDeg,
     uvIndex: atm?.uvIndex ?? null,
     isStale: !!atm?._stale,
   }) : (atm?.confidence ?? null);
@@ -363,6 +380,11 @@ function conditionsConfidence(atm: InspectionAtmosphereReader | null, coords: Co
   if (typeof ccNorm === 'number' && Number.isFinite(ccNorm)) {
     if (ccNorm > 0.8) factors.push(`heavy cloud (${Math.round(ccNorm*100)}%)`);
     else if (ccNorm > 0.5) factors.push(`moderate cloud (${Math.round(ccNorm*100)}%)`);
+  }
+  if (zenithDeg != null) {
+    const elev = Math.round(90 - zenithDeg);
+    if (zenithDeg > 75) factors.push(`very low sun (${elev}° elevation)`);
+    else if (zenithDeg > 60) factors.push(`low sun (${elev}° elevation)`);
   }
   if (atm?._stale) factors.push('upstream marked stale');
   if (atm?._offline) factors.push('offline geometry-only estimate');

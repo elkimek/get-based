@@ -148,7 +148,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Brightness: ~52 lux (camera estimate) → —\n  Sleep light: 2.35 lux (meter) → —\n  Banding: Strong banding → —\n  Warm / cool: ~5300 K → —\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Brightness: — → ~200 lux (camera estimate)\n  Sleep light: — → 0.00 lux (meter)\n  Banding: — → No banding detected\n  Warm / cool: — → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 20%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%"
     },
     {
       "name": "no-provider",
@@ -297,7 +297,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Brightness: ~52 lux (camera estimate) → —\n  Sleep light: 2.35 lux (meter) → —\n  Banding: Strong banding → —\n  Warm / cool: ~5300 K → —\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Brightness: — → ~200 lux (camera estimate)\n  Sleep light: — → 0.00 lux (meter)\n  Banding: — → No banding detected\n  Warm / cool: — → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 20%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%"
     },
     {
       "name": "proxy--0.03",
@@ -372,7 +372,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 47%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → 47%"
     },
     {
       "name": "proxy--0.01",
@@ -447,7 +447,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 49%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → 49%"
     },
     {
       "name": "proxy-0",
@@ -522,7 +522,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 50%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → 50%"
     },
     {
       "name": "proxy-0.01",
@@ -597,7 +597,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 51%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → 51%"
     },
     {
       "name": "proxy-0.03",
@@ -672,7 +672,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 53%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  Camera RGB blue-ratio proxy (not melanopic EDI): 50% → 53%"
     },
     {
       "name": "banding--2",
@@ -742,7 +742,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Banding: Strong banding → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Banding: — → No banding detected"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → No concern flagged\n  Banding: Strong banding → No banding detected"
     },
     {
       "name": "banding-0.4",
@@ -812,7 +812,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Banding: Strong banding → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Banding: — → No banding detected"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → No concern flagged\n  Banding: Strong banding → No banding detected"
     },
     {
       "name": "banding-1.6",
@@ -882,7 +882,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Banding: Strong banding → —\n\nRoom: Renamed Bedroom — status (new) Worth checking\n  Banding: — → Clear banding"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → Worth checking\n  Banding: Strong banding → Clear banding"
     },
     {
       "name": "banding-8",
@@ -952,7 +952,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Banding: Strong banding → —\n\nRoom: Renamed Bedroom — status (new) Strong signal\n  Banding: — → Strong banding"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → Strong signal\n  Banding: Strong banding → Strong banding"
     },
     {
       "name": "removed",
@@ -1429,7 +1429,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Brightness: ~52 lux (camera estimate) → —\n  Sleep light: 2.35 lux (meter) → —\n  Banding: Strong banding → —\n  Warm / cool: ~5300 K → —\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → —\n\nRoom: Bedroom — status (new) No concern flagged\n  Brightness: — → ~200 lux (camera estimate)\n  Sleep light: — → 0.00 lux (meter)\n  Banding: — → No banding detected\n  Warm / cool: — → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 20%"
     },
     {
       "name": "legacy-name",
@@ -1749,7 +1749,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%\n\nRoom: Bedroom — status Needs attention → No concern flagged\n  Brightness: 150 lux (method unknown) → 30 lux (method unknown)"
     },
     {
       "name": "no-measurements",
@@ -1807,7 +1807,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Needs attention (room since removed)\n  (no measurements)\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  (no measurements)"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Needs attention → No concern flagged\n  (no measurements)"
     },
     {
       "name": "no-rooms",
@@ -2290,7 +2290,7 @@
           "active": true
         }
       ],
-      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Bedroom — status Strong signal (room since removed)\n  Brightness: ~52 lux (camera estimate) → —\n  Sleep light: 2.35 lux (meter) → —\n  Banding: Strong banding → —\n  Warm / cool: ~5300 K → —\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → —\n\nRoom: Renamed Bedroom — status (new) No concern flagged\n  Brightness: — → ~200 lux (camera estimate)\n  Sleep light: — → 0.00 lux (meter)\n  Banding: — → No banding detected\n  Warm / cool: — → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): — → 20%"
+      "prompt": "Here is a Light Environment audit comparison from my home. Walk me through what improved, what regressed, and what one or two changes would have the biggest circadian impact next.\n\nLight environment audit comparison\nBefore: 10/8/2026 (Before lighting change)\nAfter:  10/9/2026 (After)\n\nRoom: Renamed Bedroom — status Strong signal → No concern flagged\n  Brightness: ~52 lux (camera estimate) → ~200 lux (camera estimate)\n  Sleep light: 2.35 lux (meter) → 0.00 lux (meter)\n  Banding: Strong banding → No banding detected\n  Warm / cool: ~5300 K → ~2700 K\n  Camera RGB blue-ratio proxy (not melanopic EDI): 73% → 20%"
     }
   ]
 }

@@ -83,7 +83,7 @@
       "brand": "Mitochondriak",
       "model": "UV portable",
       "type": "uva",
-      "peakWavelengths": [336, 360, 630, 670, 760, 810, 850, 900],
+      "peakWavelengths": [360, 366, 630, 670, 760, 810, 850, 900],
       "mwPerCm2At15cm": 10,
       "recommendedDistanceCm": 30,
       "irradianceBasis": "measured-total-spectrometer",

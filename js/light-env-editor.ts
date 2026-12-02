@@ -65,9 +65,14 @@ export function nextDefaultRoomName() {
   return `Room ${(env?.rooms?.length || 0) + 1}`;
 }
 
+function activeRoomStorageKey() {
+  return `${ACTIVE_ROOM_KEY}:${state.currentProfile || 'default'}`;
+}
+
 function readActiveRoomId() {
   try {
-    return localStorage.getItem(ACTIVE_ROOM_KEY);
+    const scoped = localStorage.getItem(activeRoomStorageKey());
+    return scoped !== null ? scoped : localStorage.getItem(ACTIVE_ROOM_KEY);
   } catch {
     return null;
   }
@@ -75,8 +80,9 @@ function readActiveRoomId() {
 
 function writeActiveRoomId(id: unknown) {
   try {
-    if (id) localStorage.setItem(ACTIVE_ROOM_KEY, id as string);
-    else localStorage.removeItem(ACTIVE_ROOM_KEY);
+    const k = activeRoomStorageKey();
+    if (id) localStorage.setItem(k, id as string);
+    else localStorage.removeItem(k);
   } catch {
     // localStorage may be unavailable in private mode.
   }
@@ -87,7 +93,10 @@ function isRoomCollapseSentinel(id: unknown) {
 }
 
 function cssAttrSelectorValue(value: unknown) {
-  return String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const s = String(value ?? '');
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(s)
+    : s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 function lightEnvRoomAnchor(id: unknown) {
@@ -113,6 +122,12 @@ export function resolveActiveRoomId(rooms: unknown): unknown {
 }
 
 let expandedScreenId: unknown = null;
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    expandedScreenId = null;
+  });
+}
 
 export function isLightEnvScreenExpanded(id: unknown) {
   return expandedScreenId === id;

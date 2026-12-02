@@ -16,7 +16,7 @@ import {
   validateModeCoupling as validateDeviceModeCoupling,
 } from './sun-spectrum.js';
 
-export const DEVICE_ENGINE_VERSION = 8;
+export const DEVICE_ENGINE_VERSION = 9;
 
 const RED_NIR_SPECTRUM_START_NM = 600;
 const RED_NIR_SPECTRUM_LENGTH = 81;
@@ -43,6 +43,7 @@ interface DeviceSessionDoseInput {
   bodyAreas?: string[] | null | undefined; eyesProtected?: boolean | undefined;
   bodyPlacements?: string[][] | null | undefined;
   mode?: string | null | undefined;
+  startedAt?: number | null | undefined;
 }
 interface DeviceEngineDeps {
   validateModeCoupling: typeof validateDeviceModeCoupling;
@@ -187,7 +188,8 @@ export function deviceDistanceFactor(device: DeviceModel | null | undefined, dis
   // Extended panels in their near field do not obey point-source inverse
   // square. Only apply that model when the device explicitly declares it.
   if (device?.distanceModel === 'point-source') {
-    const rawDistFactor = (baseRangeCm / Math.max(measuredDistance, 5)) ** 2;
+    const minDistFloor = Math.min(5, Math.max(1, baseRangeCm));
+    const rawDistFactor = (baseRangeCm / Math.max(measuredDistance, minDistFloor)) ** 2;
     return Math.min(rawDistFactor, 3.0);
   }
   return 1;
@@ -260,6 +262,7 @@ function computeSingleDeviceExposure({
   bodyAreas = null,
   eyesProtected = true,
   mode = null,
+  startedAt = null,
 }: DeviceSessionDoseInput = {}, deps: Partial<DeviceEngineDeps> = {}) {
   const referenceUnknown = device?.recommendedDistanceCm === null;
   // Explicit unknown reference distance is not the legacy omitted 15 cm default.
@@ -317,7 +320,7 @@ function computeSingleDeviceExposure({
     const redNirPeaks = sourcePeaks.filter(nm => nm >= RED_NIR_SPECTRUM_START_NM);
     const measuredRedNir = measured?.redNirSpectrum && redNirPeaks.length > 0
       && redNirPeaks.every(nm => effectivePeaks.includes(nm)) ? measured.redNirSpectrum : null;
-    const spectrum = {
+    let spectrum = {
       wavelengths: baseSpec.wavelengths,
       irradiance: baseSpec.irradiance.map((value, index) => {
         const nm = baseSpec.wavelengths[index]!;
@@ -326,28 +329,38 @@ function computeSingleDeviceExposure({
         }
         return measured ? value : value * distanceFactor;
       }),
+      sourceKind: 'device' as const,
     };
+    if (uvDoseQuantifiable && measured?.uvIndex != null && !measured.peakShares?.length && erythemalSED && safeDurationMin > 0) {
+      // When only vendor UVI is given (no measured spectrometer UVB band),
+      // scale all UV spectral bins (<= 400 nm) uniformly before computing
+      // doses, SED, and ocular UV so vitamin_d, pomc, SED, and ocularActinicUV
+      // stay consistent. When measured.uvbMwPerCm2 is present, the spectrum
+      // already uses the higher-precision spectrometer band totals.
+      const fullSED = erythemalSED({ spectrum: synthesizeDeviceSpectrum(spectralDevice), durationMin: safeDurationMin, bodyExposureFraction });
+      if (fullSED > 0) {
+        const measuredSED = measured.uvIndex * 0.025 * durationSec / 100;
+        const uvRatio = measuredSED / fullSED;
+        spectrum = {
+          ...spectrum,
+          irradiance: spectrum.irradiance.map((val, index) => spectrum.wavelengths[index]! <= 400 ? val * uvRatio : val),
+        };
+      }
+    }
     doses = computeChannelDoses({
       spectrum,
       durationMin: safeDurationMin,
       bodyExposureFraction,
       eyeExposure: { mode: eyeMode, durationSec },
     });
-    let sed = uvDoseQuantifiable && erythemalSED ? erythemalSED({
+    const rawSed = uvDoseQuantifiable && erythemalSED ? erythemalSED({
       spectrum,
       durationMin: safeDurationMin,
       bodyExposureFraction,
     }) : null;
-    if (sed !== null && measured?.uvIndex != null) {
-      // Vendor UVI is CIE-weighted for the full UV spectrum. Use the modeled
-      // fraction of that weighted output when only one UV group is on.
-      const fullSED = erythemalSED({ spectrum: synthesizeDeviceSpectrum(spectralDevice), durationMin: safeDurationMin, bodyExposureFraction });
-      if (fullSED > 0) {
-        const measuredSED = measured.uvIndex * 0.025 * durationSec / 100;
-        sed *= measuredSED / fullSED;
-        if (doses.pomc !== undefined) doses.pomc *= measuredSED / fullSED;
-      }
-    }
+    const sed = uvDoseQuantifiable && measured?.uvIndex != null && safeDurationMin > 0
+      ? measured.uvIndex * 0.025 * durationSec / 100
+      : rawSed;
     const ocularActinicUV = uvDoseQuantifiable && !eyesProtected && ocularActinicUVdose
       ? ocularActinicUVdose({ spectrum, eyeExposure: { mode: 'direct', durationSec } })
       : (uvDoseQuantifiable ? 0 : null);
@@ -362,6 +375,20 @@ function computeSingleDeviceExposure({
       warnings.push(!distanceSupportsUvDose
         ? 'UV output is present, but the recorded distance is outside the measured range or differs from an unmodeled reference distance. UV-derived channels, eye dose, vitamin D, and burn estimates are withheld.'
         : 'UV output is present, but no measured or declared UV band split is available. UV-derived channels, eye dose, vitamin D, and burn estimates are withheld.');
+    }
+    // Check declared melanopic specs for ambient eye devices even when irradiance is set.
+    if (isAmbientEyeDevice) {
+      const directMedi = Number(device?.melanopicEdiLux);
+      const photopicLux = (device?.lux || 0) * distanceFactor;
+      const mDer = Number(device?.melanopicDER);
+      if (photopicLux > 0) metrics.photopicLux = photopicLux;
+      if (!eyesProtected && Number.isFinite(directMedi) && directMedi > 0) {
+        metrics.melanopicEdiLux = directMedi * distanceFactor;
+        metrics.melanopicStatus = 'device-medi';
+      } else if (!eyesProtected && photopicLux > 0 && Number.isFinite(mDer) && mDer > 0) {
+        metrics.melanopicEdiLux = photopicLux * mDer;
+        metrics.melanopicStatus = 'device-der';
+      }
     }
     safety = {
       hasUV,
@@ -384,12 +411,13 @@ function computeSingleDeviceExposure({
     metrics.photopicLux = photopicLux > 0 ? photopicLux : null;
     metrics.melanopicEdiLux = null;
     metrics.melanopicStatus = 'spectrum-required';
-    if (!eyesProtected && Number.isFinite(directMelanopicEdi) && directMelanopicEdi > 0) {
+    const isEyeLuxEligible = !hasUV && (!device?.type || isAmbientEyeDevice);
+    if (isEyeLuxEligible && !eyesProtected && Number.isFinite(directMelanopicEdi) && directMelanopicEdi > 0) {
       const melanopicEdiLux = directMelanopicEdi * distanceFactor;
       doses.circadian = melanopicEdiLux * 0.0013262 * durationSec;
       metrics.melanopicEdiLux = melanopicEdiLux;
       metrics.melanopicStatus = 'device-medi';
-    } else if (!eyesProtected && photopicLux > 0 && Number.isFinite(melanopicDER) && melanopicDER > 0) {
+    } else if (isEyeLuxEligible && !eyesProtected && photopicLux > 0 && Number.isFinite(melanopicDER) && melanopicDER > 0) {
       const melanopicEdiLux = photopicLux * melanopicDER;
       doses.circadian = melanopicEdiLux * 0.0013262 * durationSec;
       metrics.melanopicEdiLux = melanopicEdiLux;
@@ -408,6 +436,27 @@ function computeSingleDeviceExposure({
     warnings.push(irradianceBasis === 'curated-estimate'
       ? 'Reference irradiance is a curated estimate rather than a device-specific radiometer measurement.'
       : 'The provenance of the stored reference irradiance is not recorded.');
+  } else if (hasIrradiance && (irradianceBasis === 'vendor-claim' || irradianceBasis === 'measured-radiometer')) {
+    warnings.push('Broadband solar power meters and vendor claims can overstate narrowband LED panel irradiance compared with a calibrated spectrometer.');
+  }
+  const effectiveMw = hasIrradiance ? (Number(effectiveDevice?.mwPerCm2At15cm) || 0) * (measured ? 1 : distanceFactor) : 0;
+  if (effectiveMw > 100) {
+    warnings.push(`High irradiance (~${Math.round(effectiveMw)} mW/cm²) can heat skin quickly (especially darker skin tones due to melanin absorption); monitor skin warmth and keep distance conservative.`);
+  }
+  const totalPbmJcm2 = ((doses.pbm_red || 0) + (doses.pbm_nir || 0)) / 10000;
+  if (totalPbmJcm2 > 60) {
+    warnings.push(`High red/NIR fluence (~${Math.round(totalPbmJcm2)} J/cm²): photobiomodulation follows a biphasic (Arndt–Schulz) response where very high doses can show diminishing returns or thermal irritation.`);
+  }
+  const recommendedCm = Number(device?.recommendedDistanceCm);
+  if (hasUV && Number.isFinite(recommendedCm) && recommendedCm > 0 && Number.isFinite(distanceCm) && distanceCm < recommendedCm) {
+    warnings.push(`Recorded distance (${distanceCm} cm) is closer than the vendor recommended ${recommendedCm} cm for UV output — burn risk rises sharply.`);
+  }
+  if (isAmbientEyeDevice && !eyesProtected && typeof startedAt === 'number' && Number.isFinite(startedAt)) {
+    const localHour = new Date(startedAt).getHours();
+    const isEveningOrNight = localHour >= 18 || localHour < 5;
+    if (isEveningOrNight && ((metrics.melanopicEdiLux ?? 0) >= 50 || (metrics.photopicLux ?? 0) >= 100 || (doses.circadian ?? 0) > 0)) {
+      warnings.push('Bright eye-level light used in the evening or at night can suppress melatonin and delay your circadian phase; reserve bright light lamps for morning/daytime.');
+    }
   }
   if (measured) warnings.push('Uses on-axis vendor measurements at continuous output. Dose can vary across the panel footprint and with program intensity or pulsing.');
   const modelStatus = warnings.some(warning => /unavailable|withheld|no usable/i.test(warning))

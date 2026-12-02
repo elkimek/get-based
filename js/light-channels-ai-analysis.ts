@@ -310,8 +310,8 @@ export function getChannelMixVerdictView(staticFallback:Readonly<WeeklyFallbackV
  return selection.kind==='fallback'?selection.value||null:projectSelectedMixAI(selection,selection.fallback||null);
 }
 /**
- * The native providerless value/identity contract remains. Legacy fallback data
- * in an AI wrapper becomes literal text; it is never a serialized HTML child.
+ * The native providerless value/identity contract remains. Legacy fallback HTML
+ * passed into an AI wrapper is sanitized to a strict benign presentation subset.
  */
 export function renderChannelMixVerdict(staticFallback:unknown):unknown{
  const selection=selectChannelMixVerdict(staticFallback);

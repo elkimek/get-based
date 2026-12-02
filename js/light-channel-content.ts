@@ -47,7 +47,7 @@ export const CHANNEL_CITATIONS: Readonly<Record<string, ChannelCitation>> = {
     ],
   },
   no_cv: {
-    spectrum: 'UVA + violet (320-440 nm) on bare skin → photo-released NO',
+    spectrum: 'UVA + near-violet (320–420 nm) on bare skin → photo-released NO',
     refs: [
       { cite: 'Liu D et al. (2014). "UVA irradiation of human skin vasodilates arterial vasculature and lowers blood pressure independently of nitric oxide synthase." J Invest Dermatol 134:1839',
         href: 'https://pubmed.ncbi.nlm.nih.gov/24445737/',
@@ -88,6 +88,22 @@ export const CHANNEL_CITATIONS: Readonly<Record<string, ChannelCitation>> = {
         why: 'JAMA RCT in ~1,900 first-graders: 40 extra outdoor min/day cut new-myopia incidence by 9 percentage points (39.5% → 30.4%, ~23% relative reduction)' },
     ],
   },
+  pbm_red: {
+    spectrum: 'Targeted red photobiomodulation band (600–700 nm, narrowband LED/laser therapy devices)',
+    refs: [
+      { cite: 'Hamblin MR (2018). "Mechanisms and Mitochondrial Redox Signaling in Photobiomodulation." Photochem Photobiol 94:199',
+        href: 'https://pubmed.ncbi.nlm.nih.gov/29164625/',
+        why: 'Reviews red-light cytochrome c oxidase absorption, superficial tissue dosing, and the biphasic Arndt–Schulz dose response' },
+    ],
+  },
+  pbm_nir: {
+    spectrum: 'Targeted near-infrared photobiomodulation band (700–1100 nm, narrowband LED/laser therapy devices)',
+    refs: [
+      { cite: 'Hamblin MR (2018). "Mechanisms and Mitochondrial Redox Signaling in Photobiomodulation." Photochem Photobiol 94:199',
+        href: 'https://pubmed.ncbi.nlm.nih.gov/29164625/',
+        why: 'Reviews deeper-penetrating 810–1060 nm NIR photobiomodulation mechanisms and biphasic fluence windows' },
+    ],
+  },
 };
 
 
@@ -98,6 +114,8 @@ export const CHANNEL_READING_NOTES: Readonly<Record<string, string>> = {
     no_cv:      'This is a modeled skin-light signal, not a blood-pressure reading or a reason to seek more UVA.',
     pomc:       'This shows light that may start the skin pathway. It does not measure hormones or mood.',
     violet_eye: 'This is an early-stage pathway model. Use normal ambient outdoor light and never stare at the sun.',
+    pbm_red:    'Reported J/cm² reflects radiant fluence in the 600–700 nm band from targeted devices, tracked separately from sunlight.',
+    pbm_nir:    'Reported J/cm² reflects radiant fluence in the 700–1100 nm band from targeted devices, tracked separately from sunlight.',
   };
 
 export function channelTakeaway(channel: string, hasSun: boolean, hasDevice: boolean): string {
@@ -120,6 +138,12 @@ export function channelTakeaway(channel: string, hasSun: boolean, hasDevice: boo
     violet_eye: hasSun
       ? 'Ambient outdoor light reached this modeled eye pathway. Keep normal eye protection when needed and never stare at the sun.'
       : 'A normal outdoor walk can provide ambient violet light. The human biology is still being studied.',
+    pbm_red: hasDevice
+      ? 'Targeted red light (600–700 nm) was logged from a therapy device. Keep session fluence within comfortable biphasic ranges.'
+      : 'No targeted red-light device sessions logged this week.',
+    pbm_nir: hasDevice
+      ? 'Targeted near-infrared light (700–1100 nm) was logged from a therapy device. Monitor warmth at high irradiance.'
+      : 'No targeted near-infrared device sessions logged this week.',
   };
   return recipes[channel] || '';
 }

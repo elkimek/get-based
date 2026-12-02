@@ -109,7 +109,8 @@ export function buildBurdenContext() {
     lines.push('### Screens active today');
     for (const s of screens) {
       const ev = s.eveningUseAfterSunset != null ? Number(s.eveningUseAfterSunset) : 0;
-      const room = s.roomId ? (env.rooms.find(r => r.id === s.roomId)?.name || 'a room') : 'portable';
+      const rawRoom = s.roomId ? (env.rooms.find(r => r.id === s.roomId)?.name || 'a room') : 'portable';
+      const room = String(rawRoom).replace(/\s+/g, ' ').trim().slice(0, 80);
       lines.push(`- ${_SCREEN_LABELS[s.device as string] || s.device} (${room}): ${s.hoursPerDay || 0} hr/day${ev > 0 ? `, ${ev} hr after sunset` : ''}${s.blueBlockerEnabled ? ', blue reduction noted (not zero exposure)' : ''}`);
     }
   }

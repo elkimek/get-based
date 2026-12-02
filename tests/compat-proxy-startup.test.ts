@@ -26,17 +26,17 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 it('uses default bind, port and HTTP resource limits', async () => {
   const server = await (startCompatProxyServer as () => Promise<{ listen: unknown; requestTimeout?: number }>)();
-  expect(server.listen).toHaveBeenCalledWith(8787, '0.0.0.0', expect.any(Function));
+  expect(server.listen).toHaveBeenCalledWith(8787, '127.0.0.1', expect.any(Function));
   expect(server).toMatchObject({ requestTimeout: 190000, headersTimeout: 10000, keepAliveTimeout: 5000, maxRequestsPerSocket: 1000 });
 });
 it('honors configured listener and request timeout', async () => {
-  vi.stubEnv('COMPAT_PROXY_BIND', '127.0.0.1'); vi.stubEnv('COMPAT_PROXY_PORT', '9123'); vi.stubEnv('COMPAT_PROXY_REQUEST_TIMEOUT_MS', '4000');
+  vi.stubEnv('COMPAT_PROXY_BIND', '0.0.0.0'); vi.stubEnv('COMPAT_PROXY_PORT', '9123'); vi.stubEnv('COMPAT_PROXY_REQUEST_TIMEOUT_MS', '4000');
   const server = await (startCompatProxyServer as () => Promise<{ listen: unknown; requestTimeout?: number }>)();
-  expect(server.listen).toHaveBeenCalledWith(9123, '127.0.0.1', expect.any(Function)); expect(server.requestTimeout).toBe(4000);
+  expect(server.listen).toHaveBeenCalledWith(9123, '0.0.0.0', expect.any(Function)); expect(server.requestTimeout).toBe(4000);
 });
 it.each(['0', '65536', 'bad'])('falls back from invalid port %s', async port => {
   vi.stubEnv('COMPAT_PROXY_PORT', port); await (startCompatProxyServer as () => Promise<{ listen: unknown; requestTimeout?: number }>)();
-  expect(state.server!.listen).toHaveBeenCalledWith(8787, '0.0.0.0', expect.any(Function));
+  expect(state.server!.listen).toHaveBeenCalledWith(8787, '127.0.0.1', expect.any(Function));
 });
 it.each(['999', '190001', 'bad'])('falls back from invalid timeout %s', async timeout => {
   vi.stubEnv('COMPAT_PROXY_REQUEST_TIMEOUT_MS', timeout);

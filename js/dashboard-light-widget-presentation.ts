@@ -5,7 +5,7 @@ import type {ConditionsPresentationProps} from './light-conditions-presentation.
 
 /** Captured Light display data. Loading and domain services remain in their owners. */
 export type DashboardLightWidgetView =
-  | Readonly<{kind:'loading'}>
+  | Readonly<{kind:'loading';failed?:boolean}>
   | Readonly<{kind:'today';view:Readonly<ReviewAIView>|null}>
   | Readonly<{kind:'conditions';view:Readonly<ConditionsPresentationProps>|null}>
   | Readonly<{kind:'page';view:Readonly<LightPageBodyProps>|null}>;

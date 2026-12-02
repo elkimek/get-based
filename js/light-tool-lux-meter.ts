@@ -9,6 +9,7 @@ import {
   clearLuxCalibration,
   getRequired2DContext,
   isLuxCalibrationConfirmed,
+  linearLuma,
   loadLuxCalibration,
   lockCameraForMeasurement,
   saveLuxCalibration,
@@ -93,6 +94,7 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
   const manualZoneEl = (queryRequired(overlay, '#lux-manual-zone') as HTMLElement);
   const alsButton = (queryRequired(overlay, '#lux-source-als') as HTMLButtonElement);
   const cameraButton = (queryRequired(overlay, '#lux-source-camera') as HTMLButtonElement);
+  const manualButton = queryOptionalLightToolElement<HTMLButtonElement>(overlay, '#lux-source-manual');
   const alsDetail = (queryRequired(overlay, '#lux-source-als-detail') as HTMLElement);
   const cameraDetail = (queryRequired(overlay, '#lux-source-camera-detail') as HTMLElement);
   const calCurrentEl = (queryOptionalLightToolElement(overlay, '#lux-cal-current') as HTMLElement | null);
@@ -105,18 +107,23 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
   let cameraFallbackStarted = false;
   let cameraRun = 0;
   let cameraExposureHeld = false;
+  let cameraExposureScale = 1;
+  let cameraClipped = false;
   const calibrationPanel = (queryOptionalLightToolElement(overlay, '#lux-calibration-panel') as HTMLElement | null);
 
   const setActiveSource = (source: 'als' | 'camera' | 'manual') => {
     activeSource = source;
     const alsActive = source === 'als';
     const cameraActive = source === 'camera';
+    const manualActive = source === 'manual';
     alsButton.classList.toggle('active', alsActive);
     cameraButton.classList.toggle('active', cameraActive);
+    manualButton?.classList.toggle('active', manualActive);
     alsButton.setAttribute('aria-pressed', String(alsActive));
     cameraButton.setAttribute('aria-pressed', String(cameraActive));
-    liveDial.hidden = source === 'manual';
-    manualEntry.hidden = source !== 'manual';
+    manualButton?.setAttribute('aria-pressed', String(manualActive));
+    liveDial.hidden = manualActive;
+    manualEntry.hidden = !manualActive;
     if (calibrationPanel) calibrationPanel.style.display = source === 'camera' ? '' : 'none';
   };
 
@@ -163,6 +170,11 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
       luxState.stream = stream;
       const lock = await lockCameraForMeasurement(stream);
       cameraExposureHeld = lock.exposure === 'manual';
+      // Normalize linearized sensor luma by actual exposureTime * iso when
+      // reported (reference baseline: 1/60s = 166.7 in 100µs units × ISO 100).
+      cameraExposureScale = (lock.exposureTime && lock.iso && lock.exposureTime > 0 && lock.iso > 0)
+        ? (166.7 * 100) / (lock.exposureTime * lock.iso)
+        : 1;
       if (closed || activeSource !== 'camera' || thisCameraRun !== cameraRun) return;
       sourceLine.innerHTML = renderCameraToolHTML({kind: 'lux-camera', calibrated: luxState.calibrationConfirmed, exposureHeld: cameraExposureHeld, lock});
       const video = document.createElement('video');
@@ -181,18 +193,27 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
         try {
           context.drawImage(video, 0, 0, canvas.width, canvas.height);
           const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          let sum = 0;
+          let sumLin = 0;
+          let clippedPixels = 0;
+          const totalPixels = data.length / 4;
           for (let index = 0; index < data.length; index += 4) {
-            sum += 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
+            const r = data[index]!;
+            const g = data[index + 1]!;
+            const b = data[index + 2]!;
+            sumLin += linearLuma(r, g, b);
+            if (r >= 253 && g >= 253 && b >= 253) clippedPixels++;
           }
-          const meanLuma = sum / (data.length / 4);
-          currentRawLuma = meanLuma;
+          const meanLinear = sumLin / totalPixels; // 0..1 linear relative irradiance
+          cameraClipped = (clippedPixels / totalPixels) > 0.15 || meanLinear > 0.92;
+          // Express on 0..255 linear-equivalent scale so existing calibration UI stays intuitive
+          const scaledLinear = meanLinear * 255 * cameraExposureScale;
+          currentRawLuma = scaledLinear;
           if (luxState.calibrationConfirmed && cameraExposureHeld) {
-            currentLux = Math.max(0, meanLuma * 40 * luxState.calibration);
-            renderLux(currentLux);
+            currentLux = Math.max(0, scaledLinear * 40 * luxState.calibration);
+            renderLux(currentLux, cameraClipped);
           } else {
             currentLux = null;
-            renderCameraProxy(meanLuma);
+            renderCameraProxy(meanLinear * 255);
           }
         } catch (error) {
           // The video may not have produced a frame yet.
@@ -201,6 +222,10 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
       };
       requestAnimationFrame(tick);
     } catch (error) {
+      if (luxState.stream) {
+        try { luxState.stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+        luxState.stream = null;
+      }
       if (closed || activeSource !== 'camera' || thisCameraRun !== cameraRun) return;
       cameraFallbackStarted = false;
       cameraButton.disabled = true;
@@ -264,8 +289,17 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
     }
   });
   cameraButton.addEventListener('click', () => {
-    if (activeSource === 'camera' || activeSource === 'manual') return;
+    if (activeSource === 'camera') return;
     void startCameraFallback();
+  });
+  manualButton?.addEventListener('click', () => {
+    if (activeSource === 'manual') return;
+    stopAmbientSensor();
+    stopCamera();
+    resetReading();
+    setActiveSource('manual');
+    sourceLine.textContent = 'Enter a reading directly from a handheld lux meter.';
+    manualInput.focus();
   });
 
   manualInput.addEventListener('input', () => {
@@ -285,7 +319,7 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
 
   if (!startAmbientSensor()) await startCameraFallback();
 
-  function renderLux(value: number | null) {
+  function renderLux(value: number | null, clipped = false) {
     if (value == null) {
       valueEl.textContent = '—';
       zoneEl.textContent = '—';
@@ -294,7 +328,7 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
     unitEl.textContent = 'lux';
     valueEl.textContent = value < 100 ? value.toFixed(0) : Math.round(value).toLocaleString();
     const zone = luxZone(value);
-    zoneEl.textContent = zone.label;
+    zoneEl.textContent = clipped ? `${zone.label} · sensor saturated` : zone.label;
     zoneEl.style.color = zone.color;
   }
 
@@ -323,8 +357,12 @@ export async function openLuxMeter(opts: LuxMeterOptions = {}, deps: MeterDepend
       showNotification('Enter a positive lux value from your reference.', 'error');
       return;
     }
+    if (cameraClipped) {
+      showNotification('Camera frame is saturated/clipped — aim at a neutral lit surface or calibrate in dimmer light.', 'error', 7000);
+      return;
+    }
     const newFactor = refLux / Math.max(currentRawLuma * 40, 0.001);
-    const clamped = Math.min(10, Math.max(0.1, newFactor));
+    const clamped = Math.min(10000, Math.max(0.0001, newFactor));
     luxState.calibration = clamped;
     saveLuxCalibration(clamped);
     luxState.calibrationConfirmed = true;

@@ -10,7 +10,7 @@ export const sunContextDeps: Record<string, unknown> = {
   computeDeficitAxes: null,
   computeIndoorBurden: null,
   cumulativeMEDToday: () => 0,
-  getMeteoConfig: () => ({ privacyRounding: 0.01 }),
+  getMeteoConfig: () => ({ privacyRounding: 0.1 }),
   isDebugMode: () => false,
   invalidateLabContextCache: null,
   pbmJoulesPerCm2: null,

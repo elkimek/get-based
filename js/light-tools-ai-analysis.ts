@@ -38,6 +38,10 @@ function _formatNumber(n: unknown, digits = 1) {
   return Number(n).toFixed(digits).replace(/\.0$/, '');
 }
 
+function _cleanPromptText(value: unknown, maxLen: number) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
 
 function getRoomNameFor(m: MeasurementContextInput) {
   if (!m?.roomId) return null;
@@ -97,8 +101,9 @@ function _buildFlickerContext(m: MeasurementFactsInput) {
   const SCORE_LABELS: Record<number, string> = { 0: 'no rolling-shutter banding detected', 1: 'some banding', 2: 'clear banding', 3: 'strong banding' };
   const score = Math.round((m.value || 0) as number);
   lines.push(`Flicker score: ${score}/3 — ${SCORE_LABELS[score] || 'unknown'}`);
-  if (m.extra?.label) lines.push(`Tool's verdict: ${m.extra.label}`);
-  if (m.extra?.peakBanding != null) lines.push(`Peak banding (intra-frame): ${_formatNumber(m.extra.peakBanding, 2)}`);
+  if (m.extra?.label) lines.push(`Tool's verdict: ${_cleanPromptText(m.extra.label, 120)}`);
+  const banding = m.extra?.peakBanding ?? m.extra?.bandingRatio;
+  if (banding != null) lines.push(`Peak banding (intra-frame): ${_formatNumber(banding, 2)}`);
   if (m.extra?.stripes != null) lines.push(`Rolling-shutter stripe count: ${m.extra.stripes}`);
   if (m.extra?.frameRatio != null) lines.push(`Frame-luma variance: ${_formatNumber(m.extra.frameRatio, 3)}`);
   return lines;
@@ -106,10 +111,10 @@ function _buildFlickerContext(m: MeasurementFactsInput) {
 
 function _buildDarknessContext(m: MeasurementFactsInput) {
   const lines = [`Tool: sleep-light check`];
-  if (m.extra?.method === 'meter-entry') {
+  if (m.extra?.method === 'meter-entry' || m.extra?.source === 'meter-entry') {
     lines.push(`Meter entry: ${_formatNumber(m.value, 2)} photopic lux (not melanopic EDI)`);
   } else {
-    lines.push(`Qualitative camera result: ${m.extra?.levelLabel || 'unknown'}`);
+    lines.push(`Qualitative camera result: ${_cleanPromptText(m.extra?.levelLabel || 'unknown', 120)}`);
     lines.push(`Camera level: ${_formatNumber(m.extra?.cameraLevel ?? m.value, 0)}%; not lux and not a hormone estimate`);
   }
   return lines;
@@ -119,17 +124,17 @@ function _buildCCTContext(m: MeasurementFactsInput) {
   const lines = [`Tool: camera warm/cool estimate`, `Approximate color temperature: ~${Math.round((m.value as number) / 100) * 100} K`];
   const blueRatio = m.extra?.cameraBlueRatioProxy ?? m.extra?.melanopic;
   if (blueRatio != null) lines.push(`Camera RGB blue-ratio proxy (not melanopic EDI): ${_formatNumber(blueRatio, 2)}`);
-  if (m.extra?.temperatureTone) lines.push(`Tone: ${m.extra.temperatureTone}`);
+  if (m.extra?.temperatureTone) lines.push(`Tone: ${_cleanPromptText(m.extra.temperatureTone, 80)}`);
   if (m.extra?.bandingDetected || m.extra?.pwmActive) lines.push('Rolling-shutter banding detected during reading; frequency and modulation are unknown');
   return lines;
 }
 
 function _buildSpectrumContext(m: MeasurementFactsInput) {
-  const lines = [`Tool: spectrum classifier`, `Source classification: ${m.value || m.extra?.label || 'unknown'}`];
-  if (m.extra?.reason) lines.push(`Tool's reasoning: ${m.extra.reason}`);
+  const lines = [`Tool: spectrum classifier`, `Source classification: ${_cleanPromptText(m.value || m.extra?.label || 'unknown', 120)}`];
+  if (m.extra?.reason) lines.push(`Tool's reasoning: ${_cleanPromptText(m.extra.reason, 200)}`);
   const blueRatio = m.extra?.cameraBlueRatioProxy ?? m.extra?.melanopic;
   if (blueRatio != null) lines.push(`Camera RGB blue-ratio proxy (not melanopic EDI): ${_formatNumber(blueRatio, 2)}`);
-  if (m.extra?.circadian) lines.push(`Circadian category: ${m.extra.circadian}`);
+  if (m.extra?.circadian) lines.push(`Circadian category: ${_cleanPromptText(m.extra.circadian, 40)}`);
   if (m.extra?.r != null && m.extra?.g != null && m.extra?.b != null) {
     lines.push(`RGB ratios: R=${_formatNumber(m.extra.r, 2)} G=${_formatNumber(m.extra.g, 2)} B=${_formatNumber(m.extra.b, 2)}`);
   }
@@ -150,7 +155,9 @@ function _buildAuditContext(m: MeasurementFactsInput) {
   const rooms = m.extra?.rooms;
   if (Array.isArray(rooms) && rooms.length) {
     for (const r of (rooms as { index?: unknown; label?: unknown; levelLabel?: unknown }[]).slice(0, 6)) {
-      lines.push(`  - Room ${r.index}${r.label ? ' (' + r.label + ')' : ''}: ${r.levelLabel || 'relative'} camera brightness`);
+      const label = _cleanPromptText(r.label, 80);
+      const level = _cleanPromptText(r.levelLabel || 'relative', 40);
+      lines.push(`  - Room ${r.index}${label ? ' (' + label + ')' : ''}: ${level} camera brightness`);
     }
   }
   return lines;
@@ -192,7 +199,7 @@ export function buildMeasurementContext(m: MeasurementContextInput | null | unde
   if (room) lines.push(`Room: ${String(room).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
   const goals = formatHealthGoalsText(state.importedData?.healthGoals);
   const sleep = state.importedData?.sleepRest;
-  if (goals) lines.push(`User goals: ${String(goals).slice(0, 200)}`);
+  if (goals) lines.push(`User goals: ${_cleanPromptText(goals, 200)}`);
   if (sleep?.qualityScore != null) lines.push(`Sleep quality score: ${sleep.qualityScore}`);
   return lines.join('\n');
 }
@@ -209,7 +216,7 @@ const SYSTEM_PROMPT = [
   'CCT: camera estimate is approximate and cannot establish spectral completeness or melanopic content. Time of day changes interpretation, but CCT alone never determines safety.',
   'spectrum: camera RGB is a warm/cool pattern, not a spectrometer. Never infer full spectrum, UV, infrared, or missing wavelengths.',
   'glass transmission: result is a two-sample camera-visible ratio. It cannot infer calibrated visible, UVA, UVB, or infrared transmission.',
-  'audit (multi-room): look for room-to-room variation. Bedroom + living-room being near-identical lux suggests over-lit bedrooms or under-lit living spaces.',
+  'audit (multi-room): look for room-to-room variation. Bedroom + living-room having near-identical relative brightness suggests over-lit bedrooms or under-lit living spaces.',
   '',
   ...LIGHTING_HARDWARE_CAVEATS,
   '',

@@ -35,12 +35,19 @@ export function validateLightDevicePatch(resource: LightDeviceResource, operatio
     }
     if ('type' in patch && patch.type !== null && !LIGHT_DEVICE_TYPES.includes(patch.type as typeof LIGHT_DEVICE_TYPES[number])) throw new Error('Choose a supported light device type.');
     if ('distanceModel' in patch && !['reference-only', 'point-source'].includes(String(patch.distanceModel))) throw new Error('Choose an explicit distance model.');
-    for (const key of ['mwPerCm2At15cm', 'lux', 'recommendedDistanceCm', 'melanopicDER', 'melanopicEdiLux']) if (key in patch && patch[key] !== null) number(patch[key], key, key === 'recommendedDistanceCm' ? 1 : key.startsWith('melanopic') ? Number.MIN_VALUE : 0, key === 'recommendedDistanceCm' ? 1000 : Number.MAX_VALUE);
+    const numericBounds: Record<string, readonly [number, number]> = {
+      mwPerCm2At15cm: [0, 5000],
+      lux: [0, 500000],
+      recommendedDistanceCm: [1, 1000],
+      melanopicDER: [Number.MIN_VALUE, 10],
+      melanopicEdiLux: [Number.MIN_VALUE, 500000],
+    };
+    for (const [key, [min, max]] of Object.entries(numericBounds)) if (key in patch && patch[key] !== null) number(patch[key], key, min, max);
     if ('specSourceUrl' in patch && patch.specSourceUrl !== null) { if (typeof patch.specSourceUrl !== 'string' || patch.specSourceUrl.length > 2000) throw new Error('Supply a source URL or null.'); const url = new URL(patch.specSourceUrl); if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use an HTTP(S) source link without credentials.'); }
     if ('peakWavelengths' in patch) { const values = array(patch.peakWavelengths, 'wavelengths'); values.forEach(value => number(value, 'wavelength nm', 180, 2500)); if (new Set(values).size !== values.length) throw new Error('Report each wavelength once.'); }
-    if ('peakShares' in patch && patch.peakShares !== null) array(patch.peakShares, 'wavelength shares').forEach(value => number(value, 'radiant share', 0));
+    if ('peakShares' in patch && patch.peakShares !== null) array(patch.peakShares, 'wavelength shares').forEach(value => number(value, 'radiant share', 0, 1e6));
     if ('irradianceByDistanceCm' in patch && patch.irradianceByDistanceCm !== null) for (const entry of array(patch.irradianceByDistanceCm, 'distance measurements')) {
-      const row = agentDataObject(entry); validateFieldNames(row, ['distanceCm', 'mwPerCm2']); number(row.distanceCm, 'distance cm', 1, 1000); number(row.mwPerCm2, 'irradiance mW/cm²', 0);
+      const row = agentDataObject(entry); validateFieldNames(row, ['distanceCm', 'mwPerCm2']); number(row.distanceCm, 'distance cm', 1, 1000); number(row.mwPerCm2, 'irradiance mW/cm²', 0, 5000);
     }
     for (const key of ['channelGroups', 'modes', 'coupling']) if (key in patch && patch[key] !== null) for (const entry of array(patch[key], key)) {
       const row = agentDataObject(entry), allowed = key === 'channelGroups' ? ['id', 'label', 'peaks'] : key === 'modes' ? ['id', 'label', 'groups', 'default'] : ['if', 'requires', 'reason'];

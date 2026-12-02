@@ -390,8 +390,13 @@ function _renderSelectionOverlay(selected: Set<string>, onReady: OverlayReady) {
       _overlayQueued = null;
       return;
     }
-    if (_overlayCache.url) URL.revokeObjectURL(_overlayCache.url);
+    const prevUrl = _overlayCache.url;
     _overlayCache = { key, url: URL.createObjectURL(blob) };
+    if (prevUrl) {
+      // Defer revocation so in-flight SVG <image> repaints referencing the
+      // previous blob URL don't flash blank before swapping to the new URL.
+      setTimeout(() => { try { URL.revokeObjectURL(prevUrl); } catch (_) {} }, 1000);
+    }
     const queued = _overlayQueued;
     _overlayQueued = null;
     if (queued && _selectedKey(queued.selected) !== key) {
@@ -448,7 +453,10 @@ export function bindBodySilhouette(rootEl: Element, selected: Set<string>, onCha
     }
     rootEl.innerHTML = renderBodySilhouette(selected);
     if (focusRegion) {
-      const next = rootEl.querySelector<SVGElement>(`[data-region="${CSS.escape(focusRegion)}"][data-view="${CSS.escape(focusView!)}"]`);
+      const selector = focusView
+        ? `[data-region="${CSS.escape(focusRegion)}"][data-view="${CSS.escape(focusView)}"]`
+        : `[data-region="${CSS.escape(focusRegion)}"]`;
+      const next = rootEl.querySelector<SVGElement>(selector);
       if (next) try { next.focus(); } catch (e) {}
     }
   };
