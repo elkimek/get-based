@@ -46,7 +46,10 @@ function _buildConfigFromParsed(parsed: unknown) {
     if (typeof (parsed as ParsedMeteoConfig).mode === 'string') cfg.mode = (parsed as ParsedMeteoConfig).mode;
     if (typeof (parsed as ParsedMeteoConfig).selfhostUrl === 'string') cfg.selfhostUrl = (parsed as ParsedMeteoConfig).selfhostUrl;
     if (typeof (parsed as ParsedMeteoConfig).selfhostBearer === 'string') cfg.selfhostBearer = (parsed as ParsedMeteoConfig).selfhostBearer;
-    if ((Number.isFinite as (value: unknown) => boolean)((parsed as ParsedMeteoConfig).privacyRounding)) cfg.privacyRounding = (parsed as ParsedMeteoConfig).privacyRounding;
+    if ((Number.isFinite as (value: unknown) => boolean)((parsed as ParsedMeteoConfig).privacyRounding)) {
+      const pr = Number((parsed as ParsedMeteoConfig).privacyRounding);
+      if (pr > 0) cfg.privacyRounding = Math.max(0.01, Math.min(5, pr));
+    }
   }
   return cfg;
 }

@@ -22,7 +22,7 @@ test('Sun session chat corrections and partial recording retain source evidence 
   seeded.sunSessions = [{ id: 'sun-recorded', startedAt: now - 3600000, endedAt: now - 3000000, durationMin: 10,
     location: { lat: 12.34567, lon: 45.12345, source: '/private/location' }, bodyExposure: { fraction: 0.05, glassBetween: false, sunscreenSPF: 0, rotatedSides: false },
     eyeExposure: { mode: 'direct', durationSec: 120 }, posture: 'standing', surfaceAlbedo: 'grass', notes: 'Original note', doses: { vitamin_d: 2 }, safety: { sed: 1 },
-    exposureSegments: [{ durationMin: 10, doses: { vitamin_d: 2 } }], aiAnalysis: { detail: 'sun-session-private-sentinel' }, calculationStatus: 'computed', engineVersion: 9 }]; seeded.contextSourceSettings = { ...seeded.contextSourceSettings, 'light-sun': true, 'insight-cards': true };
+    exposureSegments: [{ durationMin: 10, doses: { vitamin_d: 2 } }], aiAnalysis: { detail: 'sun-session-private-sentinel' }, calculationStatus: 'computed', engineVersion: 10 }]; seeded.contextSourceSettings = { ...seeded.contextSourceSettings, 'light-sun': true, 'insight-cards': true };
   const registry = JSON.parse(await fs.readFile(new URL('../fixtures/marker-detail-complete/pwa-registry.json', import.meta.url), 'utf8')) as Record<string, unknown>[];
   await installDiscussionFixture(context, { provider: 'openrouter', paused: true }); await installOfflineStartupDiagnostics(context);
   await context.addInitScript(({ seeded, registry }) => {

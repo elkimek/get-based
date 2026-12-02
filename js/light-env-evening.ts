@@ -32,7 +32,9 @@ export function getRoomEveningHoursAfterSunset(room: EveningRoom) {
 
 export function hasRoomEveningAnswer(room: EveningRoom) {
   if (!room) return false;
-  return room.eveningHoursAfterSunset != null || room.eveningUseAfterSunset != null;
+  const hasHours = room.eveningHoursAfterSunset != null && room.eveningHoursAfterSunset !== '';
+  const hasLegacy = room.eveningUseAfterSunset != null && room.eveningUseAfterSunset !== '';
+  return hasHours || hasLegacy;
 }
 
 export function roomUsesEveningAfterSunset(room: EveningRoom) {

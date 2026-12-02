@@ -32,6 +32,10 @@
           <label class="ctx-label gb:light-session:text-secondary">Eyes<select id="start-eye-mode" class={`ctx-select ${input}`}>{#each view.eyeModes as item}<option value={item.key} selected={item.selected}>{item.label}</option>{/each}</select></label>
           <label class="ctx-label gb:light-session:text-secondary">Lens tint<select id="start-lens-tint" class={`ctx-select ${input}`}>{#each view.lensTints as item}<option value={item.key} selected={item.selected}>{item.label}</option>{/each}</select></label>
         </div>
+        <div class={row}>
+          <label class="ctx-label gb:light-session:text-secondary">Sunscreen SPF (optional)<input type="number" id="start-spf" class={`ctx-select ${input}`} min="0" max="100" step="1" placeholder="None" value={view.sunscreenSPF} /></label>
+          <div class="gb:light-session:self-end"><p class={`${hint} gb:light-session:m-0`}>Leave blank or 0 if not wearing sunscreen. You can also update SPF mid-session.</p></div>
+        </div>
         <div class="ctx-label sun-detailed-glass gb:light-session:mt-2 gb:light-session:flex gb:light-session:items-center gb:light-session:justify-between gb:light-session:gap-3 gb:light-session:text-secondary">
           <span id="start-glass-label" class="gb:light-session:flex-1 gb:light-session:min-w-0">Behind glass (window / car / sunroom)</span><label class="toggle-switch gb:light-session:[@media(pointer:coarse)]:min-h-11 gb:light-session:max-[480px]:min-h-11 gb:light-session:[@media(pointer:coarse)]:min-w-11 gb:light-session:max-[480px]:min-w-11"><input type="checkbox" id="start-glass" checked={view.glass} aria-labelledby="start-glass-label"/><span class="toggle-slider gb:light-session:w-[42px] gb:light-session:h-6 gb:light-session:left-0 gb:light-session:right-auto gb:light-session:top-1/2 gb:light-session:bottom-auto gb:light-session:-translate-y-1/2"></span></label>
         </div>

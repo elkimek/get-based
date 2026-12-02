@@ -281,7 +281,8 @@ export function shapeOpenMeteoResponse(fcJson: ProviderAtmosphereResponse | null
   // silently regress to the day-before-yesterday bug if `daily.time`
   // is missing or formatted unexpectedly.
   if (todayDailyIdx < 0 && Array.isArray(daily.sunrise) && daily.sunrise.length > 0) {
-    todayDailyIdx = daily.sunrise.length - 1;
+    // With past_days=2 + forecast_days=2 (4 entries), today sits at index 2 (length - 2).
+    todayDailyIdx = daily.sunrise.length >= 4 ? daily.sunrise.length - 2 : daily.sunrise.length - 1;
   }
   const sunrise = Array.isArray(daily.sunrise) && todayDailyIdx >= 0 ? daily.sunrise[todayDailyIdx] : null;
   const sunset = Array.isArray(daily.sunset) && todayDailyIdx >= 0 ? daily.sunset[todayDailyIdx] : null;
@@ -474,8 +475,10 @@ export function zenithOfflineEstimate({ lat, lon, isoTime }: { lat: number; lon:
 // Solar zenith angle in degrees. Standard NOAA solar position algorithm
 // (simplified — accurate to ~1° for civil purposes, plenty for our use).
 export function solarZenithAngle(date: Date, lat: number, lon: number) {
-  const dayOfYear = Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
-  const fractionalYear = (2 * Math.PI / 365) * (dayOfYear - 1 + (date.getUTCHours() - 12) / 24);
+  const year = date.getUTCFullYear();
+  const daysInYear = ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0) ? 366 : 365;
+  const dayOfYear = Math.floor((date.getTime() - Date.UTC(year, 0, 0)) / 86400000);
+  const fractionalYear = (2 * Math.PI / daysInYear) * (dayOfYear - 1 + (date.getUTCHours() + date.getUTCMinutes() / 60 - 12) / 24);
   // Solar declination
   const decl = 0.006918
     - 0.399912 * Math.cos(fractionalYear)

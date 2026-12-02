@@ -18,7 +18,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
-const DEFAULT_BIND_HOST = '0.0.0.0';
+const DEFAULT_BIND_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8787;
 const DEFAULT_REQUEST_TIMEOUT_MS = 190_000;
 

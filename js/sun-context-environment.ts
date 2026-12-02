@@ -105,14 +105,14 @@ export function lightEnvironmentBlock() {
       return delta ? `${priorText}→${currentText} (${delta})` : `${priorText}→${currentText}`;
     };
     for (const audit of recentAudits) {
-      const label = audit.label || `Audit`;
-      const dot = audit.aiAnalysis?.dot ? ` · AI verdict: ${audit.aiAnalysis.dot}` : '';
+      const label = _safeText(audit.label, 80) || 'Audit';
+      const dot = audit.aiAnalysis?.dot ? ` · AI verdict: ${_safeText(audit.aiAnalysis.dot, 20)}` : '';
       const thisIndex = auditsByDateAsc.findIndex(candidate => candidate.id === audit.id);
       const priorAudit = thisIndex > 0 ? auditsByDateAsc[thisIndex - 1]! : null;
       const headerTag = priorAudit
-        ? ` · delta vs ${priorAudit.date || '?'}`
+        ? ` · delta vs ${_safeText(priorAudit.date, 20) || '?'}`
         : ' · baseline — no prior audit to compare';
-      s += `  - ${audit.date || '?'}: ${label} (${(audit.rooms || []).length} rooms, ${(audit.measurements || []).length} measurements)${dot}${headerTag}\n`;
+      s += `  - ${_safeText(audit.date, 20) || '?'}: ${label} (${(audit.rooms || []).length} rooms, ${(audit.measurements || []).length} measurements)${dot}${headerTag}\n`;
       const roomById = (Object.fromEntries as (entries: Iterable<readonly [unknown, RoomPromptReader]>) => Record<string, RoomPromptReader>)((audit.rooms || []).map(room => [room.id, room]));
       const byRoom = measurementsByAudit(audit);
       const priorByRoom = priorAudit ? measurementsByAudit(priorAudit) : {};
@@ -144,7 +144,7 @@ export function lightEnvironmentBlock() {
         const darkness = formatMetric(
           byTool.darkness?.value, prior.darkness?.value,
           value => byTool.darkness?.extra?.method === 'camera-relative'
-            ? `sleep-light camera check ${byTool.darkness.extra?.levelLabel || 'qualitative'}`
+            ? `sleep-light camera check ${_safeText(byTool.darkness.extra?.levelLabel, 60) || 'qualitative'}`
             : `sleep-time meter ${Number(value).toFixed(1)} photopic lux`,
           (current, previous) => {
             if (byTool.darkness?.extra?.method === 'camera-relative' || prior.darkness?.extra?.method === 'camera-relative') return null;
@@ -153,9 +153,9 @@ export function lightEnvironmentBlock() {
           });
         let spectrum: string | null = null;
         if (byTool.spectrum) {
-          const current = byTool.spectrum.value || byTool.spectrum.extra?.label || '?';
+          const current = _safeText(byTool.spectrum.value || byTool.spectrum.extra?.label, 80) || '?';
           const previous = prior.spectrum
-            ? (prior.spectrum.value || prior.spectrum.extra?.label || '?')
+            ? (_safeText(prior.spectrum.value || prior.spectrum.extra?.label, 80) || '?')
             : null;
           spectrum = previous && previous !== current
             ? `spectrum ${previous}→${current}`

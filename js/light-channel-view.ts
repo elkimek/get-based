@@ -156,7 +156,7 @@ export function _openChannelOnLightPage(channelKey: unknown) {
 // Toggle a per-channel detail panel below the pill row. One channel
 // expanded at a time — opening another collapses the previous one.
 // Re-clicking the same pill collapses it.
-export function _toggleChannelDetail(channelKey: unknown) {
+export function _toggleChannelDetail(channelKey: unknown, options: { restoreFocus?: boolean } = {}) {
   const slot = (document.querySelector('[data-channel-detail-slot]') as HTMLElement | null);
   if (!slot) return;
   const row = slot.previousElementSibling; // the pill row
@@ -173,12 +173,15 @@ export function _toggleChannelDetail(channelKey: unknown) {
   slot.innerHTML = _renderChannelDetailPanel(channelKey);
   slot.dataset.openChannel = channelKey as string;
   // Mark the matching pill expanded; move focus into the panel for SR users
+  // only on explicit user interaction (not periodic 5s live ticks).
   for (const p of pills) {
     if ((p as HTMLElement).dataset.channel === channelKey) {
       p.setAttribute('aria-expanded', 'true');
       const panel = (slot.firstElementChild as HTMLElement | null);
       if (panel) panel.setAttribute('tabindex', '-1');
-      requestAnimationFrame(() => panel && panel.focus({ preventScroll: false }));
+      if (options.restoreFocus !== false) {
+        requestAnimationFrame(() => panel && panel.focus({ preventScroll: false }));
+      }
       break;
     }
   }

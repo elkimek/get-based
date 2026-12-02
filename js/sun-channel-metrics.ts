@@ -68,15 +68,15 @@ function getBodyFractionByRegion() {
 
 function getDeviceBodyFraction(session: Pick<DeviceSessionRecord, 'bodyAreas' | 'bodyArea'>, fractionByKey: Readonly<Record<string, number>>) {
   if (Array.isArray(session.bodyAreas) && session.bodyAreas.length > 0) {
-    return session.bodyAreas.reduce((acc, key) => acc + (fractionByKey[key] || 0), 0);
+    return [...new Set(session.bodyAreas)].reduce((acc, key) => acc + (fractionByKey[key] || 0), 0);
   }
   if (session.bodyArea) return BROAD_DEVICE_BODY_FRACTIONS[session.bodyArea] ?? null;
   return null;
 }
 
-export function formatChannelUnit(channelKey: unknown, channelAu?: unknown, durationMin?: unknown, fitzpatrick: unknown = 'III', uvi: unknown = null, _zenith: unknown = null, rotatedSides: unknown = false, bodyFraction: unknown = null) {
+export function formatChannelUnit(channelKey: unknown, channelAu?: unknown, durationMin?: unknown, fitzpatrick: unknown = 'III', uvi: unknown = null, _zenith: unknown = null, rotatedSides: unknown = false, bodyFraction: unknown = null, options?: { skipMinDuration?: boolean } | null) {
   if (!Number.isFinite(channelAu) || (channelAu as number) <= 0) return '';
-  if ((durationMin as number) > 0 && (durationMin as number) < TOO_SHORT_FOR_CHANNEL_VERDICT_MIN) {
+  if (!options?.skipMinDuration && (durationMin as number) > 0 && (durationMin as number) < TOO_SHORT_FOR_CHANNEL_VERDICT_MIN) {
     return 'session too short';
   }
   if (channelKey === 'vitamin_d') {
@@ -242,17 +242,17 @@ export function cumulativeVitaminDIUToday() {
 }
 
 function dailySupplementVitaminDIU() {
-  const today = currentDateKeyRange();
+  const { earliest, latest } = currentDateKeyRange();
   const supps = getSupplementsOverlappingRange(
     state.importedData?.supplements || [],
-    today.earliest,
-    today.latest,
+    earliest,
+    latest,
   );
   let total = 0;
   let unknownPotency = false;
   const factors: Record<string, number> = { iu: 1, mcg: 40, mg: 40000, g: 40000000 };
   for (const supp of supps) {
-    if (!isSupplementExpectedOnDate(supp, today.latest)) continue;
+    if (!isSupplementExpectedOnDate(supp, earliest) && !isSupplementExpectedOnDate(supp, latest)) continue;
     for (const ing of (supp.ingredients || [])) {
       const name = (ing.name || '').toLowerCase();
       if (!/vit(?:amin)?[\s-]*d[23]?\b|cholecalciferol|ergocalciferol/.test(name)) continue;

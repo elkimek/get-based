@@ -18,7 +18,7 @@ import {
 // values are band midpoints, capped at 65° because cutaneous vitamin-D
 // synthesis below 5° solar elevation is negligible (Webb 2018).
 const BAND_CENTROID_LAT = [15, 32, 45, 55, 65];
-const CURRENT_LOCATION_KEY = 'labcharts-sun-current-location-v1';
+const CURRENT_LOCATION_KEY_PREFIX = 'labcharts-sun-current-location-v1';
 interface StoredCurrentLocation {
   [key: string]: unknown;
   lat?: unknown;
@@ -31,7 +31,21 @@ interface ValidatedCurrentLocation extends StoredCurrentLocation {
   lon: number;
 }
 
-let currentLocationMemory: StoredCurrentLocation | null = null;
+let currentLocationMemory: { profileKey: string; value: StoredCurrentLocation } | null = null;
+
+function currentProfileScope() {
+  return String(state.currentProfile || 'default');
+}
+
+function currentLocationStorageKey(profileKey = currentProfileScope()) {
+  return `${CURRENT_LOCATION_KEY_PREFIX}:${profileKey}`;
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    currentLocationMemory = null;
+  });
+}
 
 function getSessionStorage() {
   try {
@@ -42,9 +56,12 @@ function getSessionStorage() {
 }
 
 function readCurrentLocation() {
-  let value = currentLocationMemory;
+  const profileKey = currentProfileScope();
+  let value: StoredCurrentLocation | null = currentLocationMemory?.profileKey === profileKey
+    ? currentLocationMemory.value
+    : null;
   try {
-    const raw = getSessionStorage()?.getItem(CURRENT_LOCATION_KEY);
+    const raw = getSessionStorage()?.getItem(currentLocationStorageKey(profileKey));
     if (raw) value = JSON.parse(raw) as StoredCurrentLocation | null;
   } catch {
     // In-memory fallback remains usable when session storage is unavailable.
@@ -70,8 +87,13 @@ function privacyRound(value: unknown, places = 1) {
 }
 
 export function clearCurrentLocation() {
-  currentLocationMemory = null;
-  try { getSessionStorage()?.removeItem(CURRENT_LOCATION_KEY); } catch (_) {}
+  const profileKey = currentProfileScope();
+  if (currentLocationMemory?.profileKey === profileKey) currentLocationMemory = null;
+  try {
+    const ss = getSessionStorage();
+    ss?.removeItem(currentLocationStorageKey(profileKey));
+    ss?.removeItem(CURRENT_LOCATION_KEY_PREFIX);
+  } catch (_) {}
 }
 
 export function getSunCoords() {
@@ -126,12 +148,14 @@ export async function requestPreciseLocation() {
     showNotification('Browser geolocation not available — country-level estimate will be used.');
     return null;
   }
+  const requestedProfile = currentProfileScope();
   try {
     const position = await requestSunGeolocationPositionRuntime({
       timeout: 8000,
       maximumAge: 60_000 * 30,
       enableHighAccuracy: true,
     });
+    if (currentProfileScope() !== requestedProfile) return null;
     const latitude = Number(position.coords.latitude);
     const longitude = Number(position.coords.longitude);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('invalid coordinates');
@@ -146,11 +170,12 @@ export async function requestPreciseLocation() {
       expiresAt: nextLocalMidnight(),
       source: 'current-device',
     };
-    currentLocationMemory = value;
-    try { getSessionStorage()?.setItem(CURRENT_LOCATION_KEY, JSON.stringify(value)); } catch (_) {}
+    currentLocationMemory = { profileKey: requestedProfile, value };
+    try { getSessionStorage()?.setItem(currentLocationStorageKey(requestedProfile), JSON.stringify(value)); } catch (_) {}
     showNotification('Current location is active for today — rounded locally and not saved to your profile.');
     return value;
   } catch {
+    if (currentProfileScope() !== requestedProfile) return null;
     showNotification('Location not shared — your home or country estimate will be used.');
     return null;
   }

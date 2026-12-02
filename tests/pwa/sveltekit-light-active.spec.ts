@@ -56,7 +56,7 @@ test('static active Sun and device timers retain pause, resume, stop and canonic
     await page.waitForTimeout(1200); await expect(sunCard.locator('.sun-session-duration')).toHaveText(pausedElapsed!);
     snapshot = await page.evaluate(readComparisonAcceptanceProfile) as ProfileData;
     expect(snapshot.sunSessions).toHaveLength(1); const activeSun = snapshot.sunSessions![0]!;
-    expect(activeSun).toMatchObject({ endedAt: null, paused: true, location: { lat: 50.1, lon: 14.4, source: 'profile-precise' }, bodyExposure: { regions: ['breast-chest'], fraction: 0.06 }, eyeExposure: { mode: 'sunglasses' } });
+    expect(activeSun).toMatchObject({ endedAt: null, paused: true, location: { lat: 50.1, lon: 14.4, source: 'profile-precise' }, bodyExposure: { regions: ['breast-chest'], fraction: 0.05 }, eyeExposure: { mode: 'sunglasses' } });
     expect(snapshot).toEqual({ ...before, sunSessions: [activeSun], deviceSessions: [activeDevice] });
     await sunCard.screenshot({ path: test.info().outputPath('actual-sun-active-paused-offline.png') });
     await page.close();

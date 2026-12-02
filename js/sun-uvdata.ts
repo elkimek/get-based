@@ -61,6 +61,11 @@ type RawNoaaShaper = (response: unknown) => RawAtmosphereRecord | null;
 // privacy posture.
 
 let _warnedAboutRejectedSelfhostUrl = false;
+let _camsBackoffUntil = 0;
+const CAMS_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+const MAX_METEO_CACHE_ENTRIES = 48;
+const MAX_METEO_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_STALE_FALLBACK_AGE_MS = 6 * 60 * 60 * 1000;
 // v5 invalidates CAMS rows missing daily or AQI context. Live conditions use
 // a five-minute TTL; historical forecasts remain cached longer.
 const CACHE_PREFIX = 'meteo:v5:';
@@ -95,7 +100,9 @@ export async function fetchAtmosphere({ lat, lon, isoTime, noCache }: FetchAtmos
 
   // Fresh cache hit (within TTL) — fast path, no network. Skipped on
   // noCache so user-triggered "force refresh" always reaches the provider.
-  if (!noCache) {
+  if (noCache) {
+    _camsBackoffUntil = 0;
+  } else {
     const cached = readCache(cacheKey, time);
     if (cached && cacheMatchesConfig(cached, cfg)) return withRequestMeta(cached);
   }
@@ -108,6 +115,7 @@ export async function fetchAtmosphere({ lat, lon, isoTime, noCache }: FetchAtmos
     try {
       const result = await provider.fetch({ lat: rLat, lon: rLon, isoTime: time, cfg });
       if (result) {
+        if (provider.name === 'cams') _camsBackoffUntil = 0;
         // Direct CAMS UV can arrive without daily, weather, or AQI context.
         // Fill those gaps from the next provider while retaining CAMS data.
         const needsContextFallback = atmosphereNeedsContextFallback(result);
@@ -130,6 +138,7 @@ export async function fetchAtmosphere({ lat, lon, isoTime, noCache }: FetchAtmos
         return annotated;
       }
     } catch {
+      if (provider.name === 'cams') _camsBackoffUntil = Date.now() + CAMS_FAILURE_BACKOFF_MS;
       // continue to next provider
     }
   }
@@ -140,7 +149,7 @@ export async function fetchAtmosphere({ lat, lon, isoTime, noCache }: FetchAtmos
   // Skipped on noCache so a user-triggered "force refresh" surfaces the
   // failure rather than silently returning stale data.
   if (!noCache) {
-    const stale = readStaleCache(rLat, rLon);
+    const stale = readStaleCache(rLat, rLon, time);
     if (stale) {
       return withRequestMeta(Object.assign({}, stale, { _stale: true, source: (stale.source as string) + '_stale' }));
     }
@@ -222,7 +231,11 @@ const PROVIDERS = {
         time: isoTime,
         hourly: 'uv_index,uv_index_clear_sky,ozone,cloud_cover,temperature_2m',
       });
-      const url = `${(cfg.selfhostUrl as { replace(pattern: RegExp, replacement: string): unknown }).replace(/\/$/, '')}/uv?${params.toString()}`;
+      const parsedSelfhost = new URL(String(cfg.selfhostUrl));
+      if (parsedSelfhost.search || parsedSelfhost.hash) {
+        throw new Error('selfhost URL rejected — must not contain a query string or fragment');
+      }
+      const url = `${parsedSelfhost.href.replace(/\/+$/, '')}/uv?${params.toString()}`;
       const headers: Record<string, string> = {};
       if (cfg.selfhostBearer) headers.Authorization = `Bearer ${cfg.selfhostBearer}`;
       const json = await fetchJson(url, { headers });
@@ -259,8 +272,10 @@ const PROVIDERS = {
   noaa: {
     name: 'noaa_nws',
     available: ({ lat, lon }: ProviderContext) => isUSCoords(lat, lon),
-    fetch: async ({ lat, lon }: ProviderRequest) => {
-      // NOAA Air Resources Lab UV index endpoint
+    fetch: async ({ lat, lon, isoTime }: ProviderRequest) => {
+      // NOAA endpoint serves current forecast only; skip for historical requests.
+      const reqMs = Date.parse(isoTime || '');
+      if (Number.isFinite(reqMs) && Math.abs(Date.now() - reqMs) > 2 * 60 * 60 * 1000) return null;
       const url = `https://www.cpc.ncep.noaa.gov/products/stratosphere/uv_index/json/uv_${Math.round(lat * 10)}_${Math.round(lon * 10)}.json`;
       const json = await fetchJson(url, {});
       return (shapeNoaaResponse as unknown as RawNoaaShaper)(json);
@@ -371,11 +386,16 @@ function hasUsefulProviderValue(value: unknown): boolean {
 }
 
 function mergeUsefulFields(fallback: unknown, primary: unknown) {
-  const merged: RawAtmosphereRecord = { ...((fallback || {}) as object) };
-  for (const [key, value] of (Object.entries as (value: unknown) => Array<[string, unknown]>)(primary || {})) {
-    if (hasUsefulProviderValue(value)) merged[key] = value;
-  }
-  return Object.keys(merged).length ? merged : null;
+  const merged: RawAtmosphereRecord = Object.create(null);
+  const copySafe = (src: unknown) => {
+    for (const [key, value] of (Object.entries as (value: unknown) => Array<[string, unknown]>)(src || {})) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      if (hasUsefulProviderValue(value)) merged[key] = value;
+    }
+  };
+  copySafe(fallback);
+  copySafe(primary);
+  return Object.keys(merged).length ? { ...merged } : null;
 }
 
 // Overlay CAMS samples on the fallback's complete, location-local time grid.
@@ -451,17 +471,20 @@ function providerOrder(cfg: MeteoConfigReader, coords: { lat?: number; lon?: num
 // ─── Helpers ───────────────────────────────────────────────────────────
 
 function roundCoords(lat: number, lon: number, precision: unknown) {
-  if (!precision || (precision as number) <= 0) return { rLat: lat, rLon: lon };
+  if (!precision || (precision as number) <= 0) return { rLat: Object.is(lat, -0) ? 0 : lat, rLon: Object.is(lon, -0) ? 0 : lon };
   const f = 1 / (precision as number);
+  const rLat = Math.round(lat * f) / f;
+  const rLon = Math.round(lon * f) / f;
   return {
-    rLat: Math.round(lat * f) / f,
-    rLon: Math.round(lon * f) / f,
+    rLat: Object.is(rLat, -0) ? 0 : rLat,
+    rLon: Object.is(rLon, -0) ? 0 : rLon,
   };
 }
 
 function makeCacheKey(lat: number, lon: number, isoTime: string) {
-  // Bucket by hour
-  const hourBucket = isoTime.slice(0, 13); // YYYY-MM-DDTHH
+  // Normalize to UTC hour regardless of offset format in isoTime.
+  const ms = Date.parse(isoTime || '');
+  const hourBucket = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 13) : isoTime.slice(0, 13);
   return `${CACHE_PREFIX}${lat.toFixed(2)}_${lon.toFixed(2)}_${hourBucket}`;
 }
 
@@ -493,17 +516,22 @@ function cacheMatchesConfig(cached: RawAtmosphereRecord, cfg: MeteoConfigReader)
     return source.startsWith('selfhost');
   }
   if (cfg.mode === 'auto') {
-    return source.startsWith('selfhost') || source.startsWith('cams') || source.startsWith('open_meteo_cams');
+    if (source.startsWith('selfhost') || source.startsWith('cams') || source.startsWith('open_meteo_cams')) return true;
+    // Allow cached Open-Meteo during CAMS negative-backoff so fallback doesn't thrash.
+    if (source.startsWith('open_meteo') && Date.now() < _camsBackoffUntil) return true;
+    return false;
   }
   return true;
 }
 
-// Walk every cached entry for these coords (any time bucket) and return the
-// most recently fetched one regardless of TTL. Used as the airplane-mode
-// fallback when all network providers fail.
-function readStaleCache(rLat: number, rLon: number) {
+// Walk cached entries for these coords and return the freshest one within
+// MAX_STALE_FALLBACK_AGE_MS, re-interpolated to `isoTime` when hourly data
+// covers it so yesterday's noon UVI is never served at midnight.
+function readStaleCache(rLat: number, rLon: number, isoTime?: string) {
   try {
     const prefix = `${CACHE_PREFIX}${rLat.toFixed(2)}_${rLon.toFixed(2)}_`;
+    const now = Date.now();
+    const targetMs = isoTime ? Date.parse(isoTime) : now;
     let best: RawAtmosphereRecord | null = null;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -512,12 +540,38 @@ function readStaleCache(rLat: number, rLon: number) {
         const cached = localStorage.getItem(k);
         if (!cached) continue;
         const obj = JSON.parse(cached) as RawAtmosphereRecord;
-        if (obj && obj.fetchedAt && (!best || (obj.fetchedAt as number) > (best.fetchedAt as number))) best = obj;
+        const fetchedAt = Number(obj?.fetchedAt);
+        if (!Number.isFinite(fetchedAt) || now - fetchedAt > MAX_STALE_FALLBACK_AGE_MS) continue;
+        if (!best || fetchedAt > Number(best.fetchedAt)) best = obj;
       } catch (e) {
         if (isSunDebugRuntime()) {
           console.warn('[sun-uvdata] readStaleCache parse failed', k, getErrorName(e) || e);
         }
       }
+    }
+    if (!best) return null;
+    if (Number.isFinite(targetMs)) {
+      const hourly = best.hourly as { time?: unknown[]; utcOffsetSeconds?: number } | null | undefined;
+      if (hourly && Array.isArray(hourly.time) && hourly.time.length > 0) {
+        const offsetS = Number(hourly.utcOffsetSeconds) || 0;
+        const firstMs = parseProviderTimeMs(hourly.time[0], offsetS);
+        const lastMs = parseProviderTimeMs(hourly.time[hourly.time.length - 1], offsetS);
+        if (Number.isFinite(firstMs) && Number.isFinite(lastMs) && targetMs >= firstMs - 3600_000 && targetMs <= lastMs + 3600_000) {
+          const interp = interpolateAtmosphere(best as Parameters<typeof interpolateAtmosphere>[0], targetMs);
+          if (interp) {
+            return {
+              ...best,
+              uvIndex: interp.uvIndex ?? best.uvIndex,
+              uvClearSky: interp.uvClearSky ?? best.uvClearSky,
+              cloudCover: interp.cloudCover ?? best.cloudCover,
+              temperatureC: interp.temperatureC ?? best.temperatureC,
+              validAt: targetMs,
+            };
+          }
+        }
+      }
+      const validAt = Number(best.validAt ?? best.fetchedAt);
+      if (Number.isFinite(validAt) && Math.abs(targetMs - validAt) > 2 * 60 * 60 * 1000) return null;
     }
     return best;
   } catch (e) {
@@ -546,8 +600,38 @@ try {
   }
 }
 
+function pruneMeteoCache(excludeKey?: string) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const now = Date.now();
+    const entries: Array<{ key: string; fetchedAt: number }> = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(CACHE_PREFIX) || k === excludeKey) continue;
+      let fetchedAt = 0;
+      try {
+        const obj = JSON.parse(localStorage.getItem(k) || '{}') as { fetchedAt?: unknown };
+        fetchedAt = Number(obj?.fetchedAt) || 0;
+      } catch {}
+      if (!fetchedAt || now - fetchedAt > MAX_METEO_CACHE_AGE_MS) {
+        localStorage.removeItem(k);
+      } else {
+        entries.push({ key: k, fetchedAt });
+      }
+    }
+    if (entries.length >= MAX_METEO_CACHE_ENTRIES) {
+      entries.sort((a, b) => a.fetchedAt - b.fetchedAt);
+      const excess = entries.length - MAX_METEO_CACHE_ENTRIES + 1;
+      for (let i = 0; i < excess; i++) localStorage.removeItem(entries[i]!.key);
+    }
+  } catch {}
+}
+
 function writeCache(key: string, value: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(value)); }
+  try {
+    pruneMeteoCache(key);
+    localStorage.setItem(key, JSON.stringify(value));
+  }
   catch (e) {
     // Quota or serialization error. Surface in debug mode so the user
     // can triage why their conditions strip stops persisting across reloads.
@@ -567,6 +651,7 @@ function writeCache(key: string, value: unknown) {
 // otherwise a TTL'd entry would still resurrect after the next failed
 // fetch. Returns the number of keys removed.
 export function purgeMeteoCache() {
+  _camsBackoffUntil = 0;
   let removed = 0;
   try {
     if (typeof localStorage === 'undefined') return 0;

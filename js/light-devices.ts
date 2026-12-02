@@ -322,10 +322,11 @@ export function openDeviceSessionDetail(id?: string): HTMLElement | undefined {
   // sessions that pre-date the per-region picker.
   let areaLabel;
   if (Array.isArray(sess.bodyAreas) && sess.bodyAreas.length > 0) {
+    const uniqueAreas = [...new Set(sess.bodyAreas)];
     const labelByKey = Object.fromEntries((BODY_REGIONS || []).map(r => [r.key, r.label]));
     const fracByKey = Object.fromEntries((BODY_REGIONS || []).map(r => [r.key, r.fraction]));
-    const totalFrac = sess.bodyAreas.reduce((s, k) => s + (fracByKey[k] || 0), 0);
-    const labels = sess.bodyAreas.map(k => labelByKey[k] || k).join(', ');
+    const totalFrac = uniqueAreas.reduce((s, k) => s + (fracByKey[k] || 0), 0);
+    const labels = uniqueAreas.map(k => labelByKey[k] || k).join(', ');
     areaLabel = `${labels} (~${Math.round(totalFrac * 100)}% of skin)`;
   } else {
     areaLabel = (_DEVICE_AREA_LABELS as Record<string, unknown>)[sess.bodyArea as string] || sess.bodyArea || '—';
@@ -357,7 +358,7 @@ export function openDeviceSessionDetail(id?: string): HTMLElement | undefined {
   let _sessBodyFrac: number | null = null;
   if (Array.isArray(sess.bodyAreas) && sess.bodyAreas.length > 0) {
     const _fracByKey = Object.fromEntries((BODY_REGIONS || []).map(r => [r.key, r.fraction]));
-    _sessBodyFrac = sess.bodyAreas.reduce((s, k) => s + (_fracByKey[k] || 0), 0) || null;
+    _sessBodyFrac = [...new Set(sess.bodyAreas)].reduce((s, k) => s + (_fracByKey[k] || 0), 0) || null;
   }
   const channelRows = sess.doses ? channelOrder
     .filter(k => sess.doses![k] != null)
@@ -365,7 +366,7 @@ export function openDeviceSessionDetail(id?: string): HTMLElement | undefined {
       const meta = channelDisplay[k] || {};
       const v = sess.doses![k] || 0;
       const sessionFitz = sess.fitzpatrick || state.importedData?.sunDefaults?.fitzpatrick || 'III';
-      const unitText = formatChannelUnit(k, v, sess.durationMin || 0, sessionFitz, null, null, false, _sessBodyFrac);
+      const unitText = formatChannelUnit(k, v, sess.durationMin || 0, sessionFitz, null, null, false, _sessBodyFrac, { skipMinDuration: true });
       return detailChannel(k, meta, v, unitText, 'device');
     }) : [];
   const ai = typeof lightDevicesDeps.getDeviceSessionAIDetailView === 'function'
@@ -541,9 +542,6 @@ export function ensureActiveDeviceTicker() {
 // ─── UI: device list rendered into the Light & Sun page ───────────────
 
 export async function renderDevicesSection() {
-  const devices = getDevices();
-  const allSessions = getDeviceSessions();
-
   // Load the recommendations catalog + preset type metadata up-front
   // so each card can render with the human-friendly type label, the
   // type icon, and the "Source on {Vendor}" affiliate link inline.
@@ -557,6 +555,10 @@ export async function renderDevicesSection() {
     const presetData = await loadLightDevicePresets();
     typesMeta = (presetData.types || {}) as ChannelReader;
   } catch { /* presets file unreachable; fallback uses raw type strings */ }
+
+  // Re-read devices & sessions after awaits so newly added items are not missed.
+  const devices = getDevices();
+  const allSessions = getDeviceSessions();
 
   return renderDevicePresentation({ kind: 'library', cards: projectDeviceLibrary({
     devices, sessions: allSessions, types: typesMeta, channels: CHANNEL_DISPLAY,

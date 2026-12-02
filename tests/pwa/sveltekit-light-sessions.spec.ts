@@ -75,7 +75,10 @@ test('static device logging and authored history persist offline through closed-
     const revised = snapshot.deviceSessions![0]!;
     expect(revised).toMatchObject({ id: session.id, startedAt: session.startedAt, endedAt: session.endedAt, durationMin: 7, distanceCm: 25, bodyAreas: ['breast-chest'], eyesProtected: true, mode: 'red' });
     expect(Number(revised.doses?.pbm_red)).toBeGreaterThan(0);
-    expect(Number(revised.doses?.pbm_nir)).toBeLessThan(Number(revised.doses?.pbm_red) * 1e-6);
+    // A 660 nm LED (~30 nm FWHM) has a ~0.04% physical Gaussian wing above 700 nm
+    // under flat-band radiant-fluence integration; selecting Red must still keep
+    // NIR negligible (<0.1% of Red).
+    expect(Number(revised.doses?.pbm_nir)).toBeLessThan(Number(revised.doses?.pbm_red) * 1e-3);
     expect(snapshot).toEqual({ ...before, deviceSessions: [revised], lightDevices: [device] });
     await page.close();
     for (let launch = 0; launch < 2; launch++) {

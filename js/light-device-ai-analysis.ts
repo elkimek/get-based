@@ -138,7 +138,7 @@ export function buildDeviceSessionContext(sess: DeviceSessionRecord | null | und
         const isDefault = !!resolved.default || device.modes[0]?.id === resolved.id;
         const firingGroups = (resolved.groups || []).map(gid => {
           const g = (device.channelGroups || []).find(cg => cg.id === gid);
-          return g ? (g.label || g.id) : gid;
+          return _safeText(g ? (g.label || g.id) : gid);
         }).join(', ');
         const firingPeaks = new Set<number>();
         for (const gid of (resolved.groups || [])) {
@@ -146,7 +146,7 @@ export function buildDeviceSessionContext(sess: DeviceSessionRecord | null | und
           if (g?.peaks) for (const p of g.peaks) firingPeaks.add(p);
         }
         const peaksList = Array.from(firingPeaks).sort((a, b) => a - b);
-        lines.push(`Mode: ${resolved.label || resolved.id}${isDefault ? ' (device default)' : ' (user-selected, off-default)'}`);
+        lines.push(`Mode: ${_safeText(resolved.label || resolved.id)}${isDefault ? ' (device default)' : ' (user-selected, off-default)'}`);
         if (resolved.phases?.length) {
           let remaining = (sess.durationMin || 0) / (sess.bodyPlacements?.length || 1);
           const phases = resolved.phases.flatMap(phase => {
@@ -168,7 +168,7 @@ export function buildDeviceSessionContext(sess: DeviceSessionRecord | null | und
   lines.push('');
   lines.push('### Session parameters');
   lines.push(`Working distance: ${sess.distanceCm || '—'} cm`);
-  lines.push(`Body area: ${sess.bodyArea || '—'}`);
+  lines.push(`Body area: ${_safeText(sess.bodyArea || '—')}`);
   if (sess.bodyPlacements?.length) {
     lines.push(`Sequential placements: ${sess.bodyPlacements.map(areas => areas.map(key => BODY_REGIONS.find(region => region.key === key)?.label).filter(Boolean).join(', ')).join(' | ')}`);
     lines.push('Local PBM and erythemal estimates describe the highest modeled dose to a selected region.');
@@ -200,14 +200,14 @@ export function buildDeviceSessionContext(sess: DeviceSessionRecord | null | und
     if (Array.isArray(sess.bodyAreas) && sess.bodyAreas.length > 0
         && Array.isArray(BODY_REGIONS)) {
       const _fbk = Object.fromEntries(BODY_REGIONS.map(r => [r.key, r.fraction]));
-      _bf = sess.bodyAreas.reduce((s, k) => s + (_fbk[k] || 0), 0) || null;
+      _bf = [...new Set(sess.bodyAreas)].reduce((s, k) => s + (_fbk[k] || 0), 0) || null;
     }
     const parts: string[] = [];
     for (const k of channelOrder) {
       const v = sess.doses[k];
       if (v == null || v === 0) continue;
       const meta = (CHANNEL_DISPLAY as Record<string, { label?: unknown }>)[k] || { label: k };
-      let display = formatChannelUnit(k, v, sess.durationMin || 0, fitz, null, null, false, _bf);
+      let display = formatChannelUnit(k, v, sess.durationMin || 0, fitz, null, null, false, _bf, { skipMinDuration: true });
       if (!display) display = 'targeted device signal logged';
       parts.push(`${meta.label || k}: ${display}`);
     }
@@ -232,8 +232,8 @@ const SYSTEM_PROMPT = [
   '  gray = not enough info (no doses computed, device record removed, missing parameters)',
   '',
   'Device-class biology:',
-  '  • PBM red+NIR (combined / pbm-targeted): retain the cytochrome-c-oxidase wellness model. Dose ranges are device/target specific; follow the device protocol and flag heat or eye discomfort rather than prescribing a universal target. Vitamin-D yield is zero — irrelevant.',
-  '  • SAD light box: needs eyes open to ambient light without staring at the source. Photopic lux is not M-EDI unless a spectrum or melanopic DER is available. Skin/UV channels will be zero — irrelevant.',
+  '  • PBM red+NIR (combined / pbm-targeted): retain the cytochrome-c-oxidase wellness model and Arndt–Schulz biphasic response. Note that broadband solar meters can overstate panel mW/cm² vs spectrometers, and very high irradiance (>100 mW/cm²) or fluence (>60 J/cm²) carries thermal/diminishing-returns caution (especially on darker skin). Vitamin-D yield is zero — irrelevant.',
+  '  • SAD light box: needs eyes open to ambient light without staring at the source. Photopic lux is not M-EDI unless a spectrum or melanopic DER is available. Evening/nighttime bright eye-light suppresses melatonin and delays circadian phase — flag yellow if used after ~18:00. Skin/UV channels will be zero — irrelevant.',
   '  • UVB / UVA devices: UV-rated eye protection is mandatory. Numeric vitamin-D, NO, burn, or ocular dose requires band-resolved spectral irradiance at a supported distance; when it is unavailable, discuss only the recorded UV presence and setup. If eyes are uncovered, flag RED.',
   '  • Dawn simulator: gentle ramp, low total dose; circadian-only. Judge the timing and setup, not a completion score.',
   '  • Full-spectrum bulb: daytime alertness; only meaningful at sustained durations (>30 min) and reasonable lux.',

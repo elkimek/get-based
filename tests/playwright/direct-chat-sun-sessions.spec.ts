@@ -46,7 +46,7 @@ for (const provider of ['custom', 'venice'] as const) for (const protocol of ['n
       state.importedData.sunSessions = [{ id: 'sun-recorded', startedAt: now - 3600000, endedAt: now - 3000000, durationMin: 10,
         location: { lat: 12.34567, lon: 45.12345, source: '/private/location' }, bodyExposure: { fraction: 0.05, glassBetween: false, sunscreenSPF: 0, rotatedSides: false },
         eyeExposure: { mode: 'direct', durationSec: 120 }, posture: 'standing', surfaceAlbedo: 'grass', notes: 'Original note', doses: { vitamin_d: 2 }, safety: { sed: 1 },
-        exposureSegments: [{ durationMin: 10, doses: { vitamin_d: 2 } }], aiAnalysis: { detail: 'sun-session-private-sentinel' }, calculationStatus: 'computed', engineVersion: 9 }];
+        exposureSegments: [{ durationMin: 10, doses: { vitamin_d: 2 } }], aiAnalysis: { detail: 'sun-session-private-sentinel' }, calculationStatus: 'computed', engineVersion: 10 }];
       const scopes = await import('/js/context-source-registry.js'); scopes.setContextSourceEnabled(scopes.CONTEXT_SOURCE_IDS.LIGHT_SUN, true); scopes.setContextSourceEnabled(scopes.CONTEXT_SOURCE_IDS.INSIGHT_CARDS, true);
       if (!await (await import('/js/data.js')).saveImportedData()) throw new Error('Synthetic Sun seed failed');
       await (await import('/js/nutrition-store.js')).hydrateNutritionSummary(id); const api = await import('/js/api.js');

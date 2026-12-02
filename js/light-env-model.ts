@@ -161,16 +161,25 @@ function _hasAnyRoomSignal(room: LightRoom | null | undefined, measurements: Lig
   return hasSource || hasDaylight || hasEvening || hasMeas || hasScreen;
 }
 
+function _capturedAtMs(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 function _latestMeasurement(measurements: LightMeasurement[] | null | undefined, tool: string) {
   return (measurements || [])
     .filter(m => m?.tool === tool)
-    .sort((a, b) => ((b.capturedAt || 0) as number) - ((a.capturedAt || 0) as number))[0] || null;
+    .sort((a, b) => _capturedAtMs(b.capturedAt) - _capturedAtMs(a.capturedAt))[0] || null;
 }
 
 // Model requests disclose known acquisition classes, never arbitrary file labels.
 export function lightMeasurementSourceLabel(measurement: LightMeasurement | null | undefined): string {
   const source = measurement?.extra?.source;
-  return typeof source === 'string' && ['AmbientLightSensor', 'manual-entry', 'meter-entry', 'camera-estimate'].includes(source) ? source : 'legacy/unknown source';
+  return typeof source === 'string' && ['AmbientLightSensor', 'manual-entry', 'meter-entry', 'camera-estimate', 'reported'].includes(source) ? source : 'legacy/unknown source';
 }
 
 export function isQuantitativeLuxMeasurement(measurement: LightMeasurement | null | undefined): boolean {
@@ -214,12 +223,15 @@ export function computeRoomSeverityForRoom(room: LightRoom | null | undefined, m
   // when after-sunset use is also reported.
   const src = room.primarySource;
   const eveningHours = getRoomEveningHoursAfterSunset(room);
-  if (eveningHours > 0 && (src === 'led-cool' || src === 'led-tunable' || src === 'fluorescent')) {
+  const isSleepRoom = /bedroom|sleep/i.test(room.name || '');
+  if (eveningHours > 0 && (src === 'led-cool' || src === 'fluorescent')) {
     tier = Math.max(tier, eveningHours >= 3 ? 2 : 1);
     reasons.push(`${eveningHours} hr after sunset under a cool-spectrum source; brightness is unknown`);
-  } else if (eveningHours >= 3 && src === 'mixed') {
+  } else if (eveningHours >= 3 && (src === 'led-tunable' || src === 'mixed' || src === 'led-warm' || src === 'unknown')) {
     tier = Math.max(tier, 1);
-    reasons.push('long evening use under mixed lighting; brightness is unknown');
+    reasons.push(src === 'led-tunable'
+      ? `${eveningHours} hr after sunset under tunable lighting; dim warm settings help, brightness is unknown`
+      : `long evening use under ${src === 'mixed' ? 'mixed' : src === 'led-warm' ? 'warm LED' : 'unspecified'} lighting; brightness is unknown`);
   }
 
   const flicker = _latestMeasurement(measurements, 'flicker');
@@ -233,7 +245,8 @@ export function computeRoomSeverityForRoom(room: LightRoom | null | undefined, m
   // Grade photopic lux only when it came from a sensor or meter/manual
   // entry. Camera estimates stay contextual. Never call it melanopic EDI.
   const luxReading = _latestMeasurement(measurements, 'lux');
-  if (isQuantitativeLuxMeasurement(luxReading) && _isLikelyDaytimeMeasurement(luxReading)) {
+  const hasDaytimeLux = isQuantitativeLuxMeasurement(luxReading) && _isLikelyDaytimeMeasurement(luxReading);
+  if (hasDaytimeLux) {
     const lux = Number(luxReading!.value);
     if (lux < 50 && ((room.hoursOccupiedPerDay || 0) as number) >= 2) {
       tier = Math.max(tier, 2);
@@ -242,6 +255,9 @@ export function computeRoomSeverityForRoom(room: LightRoom | null | undefined, m
       tier = Math.max(tier, 1);
       reasons.push('dim daytime spot check; spectrum-weighted light is unknown');
     }
+  } else if (!isSleepRoom && room.daylightLevel === 'low' && ((room.hoursOccupiedPerDay || 0) as number) >= 4) {
+    tier = Math.max(tier, 1);
+    reasons.push('little daytime daylight reported for a frequently used room');
   }
 
   // A camera darkness check stays qualitative. Only a user-entered meter
@@ -312,25 +328,27 @@ export function computeDeficitAxesForEnvironment(env: LightEnvironment | null | 
   for (const r of env.rooms || []) {
     if (!r || !isActiveToday(r)) continue;
     const hours = Math.min(24, Math.max(0, Number(r.hoursOccupiedPerDay) || 0));
-    if (hours <= 0) continue;
+    const isSleepRoom = /bedroom|sleep/i.test(r.name || '');
 
-    const measurements = getMeasurementsForRoom(r.id) || [];
-    const lux = _latestMeasurement(measurements, 'lux');
-    let daytimeFactor: number | null = null;
-    if (isQuantitativeLuxMeasurement(lux) && _isLikelyDaytimeMeasurement(lux)) {
-      const value = Number(lux!.value);
-      daytimeFactor = value < 50 ? 1 : value < 200 ? 0.7 : value < 500 ? 0.3 : 0;
-    } else if (r.primarySource === 'natural-only' || r.daylightLevel === 'strong') {
-      daytimeFactor = 0;
-    } else if (r.daylightLevel === 'some') {
-      daytimeFactor = 0.4;
-    } else if (r.daylightLevel === 'low') {
-      daytimeFactor = 0.8;
-    }
-    if (daytimeFactor == null) missingDaylightRooms++;
-    else {
-      daylightKnown++;
-      d2 += Math.min(4, hours / 2) * daytimeFactor;
+    if (hours > 0 && !isSleepRoom) {
+      const measurements = getMeasurementsForRoom(r.id) || [];
+      const lux = _latestMeasurement(measurements, 'lux');
+      let daytimeFactor: number | null = null;
+      if (isQuantitativeLuxMeasurement(lux) && _isLikelyDaytimeMeasurement(lux)) {
+        const value = Number(lux!.value);
+        daytimeFactor = value < 50 ? 1 : value < 200 ? 0.7 : value < 500 ? 0.3 : 0;
+      } else if (r.primarySource === 'natural-only' || r.daylightLevel === 'strong') {
+        daytimeFactor = 0;
+      } else if (r.daylightLevel === 'some') {
+        daytimeFactor = 0.4;
+      } else if (r.daylightLevel === 'low') {
+        daytimeFactor = 0.8;
+      }
+      if (daytimeFactor == null) missingDaylightRooms++;
+      else {
+        daylightKnown++;
+        d2 += Math.min(4, hours / 2) * daytimeFactor;
+      }
     }
 
     if (hasRoomEveningAnswer(r)) {
@@ -342,8 +360,8 @@ export function computeDeficitAxesForEnvironment(env: LightEnvironment | null | 
         incandescent: 0.25,
         halogen: 0.3,
         'led-warm': 0.45,
+        'led-tunable': 0.45,
         mixed: 0.65,
-        'led-tunable': 0.75,
         'led-cool': 1,
         fluorescent: 1,
         unknown: 0.6,

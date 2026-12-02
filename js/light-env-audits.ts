@@ -60,6 +60,15 @@ let _auditCompareMode = false;
 let _showAllAudits = false;
 let _auditsBlockOpen = false;
 
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    _expandedAuditId = null;
+    _auditCompareMode = false;
+    _showAllAudits = false;
+    _auditsBlockOpen = false;
+  });
+}
+
 export function configureLightEnvAudits(deps: unknown = {}) {
   const previous = { ...auditDeps };
   for (const [name, value] of Object.entries((deps || {}) as object)) {
@@ -120,7 +129,10 @@ function refreshAuditsUI() {
 }
 
 function cssAttrSelectorValue(value: unknown) {
-  return String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const s = String(value ?? '');
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(s)
+    : s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 function lightAuditCardAnchor(id: unknown) {
@@ -226,6 +238,26 @@ function readLightAuditCard(a: AuditReader, expanded: boolean): LightAuditCardVi
   };
 }
 
+function _fmtCctValue(value: unknown, suffix = '') {
+  const n = Number(value);
+  return Number.isFinite(n) ? `~${Math.round(n / 100) * 100} K${suffix}` : '—';
+}
+
+function _sanitizeAuditPromptText(value: unknown, maxLen: number) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function _readingUnitClass(tool: string, m: AuditMeasurementReader | null | undefined): string {
+  if (!m) return '';
+  if (tool === 'darkness') {
+    return (m.extra?.method === 'meter-entry' || m.extra?.source === 'meter-entry') ? 'meter-lux' : 'camera-relative';
+  }
+  if (tool === 'lux') {
+    return m.extra?.source === 'camera-estimate' ? 'camera-estimate' : 'quantitative-lux';
+  }
+  return tool;
+}
+
 // Pull the per-channel measurement values for a room inside an audit.
 // Returns null for any tool that has no reading; callers decide whether
 // to render the row at all.
@@ -239,7 +271,7 @@ function _auditRoomChannels(audit: AuditReader, room: AuditRoomReader) {
     lux ? { key: 'lux', label: 'Brightness', text: fmtAuditLux(lux) } : null,
     dark ? { key: 'darkness', label: 'Sleep light', text: fmtAuditDarkness(dark) } : null,
     fli ? { key: 'flicker', label: 'Flicker', text: flickerLabel(fli.value) } : null,
-    cct ? { key: 'cct', label: 'Warm / cool', text: `~${Math.round(cct.value / 100) * 100} K (camera)` } : null,
+    cct ? { key: 'cct', label: 'Warm / cool', text: _fmtCctValue(cct.value, ' (camera)') } : null,
     (spec?.extra?.cameraBlueRatioProxy ?? spec?.extra?.melanopic) != null
       ? { key: 'camera-blue-proxy', label: 'Camera blue proxy', text: `${((spec.extra.cameraBlueRatioProxy ?? spec.extra.melanopic) * 100).toFixed(0)}%` }
       : null,
@@ -270,7 +302,7 @@ const COMPARE_CHANNELS: ComparisonChannel[] = [
   { tool: 'lux',      label: 'Brightness', fmt: (_v, m) => fmtAuditLux(m), better: 'depends' },
   { tool: 'darkness', label: 'Sleep light', fmt: (_v, m) => fmtAuditDarkness(m), better: 'depends' },
   { tool: 'flicker',  label: 'Banding', fmt: v => flickerLabel(v), better: 'lower' },
-  { tool: 'cct',      label: 'Warm / cool', fmt: v => `~${Math.round((v as number) / 100) * 100} K`, better: 'depends' },
+  { tool: 'cct',      label: 'Warm / cool', fmt: v => _fmtCctValue(v), better: 'depends' },
 ];
 
 // Serialize an audit pair into a plain-text comparison the AI can
@@ -280,19 +312,21 @@ const COMPARE_CHANNELS: ComparisonChannel[] = [
 function serializeAuditComparison(a1: AuditReader, a2: AuditReader) {
   const fmtDate = (d: unknown) => new Date((d as string) + 'T00:00:00').toLocaleDateString();
   const lines: string[] = [];
+  const label1 = _sanitizeAuditPromptText(a1.label, 80);
+  const label2 = _sanitizeAuditPromptText(a2.label, 80);
   lines.push(`Light environment audit comparison`);
-  lines.push(`Before: ${fmtDate(a1.date)}${a1.label ? ` (${a1.label})` : ''}`);
-  lines.push(`After:  ${fmtDate(a2.date)}${a2.label ? ` (${a2.label})` : ''}`);
+  lines.push(`Before: ${fmtDate(a1.date)}${label1 ? ` (${label1})` : ''}`);
+  lines.push(`After:  ${fmtDate(a2.date)}${label2 ? ` (${label2})` : ''}`);
   lines.push('');
 
-  const roomNames = [...new Set([
-    ...(a1.rooms || []).map(r => r.name),
-    ...(a2.rooms || []).map(r => r.name),
-  ])];
+  const keyed = (audit: AuditReader): KeyedRoom[] => (audit.rooms || []).map(room => ({ key: room.id || `name:${room.name}`, room }));
+  const oldRooms = keyed(a1), newRooms = keyed(a2);
+  const keys = [...new Set([...oldRooms.map(e => e.key), ...newRooms.map(e => e.key)])];
 
-  for (const name of roomNames) {
-    const r1 = (a1.rooms || []).find(r => r.name === name);
-    const r2 = (a2.rooms || []).find(r => r.name === name);
+  for (const key of keys) {
+    const r1 = oldRooms.find(e => e.key === key)?.room || null;
+    const r2 = newRooms.find(e => e.key === key)?.room || null;
+    const name = _sanitizeAuditPromptText(r2?.name || r1?.name || 'Room', 80);
     const sev1 = r1 ? computeAuditRoomSeverity(a1, r1) : null;
     const sev2 = r2 ? computeAuditRoomSeverity(a2, r2) : null;
     const channels: string[] = [];
@@ -347,11 +381,15 @@ function readLightAuditComparison(audits: AuditReader[]): LightAuditComparisonVi
       const oldReading = oldRoom ? latestInAudit(before, channel.tool, oldRoom.id) : null;
       const newReading = newRoom ? latestInAudit(after, channel.tool, newRoom.id) : null;
       if (!oldReading && !newReading) continue;
+      const comparable = !!(oldReading && newReading
+        && _readingUnitClass(channel.tool, oldReading) === _readingUnitClass(channel.tool, newReading)
+        && Number.isFinite(Number(oldReading.value))
+        && Number.isFinite(Number(newReading.value)));
       rows.push({
         label: channel.label, title: undefined,
         before: oldReading ? channel.fmt(oldReading.value, oldReading) : '—',
         after: newReading ? channel.fmt(newReading.value, newReading) : '—',
-        arrow: oldReading && newReading ? auditComparisonArrow(Number(newReading.value) - Number(oldReading.value), channel.better) : { glyph: '→', tone: 'neutral' },
+        arrow: comparable ? auditComparisonArrow(Number(newReading!.value) - Number(oldReading!.value), channel.better) : { glyph: '→', tone: 'neutral' },
       });
     }
     const oldSpectrum = oldRoom ? latestInAudit(before, 'spectrum', oldRoom.id) : null;

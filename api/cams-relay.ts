@@ -42,7 +42,18 @@ export async function handleCamsRelay(
   const configured = typeof process !== 'undefined' && process.env?.UVDATA_UPSTREAM
     ? process.env.UVDATA_UPSTREAM.replace(/\/+$/, '')
     : '';
-  const upstream = operatedHost ? DEFAULT_UVDATA_UPSTREAM : configured;
+  // Guard against Host/X-Forwarded-Host spoofing flipping `operatedHost` on a
+  // self-hosted deployment and routing the self-hoster's UVDATA_BEARER to the
+  // official host. Only override a configured custom UVDATA_UPSTREAM when
+  // deployment-level env confirms a getbased-operated relay.
+  const envOperated = typeof process !== 'undefined' && (
+    process.env?.GETBASED_OPERATED_RELAY === '1'
+    || /(?:^|\.)getbased\.health$|^get-based\.vercel\.app$/i.test(
+      String(process.env?.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '').replace(/\.+$/, ''),
+    )
+  );
+  const useOfficialUpstream = operatedHost && (envOperated || !configured);
+  const upstream = useOfficialUpstream ? DEFAULT_UVDATA_UPSTREAM : configured;
   const bearer = typeof process !== 'undefined' && process.env?.UVDATA_BEARER
     ? process.env.UVDATA_BEARER
     : '';
@@ -50,11 +61,11 @@ export async function handleCamsRelay(
     return errorResponse(req, 503,
       'CAMS relay upstream is empty. Set UVDATA_UPSTREAM or switch Sun Data Source to Open-Meteo.');
   }
-  if (operatedHost && !bearer) {
+  if (useOfficialUpstream && !bearer) {
     return errorResponse(req, 503, 'Hosted CAMS relay is not configured.');
   }
   const normalized = normalizeCamsRelayPayload(payload, {
-    forcePrivacyRounding: operatedHost,
+    forcePrivacyRounding: useOfficialUpstream,
   });
   if (!normalized.ok) return errorResponse(req, 400, normalized.error);
 
@@ -62,7 +73,7 @@ export async function handleCamsRelay(
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   let url: string;
   let fetchOptions: ProxyRequestOptions;
-  if (operatedHost) {
+  if (useOfficialUpstream) {
     const body = {
       latitude: normalized.latitude,
       longitude: normalized.longitude,
@@ -87,19 +98,20 @@ export async function handleCamsRelay(
   try {
     const response = await fetchWithValidatedRedirects(url, fetchOptions, {
       signal: req.signal,
-      maxRedirects: operatedHost ? 0 : undefined,
+      ...(useOfficialUpstream ? { maxRedirects: 0 } : {}),
     });
+    const body = await readResponseTextWithCap(response, PROXY_MAX_CREDENTIAL_RESPONSE_BYTES);
     const contentType = response.headers.get('content-type') || '';
-    if (operatedHost && !/^application\/json(?:;|$)/i.test(contentType)) {
-      try { await response.body?.cancel?.(); } catch {}
+    if (/(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)/i.test(contentType)) {
       return errorResponse(req, 502, 'CAMS relay returned an invalid content type');
     }
-    const body = await readResponseTextWithCap(response, PROXY_MAX_CREDENTIAL_RESPONSE_BYTES);
     return new Response(body, {
       status: response.status,
       headers: {
         ...proxyCorsHeaders(req),
-        'Content-Type': contentType || 'application/json',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Content-Type': 'application/json',
       },
     });
   } catch (error) {

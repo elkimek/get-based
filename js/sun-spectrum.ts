@@ -93,99 +93,83 @@ const CHANNELS: Array<{ id: number; key: SpectrumChannelKey; fn: (nm: number) =>
 // For each wavelength, computes extraterrestrial × Rayleigh × ozone absorption
 // × aerosol attenuation × cloud transmission. This is a heavily simplified
 // Bird-Riordan-derived model for relative trends, not validated radiometry.
+// Kasten & Young (1989) spherical-atmosphere optical air mass (accurate up to 89.9°).
+function kastenYoungAirMass(zenithDeg: number) {
+  const cosZ = Math.cos(zenithDeg * Math.PI / 180);
+  return 1 / (cosZ + 0.50572 * Math.pow(Math.max(0.1, 96.07995 - zenithDeg), -1.6364));
+}
+
+// Spherical-shell ozone layer air mass (effective ozone layer height ~22 km).
+function ozoneLayerAirMass(zenithDeg: number) {
+  const cosZ = Math.cos(zenithDeg * Math.PI / 180);
+  const hOverR = 22 / 6371;
+  return (1 + hOverR) / Math.sqrt(cosZ * cosZ + 2 * hOverR);
+}
+
+// Coarse atmospheric H2O + O2 NIR absorption bands (Leckner / Bird-Riordan)
+// so clear-sky broadband NIR aligns with ASTM G173 (~360-400 W/m2 at AM1.15).
+const NIR_GAS_BANDS: ReadonlyArray<{ readonly center: number; readonly sigma: number; readonly depth: number }> = [
+  { center: 762, sigma: 8, depth: 0.35 },   // O2-A band
+  { center: 942, sigma: 22, depth: 0.65 },  // H2O rho-sigma-tau band
+  { center: 1135, sigma: 28, depth: 0.72 }, // H2O phi band
+  { center: 1380, sigma: 45, depth: 0.96 }, // H2O psi band
+  { center: 1870, sigma: 60, depth: 0.97 }, // H2O omega band
+];
+
+function nirGasTransmission(nm: number, airMass: number) {
+  if (nm < 730) return 1;
+  let opticalDepth = 0;
+  for (const band of NIR_GAS_BANDS) {
+    const g = Math.exp(-Math.pow(nm - band.center, 2) / (2 * band.sigma * band.sigma));
+    if (g > 1e-4) opticalDepth += band.depth * g;
+  }
+  return opticalDepth > 0 ? Math.exp(-opticalDepth * Math.sqrt(Math.max(1, airMass))) : 1;
+}
+
 export function reconstructSpectrum({ zenithDeg, ozoneDU = 300, altitudeM = 0, cloudCover = 0, aod = null, targetUVI = null }: SpectrumReconstruction = {}) {
-  if (zenithDeg == null || zenithDeg >= 90) {
-    return { wavelengths: WAVELENGTHS, irradiance: WAVELENGTHS.map(() => 0) };
+  if (zenithDeg == null || !Number.isFinite(zenithDeg) || zenithDeg >= 90) {
+    return { wavelengths: WAVELENGTHS, irradiance: WAVELENGTHS.map(() => 0), sourceKind: 'solar' as const };
   }
   // Defensive clamps — malformed atmospheric inputs (NaN cloudCover, zero
-  // ozone, negative altitude) should degrade gracefully, not propagate
-  // through the multiplicative chain as Infinity / over-amplified beam.
-  // Audit P2 from the 2026-05-10 review.
-  if (!Number.isFinite(zenithDeg) || zenithDeg < 0) zenithDeg = 0;
+  // ozone, out-of-range altitude) degrade gracefully without producing Infinity.
+  if (zenithDeg < 0) zenithDeg = 0;
   if (!Number.isFinite(ozoneDU) || ozoneDU < 50) ozoneDU = 50; // real-world floor ~200 DU; 50 is lower bound for sanity
   if (!Number.isFinite(cloudCover)) cloudCover = 0;
   cloudCover = Math.max(0, Math.min(1, cloudCover));
   if (!Number.isFinite(altitudeM)) altitudeM = 0;
+  altitudeM = Math.max(-500, Math.min(10000, altitudeM));
   const cosZ = Math.cos(zenithDeg * Math.PI / 180);
-  const airMass = 1 / Math.max(cosZ, 0.001);
+  const airMass = kastenYoungAirMass(zenithDeg);
+  const o3AirMass = ozoneLayerAirMass(zenithDeg);
   const altScale = Math.exp(-altitudeM / 8000); // pressure scaling
   const cloudT = 1 - 0.75 * cloudCover; // simple cloud transmission
-  // AOD@500nm — when supplied by the atmospheric source (Open-Meteo
-  // air-quality endpoint exposes `aerosol_optical_depth`), use it as
-  // the Ångström β. Falls back to 0.10 (clean continental sky) when
-  // unknown. Polluted city air can reach β=0.5+; the difference matters
-  // most in the visible band (~10-20% irradiance shift).
   const beta = (typeof aod === 'number' && Number.isFinite(aod) && aod > 0) ? aod : 0.10;
 
   let irradiance = WAVELENGTHS.map((nm) => {
-    // Extraterrestrial spectral irradiance (rough fit to ASTM E490)
     const E0 = extraterrestrialIrradiance(nm);
-    // Rayleigh scattering — Bird-Riordan 1986 formulation:
-    //   τR(λ) = (P/P₀) / (λ⁴ × (115.6406 − 1.335/λ²))
-    // where λ is in micrometers and P/P₀ is the relative pressure.
     const lambda_um = nm / 1000;
     const tauR = altScale / (Math.pow(lambda_um, 4) * (115.6406 - 1.335 / Math.pow(lambda_um, 2)));
     const Tr = Math.exp(-tauR * airMass);
-    // Ozone absorption — Bass-Paur cross-section table interpolated in
-    // log-space (see ozoneAbsorption above). Replaces an exponential
-    // approximation that was ~3× too transmissive in UVB.
     const tauO3 = ozoneAbsorption(nm) * (ozoneDU / 1000);
-    const To = Math.exp(-tauO3 * airMass);
-    // Aerosol attenuation — Ångström-type wavelength dependence,
-    //   τ_a(λ) = β × (λ/500nm)^(-α)
-    // with α=1.14 (typical continental aerosol). β is sourced from the
-    // atmosphere caller (Open-Meteo AOD@500nm) when available, else
-    // defaults to 0.10 (clean continental sky; AERONET background
-    // sites). Polluted city air β can reach 0.5+.
+    const To = Math.exp(-tauO3 * o3AirMass);
     const tauA = beta * Math.pow(nm / 500, -1.14);
     const Ta = Math.exp(-tauA * airMass);
-    // Direct beam: extraterrestrial × all path attenuations × cosine of
-    // incidence (already absorbed into the airMass parameter through
-    // the τ × airMass exponent, so we only multiply by cosZ for the
-    // surface flux per unit area).
-    const directBeam = E0 * Tr * To * Ta * cosZ * cloudT;
-    // Diffuse (sky-scattered) component — photons scattered out of the
-    // direct beam by Rayleigh + aerosol that nonetheless reach the
-    // surface from other directions. Substantial in UVB (~50% of total
-    // surface flux on clear sky) due to Rayleigh's 1/λ⁴ scaling, drops
-    // toward NIR (~10%). Bird-Riordan's full RT formula is involved;
-    // we approximate the wavelength dependence with a single function.
-    //
-    // Without this term the model under-estimates total surface UVB by
-    // ~50% and surface UVA by ~30% — verified against TUV / NIWA
-    // simulations at zenith=30° / 300 DU / sea level / no cloud:
-    //   305 nm direct only: ~21 mW/m²/nm  (vs ~50 reference) ✗
-    //   305 nm + diffuse:   ~32 mW/m²/nm  (closer to the reference) ✓
+    const Tg = nirGasTransmission(nm, airMass);
+    const directBeam = E0 * Tr * To * Ta * Tg * cosZ * cloudT;
     let diffuseFraction;
     if (lambda_um < 0.32)      diffuseFraction = 0.55;        // UVB
     else if (lambda_um < 0.40) diffuseFraction = 0.40;        // UVA
     else if (lambda_um < 0.50) diffuseFraction = 0.25;        // violet/blue
     else if (lambda_um < 0.70) diffuseFraction = 0.15;        // visible
     else                       diffuseFraction = 0.08;        // NIR
-    // P1.3 audit (v1.7.7): the constant fraction underestimates total
-    // irradiance at extreme zenith. Direct beam attenuates as exp(-τ·m),
-    // so it drops exponentially with airMass; diffuse light only weakly
-    // does (most of the sky stays bright as the sun sets). The diffuse-
-    // to-direct ratio therefore grows with airMass — at zenith=78° (m=5)
-    // diffuse can equal or exceed direct in UVB.
-    //
-    // Empirical scaling against TUV/NIWA reference: √airMass tracks the
-    // observed growth in ratio, capped at 3× to keep the model bounded
-    // as zenith→90° (where the direct beam vanishes anyway and the
-    // remaining surface flux is dominated by purely diffuse paths).
-    // At airMass=1 (zenith=0) this is a no-op vs the v1.7.6 model.
-    //
-    // Without this term, surface UVB at zenith=80° was ~30-50% under the
-    // TUV reference; vitamin-D estimates at low UVI (sunset / morning
-    // walks at high latitudes) were correspondingly suppressed.
     const amScale = Math.min(Math.sqrt(airMass), 3);
     const surface = directBeam * (1 + diffuseFraction * amScale);
     return Math.max(0, surface);
   });
   // When a provider or calibrated meter supplies UVI, normalize only the UV
   // portion of the reconstructed spectrum so its CIE-erythemal irradiance
-  // matches that observation (UVI 1 = 0.025 W/m2). Visible/NIR channels keep
-  // the atmosphere model because UVI contains no information about them.
+  // matches that observation (UVI 1 = 0.025 W/m2). At very low solar elevation
+  // (zenith > 78°), clamp uvScale to avoid exploding UVA from hourly UVI lag.
   if (typeof targetUVI === 'number' && Number.isFinite(targetUVI) && targetUVI >= 0) {
     const dlambda = 5;
     const modeled = irradiance.reduce((sum, value, index) => {
@@ -193,10 +177,11 @@ export function reconstructSpectrum({ zenithDeg, ozoneDU = 300, altitudeM = 0, c
       return nm <= 400 ? sum + value * erythemalAt(nm) * dlambda : sum;
     }, 0);
     const target = targetUVI * 0.025;
-    const uvScale = modeled > 0 ? Math.max(0, target / modeled) : 0;
+    const rawScale = modeled > 0 ? Math.max(0, target / modeled) : 0;
+    const uvScale = zenithDeg > 78 ? Math.min(rawScale, 4.0) : rawScale;
     irradiance = irradiance.map((value, index) => WAVELENGTHS[index]! <= 400 ? value * uvScale : value);
   }
-  return { wavelengths: WAVELENGTHS, irradiance };
+  return { wavelengths: WAVELENGTHS, irradiance, sourceKind: 'solar' as const };
 }
 
 // Extraterrestrial spectral irradiance (W/m²/nm) — coarse fit to ASTM E490
@@ -241,11 +226,11 @@ function extraterrestrialIrradiance(nm: number) {
 const O3_XSEC_TABLE: Array<[number, number]> = [
   [240, 9.45e-18],
   [250, 1.10e-17],   // Hartley band peak
-  [260, 4.50e-18],
-  [270, 1.61e-18],
-  [280, 3.85e-19],
-  [285, 5.50e-19],   // Huggins shoulder rises
-  [290, 1.40e-18],   // Huggins local max
+  [260, 1.08e-17],   // Hartley band
+  [270, 7.90e-18],   // Hartley wing
+  [280, 3.90e-18],   // Hartley wing (JPL 19-5; eliminates surface UVC leak)
+  [285, 2.45e-18],   // Hartley wing
+  [290, 1.40e-18],   // Huggins transition
   [295, 7.00e-19],
   [298, 4.50e-19],   // ~ vitamin-D action peak
   [300, 3.50e-19],
@@ -261,23 +246,18 @@ const O3_XSEC_TABLE: Array<[number, number]> = [
 const O3_AVOGADRO_DU = 2.69e19; // (1 DU = 2.69e16 mol/cm²) × (1000 — see below)
 
 // Returns ozone absorption coefficient such that:
-//   τ_O3(λ, DU) = ozoneAbsorption(λ) × (DU / 1000) × airMass
-// (1000 normalization preserves the existing call-site formula —
-// `tauO3 = ozoneAbsorption(nm) * (ozoneDU / 1000)` — without
-// rewriting consumers.)
+//   τ_O3(λ, DU) = ozoneAbsorption(λ) × (DU / 1000) × o3AirMass
 function ozoneAbsorption(nm: number) {
-  if (nm < 600) {
-    if (nm <= O3_XSEC_TABLE[0]![0]) {
-      return O3_XSEC_TABLE[0]![1] * O3_AVOGADRO_DU;
-    }
-    const last = O3_XSEC_TABLE[O3_XSEC_TABLE.length - 1]!;
-    if (nm >= last[0]) {
-      // Above 350 nm: very weak ozone absorption (Huggins tail), use a
-      // small constant. Matches typical UV-A behaviour where ozone is
-      // far less important than aerosol/Rayleigh.
-      return last[1] * O3_AVOGADRO_DU;
-    }
-    // Log-space linear interpolation across the table
+  const SIGMA_CHAPPUIS_PEAK = 5e-21;  // cm²/molecule at 600 nm (Burrows 1999)
+  const SIGMA_WULF = 1e-23;           // cm²/molecule beyond 750 nm
+  const chappuis = (nm >= 450 && nm <= 750)
+    ? SIGMA_CHAPPUIS_PEAK * O3_AVOGADRO_DU * Math.exp(-Math.pow((nm - 600) / 60, 2))
+    : 0;
+  if (nm <= O3_XSEC_TABLE[0]![0]) {
+    return O3_XSEC_TABLE[0]![1] * O3_AVOGADRO_DU;
+  }
+  const last = O3_XSEC_TABLE[O3_XSEC_TABLE.length - 1]!;
+  if (nm < last[0]) {
     for (let i = 0; i < O3_XSEC_TABLE.length - 1; i++) {
       const [n1, s1] = O3_XSEC_TABLE[i]!;
       const [n2, s2] = O3_XSEC_TABLE[i + 1]!;
@@ -288,19 +268,7 @@ function ozoneAbsorption(nm: number) {
       }
     }
   }
-  // Chappuis band (visible weak absorption ~600 nm) and Wulf bands beyond.
-  // The cross-section anchors come from Burrows et al. 1999 / Voigt et al.
-  // 2001: σ_chappuis(600 nm) ≈ 5e-21 cm²/molecule, dropping to ~1e-23 by
-  // 700 nm. Multiplied by O3_AVOGADRO_DU so the result lives in the same
-  // unit space as the UV path — without this scaling, the function
-  // returned 0.4 at 600 nm vs 1.08e-3 at 350 nm, a ~370× discontinuity
-  // at the boundary that suppressed CCO-red/NIR sun-session channel
-  // estimates by ~10% (Greptile audit 2026-05-10). Vitamin-D and
-  // erythemal channels are unaffected (UV bands only). Calibration anchor
-  // (Maxi UVB 6,366 IU) is UV-driven and stands.
-  const SIGMA_CHAPPUIS_PEAK = 5e-21;  // cm²/molecule at 600 nm
-  const SIGMA_WULF = 1e-23;           // cm²/molecule beyond 700 nm (very weak)
-  if (nm < 700) return SIGMA_CHAPPUIS_PEAK * O3_AVOGADRO_DU * Math.exp(-Math.pow((nm - 600) / 60, 2));
+  if (nm <= 750) return Math.max(last[1] * O3_AVOGADRO_DU, chappuis);
   return SIGMA_WULF * O3_AVOGADRO_DU;
 }
 
@@ -317,6 +285,52 @@ function ozoneAbsorption(nm: number) {
 //     Eye-side glass/lens attenuation lives in eyeMultiplier and is unaffected.
 // Output: { vitamin_d, pomc, no_cv, violet_eye, circadian, nir_solar, pbm_red, pbm_nir }
 //   Each in arbitrary "channel-au" units. Intended for relative comparison.
+// Geometric conversion from horizontal global solar irradiance to vertical
+// corneal irradiance under normal outdoor gaze (sky-view + brow ridge).
+// Devices are modeled on-axis (factor = 1.0).
+const SOLAR_CORNEAL_EYE_GEOMETRY = 0.25;
+// Sliney (2005) ocular-to-ambient UV exposure ratio (OEAR) for horizontal
+// outdoor gaze without staring at the sun.
+const SOLAR_OCULAR_ACTINIC_OEAR = 0.15;
+
+function binWidthAt(wavelengths: number[], index: number): number {
+  const len = wavelengths.length;
+  if (len <= 1) return 5;
+  if (index === 0) return Math.max(0, wavelengths[1]! - wavelengths[0]!);
+  if (index === len - 1) return Math.max(0, wavelengths[len - 1]! - wavelengths[len - 2]!);
+  return Math.max(0, (wavelengths[index + 1]! - wavelengths[index - 1]!) / 2);
+}
+
+// Wavelength-dependent ocular transmission for eyewear and window glass.
+function eyeTransmissionAt(nm: number, eyeExposure: SpectrumEyeExposure | null): number {
+  if (!eyeExposure) return 0;
+  const mode = eyeExposure.mode || 'indoor';
+  const lensTint = eyeExposure.lensTint || 'clear';
+  if (mode === 'indoor' || mode === 'closed-eyes') return 0;
+  // Uncovered direct eyes ignore stale lensTint values from prior sessions.
+  if (mode === 'direct') return 1.0;
+  if (mode === 'glass-window') return glassTransmission(nm);
+
+  let tintT = 1.0;
+  if (lensTint === 'polarized') tintT = 0.5;
+  else if (lensTint === 'photochromic') tintT = 0.3;
+  else if (lensTint === 'blue-blocker') tintT = nm < 480 ? 0.2 : 0.7;
+  else if (lensTint === 'amber') tintT = nm < 520 ? 0.05 : 0.7;
+
+  if (mode === 'clear-glasses') {
+    // Standard CR-39 / polycarbonate UV-blocking lenses cut UV/near-violet
+    // (<400 nm) strongly while transmitting ~90% of visible daylight.
+    const baseT = nm < 380 ? 0.02 : nm < 400 ? 0.10 : 0.90;
+    return baseT * tintT;
+  }
+  if (mode === 'sunglasses') {
+    // Category-3 UV400 sunglasses: near-total UV block, ~8% visible VLT.
+    const baseT = nm < 400 ? 0.01 : 0.08;
+    return baseT * (lensTint === 'clear' ? 1.0 : tintT);
+  }
+  return tintT;
+}
+
 export function computeChannelDoses({ spectrum, durationMin = 0, bodyExposureFraction = 1, eyeExposure = null, bodyModifiers = null, skinIrradianceMultiplier = 1 }: SpectrumDoseOptions = {}) {
   const result = {} as Record<SpectrumChannelKey, number>;
   if (!spectrum || !Array.isArray(spectrum.irradiance) || durationMin <= 0) {
@@ -324,65 +338,53 @@ export function computeChannelDoses({ spectrum, durationMin = 0, bodyExposureFra
     return result;
   }
   const seconds = durationMin * 60;
-  const dlambda = 5; // nm
   const glassBetween = !!bodyModifiers?.glassBetween;
   const spf = Number(bodyModifiers?.sunscreenSPF) || 0;
   const bodyFraction = Math.max(0, Math.min(1, Number(bodyExposureFraction) || 0));
   const skinFlux = Math.max(0, Math.min(2, Number(skinIrradianceMultiplier) || 0));
+  const isSolar = spectrum.sourceKind === 'solar';
   const loggedEyeSeconds = eyeExposure?.durationSec;
   const eyeSeconds = typeof loggedEyeSeconds === 'number' && Number.isFinite(loggedEyeSeconds) && loggedEyeSeconds >= 0
     ? Math.min(seconds, loggedEyeSeconds)
     : seconds;
   for (const ch of CHANNELS) {
-    // Channels gated by body exposure: skin-mediated channels (vit D, POMC, NO, NIR, PBM)
+    // PBM red/NIR are tracked strictly for narrowband artificial devices,
+    // never populated from outdoor sunlight sessions.
+    if (isSolar && (ch.key === 'pbm_red' || ch.key === 'pbm_nir')) {
+      result[ch.key] = 0;
+      continue;
+    }
     const isSkinChannel = ['vitamin_d', 'pomc', 'no_cv', 'nir_solar', 'pbm_red', 'pbm_nir'].includes(ch.key);
-    // Channels gated by eye exposure: circadian + violet
     const isEyeChannel = ['circadian', 'violet_eye'].includes(ch.key);
     let sum = 0;
     for (let i = 0; i < spectrum.irradiance.length; i++) {
       const nm = spectrum.wavelengths[i]!;
       const E = spectrum.irradiance[i]!;
+      if (!(E > 0)) continue;
       const w = ch.fn(nm);
       if (w <= 0) continue;
+      const dlambda = binWidthAt(spectrum.wavelengths, i);
       let bandT = 1;
       if (isSkinChannel) {
         if (glassBetween) bandT *= glassTransmission(nm);
         if (spf > 1) bandT *= sunscreenTransmission(nm, spf);
+      } else if (isEyeChannel) {
+        bandT *= eyeTransmissionAt(nm, eyeExposure);
       }
+      if (bandT <= 0) continue;
       sum += E * w * dlambda * bandT;
     }
     let gain = 1;
     if (isSkinChannel) {
-      // Vitamin-D/POMC/NO are whole-body yield proxies, so exposed surface
-      // belongs in those totals. NIR/PBM outputs are local fluence and must
-      // not shrink merely because the treated patch is small.
       const isWholeBodyYield = ['vitamin_d', 'pomc', 'no_cv'].includes(ch.key);
       gain = bodyFraction > 0 ? skinFlux * (isWholeBodyYield ? bodyFraction : 1) : 0;
     }
-    if (isEyeChannel) gain = eyeMultiplier(eyeExposure);
+    if (isEyeChannel) {
+      gain = isSolar ? SOLAR_CORNEAL_EYE_GEOMETRY : 1;
+    }
     result[ch.key] = sum * gain * (isEyeChannel ? eyeSeconds : seconds);
   }
   return result;
-}
-
-// Eye-mode → spectrum-pass multiplier for circadian/violet channels
-function eyeMultiplier(eyeExposure: SpectrumEyeExposure | null) {
-  if (!eyeExposure) return 0; // no eye exposure logged → no eye-channel dose
-  const mode = eyeExposure.mode || 'indoor';
-  const lensTint = eyeExposure.lensTint || 'clear';
-  // Mode gates
-  if (mode === 'indoor' || mode === 'closed-eyes') return 0;
-  if (mode === 'glass-window') return 0.4; // most clear glass passes ~80% visible, blocks NIR + UV
-  if (mode === 'sunglasses') return 0.05;
-  // Lens tint multiplier
-  let tintMul = 1.0;
-  if (lensTint === 'polarized') tintMul = 0.5;
-  if (lensTint === 'photochromic') tintMul = 0.3;
-  if (lensTint === 'blue-blocker') tintMul = 0.4;
-  if (lensTint === 'amber') tintMul = 0.2;
-  if (lensTint === 'clear-glasses') tintMul = 0.85; // blocks UV, passes most visible
-  // Duration ratio (eye exposure duration vs session duration handled in caller)
-  return tintMul;
 }
 
 // ─── Safety counters ───────────────────────────────────────────────────
@@ -395,17 +397,10 @@ const SED_JOULES_PER_M2 = 100;
 const MED_BY_FITZPATRICK = { I: 2, II: 2.5, III: 3, IV: 4.5, V: 6, VI: 10 };
 
 // Compute erythemal dose in SED for a session.
-// Returns: SED (1 SED = ~1 sunburn unit for type II skin)
-//
-// `bodyModifiers` plumbs glass attenuation. Sunscreen is intentionally not
-// credited in the burn-safety counter: entered SPF does not tell us applied
-// amount, coverage, water/sweat loss, reapplication, or UVA protection. It may
-// still attenuate the wellness channel estimates in computeChannelDoses(), but
-// it must never extend the app's displayed time-to-MED.
+// Returns: SED (1 SED = 100 J/m² CIE-erythemal; Type II MED ≈ 2.5 SED).
 export function erythemalSED({ spectrum, durationMin = 0, bodyExposureFraction = 1, bodyModifiers = (null), skinIrradianceMultiplier = 1 }: SpectrumDoseOptions) {
   if (!spectrum || durationMin <= 0 || !(Number(bodyExposureFraction) > 0)) return 0;
   const seconds = durationMin * 60;
-  const dlambda = 5;
   const glassBetween = !!bodyModifiers?.glassBetween;
   let irradiance_E = 0;
   for (let i = 0; i < spectrum.irradiance.length; i++) {
@@ -413,6 +408,7 @@ export function erythemalSED({ spectrum, durationMin = 0, bodyExposureFraction =
     const E = spectrum.irradiance[i]!;
     const w = erythemalAt(nm);
     if (w <= 0) continue;
+    const dlambda = binWidthAt(spectrum.wavelengths, i);
     let bandT = 1;
     if (glassBetween) bandT *= glassTransmission(nm);
     irradiance_E += E * w * dlambda * bandT; // W/m² CIE-weighted
@@ -425,12 +421,9 @@ export function erythemalSED({ spectrum, durationMin = 0, bodyExposureFraction =
 }
 
 // Photosensitivity is a caution flag, not a universal numeric multiplier.
-// Drug, dose, timing, wavelength and individual response matter too much to
-// turn a generic medicine tier into a defensible MED reduction. The optional
-// numeric medScale remains for explicit, caller-supplied calibrated inputs;
-// legacy `photosensitive: true` no longer invents a 2.5x multiplier.
-export function fractionOfMED({ sed, fitzpatrick = 'III', photosensitive: _photosensitive = false, medScale }: { sed: number; fitzpatrick?: string; photosensitive?: unknown; medScale?: unknown }) {
-  const baseMED = MED_BY_FITZPATRICK[fitzpatrick as keyof typeof MED_BY_FITZPATRICK] ?? MED_BY_FITZPATRICK.III;
+// Unrecognized or missing Fitzpatrick values fall back conservatively to Type I.
+export function fractionOfMED({ sed, fitzpatrick = 'I', photosensitive: _photosensitive = false, medScale }: { sed: number; fitzpatrick?: string; photosensitive?: unknown; medScale?: unknown }) {
+  const baseMED = MED_BY_FITZPATRICK[fitzpatrick as keyof typeof MED_BY_FITZPATRICK] ?? MED_BY_FITZPATRICK.I;
   const scale = typeof medScale === 'number' && Number.isFinite(medScale) && medScale > 0
     ? medScale
     : 1.0;
@@ -472,9 +465,11 @@ export function fractionOfMED({ sed, fitzpatrick = 'III', photosensitive: _photo
 // Skin type is retained as a rough central modifier; adjacent types overlap
 // substantially, so vitaminDIURange() carries a broad uncertainty band.
 const VITD_FITZPATRICK_SCALE = { I: 1.0, II: 1.0, III: 0.85, IV: 0.65, V: 0.45, VI: 0.30 };
-// IU-equivalent calibration anchor for the action-weighted UVB integral.
-// This is a wellness comparison scale, not a measured synthesis conversion.
-const VITD_IU_PER_CHANNEL_AU = 60;
+// IU-equivalent calibration anchor for the CIE 174:2006 action-weighted UVB
+// integral (12 IU per CIE-174 J/m²·bodyFraction: places 30 min clear-noon
+// Type II full-body around ~5,200 IU and the Maxi UVB 6min/60cm/37% gate at
+// ~4,320 IU). This is a wellness comparison scale, not clinical dosimetry.
+export const VITD_IU_PER_CHANNEL_AU = 12;
 // Reporting ceiling for extreme modeled/device inputs, not a personal limit.
 const VITD_SATURATION_IU = 20000;
 // Per-session ceiling per 100% body — derived from Holick 2008 NEJM
@@ -674,7 +669,7 @@ export function circadianMelanopicLux(channelAu: number, durationMin: number) {
 // accumulate 4-5 J/m² actinic UV. Linear ramp 85° → 80° avoids a
 // hard cliff — full yield once the sun is more than 10° above the
 // horizon. Pass `null` (or omit) to skip the gate.
-export function ocularActinicUVdose({ spectrum, eyeExposure, zenithDeg = null, glassBetween = false }: { spectrum?: SpectralDistribution | null; eyeExposure?: SpectrumEyeExposure | null; zenithDeg?: number | null; glassBetween?: boolean }) {
+export function ocularActinicUVdose({ spectrum, eyeExposure, zenithDeg = null, glassBetween = false, durationMin = null }: { spectrum?: SpectralDistribution | null; eyeExposure?: SpectrumEyeExposure | null; zenithDeg?: number | null; glassBetween?: boolean; durationMin?: number | null }) {
   if (!spectrum || !eyeExposure) return 0;
   const mode = eyeExposure.mode || 'indoor';
   if (mode !== 'direct' && mode !== 'glass-window') return 0;
@@ -686,18 +681,23 @@ export function ocularActinicUVdose({ spectrum, eyeExposure, zenithDeg = null, g
     else if (elevation < 10) elevationGate = (elevation - 5) / 5; // 0→1 over 5°-10°
   }
   if (elevationGate === 0) return 0;
-  const seconds = Math.max(0, Number(eyeExposure.durationSec) || 0);
-  const dlambda = 5;
+  const rawSec = eyeExposure.durationSec;
+  const seconds = typeof rawSec === 'number' && Number.isFinite(rawSec) && rawSec >= 0
+    ? rawSec
+    : (typeof durationMin === 'number' && Number.isFinite(durationMin) && durationMin > 0 ? durationMin * 60 : 0);
+  if (seconds <= 0) return 0;
+  const geometryFactor = spectrum.sourceKind === 'solar' ? SOLAR_OCULAR_ACTINIC_OEAR : 1.0;
   let actinic_irradiance = 0;
   for (let i = 0; i < spectrum.irradiance.length; i++) {
     const nm = spectrum.wavelengths[i]!;
     if (nm > 400) break;
     const w = actinicUVAt(nm);
     if (w <= 0) continue;
+    const dlambda = binWidthAt(spectrum.wavelengths, i);
     const transmission = throughGlass ? glassTransmission(nm) : 1;
     actinic_irradiance += spectrum.irradiance[i]! * w * dlambda * transmission;
   }
-  return actinic_irradiance * seconds * elevationGate;
+  return actinic_irradiance * seconds * elevationGate * geometryFactor;
 }
 
 // Backward-compatible export for stored/session callers. New presentation

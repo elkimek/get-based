@@ -2,12 +2,11 @@
   "version": 1,
   "description": "Action spectra for biological response channels. Pinned to specific published references. Each entry maps wavelength (nm) → relative weighting (0-1).",
   "references": {
-    "cie_erythemal": "CIE 174:2006 / McKinlay-Diffey 1987 — erythemal action spectrum (skin reddening / DNA damage proxy)",
-    "cie_vitamin_d": "CIE 174:2006 — vitamin D3 production action spectrum (7-DHC photoisomerization, MacLaughlin 1982)",
-    "cie_melanopic": "CIE S 026:2018 — melanopic photopic / ipRGC sensitivity, peaks 480nm",
-    "opn3_uva": "Regazzetti et al. 2018 (J Invest Dermatol) — OPN3 UVA response in dermal fibroblasts",
-    "opn5_violet": "Buhr et al. 2019 — OPN5 short-wavelength sensitivity, dual peak ~380nm + ~471nm",
-    "cco_pbm": "Karu 1999 / Hamblin 2018 — cytochrome-c oxidase action spectrum, peaks at 620, 670, 760, 830nm",
+    "cie_erythemal": "CIE S 007 / ISO 17166:1999 (McKinlay-Diffey 1987) — erythemal action spectrum (skin reddening / DNA damage proxy)",
+    "cie_vitamin_d": "CIE 174:2006 — vitamin D3 production action spectrum (7-DHC photoisomerization, Bouillon 2006 / MacLaughlin 1982)",
+    "cie_melanopic": "CIE S 026/E:2018 — melanopic corneal sensitivity s_mel(lambda), peaks ~490nm",
+    "opn5_violet": "Kojima 2011 / Buhr et al. 2019 — OPN5 short-wavelength violet activation peak ~380nm (471nm photo-reversion excluded)",
+    "cco_pbm": "Karu 1999 / Hamblin 2018 — cytochrome-c oxidase red/NIR photobiomodulation window",
     "no_release": "Liu et al. 2014 (J Invest Dermatol) / Oplander 2009 — UVA-induced cutaneous NO release (photolabile RSNO + nitrite decomposition)"
   },
   "channels": {

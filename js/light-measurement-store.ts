@@ -31,8 +31,12 @@ async function change<T>(owned: readonly ProfileFieldExpectation['key'][], mutat
 export function nativeLightMeasurements() { return state.importedData ? mutations.latestMeasurementRecords(state.importedData) : []; }
 export function normalizeLightMeasurements() { return change(['lightMeasurements'], next => mutations.normalizeMeasurementRecords(next, Date.now()), false); }
 export function saveNativeLightMeasurement(tool: string, value: unknown, opts: Record<string, unknown> = {}, canCommit = () => true) {
-  const at = Date.now(), entry: LightMeasurementRecord = { id: createUniqueId('lm_'), tool, value, capturedAt: at, confidence: opts.confidence == null ? 0.7 : Number(opts.confidence),
-    label: opts.label ? String(opts.label) : null, notes: String(opts.notes || ''), extra: opts.extra as Record<string, unknown> || null, roomId: opts.roomId ? String(opts.roomId) : null };
+  if (typeof tool !== 'string' || !tool.trim()) return Promise.resolve(null);
+  if (typeof value === 'number' && !Number.isFinite(value)) return Promise.resolve(null);
+  const rawConf = opts.confidence == null ? 0.7 : Number(opts.confidence);
+  const confidence = Number.isFinite(rawConf) ? Math.min(1, Math.max(0, rawConf)) : 0.7;
+  const at = Date.now(), entry: LightMeasurementRecord = { id: createUniqueId('lm_'), tool, value, capturedAt: at, confidence,
+    label: opts.label ? String(opts.label).slice(0, 120) : null, notes: String(opts.notes || '').slice(0, 4000), extra: opts.extra as Record<string, unknown> || null, roomId: opts.roomId ? String(opts.roomId) : null };
   return change(['lightMeasurements'], next => mutations.addMeasurementRecord(next, entry, at), null, canCommit);
 }
 export function deleteNativeLightMeasurement(id: unknown, canCommit = () => true) { return typeof id === 'string' ? change(['lightMeasurements'], next => mutations.deleteMeasurementRecord(next, id), false, canCommit) : Promise.resolve(false); }

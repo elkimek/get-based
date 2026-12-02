@@ -84,15 +84,16 @@ function projectSession(sess: SessionOperations, fields: readonly unknown[]) {
     };
   }
   if (fields.includes('location') && sess.location) {
-    // Honor the user's network privacyRounding setting; default to 0.01°.
-    let p: unknown = 0.01;
+    // Honor the user's network privacyRounding setting; default to 0.1° (~11 km).
+    let p = 0.1;
     try {
       const cfg = typeof sunContextDeps.getMeteoConfig === 'function' ? (sunContextDeps.getMeteoConfig as () => { privacyRounding?: unknown } | null | undefined)() : null;
-      p = cfg?.privacyRounding || 0.01;
+      const rawP = Number(cfg?.privacyRounding);
+      if (Number.isFinite(rawP) && rawP > 0) p = Math.max(0.01, Math.min(5, rawP));
     } catch (e) {
       _debugWarn('[sun-context] getMeteoConfig failed', e);
     }
-    const f = 1 / (p as number);
+    const f = 1 / p;
     out.location = {
       lat: Math.round(sess.location.lat * f) / f,
       lon: Math.round(sess.location.lon * f) / f,
@@ -100,7 +101,7 @@ function projectSession(sess: SessionOperations, fields: readonly unknown[]) {
       privacyRoundingDeg: p,
     };
   }
-  if (fields.includes('notes') && sess.notes) out.notes = sess.notes;
+  if (fields.includes('notes') && sess.notes) out.notes = String(sess.notes).slice(0, 4000);
   return out;
 }
 
@@ -109,7 +110,8 @@ function projectSession(sess: SessionOperations, fields: readonly unknown[]) {
 export function getSunSessionsSlice({ days = 30, fields, includeActive = false }: SunSessionsSliceOptions = {}) {
   const sessions = (state.importedData?.sunSessions || []) as SessionOperations[];
   if (sessions.length === 0) return [];
-  const cap = Math.max(1, Math.min(90, Math.floor(days as number)));
+  const daysNum = Number(days);
+  const cap = Number.isFinite(daysNum) ? Math.max(1, Math.min(90, Math.floor(daysNum))) : 30;
   const cutoff = Date.now() - cap * 86400 * 1000;
   let selectedFields = Array.isArray(fields) && fields.length > 0
     ? fields.filter(field => SLICE_ALL_FIELDS.includes(field as string))

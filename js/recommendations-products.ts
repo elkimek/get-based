@@ -317,14 +317,17 @@ export function copyCouponCode(btn: HTMLElement | null | undefined) {
 
 // Affiliate links are scoped to known vendor domains so a corrupted
 // catalog (sync, SW poisoning, profile import) can't render attacker-
-// controlled URLs. The allowlist combines a small static fallback with
-// the hostnames of every vendor.homepage in the loaded catalog (so
-// adding a new vendor in the catalog automatically extends the list).
-// Prefix-only matching would let an attacker construct
-//   https://attacker.com?safelivingtechnologies.com=...
-// so the check is hostname equality + trailing-dot-segment match.
+// controlled product URLs. The allowlist combines the code-owned static
+// vendor list with verified catalog vendor homepages — never arbitrary
+// product URLs from the same untrusted catalog slot.
 const _STATIC_AFFILIATE_ALLOWLIST = [
   'safelivingtechnologies.com',
+  'easylight.sk',
+  'mitochondriak.com',
+  'getchroma.co',
+  'emr-tek.com',
+  'powerlogy.cz',
+  'powerlogy.com',
 ];
 
 function _vendorHomepageHosts(catalog: CatalogInput) {
@@ -344,31 +347,12 @@ function _vendorHomepageHosts(catalog: CatalogInput) {
 function _isTrustedAffiliateUrl(url: unknown, catalog: CatalogInput) {
   if (!url || !/^https?:\/\//i.test(url as string)) return false;
   try {
-    const host = new URL(url as string).hostname.toLowerCase();
+    const parsed = new URL(url as string);
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
     if (_STATIC_AFFILIATE_ALLOWLIST.some(d => host === d || host.endsWith('.' + d))) return true;
-    // Catalog-derived: the maintainer's vendor entries authorize their own
-    // domains. New vendors don't need a code change.
     for (const allowed of _vendorHomepageHosts(catalog)) {
       if (host === allowed || host.endsWith('.' + allowed)) return true;
-    }
-    // Allow hostnames that appear in any product.url within the catalog
-    // (brand-vs-reseller case: vendor=mit but products link to easylight.sk).
-    const products = catalog?.products || {};
-    for (const slot of Object.values(products)) {
-      for (const p of slot) {
-        const candidates: unknown[] = [];
-        const u = p?.url;
-        const a = p?.affiliateUrl;
-        if (typeof u === 'string') candidates.push(u);
-        else if (u && typeof u === 'object') candidates.push(...Object.values(u));
-        if (typeof a === 'string') candidates.push(a);
-        else if (a && typeof a === 'object') candidates.push(...Object.values(a));
-        for (const c of candidates) {
-          try {
-            if (new URL(c as string).hostname.toLowerCase() === host) return true;
-          } catch {}
-        }
-      }
     }
     return false;
   } catch { return false; }

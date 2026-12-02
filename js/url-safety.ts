@@ -34,19 +34,67 @@ export const HOSTED_PLAINTEXT_RELAY_MESSAGE =
 export const SELF_HOSTED_WEARABLE_MESSAGE =
   'This experimental wearable integration requires a user-controlled deployment with its own OAuth application and same-origin proxy.';
 
+function parseIPv6Words(raw: string): number[] | null {
+  let addr = raw.toLowerCase();
+  const zoneIdx = addr.indexOf('%');
+  if (zoneIdx !== -1) addr = addr.slice(0, zoneIdx);
+  const v4Tail = addr.match(/:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  let tailWords: number[] = [];
+  if (v4Tail) {
+    const octets = v4Tail[1]!.split('.');
+    if (octets.length !== 4 || octets.some(o => (o.length > 1 && o[0] === '0') || Number(o) > 255)) return null;
+    tailWords = [(Number(octets[0]) << 8) | Number(octets[1]), (Number(octets[2]) << 8) | Number(octets[3])];
+    addr = addr.slice(0, addr.length - v4Tail[1]!.length - 1);
+    if (addr.endsWith(':')) addr += ':';
+  }
+  const halves = addr.split('::');
+  if (halves.length > 2) return null;
+  const parsePart = (part: string) => {
+    if (!part) return [];
+    const segs = part.split(':');
+    const out: number[] = [];
+    for (const seg of segs) {
+      if (!/^[0-9a-f]{1,4}$/.test(seg)) return null;
+      out.push(parseInt(seg, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0]!);
+  const right = halves.length === 2 ? parsePart(halves[1]!) : [];
+  if (!left || !right) return null;
+  const total = left.length + right.length + tailWords.length;
+  if (halves.length === 1) return total === 8 ? [...left, ...tailWords] : null;
+  if (total > 7) return null;
+  return [...left, ...new Array<number>(8 - total).fill(0), ...right, ...tailWords];
+}
+
+function ipv4FromWords(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
 export function isValidExternalUrl(raw: unknown, { requireHttps = true, allowLocalhost = false }: ExternalUrlPolicy = {}): boolean {
   let u;
   try { u = new URL(raw as string); } catch { return false; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
   if (requireHttps && u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
 
   const rawHost = u.hostname.toLowerCase();
-  const host = (rawHost.startsWith('[') && rawHost.endsWith(']')) ? rawHost.slice(1, -1) : rawHost;
+  const unwrapped = (rawHost.startsWith('[') && rawHost.endsWith(']')) ? rawHost.slice(1, -1) : rawHost;
+  const host = unwrapped.replace(/\.+$/, '');
+  if (!host) return false;
 
   if (!allowLocalhost) {
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return false;
     if (host === '0.0.0.0') return false;
-    if (host.endsWith('.local') || host.endsWith('.localhost')) return false;
+    if ([
+      '.home',
+      '.internal',
+      '.lan',
+      '.local',
+      '.localdomain',
+      '.localhost',
+    ].some(suffix => host.endsWith(suffix))) return false;
   }
   if (host === '168.63.129.16') return false;                   // Azure metadata (always blocked)
 
@@ -62,51 +110,33 @@ export function isValidExternalUrl(raw: unknown, { requireHttps = true, allowLoc
     if (!allowLocalhost && o[0] === 0) return false;            // 0.0.0.0/8
     if (o[0] === 10) return false;                              // 10.0.0.0/8
     if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return false; // 172.16.0.0/12
+    if (o[0] === 192 && o[1] === 0 && (o[2] === 0 || o[2] === 2)) return false; // IETF / TEST-NET-1
     if (o[0] === 192 && o[1] === 168) return false;             // 192.168.0.0/16
+    if (o[0] === 198 && (o[1] === 18 || o[1] === 19)) return false; // RFC 2544 benchmarking
+    if (o[0] === 198 && o[1] === 51 && o[2] === 100) return false; // TEST-NET-2
+    if (o[0] === 203 && o[1] === 0 && o[2] === 113) return false;  // TEST-NET-3
     if (o[0] === 169 && o[1] === 254) return false;             // link-local (incl. 169.254.169.254)
     if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return false; // CGN 100.64.0.0/10
     if (o[0] >= 224) return false;                              // multicast / reserved
   }
 
   if (host.includes(':')) {
-    if (host === '::' || host === '0:0:0:0:0:0:0:0') return false;
-    if (/^fc[0-9a-f]{2}:/.test(host) || /^fd[0-9a-f]{2}:/.test(host)) return false; // fc00::/7 ULA
-    if (/^fe[89ab][0-9a-f]:/.test(host)) return false;          // fe80::/10 link-local
-
-    const v4Embed = host.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (v4Embed) return isValidExternalUrl(`${u.protocol}//${v4Embed[1]}${u.pathname || ''}`, { requireHttps, allowLocalhost });
-
-    if (host.startsWith('::ffff:')) {
-      // IPv4-mapped IPv6 = `::ffff:HHHH:HHHH` — exactly two colon-separated
-      // 16-bit hex groups. Parse each group independently. Earlier draft
-      // concatenated the raw hex and left-padded — when leading zeros were
-      // omitted (e.g. `c0a8:101` instead of `c0a8:0101`), the byte boundaries
-      // mis-aligned and `::ffff:c0a8:101` mis-parsed as `12.10.129.1` instead
-      // of `192.168.1.1`, bypassing the RFC-1918 block (Greptile P1 PR #193).
-      const tail = host.slice(7);
-      const groups = tail.split(':');
-      if (groups.length === 2 && groups.every(g => /^[0-9a-f]{1,4}$/.test(g))) {
-        const g0 = parseInt(groups[0]!, 16);
-        const g1 = parseInt(groups[1]!, 16);
-        const a = (g0 >> 8) & 0xff;
-        const b = g0 & 0xff;
-        const c = (g1 >> 8) & 0xff;
-        const d = g1 & 0xff;
-        return isValidExternalUrl(`${u.protocol}//${a}.${b}.${c}.${d}${u.pathname || ''}`, { requireHttps, allowLocalhost });
-      }
+    const words = parseIPv6Words(host);
+    if (!words) return false;
+    const [w0, w1, w2, w3, w4, w5, w6, w7] = words as [number, number, number, number, number, number, number, number];
+    if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && (w5 === 0xffff || w5 === 0)) {
+      if (w5 === 0 && w6 === 0 && w7 === 0) return false;       // :: unspecified
+      if (w5 === 0 && w6 === 0 && w7 === 1) return allowLocalhost; // ::1 loopback
+      return isValidExternalUrl(`${u.protocol}//${ipv4FromWords(w6, w7)}${u.pathname || ''}`, { requireHttps, allowLocalhost });
     }
-    // 6to4 = 2002:WWXX:YYZZ::/48, with WWXX:YYZZ encoding an IPv4 address.
-    const sixToFour = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(host);
-    if (sixToFour) {
-      const g0 = parseInt(sixToFour[1]!, 16);
-      const g1 = parseInt(sixToFour[2]!, 16);
-      const a = (g0 >> 8) & 0xff;
-      const b = g0 & 0xff;
-      const c = (g1 >> 8) & 0xff;
-      const d = g1 & 0xff;
-      return isValidExternalUrl(`${u.protocol}//${a}.${b}.${c}.${d}${u.pathname || ''}`, { requireHttps, allowLocalhost });
+    // 6to4 (2002::/16) — always validate embedded IPv4 (handles compressed 2002:7f00::1 too)
+    if (w0 === 0x2002) {
+      return isValidExternalUrl(`${u.protocol}//${ipv4FromWords(w1, w2)}${u.pathname || ''}`, { requireHttps, allowLocalhost });
     }
-    if (!/^[23][0-9a-f]{3}:/.test(host)) return false;          // only globally-routable IPv6
+    // Teredo (2001:0000::/32), Benchmarking (2001:0002::/48), ORCHID (2001:0010::/28..2001:0020::/28), Documentation (2001:0db8::/32)
+    if (w0 === 0x2001 && (w1 === 0x0000 || w1 === 0x0002 || w1 === 0x0db8 || (w1 >= 0x0010 && w1 <= 0x002f))) return false;
+    // Allow only global unicast 2000::/3 (0x2000..0x3fff)
+    if (w0 < 0x2000 || w0 > 0x3fff) return false;
   }
 
   return true;

@@ -26,7 +26,8 @@ export function configureSunDefaultsSetupRenderer(deps: Partial<SunSetupRenderer
 export function lightSetupActionAttrs(action: string, data: Record<string, unknown> = {}) {
   const attrs = [`data-light-setup-action="${escapeAttr(action)}"`];
   for (const [key, value] of Object.entries(data)) {
-    if (value != null && value !== '') attrs.push(`data-light-setup-${key}="${escapeAttr(String(value))}"`);
+    const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (safeKey && value != null && value !== '') attrs.push(`data-light-setup-${safeKey}="${escapeAttr(String(value))}"`);
   }
   return attrs.join(' ');
 }

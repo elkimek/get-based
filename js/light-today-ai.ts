@@ -15,6 +15,7 @@ import { latestVitaminDContext } from './lab-vitamin-d-context.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { CHANNEL_DISPLAY, formatChannelUnit, rollingChannelTotals, rollingVitaminDIU } from './sun.js';
 import { rollingDeviceTotals } from './light-devices-store.js';
+import { isQuantitativeDarknessMeasurement } from './light-env-model.js';
 import { solarZenithAngle } from './sun-uvdata.js';
 import { createAIVerdict, hashString } from './ai-verdict-engine.js';
 import { LIGHTING_HARDWARE_CAVEATS } from './lighting-hardware-caveats.js';
@@ -156,7 +157,7 @@ export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
     lines.push(`### Sun sessions (${sun.length})`);
     for (const s of sun.sort((a, b) => a.startedAt - b.startedAt)) {
       const start = new Date(s.startedAt);
-      const fitz = s.safety?.fitzpatrick || sd.fitzpatrick || 'III';
+      const fitz = s.safety?.fitzpatrick || sd.fitzpatrick || 'I';
       const durMin = Math.round(s.durationMin || 0);
       const med = s.safety?.medFraction != null ? Math.round(s.safety.medFraction * 100) + '% MED' : '';
       const vitDStr = s.doses?.vitamin_d
@@ -206,10 +207,15 @@ export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
         lines.push(`  - flicker: scores ${list.map(m => Math.round(m.value as number)).join(', ')} (0=pristine, 3=severe)`);
       } else if (tool === 'darkness') {
         const m = list[0]!;
-        lines.push(`  - sleep darkness: ${(m.extra as { label?: unknown } | null)?.label || ''} (${m.value} lux mean)`);
+        if (isQuantitativeDarknessMeasurement(m as import('./light-env-model.js').LightMeasurement)) {
+          lines.push(`  - sleep darkness: ${Number(m.value).toFixed(2)} photopic lux (meter entry; not melanopic EDI)`);
+        } else {
+          const levelLabel = _safeText((m.extra as { levelLabel?: unknown; label?: unknown } | null)?.levelLabel || (m.extra as { label?: unknown } | null)?.label || 'qualitative', 60);
+          lines.push(`  - sleep darkness: qualitative camera check (${levelLabel}, ${Math.round(Number(m.value) || 0)}% camera level; not lux)`);
+        }
       } else if (tool === 'spectrum') {
         const m = list[0]!;
-        lines.push(`  - spectrum: ${m.value || (m.extra as { label?: unknown } | null)?.label}`);
+        lines.push(`  - spectrum: ${_safeText(m.value || (m.extra as { label?: unknown } | null)?.label, 80)}`);
       }
     }
   }

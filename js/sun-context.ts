@@ -44,14 +44,15 @@ export { getSunSessionsSlice, getSunSessionDetail } from './sun-context-session-
 // Light & Sun source toggle instead. Keep these exports for older stored
 // preferences and tests that still call the public API.
 function _bodyRegionsCtxKey() {
-  const pid = localStorage.getItem('labcharts-active-profile') || 'default';
+  let pid = 'default';
+  try { pid = localStorage.getItem('labcharts-active-profile') || 'default'; } catch (_) {}
   return `labcharts-${pid}-ai-include-body-regions`;
 }
 export function isBodyRegionsInAIContext() {
-  return localStorage.getItem(_bodyRegionsCtxKey()) === 'on';
+  try { return localStorage.getItem(_bodyRegionsCtxKey()) === 'on'; } catch (_) { return false; }
 }
 export function setBodyRegionsInAIContext(on: unknown) {
-  localStorage.setItem(_bodyRegionsCtxKey(), on ? 'on' : 'off');
+  try { localStorage.setItem(_bodyRegionsCtxKey(), on ? 'on' : 'off'); } catch (_) {}
   (sunContextDeps.invalidateLabContextCache as (() => unknown) | null | undefined)?.();
 }
 
@@ -132,23 +133,13 @@ export function buildSunContext({ tier = 'always', ignoreContextToggles = false 
 function _trimToBudget(ctx: string, budget: number, aggressive = false) {
   if (ctx.length <= budget) return ctx;
 
-  // 1. Trim per-room audit before/after detail beyond the most-recent
-  // audit. The "(was: ... on YYYY-MM-DD)" tags are valuable for the
-  // newest audit (did the mitigation help?), low marginal value for
-  // older audits where the agent can already see chronological dates.
-  // Match the second-and-onward audit blocks via the "  - YYYY-..."
-  // pattern; first occurrence keeps its before/after annotations.
-  ctx = ctx.replace(/( \(was: [^)]+ on [^)]+\))/g, (m: string, _full: string, offset: number, str: string) => {
-    // Find the audit block this annotation belongs to. Walk backwards
-    // to the nearest "  - " line — that's its parent audit. The first
-    // such audit in the section keeps its tags; subsequent ones lose them.
+  // 1. Trim audit delta/baseline tags beyond the most-recent audit.
+  ctx = ctx.replace(/( · delta vs [^\n]+| · baseline — no prior audit to compare)/g, (m: string, _full: string, offset: number, str: string) => {
     const head = str.slice(0, offset);
-    const lastAuditStart = head.lastIndexOf('\n  - ');
-    if (lastAuditStart < 0) return m;
-    const sectionStart = head.indexOf('### Indoor light environment');
-    if (sectionStart < 0) return m;
-    const auditsBefore = (head.slice(sectionStart, lastAuditStart).match(/\n  - /g) || []).length;
-    return auditsBefore === 0 ? m : '';
+    const auditsHeader = head.indexOf('- Light audits:');
+    if (auditsHeader < 0) return m;
+    const auditsBefore = (head.slice(auditsHeader).match(/\n  - \d{4}-\d{2}-\d{2}:/g) || []).length;
+    return auditsBefore <= 1 ? m : '';
   });
   if (ctx.length <= budget) return ctx;
 
@@ -162,12 +153,12 @@ function _trimToBudget(ctx: string, budget: number, aggressive = false) {
   if (ctx.length <= budget) return ctx;
 
   // 3. Drop the deficit-axes detail (d2 / d3) but keep the burden tier.
-  ctx = ctx.replace(/( · d2=[\d.]+ \(intensity gap\) · d3=[\d.]+ \(after-sunset blue\))/, '');
+  ctx = ctx.replace(/( · d2=[\d.]+ and d3=[\d.]+[^\n]*)/, '');
   if (ctx.length <= budget) return ctx;
 
   // 4. Drop older audits past the most recent — keep one full audit
-  // block, drop the rest. Same logic as step 1 but at the audit level.
-  ctx = ctx.replace(/(### Light audits[^\n]*\n(?:[^\n]*\n)*?  - [^\n]*\n(?:    · [^\n]*\n)*)([\s\S]*?)(?=\n[A-Z]|\n\[|\n###|$)/, (_match: string, kept: string, _rest: string) => {
+  // block, drop the rest.
+  ctx = ctx.replace(/(- Light audits:[^\n]*\n  - \d{4}-\d{2}-\d{2}:[^\n]*\n(?:    · [^\n]*\n)*)([\s\S]*?)(?=\n- |\n###|\n\[|$)/, (_match: string, kept: string) => {
     return kept;
   });
   if (ctx.length <= budget) return ctx;
@@ -238,7 +229,9 @@ function alwaysTierBlock(sessions: readonly SunSessionRecord[]) {
           ? d.peakWavelengths.join('/') + 'nm' : 'no peaks declared';
         const irr = d.mwPerCm2At15cm
           ? `${d.mwPerCm2At15cm} mW/cm² @ ${d.recommendedDistanceCm || 15}cm`
-          : (d.lux ? `${d.lux.toLocaleString()} lux` : 'no irradiance declared');
+          : d.lux ? `${d.lux.toLocaleString()} lux`
+          : d.melanopicEdiLux ? `${d.melanopicEdiLux} lx M-EDI`
+          : 'no irradiance declared';
         return `  - ${_safeText(d.brand) || '?'} ${_safeText(d.model) || '?'} (${_safeText(d.type, 32) || 'device'}, ${peaks}, ${irr})`;
       }).join('\n')
     : '';
@@ -251,7 +244,7 @@ function alwaysTierBlock(sessions: readonly SunSessionRecord[]) {
 - Today's modeled erythemal dose: ${(medToday * 100).toFixed(0)}% of a Fitzpatrick base MED reference (not a personal threshold; sunscreen is not credited as extra safe time)${medToday > 1 ? ' (base MED reached — stop UV exposure)' : ''}
 ${activeSession ? `- ACTIVE SESSION in progress (started ${formatRelative(activeSession.startedAt)})\n` : ''}${lastSession ? `- Most recent outdoor session: ${formatRelative(lastSession.endedAt)} (${Math.round(lastSession.durationMin || 0)} min)\n` : ''}
 ### Light-responsive signals — last 7 days
-- Sunlight: ${formatLoggedSignals(sunTot7)}
+- Sunlight: ${formatLoggedSignals(sunTot7, new Set(['pbm_red', 'pbm_nir']))}
 - Devices, kept separate: ${formatLoggedSignals(devTot7)}
 - These are recorded light inputs, not daily requirements or measured body responses.
 
@@ -475,14 +468,12 @@ function standardTierBlock(sessions: readonly SunSessionRecord[]) {
 }
 
 // Correlation table is already aggregate (per-channel × per-biomarker
-// Pearson over 12-week rolling windows). Kept as-is — it's the highest-
-// signal block for cross-lens reasoning and it's already lean.
+// Pearson over 26-week rolling windows). Always compute via getSunCorrelations()
+// (which maintains a profile/content-keyed in-memory cache).
 function _correlationsBlock() {
-  let corr: unknown = state.importedData?.sunCorrelations;
-  if (!corr || !(corr as {pairs?: unknown}).pairs) {
-    try { corr = getSunCorrelations(); } catch (e) {
-      _debugWarn('[sun-context] getSunCorrelations failed', e);
-    }
+  let corr: unknown = null;
+  try { corr = getSunCorrelations(); } catch (e) {
+    _debugWarn('[sun-context] getSunCorrelations failed', e);
   }
   if (corr && (corr as {pairs?: unknown}).pairs) {
     return `### Sun-channel × biomarker correlations (computed from your data)\n${formatCorrelations((corr as {pairs?: unknown}).pairs)}\n\n`;
@@ -503,9 +494,10 @@ const CHANNEL_LABELS = {
   pbm_nir:    'PBM near-IR',
 };
 
-function formatLoggedSignals(totals: unknown) {
+function formatLoggedSignals(totals: unknown, excludeKeys?: ReadonlySet<string>) {
   const labels: string[] = [];
   for (const [key, label] of Object.entries(CHANNEL_LABELS)) {
+    if (excludeKeys?.has(key)) continue;
     if (Number.isFinite((totals as Record<string, unknown> | null | undefined)?.[key]) && ((totals as Record<string, unknown>)[key] as number) > 0) labels.push(label);
   }
   return labels.length > 0 ? `${labels.join(', ')} logged` : 'no signals logged';
@@ -513,12 +505,12 @@ function formatLoggedSignals(totals: unknown) {
 
 function formatCorrelations(pairs: unknown) {
   if (!Array.isArray(pairs) || pairs.length === 0) return '_no correlations computed yet_';
-  // pairs: [{ channel, biomarker, r, n, p, lag }]
-  const sig = (pairs as readonly CorrelationOperations[]).filter(p => (p.n as number) >= 14 && Math.abs(p.r as number) >= 0.3);
-  if (sig.length === 0) return '_no significant correlations (n≥14, |r|≥0.3) yet_';
-  const lines = ['| Channel | Biomarker | r | n | lag |', '|---------|-----------|---|---|-----|'];
+  // pairs: [{ channel, biomarker, r, n, lag }]
+  const sig = (pairs as readonly CorrelationOperations[]).filter(p => Number.isFinite(p.n) && (p.n as number) >= 6 && Number.isFinite(p.r) && Math.abs(p.r as number) >= 0.4);
+  if (sig.length === 0) return '_no significant correlations (n≥6 weeks, |r|≥0.4) yet_';
+  const lines = ['| Channel | Biomarker | r | n (weeks) | lag |', '|---------|-----------|---|-----------|-----|'];
   for (const p of sig.slice(0, 12)) {
-    lines.push(`| ${(CHANNEL_LABELS as Readonly<Record<PropertyKey, unknown>>)[p.channel as PropertyKey] || p.channel} | ${p.biomarker} | ${(p.r as {toFixed(digits: number): unknown}).toFixed(2)} | ${p.n} | ${p.lag || 0}d |`);
+    lines.push(`| ${(CHANNEL_LABELS as Readonly<Record<PropertyKey, unknown>>)[p.channel as PropertyKey] || p.channel} | ${p.biomarker} | ${(p.r as {toFixed(digits: number): unknown}).toFixed(2)} | ${p.n} | ${p.lag || 0}w |`);
   }
   return lines.join('\n');
 }

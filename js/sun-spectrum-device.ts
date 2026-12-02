@@ -1,4 +1,4 @@
-export interface SpectralDistribution { wavelengths: number[]; irradiance: number[] }
+export interface SpectralDistribution { wavelengths: number[]; irradiance: number[]; sourceKind?: 'solar' | 'device' }
 interface SpectrumDeviceMode {
   id?: string; default?: unknown; groups?: string[] | null;
   phases?: Array<{ mode: string; minutes: number }>;
@@ -65,9 +65,9 @@ export function heuristicPeakShares(peaks: number[], deviceType: unknown) {
     bandWeights = { uvb: 0.05, uva: 0.05, blue: 0.05, red: 0.35, nir: 0.50 };
   } else if (type === 'uvb' || type === 'uva') {
     bandWeights = { uvb: 0.40, uva: 0.40, blue: 0.20, red: 0.0, nir: 0.0 };
-  } else if (type === 'pbm' || type === 'pbm-targeted') {
+  } else if (type === 'pbm' || type === 'pbm-targeted' || type === 'combined') {
     bandWeights = { uvb: 0.02, uva: 0.03, blue: 0.05, red: 0.40, nir: 0.50 };
-  } else if (type === 'sad' || type === 'dawn') {
+  } else if (type === 'sad' || type === 'dawn' || type === 'dawn-sim' || type === 'full-spectrum') {
     bandWeights = { uvb: 0.0, uva: 0.05, blue: 0.45, red: 0.30, nir: 0.20 };
   } else {
     bandWeights = { uvb: 0.20, uva: 0.20, blue: 0.20, red: 0.20, nir: 0.20 };
@@ -130,7 +130,7 @@ export function synthesizeDeviceSpectrum(device: SpectralDevice | null | undefin
       irradiance[index]! += peakWm2 * gaussian;
     }
   }
-  return { wavelengths: SPECTRUM_WAVELENGTHS, irradiance };
+  return { wavelengths: SPECTRUM_WAVELENGTHS, irradiance, sourceKind: 'device' as const };
 }
 
 // Conservative typical-use sunscreen transmission. Label SPF is measured at
@@ -172,11 +172,17 @@ export function effectiveDeviceForMode<T extends SpectralDevice | null | undefin
   const declaredPeakShares = Array.isArray(device.peakShares)
       && device.peakShares.length === allPeaks.length
       && device.peakShares.some(share => Number(share) > 0);
-  const allShares = declaredPeakShares
+  const sanitizedShares = declaredPeakShares
+    ? device.peakShares!.map(share => {
+        const n = Number(share);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+      })
+    : null;
+  const allShares = sanitizedShares
     ? (() => {
-      const sum = device.peakShares!.reduce((total, share) => total + share, 0);
+      const sum = sanitizedShares.reduce((total, share) => total + share, 0);
       return sum > 0
-        ? device.peakShares!.map(share => share / sum)
+        ? sanitizedShares.map(share => share / sum)
         : heuristicPeakShares(allPeaks, device.type);
     })()
     : heuristicPeakShares(allPeaks, device.type);

@@ -28,11 +28,40 @@ export function protectSunSessionCalculationAdoption(live: ProfileData, source: 
     if (sunSessionInputKey(row, live) !== sunSessionInputKey(saved, committed)) { resetSunSessionCalculation(row); row.calculationStatus = row.location ? 'pending' : 'needs-location'; }
   }
 }
+const MAX_SUN_EVIDENCE_HISTORY = 25;
+
+function compactRecordForEvidence(record: Record<string, unknown>): Record<string, unknown> {
+  const cloned = structuredClone(record);
+  if (cloned.atmosphere && typeof cloned.atmosphere === 'object') {
+    delete (cloned.atmosphere as Record<string, unknown>).hourly;
+    delete (cloned.atmosphere as Record<string, unknown>)._requestCoords;
+  }
+  if (Array.isArray(cloned.exposureSegments)) {
+    cloned.exposureSegments = cloned.exposureSegments.map(seg => {
+      if (!seg || typeof seg !== 'object') return seg;
+      const copy = { ...(seg as Record<string, unknown>) };
+      if (copy.atmosphere && typeof copy.atmosphere === 'object') {
+        const { hourly: _h, _requestCoords: _rc, ...atmCompact } = copy.atmosphere as Record<string, unknown>;
+        copy.atmosphere = atmCompact;
+      }
+      return copy;
+    });
+  }
+  return cloned;
+}
+
 export function retainSunSessionEvidence(row: SunSessionRecord, at: number, data: ProfileData, kind: 'edit' | 'calculation' = 'edit') {
   const { editHistory, calculationHistory, ...record } = row, field = kind === 'edit' ? 'editHistory' : 'calculationHistory';
   const history: unknown = kind === 'edit' ? editHistory : calculationHistory;
   if (history != null && !Array.isArray(history)) throw new Error('Review older Sun source history in its editor.');
-  row[field] = [...structuredClone(history || []) as unknown[], { recordedAt: at, record: structuredClone(record), defaults: structuredClone(data.sunDefaults || {}), skinType: data.lightCircadian?.skinType ?? null }];
+  const { setupHistory: _sh, aiAnalysis: _ai, ...compactDefaults } = (data.sunDefaults || {}) as Record<string, unknown>;
+  const next = [...structuredClone(history || []) as unknown[], {
+    recordedAt: at,
+    record: compactRecordForEvidence(record as Record<string, unknown>),
+    defaults: structuredClone(compactDefaults),
+    skinType: data.lightCircadian?.skinType ?? null,
+  }];
+  row[field] = next.length > MAX_SUN_EVIDENCE_HISTORY ? next.slice(-MAX_SUN_EVIDENCE_HISTORY) : next;
 }
 export function editSunSessionInputs(row: SunSessionRecord, patch: SunSessionInputPatch, at: number, data: ProfileData) {
   const allowed = ['startedAt', 'endedAt', 'durationMin', 'notes', 'bodyExposure', 'eyeExposure', 'posture', 'surfaceAlbedo', 'location'];

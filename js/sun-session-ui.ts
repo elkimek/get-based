@@ -440,22 +440,45 @@ export function openDetailedSessionDialog() {
   const selected = bindPastSessionRegionPicker(overlay, lastRegions);
   bindPastSessionDurationHint(overlay);
 
-  const saveButton = overlay.querySelector('#det-save');
+  const saveButton = overlay.querySelector('#det-save') as HTMLButtonElement | null;
   if (!saveButton) return closeDialog();
+  const originProfile = state.currentProfile;
+  let saving = false;
   saveButton.addEventListener('click', async () => {
+    if (saving) return;
+    if (state.currentProfile !== originProfile) {
+      closeDialog();
+      showNotification('Profile changed — reopen the dialog to log a session.', 'info');
+      return;
+    }
     const eyeModeVal = (overlay.querySelector('#det-eye-mode') as HTMLSelectElement | null)?.value || 'direct';
     const lensTintVal = (overlay.querySelector('#det-lens-tint') as HTMLSelectElement | null)?.value || 'clear';
-    const spf = parseInt((overlay.querySelector('#det-spf') as HTMLInputElement | null)?.value || '', 10) || null;
+    const spfRaw = ((overlay.querySelector('#det-spf') as HTMLInputElement | null)?.value || '').trim();
+    let spf: number | null = null;
+    if (spfRaw !== '') {
+      const parsedSpf = Number(spfRaw);
+      if (!Number.isFinite(parsedSpf) || parsedSpf < 0 || parsedSpf > 100) {
+        showNotification('Enter an SPF between 0 and 100 (or leave blank for none).', 'error');
+        return;
+      }
+      spf = parsedSpf > 0 ? Math.round(parsedSpf) : null;
+    }
     const glass = !!(overlay.querySelector('#det-glass') as HTMLInputElement | null)?.checked;
     const modeledEyeMode = glass && eyeModeVal === 'direct' ? 'glass-window' : eyeModeVal;
-    const notes = (overlay.querySelector('#det-notes') as HTMLTextAreaElement | null)?.value || '';
+    const notesRaw = (overlay.querySelector('#det-notes') as HTMLTextAreaElement | null)?.value || '';
+    if (notesRaw.length > 4000) {
+      showNotification('Session notes must be 4,000 characters or fewer.', 'error');
+      return;
+    }
+    const notes = notesRaw;
 
     // Resolve the two timestamps. Both fields default to a sensible
     // 15-min window ending now, so the empty-field fallback never fires
     // in practice — but we guard anyway in case a user clears one.
     const startedAtRaw = (overlay.querySelector('#det-started-at') as HTMLInputElement | null)?.value || '';
     const endedAtRaw = (overlay.querySelector('#det-ended-at') as HTMLInputElement | null)?.value || '';
-    const endedMsRaw = endedAtRaw ? new Date(endedAtRaw).getTime() : Date.now();
+    const nowMs = Date.now();
+    const endedMsRaw = endedAtRaw ? new Date(endedAtRaw).getTime() : nowMs;
     const startedMsRaw = startedAtRaw
       ? new Date(startedAtRaw).getTime()
       : (endedMsRaw - 15 * 60 * 1000);
@@ -463,13 +486,21 @@ export function openDetailedSessionDialog() {
       showNotification('Invalid Started at / Ended at — check the times', 'error');
       return;
     }
+    if (endedMsRaw > nowMs + 60_000) {
+      showNotification('Ended at cannot be in the future.', 'error');
+      return;
+    }
     if (startedMsRaw >= endedMsRaw) {
       showNotification('Ended at must be after Started at', 'error');
       return;
     }
-    const endedAt = Math.min(endedMsRaw, Date.now());
-    const start = Math.min(startedMsRaw, endedAt - 60 * 1000);
-    const durationMin = Math.max(1, (endedAt - start) / 60000);
+    const endedAt = Math.min(endedMsRaw, nowMs);
+    const start = startedMsRaw;
+    const durationMin = (endedAt - start) / 60000;
+    if (durationMin < 1 || durationMin > 1440) {
+      showNotification('Past session duration must be between 1 minute and 24 hours.', 'error');
+      return;
+    }
 
     // Compute exposure fraction from selected regions
     const regions = Array.from(selected);
@@ -479,26 +510,33 @@ export function openDetailedSessionDialog() {
     }, 0);
     const posture = (overlay.querySelector('#det-posture') as HTMLSelectElement | null)?.value || 'standing';
     const surfaceAlbedo = (overlay.querySelector('#det-surface') as HTMLSelectElement | null)?.value || 'grass';
-    // Resolve coordinates so hydrateSession has somewhere to fetch
-    // atmosphere from. Without this the past-session save records the
-    // session but `useLat == null` short-circuits hydration → channels
-    // and safety stay null forever and the detail modal opens to a
-    // mostly-empty card. quickLogSunSession resolves coords before
-    // calling startSession; the after-the-fact path needs the same step.
     const location = uiDeps.getSunCoords();
-    const sessId = await uiDeps.logCompletedSession({
-      startedAt: start,
-      endedAt,
-      location,
-      bodyExposure: { preset: regions.length === 0 ? 'covered' : 'detailed', fraction: regions.length === 0 ? 0 : fraction, regions, sunscreenSPF: spf, glassBetween: glass },
-      eyeExposure: { mode: modeledEyeMode, lensTint: lensTintVal, durationSec: durationMin * 60 },
-      posture, surfaceAlbedo,
-      notes,
-    });
-    if (sessId) await uiDeps.hydrateSession(sessId);
-    closeDialog();
-    showNotification(`Detailed session saved: ${Math.round(durationMin)} min, ${regions.length} regions.`);
-    refreshLightView();
+    saving = true;
+    saveButton.disabled = true;
+    try {
+      const sessId = await uiDeps.logCompletedSession({
+        startedAt: start,
+        endedAt,
+        location,
+        bodyExposure: { preset: regions.length === 0 ? 'covered' : 'detailed', fraction: regions.length === 0 ? 0 : fraction, regions, sunscreenSPF: spf, glassBetween: glass },
+        eyeExposure: { mode: modeledEyeMode, lensTint: lensTintVal, durationSec: durationMin * 60 },
+        posture, surfaceAlbedo,
+        notes,
+      });
+      if (state.currentProfile !== originProfile) {
+        closeDialog();
+        return;
+      }
+      if (sessId) await uiDeps.hydrateSession(sessId);
+      closeDialog();
+      showNotification(`Detailed session saved: ${Math.round(durationMin)} min, ${regions.length} regions.`);
+      refreshLightView();
+    } catch {
+      showNotification('Could not save sun session. Try again.', 'error');
+    } finally {
+      saving = false;
+      if (saveButton.isConnected) saveButton.disabled = false;
+    }
   });
 }
 
@@ -549,13 +587,19 @@ export async function editSunSessionDuration(id: unknown) {
   });
   if (raw === null) return; // user cancelled
   const parsed = parseFloat(raw);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 600) {
-    showNotification('Enter a duration between 0 and 600 minutes.', 'error');
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 600) {
+    showNotification('Enter a duration between 1 and 600 minutes.', 'error');
     return;
   }
-  const next = Math.round(parsed);
+  const next = Math.max(1, Math.round(parsed));
   if (next === current) return; // nothing to do
-  const updated = await uiDeps.updateSession(id, { durationMin: next });
+  let updated: SessionReader | null | undefined;
+  try {
+    updated = await uiDeps.updateSession(id, { durationMin: next });
+  } catch {
+    showNotification('Could not update session duration. Try again.', 'error');
+    return;
+  }
   if (updated?.calculationStatus === 'computed') {
     showNotification(`Session duration set to ${next} min and estimates recalculated.`, 'success');
   } else if (updated?.calculationStatus === 'needs-location') {

@@ -82,32 +82,32 @@ export const POSTURE_OPTIONS = [
   { key: 'lying-prone',  label: 'Lying face-down' },
 ];
 
-// Posture orientation multipliers on bodyExposureFraction. Lying-supine
-// makes the front of the body nearly horizontal at noon; lying-prone same
-// for back. These are rough but match the hydrated-session dose path.
+// Posture orientation multipliers relative to horizontal global irradiance.
+// Lying flat is anchored at 1.0 (horizontal plane); upright postures receive
+// less direct horizontal-plane flux at high sun while seeing more ground albedo.
 export const POSTURE_MULTIPLIERS: Readonly<Record<string, number>> = {
-  standing: 1.0,
-  sitting: 0.85,
-  'lying-supine': 1.4,
-  'lying-prone': 1.4,
+  standing: 0.75,
+  sitting: 0.70,
+  'lying-supine': 1.0,
+  'lying-prone': 1.0,
 };
 
 // Surface albedo dropdown values — UV reflection from below augments
-// total received irradiance by ~(albedo × 0.5). See SURFACE_ALBEDO.
+// upright irradiance by ~(albedo × 0.5) and horizontal lying by ~(albedo × 0.15).
 export const SURFACE_OPTIONS = [
   { key: 'grass',    label: 'Grass / dirt (~3% reflect)' },
   { key: 'concrete', label: 'Concrete / pavement (~10%)' },
   { key: 'sand',     label: 'Sand (~25%)' },
-  { key: 'water',    label: 'Water / pool (~25%)' },
+  { key: 'water',    label: 'Water / pool (~10%)' },
   { key: 'snow',     label: 'Snow / ice (~80%)' },
 ];
 
-// Surface albedo (UV reflectance). 0.25 = sand/water; 0.80 = fresh snow.
+// Surface albedo (UV reflectance). Open water is ~0.08-0.10 except grazing angles.
 export const SURFACE_ALBEDO: Readonly<Record<string, number>> = {
   grass: 0.03,
   concrete: 0.10,
   sand: 0.25,
-  water: 0.25,
+  water: 0.10,
   snow: 0.80,
 };
 
@@ -130,10 +130,21 @@ export function sunSessionExposure(sess: SunSessionExposureInput) {
     glassBetween: !!sess.bodyExposure?.glassBetween,
     sunscreenSPF: sess.bodyExposure?.sunscreenSPF || 0,
   };
+  const isLying = sess.posture === 'lying-supine' || sess.posture === 'lying-prone';
+  const albedo = SURFACE_ALBEDO[sess.surfaceAlbedo!] ?? 0;
+  // An upward-facing horizontal body has minimal direct ground view factor
+  // (only multiple atmospheric back-scattering), whereas upright postures
+  // directly intercept ground-reflected UV.
+  const albedoFactor = 1 + albedo * (isLying ? 0.15 : 0.5);
+  // Simultaneous direct-sun exposure cannot exceed one side of the body (~0.55).
+  const rawFraction = Number(sess.bodyExposure?.fraction ?? 0);
+  const bodyExposureFraction = Number.isFinite(rawFraction) && rawFraction > 0
+    ? Math.min(0.55, rawFraction)
+    : 0;
   return {
-    bodyExposureFraction: sess.bodyExposure?.fraction ?? 0,
-    skinIrradianceMultiplier: Math.max(0, Math.min(2,
-      (POSTURE_MULTIPLIERS[sess.posture!] ?? 1) * (1 + (SURFACE_ALBEDO[sess.surfaceAlbedo!] ?? 0) * 0.5))),
+    bodyExposureFraction,
+    skinIrradianceMultiplier: Math.max(0, Math.min(1.5,
+      (POSTURE_MULTIPLIERS[sess.posture!] ?? 0.75) * albedoFactor)),
     bodyModifiers,
     eyeExposure: bodyModifiers.glassBetween && sess.eyeExposure?.mode === 'direct'
       ? { ...sess.eyeExposure, mode: 'glass-window' } : sess.eyeExposure,

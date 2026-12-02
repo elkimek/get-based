@@ -41,7 +41,11 @@ export async function commitReviewedSunSetup(profile: string, proposal: AgentDat
   if (!profileDataValuesEqual(read, await snapshot(data))) conflict();
   const { next, plan } = compute(data, proposal); if (!profileDataValuesEqual(plan, expected.plan)) conflict();
   const origin = state.importedData;
-  if (!SUN_SETUP_FIELDS.every(key => profileDataValuesEqual(origin[key] ?? null, data[key] ?? null))) conflict();
+  const normalizeSetupField = (key: typeof SUN_SETUP_FIELDS[number], value: unknown) => {
+    if (key === 'sunSessions') return Array.isArray(value) && value.length === 0 ? null : (value ?? null);
+    return value ?? null;
+  };
+  if (!SUN_SETUP_FIELDS.every(key => profileDataValuesEqual(normalizeSetupField(key, origin[key]), normalizeSetupField(key, data[key])))) conflict();
   const canCommit = () => authorized() && state.importedData === origin && expected.insightEnabled === insight();
   const fields = plan.effects.mirrorsSkin ? ['sunDefaults', 'lightCircadian'] as const : ['sunDefaults'] as const;
   const result = await commitSunSetupWrite(profile, origin, data, structuredClone(origin), next, SUN_SETUP_FIELDS, fields, canCommit);

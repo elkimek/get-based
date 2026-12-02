@@ -25,6 +25,45 @@ export interface CameraLockResult {
 import {renderHTML as renderCameraGuideHTML} from './components/LightCameraGuidePresentation.svelte.html.js';
 import {projectAimingGuide} from './light-camera-presentation.js';
 
+export function srgbToLinear(channel8Bit: number): number {
+  const c = Math.max(0, Math.min(1, channel8Bit / 255));
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+export function linearLuma(r8: number, g8: number, b8: number): number {
+  return 0.2126 * srgbToLinear(r8) + 0.7152 * srgbToLinear(g8) + 0.0722 * srgbToLinear(b8);
+}
+
+// CIE 1931 chromaticity + McCamy (1992) cubic CCT approximation from linear sRGB (D65).
+// Also returns an approximate Planckian locus distance (Duv) so strongly colored
+// non-white sources (e.g. red/blue/amber LEDs) can be flagged honestly.
+export function estimateCCTMcCamy(rLin: number, gLin: number, bLin: number): { cct: number; duv: number; x: number; y: number } | null {
+  const X = 0.4124564 * rLin + 0.3575761 * gLin + 0.1804375 * bLin;
+  const Y = 0.2126729 * rLin + 0.7151522 * gLin + 0.0721750 * bLin;
+  const Z = 0.0193339 * rLin + 0.1191920 * gLin + 0.9503041 * bLin;
+  const sum = X + Y + Z;
+  if (!Number.isFinite(sum) || sum <= 1e-6) return null;
+  const x = X / sum;
+  const y = Y / sum;
+  const denom = 0.1858 - y;
+  if (Math.abs(denom) < 1e-4) return null;
+  const n = (x - 0.3320) / denom;
+  const rawCct = 449 * n * n * n + 3525 * n * n + 6823.3 * n + 5520.33;
+  if (!Number.isFinite(rawCct)) return null;
+  const cct = Math.max(1500, Math.min(15000, Math.round(rawCct / 100) * 100));
+  // CIE 1960 (u, v) distance to approximate Planckian locus (Krystek 1985)
+  const uDen = -2 * x + 12 * y + 3;
+  const u = uDen > 1e-6 ? (4 * x) / uDen : 0;
+  const v = uDen > 1e-6 ? (6 * y) / uDen : 0;
+  const T = Math.max(1500, Math.min(15000, rawCct));
+  const u0 = (0.860117757 + 1.54118254e-4 * T + 1.28641212e-7 * T * T)
+    / (1 + 8.42420235e-4 * T + 7.08145163e-7 * T * T);
+  const v0 = (0.317398726 + 4.22806245e-5 * T + 4.20481691e-8 * T * T)
+    / (1 - 2.89741816e-5 * T + 1.61456053e-7 * T * T);
+  const duv = Math.hypot(u - u0, v - v0);
+  return { cct, duv, x, y };
+}
+
 export function getRequired2DContext(canvas: HTMLCanvasElement) {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Camera measurement requires a 2D canvas context');
@@ -124,13 +163,12 @@ export async function lockCameraForMeasurement(stream: MeasurementStream | null 
   if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes('manual')) {
     advanced.push({ exposureMode: 'manual' });
     if (Number.isFinite(caps.exposureCompensation?.min)) advanced.push({ exposureCompensation: 0 });
-    // Pin shutter to a usable value for flicker detection — short enough
-    // that some temporal modulation can show as rolling-shutter stripes
-    // rather than being blurred by a long shutter, while still giving
-    // signal. 1/120s = 8.33ms is a reasonable middle ground if the camera
-    // exposes `exposureTime` (units: 100 µs in the WICG spec).
+    // Pin shutter well below one 120 Hz / 100 Hz half-cycle so rolling-shutter
+    // rows resolve temporal modulation instead of integrating it to zero
+    // (1/120 s = 8.33 ms is an exact null for 120 Hz flicker!). Target ~1 ms
+    // (10 in 100 µs WICG units), clamped to the sensor's supported range.
     if (opts.shortExposure && Number.isFinite(caps.exposureTime?.min)) {
-      const target = Math.max(caps.exposureTime!.min, Math.min(caps.exposureTime!.max, 83)); // ~8.3ms
+      const target = Math.max(caps.exposureTime!.min, Math.min(caps.exposureTime!.max, 10)); // ~1.0ms
       advanced.push({ exposureTime: target });
       result.exposureTime = target;
     }
@@ -185,8 +223,15 @@ export async function lockCameraForMeasurement(stream: MeasurementStream | null 
   // Re-read settings to confirm the lock actually applied — some platforms
   // accept the constraint without honoring it.
   try {
-    const after = track.getSettings ? track.getSettings() : {};
-    if (after.exposureMode && after.exposureMode !== 'manual') result.exposure = 'auto';
+    const after = (track.getSettings ? track.getSettings() : {}) as MediaTrackSettings & CameraModes & { exposureTime?: number; iso?: number };
+    if (after.exposureMode && after.exposureMode !== 'manual') {
+      result.exposure = 'auto';
+      result.exposureTime = null;
+      result.iso = null;
+    } else {
+      if (Number.isFinite(after.exposureTime)) result.exposureTime = after.exposureTime!;
+      if (Number.isFinite(after.iso)) result.iso = after.iso!;
+    }
     if (after.whiteBalanceMode && after.whiteBalanceMode !== 'manual') result.whiteBalance = 'auto';
     if (after.focusMode && after.focusMode !== 'manual') result.focus = 'auto';
     if (after.frameRate) result.frameRate = after.frameRate;
@@ -219,7 +264,12 @@ export function cameraLockStatusLine(lock: Partial<CameraLockResult> | null | un
 //
 // Used by flicker, spectrum, CCT, and (peripherally) sleep-darkness tools.
 // W and H must match the canvas the data was read from.
-export function computeRowBanding(data: ArrayLike<number>, W: number, H: number) {
+// When `prevRowMeans` (from the previous frame) is provided, row means are
+// temporally differenced so static spatial gradients (e.g. a bright DC bulb
+// against a dark ceiling) cancel out, while a within-frame periodic stripe
+// check (>=2 alternating bands) stays active so phase-locked 120 Hz flicker at
+// 30/60/120 fps is still detected.
+export function computeRowBanding(data: ArrayLike<number>, W: number, H: number, prevRowMeans?: Float32Array | null) {
   const rowMeans = new Float32Array(H);
   let frameSum = 0;
   let frameMax = 0;
@@ -237,46 +287,116 @@ export function computeRowBanding(data: ArrayLike<number>, W: number, H: number)
     frameSum += m;
   }
   const frameMean = frameSum / H;
-  let varSum = 0;
+  const deadband = Math.max(0.5, frameMean * 0.005);
+
+  const measureSignal = (signal: Float32Array, scale: number) => {
+    let varSum = 0;
+    for (let y = 0; y < H; y++) {
+      const d = signal[y]!;
+      varSum += d * d;
+    }
+    const rowStddev = Math.sqrt(varSum / H) / scale;
+    const bandingRatio = frameMean > 1 ? rowStddev / frameMean : 0;
+    let crossings = 0;
+    let lastSign = 0;
+    for (let y = 0; y < H; y++) {
+      const v = signal[y]!;
+      if (Math.abs(v) < deadband) continue;
+      const sign = v > 0 ? 1 : -1;
+      if (lastSign !== 0 && sign !== lastSign) crossings++;
+      lastSign = sign;
+    }
+    return { bandingRatio, stripes: Math.floor(crossings / 2) };
+  };
+
+  const useTemporalDiff = !!(prevRowMeans && prevRowMeans.length === H);
+  if (!useTemporalDiff) {
+    // Single-frame callers: remove linear vertical trend (e.g. gradual
+    // ceiling brightness falloff) while preserving periodic stripes.
+    const withinSignal = new Float32Array(H);
+    const half = (H - 1) / 2;
+    let num = 0;
+    let den = 0;
+    for (let y = 0; y < H; y++) {
+      const dy = y - half;
+      num += dy * (rowMeans[y]! - frameMean);
+      den += dy * dy;
+    }
+    const slope = den > 0 ? num / den : 0;
+    for (let y = 0; y < H; y++) {
+      withinSignal[y] = rowMeans[y]! - (frameMean + slope * (y - half));
+    }
+    const within = measureSignal(withinSignal, 1);
+    return { frameMean, frameMax, bandingRatio: within.bandingRatio, stripes: within.stripes, rowMeans };
+  }
+
+  const diffSignal = new Float32Array(H);
+  let signalMean = 0;
   for (let y = 0; y < H; y++) {
-    const d = rowMeans[y]! - frameMean;
-    varSum += d * d;
+    const d = rowMeans[y]! - prevRowMeans![y]!;
+    diffSignal[y] = d;
+    signalMean += d;
   }
-  const rowStddev = Math.sqrt(varSum / H);
-  const bandingRatio = frameMean > 1 ? rowStddev / frameMean : 0;
-  let crossings = 0;
-  for (let y = 1; y < H; y++) {
-    if ((rowMeans[y]! >= frameMean) !== (rowMeans[y - 1]! >= frameMean)) crossings++;
+  signalMean /= H;
+  for (let y = 0; y < H; y++) diffSignal[y] = diffSignal[y]! - signalMean;
+  const temporal = measureSignal(diffSignal, Math.SQRT2);
+
+  // Within-frame high-pass periodic check (local moving average subtraction)
+  // removes slow scene envelopes (bright bulb on dark ceiling) while catching
+  // phase-locked multi-band flicker (e.g. 120 Hz at 30/60/120 fps) whose
+  // stripes stay stationary across consecutive frames.
+  const halfWin = Math.max(2, Math.floor(H / 4));
+  const periodicSignal = new Float32Array(H);
+  for (let y = 0; y < H; y++) {
+    const lo = Math.max(0, y - halfWin);
+    const hi = Math.min(H - 1, y + halfWin);
+    let winSum = 0;
+    for (let k = lo; k <= hi; k++) winSum += rowMeans[k]!;
+    periodicSignal[y] = rowMeans[y]! - winSum / (hi - lo + 1);
   }
-  const stripes = Math.floor(crossings / 2);
-  return { frameMean, frameMax, bandingRatio, stripes, rowMeans };
+  const periodic = measureSignal(periodicSignal, 1);
+
+  if (periodic.stripes >= 2 && periodic.bandingRatio > temporal.bandingRatio) {
+    return { frameMean, frameMax, bandingRatio: periodic.bandingRatio, stripes: periodic.stripes, rowMeans };
+  }
+  return { frameMean, frameMax, bandingRatio: temporal.bandingRatio, stripes: temporal.stripes, rowMeans };
 }
 
 
 // Device-local, one-point camera calibration used only to display an
 // approximate camera lux estimate. It is not meter calibration and camera
 // values remain excluded from biological screening calculations.
+// Versioned so saved factors from earlier brightness formulas require a fresh
+// reference reading instead of silently scaling the new linear/exposure curve.
+const LUX_CALIBRATION_VERSION_KEY = 'labcharts-lux-calibration-version';
+const LUX_CALIBRATION_VERSION = '2';
+
 export function loadLuxCalibration() {
-  try { return parseFloat(localStorage.getItem('labcharts-lux-calibration') || '') || 1.0; }
-  catch (e) { return 1.0; }
+  try {
+    if (localStorage.getItem(LUX_CALIBRATION_VERSION_KEY) !== LUX_CALIBRATION_VERSION) return 1.0;
+    return parseFloat(localStorage.getItem('labcharts-lux-calibration') || '') || 1.0;
+  } catch (e) { return 1.0; }
 }
 
 export function saveLuxCalibration(factor: number) {
   try {
     localStorage.setItem('labcharts-lux-calibration', String(factor));
     localStorage.setItem('labcharts-lux-calibration-confirmed', 'true');
-  }
-  catch (e) {}
+    localStorage.setItem(LUX_CALIBRATION_VERSION_KEY, LUX_CALIBRATION_VERSION);
+  } catch (e) {}
 }
 
 export function isLuxCalibrationConfirmed() {
-  try { return localStorage.getItem('labcharts-lux-calibration-confirmed') === 'true'; }
-  catch (e) { return false; }
+  try {
+    return localStorage.getItem('labcharts-lux-calibration-confirmed') === 'true'
+      && localStorage.getItem(LUX_CALIBRATION_VERSION_KEY) === LUX_CALIBRATION_VERSION;
+  } catch (e) { return false; }
 }
 
 export function clearLuxCalibration() {
   try {
     localStorage.removeItem('labcharts-lux-calibration');
     localStorage.removeItem('labcharts-lux-calibration-confirmed');
+    localStorage.removeItem(LUX_CALIBRATION_VERSION_KEY);
   } catch (e) {}
 }

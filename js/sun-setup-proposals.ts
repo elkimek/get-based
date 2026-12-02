@@ -46,7 +46,12 @@ export function sunSetupPublic(data: ProfileData, insightEnabled: boolean): Reco
   if (defaults != null) agentDataObject(defaults);
   const result: Record<string, unknown> = {};
   for (const key of ['fitzpatrick', 'photosensitiveMeds', 'homeLight', 'eyewear'] as const) {
-    const raw: unknown = defaults?.[key] ?? null, value = key === 'photosensitiveMeds' && typeof raw === 'boolean' ? raw ? 'moderate' : 'none' : raw;
+    const raw: unknown = defaults?.[key] ?? null;
+    const value = key === 'photosensitiveMeds' && typeof raw === 'boolean'
+      ? (raw ? 'moderate' : 'none')
+      : key === 'homeLight' && (raw === 'halogen' || raw === 'natural-only')
+        ? (raw === 'halogen' ? 'incandescent' : 'mixed')
+        : raw;
     if (!(sunSetupFields[key] as readonly unknown[]).includes(value)) throw new Error('Review this older setup value in the Light setup editor.');
     result[key] = value;
   }

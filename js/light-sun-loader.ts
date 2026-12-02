@@ -22,7 +22,7 @@ let _lightSunStylesheetsLoad: Promise<HTMLLinkElement[]> | null = null;
 let _lightSunUILoad: Promise<LightSunModules> | null = null;
 let _lightSunModulesLoaded = false;
 let _lightSunUILoaded = false;
-let _useLightSunStylesheetRetryUrls = false;
+let _lightSunStylesheetRetryAttempt = 0;
 const _lightEnvironmentLoaderDeps: Record<string, unknown> = {};
 const _lightSunShellLoaderDeps: Record<string, unknown> = {};
 
@@ -189,9 +189,9 @@ export function loadLightSunModules(): Promise<LightSunModules> {
 }
 
 function lightSunStylesheetUrl(stylesheetUrl: string) {
-  if (!_useLightSunStylesheetRetryUrls) return stylesheetUrl;
+  if (_lightSunStylesheetRetryAttempt <= 0) return stylesheetUrl;
   const retryUrl = new URL(stylesheetUrl);
-  retryUrl.searchParams.set('lazy-retry', '1');
+  retryUrl.searchParams.set('lazy-retry', String(_lightSunStylesheetRetryAttempt));
   return retryUrl.href;
 }
 
@@ -220,7 +220,7 @@ function loadLightSunStylesheets(): Promise<HTMLLinkElement[]> {
       .catch(err => {
         links.forEach(link => link.remove());
         _lightSunStylesheetsLoad = null;
-        _useLightSunStylesheetRetryUrls = true;
+        _lightSunStylesheetRetryAttempt += 1;
         throw err;
       });
   }

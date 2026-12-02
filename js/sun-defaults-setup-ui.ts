@@ -134,10 +134,14 @@ function parseSetupIndex(value: unknown) {
   return Number.isFinite(index) ? index : null;
 }
 
+function setupQueryRoot(): ParentNode {
+  return activeSetup?.root?.isConnected ? activeSetup.root : document;
+}
+
 function selectSetupSkinIndex(rawIndex: unknown) {
   const index = parseSetupIndex(rawIndex);
   if (index == null) return;
-  const range = (document.getElementById('setup-skin-range') as HTMLInputElement | null);
+  const range = setupQueryRoot().querySelector<HTMLInputElement>('#setup-skin-range');
   if (range) range.value = String(index);
   updateSetupSkinSlider(index);
 }
@@ -280,7 +284,7 @@ if (typeof globalThis.addEventListener === 'function') {
 function setLightSetupStep(step: string, opts: { focus?: boolean } = {}) {
   if (typeof document === 'undefined') return;
   const nextStep = step === 'score' ? 'score' : 'core';
-  const modal = (document.querySelector('.light-setup-focus-modal') as HTMLElement | null);
+  const modal = setupQueryRoot().querySelector<HTMLElement>('.light-setup-focus-modal');
   if (!modal) return;
   modal.dataset.setupStep = nextStep;
   modal.querySelectorAll('[data-setup-tab]').forEach(tab => {
@@ -420,7 +424,7 @@ async function saveSunSetup() {
 }
 
 function updateOttRunningScore() {
-  const root = document.querySelector('.light-setup-card');
+  const root = setupQueryRoot().querySelector('.light-setup-card');
   if (!root) return;
   const checkboxes = root.querySelectorAll('input[data-ott]');
   let score = 0;
@@ -460,14 +464,15 @@ function updateOttRunningScore() {
 
 function updateSetupSkinSlider(value: string | number) {
   const index = parseInt(value as string, 10);
-  document.querySelectorAll('.light-setup-card .ctx-skin-face')
+  const scope = setupQueryRoot();
+  scope.querySelectorAll('.light-setup-card .ctx-skin-face')
     .forEach((element, elementIndex) => {
       const active = elementIndex === index;
       element.classList.toggle('active', active);
       element.setAttribute('aria-checked', active ? 'true' : 'false');
       element.setAttribute('tabindex', active ? '0' : '-1');
     });
-  const label = document.getElementById('setup-skin-label');
+  const label = scope.querySelector('#setup-skin-label');
   const valid = index >= 0 && index < SKIN_TYPE.length;
   const skinLabel = valid
     ? SKIN_TYPE[index]!
@@ -480,7 +485,7 @@ function updateSetupSkinSlider(value: string | number) {
       label.textContent = skinLabel;
     }
   }
-  const range = document.getElementById('setup-skin-range');
+  const range = scope.querySelector<HTMLElement>('#setup-skin-range');
   if (range) {
     range.dataset.set = '1';
     range.setAttribute(
@@ -495,10 +500,11 @@ function selectSetupChoice(button: HTMLElement | null) {
   const group = button?.dataset?.choiceGroup;
   if (!group) return;
   const card = button.closest('.light-setup-card');
-  const input = card?.querySelector(`#${group}`);
+  const escapedGroup = CSS.escape(group);
+  const input = card?.querySelector(`#${escapedGroup}`);
   if (!input) return;
   (input as HTMLInputElement).value = button.dataset.value || '';
-  card!.querySelectorAll(`[data-choice-group="${group}"]`).forEach(element => {
+  card!.querySelectorAll(`[data-choice-group="${escapedGroup}"]`).forEach(element => {
     const active = element === button;
     element.classList.toggle('active', active);
     element.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -507,7 +513,7 @@ function selectSetupChoice(button: HTMLElement | null) {
 }
 
 function refreshSetupProgress() {
-  const card = document.querySelector('.light-setup-card');
+  const card = setupQueryRoot().querySelector('.light-setup-card');
   if (!card) return;
   const skin = (card.querySelector('#setup-skin-range') as HTMLInputElement | null);
   const home = (card.querySelector('#setup-homelight') as HTMLSelectElement | null);
@@ -558,7 +564,7 @@ function skinFaceKeydown(event: KeyboardEvent, index: number) {
     case 'Enter':
     case ' ': {
       event.preventDefault();
-      const range = (document.getElementById('setup-skin-range') as HTMLInputElement | null);
+      const range = setupQueryRoot().querySelector<HTMLInputElement>('#setup-skin-range');
       if (range) range.value = String(index);
       updateSetupSkinSlider(index);
       return;
@@ -566,7 +572,7 @@ function skinFaceKeydown(event: KeyboardEvent, index: number) {
   }
   if (next == null) return;
   event.preventDefault();
-  const target = (document.querySelector(`.ctx-skin-face[data-idx="${next}"]`) as HTMLElement | null);
+  const target = setupQueryRoot().querySelector<HTMLElement>(`.ctx-skin-face[data-idx="${next}"]`);
   target?.focus();
 }
 

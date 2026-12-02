@@ -6,6 +6,7 @@ import { openAppendedModalOverlay, removeModalOverlay } from './modal-lifecycle.
 import {
   getAimingGuideView,
   getRequired2DContext,
+  linearLuma,
   lockCameraForMeasurement,
 } from './light-tool-camera.js';
 import {
@@ -16,8 +17,6 @@ import {
   registerCameraToolCloser,
 } from './light-tool-camera-modal-runtime.js';
 
-let glassReadings: { inside: number | null; outside: number | null } = { inside: null, outside: null };
-
 export async function openGlassTransmission(opts: { roomId?: unknown } = {}, deps: Parameters<typeof getSaveMeasurement>[0] = {}) {
   const saveMeasurement = getSaveMeasurement(deps);
   const roomId = opts.roomId || null;
@@ -26,6 +25,10 @@ export async function openGlassTransmission(opts: { roomId?: unknown } = {}, dep
   overlay.innerHTML = renderCameraToolHTML({kind: 'shell', view: {tool: 'glass-transmission', guide: getAimingGuideView('glass-transmission')}});
   let closed = false;
   const activeGlassStreams = new Set<MediaStream>();
+  let sharedStream: MediaStream | null = null;
+  let sharedVideo: HTMLVideoElement | null = null;
+  let sharedLock: import('./light-tool-camera.js').CameraLockResult | null = null;
+  const glassReadings: { inside: number | null; outside: number | null } = { inside: null, outside: null };
   const closeGlassOverlay = () => {
     if (closed) return;
     closed = true;
@@ -33,6 +36,8 @@ export async function openGlassTransmission(opts: { roomId?: unknown } = {}, dep
       try { stream.getTracks().forEach(track => track.stop()); } catch (error) {}
     }
     activeGlassStreams.clear();
+    sharedStream = null;
+    sharedVideo = null;
     clearCameraToolCloser('close-glass', closeGlassOverlay);
     removeModalOverlay(overlay);
   };
@@ -40,26 +45,43 @@ export async function openGlassTransmission(opts: { roomId?: unknown } = {}, dep
   installLightToolModalDelegates(overlay);
   openAppendedModalOverlay(overlay, closeGlassOverlay);
 
-  glassReadings = { inside: null, outside: null };
+  const insideBtn = queryRequired<HTMLButtonElement>(overlay, '#glass-measure-inside');
+  const outsideBtn = queryRequired<HTMLButtonElement>(overlay, '#glass-measure-outside');
+  let sampling = false;
 
-  let lastGlassLock: import('./light-tool-camera.js').CameraLockResult | null = null;
+  const ensureSharedCamera = async () => {
+    if (sharedStream && sharedVideo) return { video: sharedVideo, lock: sharedLock };
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: 160, height: 120 },
+    });
+    if (closed) {
+      try { stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+      return null;
+    }
+    activeGlassStreams.add(stream);
+    sharedStream = stream;
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    await video.play();
+    if (closed) return null;
+    // Lock exposure ONCE and keep the same MediaStream alive across both
+    // inside & outside samples so AE does not re-expose between steps.
+    sharedLock = await lockCameraForMeasurement(stream);
+    if (closed) return null;
+    sharedVideo = video;
+    return { video, lock: sharedLock };
+  };
+
   const measure = async (which: 'inside' | 'outside') => {
-    let stream: MediaStream | null = null;
+    if (sampling || closed) return;
+    sampling = true;
+    insideBtn.disabled = true;
+    outsideBtn.disabled = true;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: 160, height: 120 },
-      });
-      if (closed) return;
-      activeGlassStreams.add(stream);
-      const video = document.createElement('video');
-      video.srcObject = stream;
-      video.muted = true;
-      video.playsInline = true;
-      await video.play();
-      if (closed) return;
-      const lock = await lockCameraForMeasurement(stream);
-      if (closed) return;
-      lastGlassLock = lock;
+      const cam = await ensureSharedCamera();
+      if (!cam || closed) return;
       const canvas = document.createElement('canvas');
       canvas.width = 32;
       canvas.height = 24;
@@ -67,50 +89,58 @@ export async function openGlassTransmission(opts: { roomId?: unknown } = {}, dep
       const samples: number[] = [];
       for (let sample = 0; sample < 8; sample++) {
         if (closed) return;
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        context.drawImage(cam.video, 0, 0, canvas.width, canvas.height);
         const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        let sum = 0;
+        let sumLin = 0;
         for (let index = 0; index < data.length; index += 4) {
-          sum += 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
+          sumLin += linearLuma(data[index]!, data[index + 1]!, data[index + 2]!);
         }
-        samples.push(sum / (data.length / 4));
+        samples.push((sumLin / (data.length / 4)) * 255);
         await new Promise(resolve => setTimeout(resolve, 125));
       }
-      const meanLuma = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+      const meanLinear = samples.reduce((sum, value) => sum + value, 0) / samples.length;
       if (closed) return;
-      glassReadings[which] = meanLuma;
+      glassReadings[which] = meanLinear;
       const readingEl = queryOptionalLightToolElement(overlay, `#glass-reading-${which}`);
-      if (readingEl) readingEl.textContent = `${Math.round(meanLuma / 255 * 100)}% camera level`;
+      if (readingEl) readingEl.textContent = `${Math.round(meanLinear / 255 * 100)}% linear camera level`;
       computeGlass();
     } catch (error) {
+      if (sharedStream) {
+        const stream = sharedStream;
+        try { stream.getTracks().forEach(track => track.stop()); } catch (_) {}
+        activeGlassStreams.delete(stream);
+        sharedStream = null;
+        sharedVideo = null;
+      }
       if (!closed) {
         const readingEl = queryOptionalLightToolElement(overlay, `#glass-reading-${which}`);
         if (readingEl) readingEl.textContent = 'denied';
       }
     } finally {
-      if (stream) {
-        try { stream.getTracks().forEach(track => track.stop()); } catch (error) {}
-        activeGlassStreams.delete(stream);
+      sampling = false;
+      if (!closed) {
+        insideBtn.disabled = false;
+        outsideBtn.disabled = false;
       }
     }
   };
-  queryRequired(overlay, '#glass-measure-inside').addEventListener('click', () => measure('inside'));
-  queryRequired(overlay, '#glass-measure-outside').addEventListener('click', () => measure('outside'));
+  insideBtn.addEventListener('click', () => measure('inside'));
+  outsideBtn.addEventListener('click', () => measure('outside'));
 
   function computeGlass() {
     if (glassReadings.inside == null || glassReadings.outside == null) return;
-    const transmission = Math.min(1, glassReadings.inside / Math.max(glassReadings.outside, 1));
-    queryRequired(overlay, '#glass-result').innerHTML = renderCameraToolHTML({kind: 'glass-reading', transmission, lock: lastGlassLock});
+    const transmission = Math.min(1, glassReadings.inside / Math.max(glassReadings.outside, 0.5));
+    queryRequired(overlay, '#glass-result').innerHTML = renderCameraToolHTML({kind: 'glass-reading', transmission, lock: sharedLock});
     const glassSave = queryRequired<HTMLButtonElement>(overlay, '#glass-save');
     glassSave.disabled = false;
     glassSave.onclick = async () => {
       const saved = await saveMeasurement('glass-transmission', transmission, {
-        confidence: lastGlassLock?.exposure === 'manual' ? 0.45 : 0.25,
+        confidence: sharedLock?.exposure === 'manual' ? 0.5 : 0.25,
         extra: {
           inside: glassReadings.inside,
           outside: glassReadings.outside,
-          lockMode: lastGlassLock?.exposure || 'auto',
-          method: 'two-sample-camera-ratio',
+          lockMode: sharedLock?.exposure || 'auto',
+          method: 'two-sample-camera-linear-ratio',
           unit: 'relative-camera-response',
         },
         roomId,

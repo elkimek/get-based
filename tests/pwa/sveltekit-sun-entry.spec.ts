@@ -43,7 +43,7 @@ test('static authored Sun entry and coverage preserve actual session slices, off
     await start.locator('#start-confirm').focus(); await page.keyboard.press('Space'); await expect(start).not.toBeVisible();
     let snapshot = await page.evaluate(readComparisonAcceptanceProfile) as ProfileData;
     expect(snapshot.sunSessions).toHaveLength(1); const initial = snapshot.sunSessions![0]!;
-    expect(initial).toMatchObject({ endedAt:null, location:{lat:50.1,lon:14.4,source:'profile-precise'}, bodyExposure:{regions:['breast-chest'],fraction:0.06,glassBetween:true,rotatedSides:false}, eyeExposure:{mode:'glass-window',lensTint:'amber'},posture:'lying-prone',surfaceAlbedo:'snow' });
+    expect(initial).toMatchObject({ endedAt:null, location:{lat:50.1,lon:14.4,source:'profile-precise'}, bodyExposure:{regions:['breast-chest'],fraction:0.05,glassBetween:true,rotatedSides:false}, eyeExposure:{mode:'glass-window',lensTint:'amber'},posture:'lying-prone',surfaceAlbedo:'snow' });
     expect(snapshot).toEqual({...before,sunSessions:[initial]});
     const card = page.locator('.light-active-session-pinned .light-session-sun[data-id="'+initial.id+'"]');
     await expect(card.locator('.sun-session-vitd')).not.toContainText('Calculating…');
@@ -62,7 +62,7 @@ test('static authored Sun entry and coverage preserve actual session slices, off
     snapshot = await page.evaluate(readComparisonAcceptanceProfile) as ProfileData;
     const changed = snapshot.sunSessions![0]!;
     expect(changed).toMatchObject({ id:initial.id,startedAt:initial.startedAt,endedAt:null,bodyExposure:{regions:['face'],fraction:0.04,glassBetween:true,rotatedSides:false},eyeExposure:initial.eyeExposure,posture:'lying-prone',surfaceAlbedo:'snow' });
-    expect(changed.exposureSegments).toHaveLength(1); expect(changed.exposureSegments![0]).toMatchObject({bodyExposure:{regions:['breast-chest'],fraction:0.06,glassBetween:true}});
+    expect(changed.exposureSegments).toHaveLength(1); expect(changed.exposureSegments![0]).toMatchObject({bodyExposure:{regions:['breast-chest'],fraction:0.05,glassBetween:true}});
     expect(snapshot).toEqual({...before,sunSessions:[changed]});
     // The first tick after coverage changes invalidates the old rate and
     // starts an asynchronous snapshot. Wait for that tick and its ready

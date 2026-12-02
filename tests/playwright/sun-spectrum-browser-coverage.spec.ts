@@ -22,7 +22,7 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
     const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
     const max = (values: number[]) => values.reduce((peak, value) => Math.max(peak, value), -Infinity);
     const approx = (actual: number, expected: number, tolerance = 1e-6) => Math.abs(actual - expected) <= tolerance;
-    const positiveSpectrum = (spectrum: ReturnType<typeof mod.reconstructSpectrum>) => Array.isArray(spectrum?.wavelengths)
+    const positiveSpectrum = (spectrum: { wavelengths: number[]; irradiance: number[] } | null | undefined) => Array.isArray(spectrum?.wavelengths)
       && spectrum.wavelengths.length === spectrum.irradiance.length
       && max(spectrum.irradiance) > 0;
 
@@ -37,7 +37,7 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
       outcomes.actionSpectraBranches = mod.erythemalAt(260) === 1
         && mod.erythemalAt(310) > mod.erythemalAt(360)
         && mod.erythemalAt(450) === 0
-        && mod.vitaminDAt(297) === 1
+        && mod.vitaminDAt(298) === 1
         && mod.vitaminDAt(240) === 0
         && mod.vitaminDAt(330) > 0
         && mod.melanopicAt(490) > mod.melanopicAt(650)
@@ -57,11 +57,13 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
         && mod.sunscreenTransmission(300, 0) === 1;
 
       const night = mod.reconstructSpectrum({ zenithDeg: 92 });
-      const clamped = mod.reconstructSpectrum({ zenithDeg: Number.NaN, ozoneDU: 0, altitudeM: Number.NaN, cloudCover: Number.NaN, aod: 0 });
+      const invalidZenith = mod.reconstructSpectrum({ zenithDeg: Number.NaN, ozoneDU: 0, altitudeM: Number.NaN, cloudCover: Number.NaN, aod: 0 });
+      const clamped = mod.reconstructSpectrum({ zenithDeg: 45, ozoneDU: 0, altitudeM: Number.NaN, cloudCover: Number.NaN, aod: 0 });
       const clear = mod.reconstructSpectrum({ zenithDeg: 30, ozoneDU: 300, altitudeM: 100, cloudCover: 0, aod: 0.08 });
       const hazy = mod.reconstructSpectrum({ zenithDeg: 30, ozoneDU: 300, altitudeM: 100, cloudCover: 0.8, aod: 0.5 });
       const lowSun = mod.reconstructSpectrum({ zenithDeg: 82, ozoneDU: 300, altitudeM: -50, cloudCover: 2, aod: null });
       outcomes.reconstructSpectrumHandlesInputs = night.irradiance.every(value => value === 0)
+        && invalidZenith.irradiance.every(value => value === 0)
         && positiveSpectrum(clamped)
         && positiveSpectrum(clear)
         && positiveSpectrum(lowSun)
@@ -106,7 +108,7 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
         spectrum: clear,
         durationMin: 20,
         bodyExposureFraction: 0.5,
-        eyeExposure: { mode: 'direct', lensTint: 'polarized' },
+        eyeExposure: { mode: 'clear-glasses', lensTint: 'polarized' },
       });
       const bareDoses = mod.computeChannelDoses({
         spectrum: clear,
@@ -125,19 +127,19 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
         spectrum: clear,
         durationMin: 20,
         bodyExposureFraction: 0.5,
-        eyeExposure: { mode: 'direct', lensTint: 'blue-blocker' },
+        eyeExposure: { mode: 'clear-glasses', lensTint: 'blue-blocker' },
       });
       const amberDoses = mod.computeChannelDoses({
         spectrum: clear,
         durationMin: 20,
         bodyExposureFraction: 0.5,
-        eyeExposure: { mode: 'direct', lensTint: 'amber' },
+        eyeExposure: { mode: 'clear-glasses', lensTint: 'amber' },
       });
       const clearGlassesDoses = mod.computeChannelDoses({
         spectrum: clear,
         durationMin: 20,
         bodyExposureFraction: 0.5,
-        eyeExposure: { mode: 'direct', lensTint: 'clear-glasses' },
+        eyeExposure: { mode: 'clear-glasses', lensTint: 'clear' },
       });
       const sunglassesDoses = mod.computeChannelDoses({
         spectrum: clear,
@@ -161,7 +163,7 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
       outcomes.computeChannelDosesCoversBodyModifiers = directDoses.vitamin_d > 0
         && directDoses.circadian > 0
         && protectedDoses.vitamin_d < directDoses.vitamin_d
-        && protectedDoses.circadian < directDoses.circadian
+        && protectedDoses.circadian < bareDoses.circadian
         && Object.values(zeroDoses).every(value => value === 0);
       outcomes.computeChannelDosesCoversEyeGates = bareDoses.circadian > directDoses.circadian
         && blueBlockerDoses.circadian > amberDoses.circadian

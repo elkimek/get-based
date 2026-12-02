@@ -39,12 +39,13 @@ describe('Maxi UVB measured bands and Vitamin D timing', () => {
     expect(at60.safety.erythemalSED).toBeCloseTo(0.72);
     expect(at70.safety.erythemalSED).toBeCloseTo(0.63);
     expect(at70.doses.vitamin_d! / at50.doses.vitamin_d!).toBeCloseTo(0.056 / 0.074);
-    // Expected weighted J/cm² from the 1 nm OHSP spectra, normalized to the
-    // lab protocol's red and NIR band totals. The app integrates 5 nm bins.
-    expect(Math.abs(at50.doses.pbm_red! / 10000 - 2.67643)).toBeLessThan(0.01);
-    expect(Math.abs(at50.doses.pbm_nir! / 10000 - 3.98524)).toBeLessThan(0.01);
-    expect(Math.abs(at70.doses.pbm_red! / 10000 - 2.20640)).toBeLessThan(0.01);
-    expect(Math.abs(at70.doses.pbm_nir! / 10000 - 3.49683)).toBeLessThan(0.01);
+    // Expected physical radiant fluence (J/cm²) integrated over 600–700 nm (pbm_red)
+    // and 700–1100 nm (pbm_nir) from the 5 nm resampled OHSP spectra normalized to
+    // the lab protocol's red and NIR band totals.
+    expect(Math.abs(at50.doses.pbm_red! / 10000 - 5.24001)).toBeLessThan(0.01);
+    expect(Math.abs(at50.doses.pbm_nir! / 10000 - 8.89008)).toBeLessThan(0.01);
+    expect(Math.abs(at70.doses.pbm_red! / 10000 - 4.51608)).toBeLessThan(0.01);
+    expect(Math.abs(at70.doses.pbm_nir! / 10000 - 7.81394)).toBeLessThan(0.01);
     expect(at60.doses.pbm_red).toBeCloseTo((at50.doses.pbm_red! + at70.doses.pbm_red!) / 2);
     expect(at60.doses.pbm_nir).toBeCloseTo((at50.doses.pbm_nir! + at70.doses.pbm_nir!) / 2);
     const uvOnly = computeDeviceSessionDoses({ ...program, mode: 'uvb-only' });

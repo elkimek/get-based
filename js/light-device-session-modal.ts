@@ -28,7 +28,7 @@ import type {BodyPickerView} from './sun-body-picker-presentation.js';
 import { projectDeviceSessionForm } from './light-session-presentation.js';
 
 import { state } from './state.js';
-import { escapeHTML, showNotification, showConfirmDialog } from './utils.js';
+import { showNotification, showConfirmDialog } from './utils.js';
 import { openAppendedModalOverlay, removeModalOverlay } from './modal-lifecycle.js';
 import { BODY_REGIONS, bindBodySilhouette, projectBodySilhouette } from './sun-body-silhouette.js';
 import { validateModeCoupling } from './sun-spectrum.js';
@@ -180,9 +180,13 @@ export async function openDeviceSessionDialog(deviceId: string, deps: DeviceSess
     ? last.durationMin! / (lastPlacements?.length ?? 1)
     : (isUVDevice ? 0.5 : 10);
   const isEyeLightDevice = ['sad', 'dawn-sim', 'full-spectrum'].includes(device.type as string) && !isUVDevice;
-  const defaultEyeControlChecked = isEyeLightDevice
-    ? last.eyesProtected !== true
-    : deviceProgramMinutes(device, initialMode) === null && last.eyesProtected !== false;
+  // Never pre-check UV-rated goggles confirmation by default; require explicit
+  // user opt-in on every UV session dialog open.
+  const defaultEyeControlChecked = isUVDevice
+    ? false
+    : isEyeLightDevice
+      ? last.eyesProtected !== true
+      : deviceProgramMinutes(device, initialMode) === null && last.eyesProtected !== false;
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
@@ -455,7 +459,7 @@ export async function openDeviceSessionDialog(deviceId: string, deps: DeviceSess
           showNotification('The session could not be saved. Check the duration and distance.', 'error');
           return;
         }
-        showNotification(`${durationMin} min ${escapeHTML(device.brand)} session saved.`);
+        showNotification(`${durationMin} min ${device.brand} session saved.`);
       }
       closeDialog();
       navigate?.('light');
@@ -489,11 +493,11 @@ export async function openDeviceSessionDialog(deviceId: string, deps: DeviceSess
     }
     const startedId = await startDeviceSession!({ deviceId, distanceCm, bodyAreas, bodyArea, eyesProtected, mode });
     if (!startedId) {
-      showNotification('The timer could not start. Check that no other session is active.', 'error');
+      showNotification('The timer could not start. Check that distance is valid (1–1000 cm) and no other session is active.', 'error');
       return;
     }
     closeDialog();
-    showNotification(`Live ${escapeHTML(device.brand)} session started — tap Stop & save when finished.`);
+    showNotification(`Live ${device.brand} session started — tap Stop & save when finished.`);
     ensureActiveDeviceTicker!();
     navigate?.('light');
   });
