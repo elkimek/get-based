@@ -230,3 +230,75 @@ it('exposes and accepts only snapshot reads for the first explicit-review step',
   expect(options.execute).not.toHaveBeenCalled();
   expect(options.complete.mock.calls[0]![0]).toMatchObject({ jsonSchema: { properties: { calls: { items: { properties: { name: { enum: ['getbased_read_context_card'] } } } } } } });
 });
+
+it.each([
+  ['json markdown fence', '```json\n{"reply":"Your ferritin is 42 ng/mL.","calls":[]}\n```', 'Your ferritin is 42 ng/mL.'],
+  ['single-line json fence', '```json {"reply":"Inline fence works.","calls":[]}```', 'Inline fence works.'],
+  ['plain markdown fence with inner code block', '```\n{"reply":"Example:\\n```text\\nhello\\n```","calls":[]}\n```', 'Example:\n```text\nhello\n```'],
+  ['leading think tag before fenced json', '<think>Checking ferritin and context.</think>\n```json\n{"reply":"Ferritin looks steady.","calls":[]}\n```', 'Ferritin looks steady.'],
+  ['omitted empty calls array', '{"reply":"No tools needed."}', 'No tools needed.'],
+])('parses valid unconstrained structured envelopes (%s) without an extra call', async (_label, text, expected) => {
+  const options = setup();
+  options.complete.mockResolvedValueOnce({ text });
+  const result = await runChatToolLoop({ ...options, protocol: 'structured' });
+  expect(result.text).toBe(expected);
+  expect(options.complete).toHaveBeenCalledOnce();
+  expect(options.execute).not.toHaveBeenCalled();
+});
+
+it('does not execute a quoted JSON code block inside surrounding prose', async () => {
+  const options = setup();
+  options.complete.mockResolvedValue({
+    text: 'For example, a call looks like:\n```json\n{"reply":"","calls":[{"id":"q1","name":"getbased_read_context_card","arguments":"{}"}]}\n```',
+  });
+  await expect(runChatToolLoop({ ...options, protocol: 'structured', canRepair: () => false })).rejects.toThrow('valid structured');
+  expect(options.execute).not.toHaveBeenCalled();
+});
+
+it.each([
+  '```' + ' '.repeat(50_000),
+  '```json' + ' '.repeat(50_000) + '```',
+])('rejects pathological fenced whitespace inputs in linear time without backtracking', async text => {
+  const options = setup();
+  options.complete.mockResolvedValue({ text });
+  const started = performance.now();
+  await expect(runChatToolLoop({ ...options, protocol: 'structured', canRepair: () => false })).rejects.toThrow('valid structured');
+  expect(performance.now() - started).toBeLessThan(250);
+  expect(options.execute).not.toHaveBeenCalled();
+});
+
+it('normalizes object tool arguments and omitted IDs in structured calls while still rejecting invalid shapes', async () => {
+  const options = setup();
+  options.complete
+    .mockResolvedValueOnce({ text: '```json\n{"calls":[{"name":"getbased_read_context_card","arguments":{"card":"sleep"}}]}\n```' })
+    .mockResolvedValueOnce({ text: '{"reply":"Sleep card checked.","calls":[]}' });
+  const result = await runChatToolLoop({ ...options, protocol: 'structured' });
+  expect(result.text).toBe('Sleep card checked.');
+  expect(options.execute).toHaveBeenCalledExactlyOnceWith({ tool: 'getbased_read_context_card', arguments: '{"card":"sleep"}' });
+
+  for (const invalid of [
+    '{"reply":"ok","extra":1}',
+    '{}',
+    '{"reply":"","calls":[{"id":"","name":"getbased_read_context_card","arguments":"{}"}]}',
+    '{"reply":"","calls":[{"id":"c1","name":"getbased_read_context_card","arguments":[1,2]}]}',
+  ]) {
+    const strictOptions = setup();
+    strictOptions.complete.mockResolvedValue({ text: invalid });
+    await expect(runChatToolLoop({ ...strictOptions, protocol: 'structured', canRepair: () => false })).rejects.toThrow();
+    expect(strictOptions.execute).not.toHaveBeenCalled();
+  }
+});
+
+it('retries once when an unconstrained structured model replies with plain prose and clears the notice on later rounds', async () => {
+  const options = setup();
+  options.complete
+    .mockResolvedValueOnce({ text: 'Plain conversational prose without JSON wrapper.' })
+    .mockResolvedValueOnce({ text: '```json\n{"reply":"","calls":[{"id":"r1","name":"getbased_read_context_card","arguments":"{}"}]}\n```' })
+    .mockResolvedValueOnce({ text: '{"reply":"Done after read.","calls":[]}' });
+  const result = await runChatToolLoop({ ...options, protocol: 'structured' });
+  expect(result.text).toBe('Done after read.');
+  expect(options.complete).toHaveBeenCalledTimes(3);
+  expect((options.complete.mock.calls[1]![0] as { system: string }).system).toContain('Application format requirement');
+  expect((options.complete.mock.calls[2]![0] as { system: string }).system).not.toContain('Application format requirement');
+  expect(options.execute).toHaveBeenCalledOnce();
+});
