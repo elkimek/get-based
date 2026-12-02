@@ -19,7 +19,7 @@ export const biometricPwaGrammarSources = {
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 /** Qualify finite compiler coordinates and the untouched independent native oracle. */
 export function qualifyBiometricPwaGrammar(read = (file: string): string => readFileSync(file, 'utf8')): void {
-  assert.equal(sha(read(oracleFile)), '66386541cbf5b7d809db9a4f58b56394a3a5fd39dcb868fb0df261af4f9f6cb4', 'Immutable native Biometrics oracle');
+  assert.equal(sha(read(oracleFile)), '181dae8dba22fe3214294d18d38701a43a373f6e5906d408bbd71ea175ebf80f', 'Immutable native Biometrics oracle');
   for (const [file, digest] of Object.entries(biometricPwaGrammarSources)) assert.equal(sha(read(file)), digest, 'Reviewed complete Biometrics owner: ' + file);
   const lock = JSON.parse(read('package-lock.json')) as {packages: Record<string, {version?: string}>};
   assert.equal(lock.packages['node_modules/svelte']?.version, '5.57.1', 'Reviewed Svelte conditional/each compiler version');

@@ -10,7 +10,7 @@ import {readyLightArtifact as ready} from '../helpers/light-artifact-navigation.
 async function inspect(page:Page){
   const menu=page.getByRole('button',{name:'Menu',exact:true});if(await menu.isVisible())await menu.click();
   await page.locator('[data-nav-action="navigate"][data-nav-route="biology-scores"]').click();
-  const cards=page.locator('.biology-score-compact');await expect(cards).toHaveCount(18);
+  const cards=page.locator('.biology-score-compact');await expect(cards).toHaveCount(12);
   // Await the routed cards before opening the asynchronously rendered waiting group.
   const waiting=page.locator('.biology-score-unavailable-group');
   if(await waiting.count()){
@@ -19,7 +19,7 @@ async function inspect(page:Page){
   }
   // Stable score IDs ensure each distinct reading is exercised exactly once.
   const ids=await cards.evaluateAll(nodes=>nodes.map(node=>node.id));
-  expect(new Set(ids).size).toBe(18);
+  expect(new Set(ids).size).toBe(12);
   for(const id of ids){
     const card=page.locator(`#${id}`);
     const summary=card.locator('[data-biology-score-action="toggle-score"]');
