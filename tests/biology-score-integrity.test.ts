@@ -37,11 +37,12 @@ function thyroid(tsh = 1.5, ft3 = 4.8, ft4 = 16) {
   add(d, 'thyroid.ft3', ft3); add(d, 'thyroid.ft4', ft4); return d;
 }
 beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-15T12:00:00Z'));
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-09-15T12:00:00Z'));
   state.rangeMode = 'reference'; state.profileSex = 'male'; state.profileDob = '1987-11-22';
   state.currentProfile = 'biology-integrity'; (state as {importedData:unknown}).importedData = { entries: [], diagnoses: { flags: {} } };
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Biology Scores integrity', () => {
   it('keeps all six reported scores current across live Light estimate drift, including previously saved keys', () => {
