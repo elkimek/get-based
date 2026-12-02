@@ -325,8 +325,11 @@ function installServiceWorkerRuntime({
           match: async url => {
             const staged = candidate.get(url);
             if (staged) return staged.clone();
-            try { return await installed.match(url); }
-            catch (error) { existingCacheCorrupt = true; throw error; }
+            try {
+              const cached = await installed.match(url);
+              if (cached) await cached.clone().arrayBuffer();
+              return cached;
+            } catch (error) { existingCacheCorrupt = true; throw error; }
           },
           put: async (url, response) => {
             // Complete the body before the final deployment check, retaining

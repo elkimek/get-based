@@ -490,6 +490,19 @@ it('invalidates an existing build cache when a cached retry chunk body stream ca
     start(controller) { controller.error(new DOMException('truncated disk entry', 'UnknownError')); },
   });
   f.stores.get(name)!.set(origin + canonical, new Response(brokenBody, {status: 200}));
-  await expect(f.install()).rejects.toThrow('Unreadable cached retry canonical body');
+  await expect(f.install()).rejects.toThrow('truncated disk entry');
   expect(f.stores.has(name)).toBe(false);
+});
+
+it('invalidates an existing build cache when a later ordinary app-shell document body cannot be read', async () => {
+  const f = fixture({appShell: ['/index.html', '/app', canonical]}), name = 'labcharts-vbuild-' + buildA;
+  await f.install();
+  const brokenDoc = new ReadableStream({
+    start(controller) { controller.error(new DOMException('truncated app document', 'UnknownError')); },
+  });
+  f.stores.get(name)!.set(origin + '/app', new Response(brokenDoc, {status: 200}));
+  await expect(f.install()).rejects.toThrow('truncated app document');
+  expect(f.stores.has(name)).toBe(false);
+  await f.install();
+  expect([...f.stores.get(name)!.keys()].sort()).toEqual([origin + '/app', origin + '/index.html', origin + canonical].sort());
 });
