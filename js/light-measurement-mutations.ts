@@ -94,7 +94,7 @@ export function captureAuditRecord(data: ProfileData, id: string, label: string,
   const snapshotMeasurements = readings
     .filter(row => object(row) && !!row.roomId && ids.has(row.roomId))
     .map(row => {
-      const { readingHistory: _rh, aiAnalysis: _ai, ...compact } = structuredClone(row);
+      const { aiAnalysis: _ai, ...compact } = structuredClone(row);
       return compact as LightMeasurementRecord;
     });
   const audit: LightAuditRecord = { id, date, label, notes, rooms: structuredClone(rooms), screens: structuredClone(screens),

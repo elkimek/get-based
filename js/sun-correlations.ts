@@ -152,9 +152,19 @@ function cacheKey() {
   const sun = state.importedData?.sunSessions || [];
   const dev = state.importedData?.deviceSessions || [];
   const entries = state.importedData?.entries || [];
-  const sunSig = sun.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}`).join(',');
-  const devSig = dev.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}`).join(',');
-  const entrySig = entries.map(e => `${e?.date || ''}:${e?.markers ? Object.keys(e.markers).length : 0}`).join(',');
+  const doseSig = (doses: Record<string, unknown> | null | undefined) => doses
+    ? Object.entries(doses).map(([k, v]) => `${k}=${v ?? ''}`).join(';')
+    : '';
+  const sunSig = sun.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}:${doseSig(s?.doses)}`).join(',');
+  const devSig = dev.map(s => `${s?.id || ''}:${s?.endedAt || 0}:${s?.updatedAt || 0}:${doseSig(s?.doses)}`).join(',');
+  const entrySig = entries.map(e => {
+    const markers = e?.markers as Record<string, unknown> | undefined;
+    const vals = TARGET_BIOMARKERS.map(m => {
+      const v = markers?.[`${m.cat}.${m.key}`];
+      return v == null ? '' : String(v);
+    }).join(':');
+    return `${e?.date || ''}=${vals}`;
+  }).join(',');
   return `${p}|${sun.length}|${dev.length}|${entries.length}|${sunSig}|${devSig}|${entrySig}`;
 }
 

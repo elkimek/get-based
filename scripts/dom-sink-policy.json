@@ -4,7 +4,7 @@
   "reviewRule": "Any added or modified HTML-writing sink requires security review and a policy refresh.",
   "sourceInventoryDigest": "d1072ff0bfc74ce5efdda6d2b855453b6b711404e2a09e0ff50dbffa93a8b5fd",
   "scannedFiles": 2050,
-  "sinkCount": 305,
+  "sinkCount": 306,
   "files": {
     "js/biology-scores.js": {
       "count": 1,
@@ -432,7 +432,7 @@
     },
     "js/light-tool-cct-meter.js": {
       "count": 3,
-      "digest": "6b50248e25485ff5918d289e035b2f2781948f411c4f889311f26f846cdfeb28",
+      "digest": "5199d784c7e0d43add880fe74a0509b9ca237edcb32166a1aa684f109844f9cc",
       "kinds": {
         "innerHTML": 3
       }
@@ -453,7 +453,7 @@
     },
     "js/light-tool-glass-transmission.js": {
       "count": 2,
-      "digest": "00c6169902792e9a907327d123d694b6b3c3c98c7c87fc1f77f6f35450ad6a8c",
+      "digest": "cd5f0ebf23cf7c3db38a5500e8b28ed6eaf908e8e473b0d5828c35a810c20afe",
       "kinds": {
         "innerHTML": 2
       }
@@ -473,10 +473,10 @@
       }
     },
     "js/light-tools.js": {
-      "count": 5,
-      "digest": "95bfc44e0f8a40d7f9d9826b1e77c370da89158743d7acd30b9b90eea82bd343",
+      "count": 6,
+      "digest": "b116ad5ce4be43b24383d0c1ccbca990bffd3061565215187c087371eff79a20",
       "kinds": {
-        "innerHTML": 5
+        "innerHTML": 6
       }
     },
     "js/marker-detail-custom-markers.js": {

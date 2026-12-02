@@ -90,12 +90,10 @@ export function isValidExternalUrl(raw: unknown, { requireHttps = true, allowLoc
     if ([
       '.home',
       '.internal',
-      '.invalid',
       '.lan',
       '.local',
       '.localdomain',
       '.localhost',
-      '.test',
     ].some(suffix => host.endsWith(suffix))) return false;
   }
   if (host === '168.63.129.16') return false;                   // Azure metadata (always blocked)

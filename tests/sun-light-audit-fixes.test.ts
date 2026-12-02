@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, afterEach } from 'vitest';
 import { isValidExternalUrl } from '../js/url-safety.js';
 import { projectReviewAI } from '../js/light-review-ai-presentation.js';
@@ -17,10 +18,18 @@ import { state } from '../js/state.js';
 import { cumulativeMEDToday } from '../js/sun.js';
 import { computeDeviceSessionDoses } from '../js/light-device-session-engine.js';
 import type { LightDeviceRecord } from '../js/light-device-mutations.js';
-import { computeRowBanding, estimateCCTMcCamy } from '../js/light-tool-camera.js';
+import {
+  clearLuxCalibration,
+  computeRowBanding,
+  estimateCCTMcCamy,
+  isLuxCalibrationConfirmed,
+  loadLuxCalibration,
+  saveLuxCalibration,
+} from '../js/light-tool-camera.js';
 import { hasRoomEveningAnswer } from '../js/light-env-evening.js';
 import { computeIndoorBurdenForEnvironment } from '../js/light-env-model.js';
 import { computeSunCorrelations, getSunCorrelations } from '../js/sun-correlations.js';
+import { getSunCoords, requestPreciseLocation } from '../js/sun-location.js';
 
 const savedImported = state.importedData;
 const savedProfile = state.currentProfile;
@@ -206,10 +215,37 @@ describe('UV safety & therapeutic device dosing guardrails', () => {
     });
     expect(sadDose.model.warnings.some(w => /evening|melatonin|circadian|bedtime|sleep/i.test(w))).toBe(true);
   });
+
+  it('scales measured UVI burn dose by selected mode share and warns when repeated placements exceed 60 J/cm²', () => {
+    const { presets } = JSON.parse(readFileSync('data/light-device-presets.json', 'utf8')) as { presets: LightDeviceRecord[] };
+    const maxi = presets.find(p => p.id === 'mitochondriak-maxi-uvb')!;
+    const allOn = computeDeviceSessionDoses({ device: maxi, mode: 'all-on', durationMin: 3, distanceCm: 50, bodyAreas: ['torso-front'] });
+    const uvaBlueOnly = computeDeviceSessionDoses({ device: maxi, mode: 'uva-blue-only', durationMin: 3, distanceCm: 50, bodyAreas: ['torso-front'] });
+    expect(allOn.safety.erythemalSED!).toBeCloseTo(0.81, 2);
+    expect(uvaBlueOnly.safety.erythemalSED!).toBeLessThan(allOn.safety.erythemalSED! * 0.05);
+
+    // Each 10 min pass at 70 mW/cm² is 42 J/cm² (<60), but two passes on the same region total 84 J/cm² (>60).
+    const panel: LightDeviceRecord = {
+      id: 'repeat-panel',
+      brand: 'Test',
+      model: 'Repeat Panel',
+      type: 'red-nir',
+      peakWavelengths: [660, 850],
+      mwPerCm2At15cm: 70,
+      recommendedDistanceCm: 15,
+    };
+    const twoPasses = computeDeviceSessionDoses({
+      device: panel,
+      durationMin: 20,
+      distanceCm: 15,
+      bodyPlacements: [['torso-front'], ['torso-front']],
+    });
+    expect(twoPasses.model.warnings.some(w => /60 J\/cm²|Arndt–Schulz/i.test(w))).toBe(true);
+  });
 });
 
-describe('Camera tools: temporal row-banding & McCamy CCT with Duv', () => {
-  it('suppresses static spatial gradients when temporal differencing is supplied and detects moving flicker bands', () => {
+describe('Camera tools: temporal row-banding, phase-locked flicker, calibration versioning & McCamy CCT', () => {
+  it('suppresses static spatial gradients while detecting both drifting and phase-locked flicker bands', () => {
     const w = 32, h = 64;
     const makeFrame = (phase: number, amplitude: number) => {
       const data = new Uint8ClampedArray(w * h * 4);
@@ -234,6 +270,23 @@ describe('Camera tools: temporal row-banding & McCamy CCT with Duv', () => {
     const flicker2 = computeRowBanding(makeFrame(Math.PI / 2, 35), w, h, flicker1.rowMeans);
     expect(flicker2.bandingRatio).toBeGreaterThan(0.1);
     expect(flicker2.stripes).toBeGreaterThanOrEqual(3);
+
+    // Matching-phase (phase-locked 120 Hz at 30/60/120 fps) periodic stripes must still be detected.
+    const locked2 = computeRowBanding(makeFrame(0, 35), w, h, flicker1.rowMeans);
+    expect(locked2.bandingRatio).toBeGreaterThan(0.1);
+    expect(locked2.stripes).toBeGreaterThanOrEqual(3);
+  });
+
+  it('versions saved camera lux calibration so legacy pre-linearized factors require recalibration', () => {
+    clearLuxCalibration();
+    localStorage.setItem('labcharts-lux-calibration', '2.5');
+    localStorage.setItem('labcharts-lux-calibration-confirmed', 'true');
+    expect(isLuxCalibrationConfirmed()).toBe(false);
+    expect(loadLuxCalibration()).toBe(1);
+    saveLuxCalibration(1.75);
+    expect(isLuxCalibrationConfirmed()).toBe(true);
+    expect(loadLuxCalibration()).toBe(1.75);
+    clearLuxCalibration();
   });
 
   it('estimates D65 white near 6500 K with low Duv and flags saturated non-Planckian colors with high Duv', () => {
@@ -249,7 +302,7 @@ describe('Camera tools: temporal row-banding & McCamy CCT with Duv', () => {
   });
 });
 
-describe('Indoor environment & biomarker correlations', () => {
+describe('Indoor environment, biomarker correlations & geolocation profile isolation', () => {
   it('treats empty eveningHoursAfterSunset string as unanswered and excludes bedrooms from daytime deficit', () => {
     expect(hasRoomEveningAnswer({ eveningHoursAfterSunset: '' as never })).toBe(false);
     expect(hasRoomEveningAnswer({ eveningHoursAfterSunset: 0 })).toBe(true);
@@ -268,7 +321,7 @@ describe('Indoor environment & biomarker correlations', () => {
     expect(bedroomOnly.color).toBe('green');
   });
 
-  it('defaults correlations to 26 weeks, skips unlogged weeks rather than zero-imputing, and invalidates cache on content edit', () => {
+  it('defaults correlations to 26 weeks, skips unlogged weeks, and invalidates cache on dose or value-only lab corrections', () => {
     const now = Date.now();
     const weekMs = 7 * 86400 * 1000;
     const entries = [2, 6, 10, 14].map((w, i) => ({
@@ -299,5 +352,42 @@ describe('Indoor environment & biomarker correlations', () => {
     const cached2 = getSunCorrelations();
     const pair2 = cached2.pairs.find(p => p.channel === 'vitamin_d' && p.biomarkerKey === 'vitamins.vitaminD');
     expect(!pair2 || pair2.r < 0.5).toBe(true);
+
+    // Value-only lab correction (same date and marker key count) must also bust the cache.
+    entries[0]!.markers['vitamins.vitaminD'] = 90;
+    entries[3]!.markers['vitamins.vitaminD'] = 5;
+    const cached3 = getSunCorrelations();
+    const pair3 = cached3.pairs.find(p => p.channel === 'vitamin_d' && p.biomarkerKey === 'vitamins.vitaminD');
+    expect(pair3?.r).toBeGreaterThan(0.5);
+  });
+
+  it('discards browser geolocation result if active profile switches while awaiting GPS', async () => {
+    const origGeo = navigator.geolocation;
+    let resolvePos!: (pos: GeolocationPosition) => void;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition(success: (pos: GeolocationPosition) => void) {
+          resolvePos = success;
+        },
+      },
+    });
+    try {
+      sessionStorage.clear();
+      state.currentProfile = 'profile-A';
+      state.importedData = { entries: [], sunSessions: [] } as never;
+      const pending = requestPreciseLocation();
+      state.currentProfile = 'profile-B';
+      resolvePos({
+        coords: { latitude: 50.08, longitude: 14.43, altitude: 250, accuracy: 20 } as GeolocationCoordinates,
+        timestamp: Date.now(),
+      } as GeolocationPosition);
+      const res = await pending;
+      expect(res).toBeNull();
+      expect(getSunCoords()).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: origGeo });
+      sessionStorage.clear();
+    }
   });
 });

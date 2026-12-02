@@ -331,21 +331,22 @@ function computeSingleDeviceExposure({
       }),
       sourceKind: 'device' as const,
     };
-    if (uvDoseQuantifiable && measured?.uvIndex != null && !measured.peakShares?.length && erythemalSED && safeDurationMin > 0) {
+    const fullSED = uvDoseQuantifiable && measured?.uvIndex != null && safeDurationMin > 0
+      ? erythemalSED({ spectrum: synthesizeDeviceSpectrum(spectralDevice), durationMin: safeDurationMin, bodyExposureFraction })
+      : 0;
+    const preScaleModeSED = fullSED > 0
+      ? erythemalSED({ spectrum, durationMin: safeDurationMin, bodyExposureFraction })
+      : null;
+    if (uvDoseQuantifiable && measured?.uvIndex != null && !measured.peakShares?.length && fullSED > 0) {
       // When only vendor UVI is given (no measured spectrometer UVB band),
-      // scale all UV spectral bins (<= 400 nm) uniformly before computing
-      // doses, SED, and ocular UV so vitamin_d, pomc, SED, and ocularActinicUV
-      // stay consistent. When measured.uvbMwPerCm2 is present, the spectrum
-      // already uses the higher-precision spectrometer band totals.
-      const fullSED = erythemalSED({ spectrum: synthesizeDeviceSpectrum(spectralDevice), durationMin: safeDurationMin, bodyExposureFraction });
-      if (fullSED > 0) {
-        const measuredSED = measured.uvIndex * 0.025 * durationSec / 100;
-        const uvRatio = measuredSED / fullSED;
-        spectrum = {
-          ...spectrum,
-          irradiance: spectrum.irradiance.map((val, index) => spectrum.wavelengths[index]! <= 400 ? val * uvRatio : val),
-        };
-      }
+      // scale all UV spectral bins (<= 400 nm) uniformly by the full-panel
+      // ratio so subset modes (e.g. UVA-only) keep their proportional share.
+      const measuredSED = measured.uvIndex * 0.025 * durationSec / 100;
+      const uvRatio = measuredSED / fullSED;
+      spectrum = {
+        ...spectrum,
+        irradiance: spectrum.irradiance.map((val, index) => spectrum.wavelengths[index]! <= 400 ? val * uvRatio : val),
+      };
     }
     doses = computeChannelDoses({
       spectrum,
@@ -358,8 +359,11 @@ function computeSingleDeviceExposure({
       durationMin: safeDurationMin,
       bodyExposureFraction,
     }) : null;
+    const modeErythemalShare = fullSED > 0 && preScaleModeSED != null
+      ? Math.max(0, Math.min(1, preScaleModeSED / fullSED))
+      : 1;
     const sed = uvDoseQuantifiable && measured?.uvIndex != null && safeDurationMin > 0
-      ? measured.uvIndex * 0.025 * durationSec / 100
+      ? (measured.uvIndex * 0.025 * durationSec / 100) * modeErythemalShare
       : rawSed;
     const ocularActinicUV = uvDoseQuantifiable && !eyesProtected && ocularActinicUVdose
       ? ocularActinicUVdose({ spectrum, eyeExposure: { mode: 'direct', durationSec } })
@@ -532,8 +536,11 @@ export function computeDeviceSessionDoses(input: DeviceSessionDoseInput = {}, de
       if (remaining <= 0) break;
     }
   }
+  let maxLocalPbmJcm2 = 0;
   for (const local of localDoses.values()) {
     for (const [key, dose] of Object.entries(local)) doses[key] = Math.max(doses[key] ?? 0, dose);
+    const regionPbmJcm2 = ((local.pbm_red || 0) + (local.pbm_nir || 0)) / 10000;
+    if (regionPbmJcm2 > maxLocalPbmJcm2) maxLocalPbmJcm2 = regionPbmJcm2;
   }
   const first = exposures[0]!;
   const uv = exposures.filter(exposure => exposure.safety.hasUV);
@@ -543,6 +550,9 @@ export function computeDeviceSessionDoses(input: DeviceSessionDoseInput = {}, de
   // while an unshielded eye estimate sums all UV phases as direct exposure.
   const sed = unknownUV ? null : uv.reduce((sum, exposure) => sum + (exposure.safety.erythemalSED ?? 0), 0) / placements.length * highestOverlap;
   const warnings = [...new Set(exposures.flatMap(exposure => exposure.model.warnings))];
+  if (maxLocalPbmJcm2 > 60 && !warnings.some(w => /60 J\/cm²|Arndt–Schulz/.test(w))) {
+    warnings.push(`High red/NIR fluence (~${Math.round(maxLocalPbmJcm2)} J/cm²) across repeated placements: photobiomodulation follows a biphasic (Arndt–Schulz) response where very high doses can show diminishing returns or thermal irritation.`);
+  }
   if (highestOverlap > 1) warnings.push('Regions selected in multiple placements accumulate local dose. A partly overlapping region is modeled as fully overlapping.');
   if (placements.length > 1 && uv.some(exposure => exposure.safety.unsafeEyeExposure)) warnings.push('Unshielded eye dose assumes direct exposure in every UV placement.');
   return {

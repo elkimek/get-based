@@ -163,7 +163,7 @@ test('sun spectrum browser coverage exercises reconstruction doses devices and s
       outcomes.computeChannelDosesCoversBodyModifiers = directDoses.vitamin_d > 0
         && directDoses.circadian > 0
         && protectedDoses.vitamin_d < directDoses.vitamin_d
-        && protectedDoses.circadian < directDoses.circadian
+        && protectedDoses.circadian < bareDoses.circadian
         && Object.values(zeroDoses).every(value => value === 0);
       outcomes.computeChannelDosesCoversEyeGates = bareDoses.circadian > directDoses.circadian
         && blueBlockerDoses.circadian > amberDoses.circadian

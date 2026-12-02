@@ -148,12 +148,14 @@ export async function requestPreciseLocation() {
     showNotification('Browser geolocation not available — country-level estimate will be used.');
     return null;
   }
+  const requestedProfile = currentProfileScope();
   try {
     const position = await requestSunGeolocationPositionRuntime({
       timeout: 8000,
       maximumAge: 60_000 * 30,
       enableHighAccuracy: true,
     });
+    if (currentProfileScope() !== requestedProfile) return null;
     const latitude = Number(position.coords.latitude);
     const longitude = Number(position.coords.longitude);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('invalid coordinates');
@@ -168,12 +170,12 @@ export async function requestPreciseLocation() {
       expiresAt: nextLocalMidnight(),
       source: 'current-device',
     };
-    const profileKey = currentProfileScope();
-    currentLocationMemory = { profileKey, value };
-    try { getSessionStorage()?.setItem(currentLocationStorageKey(profileKey), JSON.stringify(value)); } catch (_) {}
+    currentLocationMemory = { profileKey: requestedProfile, value };
+    try { getSessionStorage()?.setItem(currentLocationStorageKey(requestedProfile), JSON.stringify(value)); } catch (_) {}
     showNotification('Current location is active for today — rounded locally and not saved to your profile.');
     return value;
   } catch {
+    if (currentProfileScope() !== requestedProfile) return null;
     showNotification('Location not shared — your home or country estimate will be used.');
     return null;
   }

@@ -1,1 +1,1 @@
-export function renderHTML(props:{failed?:boolean}):string;
+export function renderHTML(props:Record<string,never>):string;
