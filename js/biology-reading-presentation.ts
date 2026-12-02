@@ -1,6 +1,6 @@
 import type { BiologyRenderScore } from './biology-score-render.js';
 import type { ScorePart } from './biology-score-types.js';
-import { resolveScoreTone } from './biology-score-engine.js';
+import { resolveScoreTone, corePointImpacts } from './biology-score-engine.js';
 import { effectiveMissingMarkers, markerDisplayLabel } from './biology-score-coverage-planner.js';
 import { specimenLabel } from './biology-score-panel-policy.js';
 
@@ -50,12 +50,9 @@ export function projectBiologyFacts(facts: readonly (readonly [unknown, unknown]
 }
 
 export function projectBiologyMarkerSections(score: BiologyRenderScore): BiologyMarkerSection[] {
-  // Marker contribution retains the original fallback rule. Methodology's
-  // configured/effective weight display below deliberately preserves zero.
-  const coreWeight = score.available.filter(item => item.core && !item.profileContextOnly).reduce((sum, item) => sum + (item.effectiveWeight || item.weight || 0), 0);
+  const impacts = corePointImpacts(score);
   const row = (item: BiologyRenderScore['available'][number]): BiologyMarkerReading => {
-    const weight = item.effectiveWeight || item.weight || 0;
-    const impact = item.core && !item.profileContextOnly && coreWeight ? (100 - item.partial!) * weight / coreWeight : null;
+    const impact = item.core && !item.profileContextOnly && impacts.has(item.key) ? impacts.get(item.key)! : null;
     return {
       id: item.id || null, title: biologyMarkerTitle(item) || '', label: markerDisplayLabel(item),
       specimen: [specimenLabel(item), item.method].filter(Boolean).join(' · '),
@@ -69,9 +66,9 @@ export function projectBiologyMarkerSections(score: BiologyRenderScore): Biology
 }
 
 const methodologyFacts = [
-      ['Core score', 'Weighted range fit of available core markers. Related measurements share a capped family weight. Missing core markers make the result provisional.'],
+      ['Core score', 'Root-mean-square weighted fit of available core markers so real bottlenecks stay visible rather than averaged away. Related measurements share a capped family weight; any core marker outside its lab reference range caps the domain at 69.'],
       ['Additional markers', 'Support the core pattern, differ from it, or add a separate dimension. More tests do not automatically mean more confidence.'],
-      ['Range fit', 'Within the selected range = 100. Departure reduces fit linearly to a minimum of 0. The number describes range agreement, not a health probability.'],
+      ['Range fit', 'Always scored against sex- and age-adjusted optimal wellness targets (= 100). Clinically normal results outside the optimal band grade smoothly (52–88); results outside the lab reference interval start at 48 and decay smoothly toward 0.'],
       ['Collection window', 'Current scores use results from the last 180 days, with core draws within 90 days of each other. Older and mixed-date estimates keep their date labels.'],
 ] as const;
 export function projectBiologyMethodology(score: BiologyRenderScore): BiologyMethodologyView {

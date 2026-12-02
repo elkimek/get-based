@@ -81,11 +81,15 @@ it('core drag attribution uses effective weight and ignores optional outliers in
     { key: 'c', label: 'Optional outlier', core: false, partial: 0, weight: 10, effectiveWeight: 10 },
   ];
   const s = { ...base, score: 60, tone: 'strained', available, attention: '', scoreConfidenceWarning: '' };
-  expect(renderScoreDetail(s)).toContain('Main core driver contributes most');
-  expect((renderDashboardBiologyScoreWidget as (ctx:{data:object},id:string,compute:()=>typeof s[])=>ReturnType<typeof renderDashboardBiologyScoreWidget>)({ data: {} }, s.id, () => [s])).toContain('Main core driver contributes most');
+  const cardHtml = renderScoreDetail(s);
+  const dashHtml = (renderDashboardBiologyScoreWidget as (ctx:{data:object},id:string,compute:()=>typeof s[])=>ReturnType<typeof renderDashboardBiologyScoreWidget>)({ data: {} }, s.id, () => [s]);
+  expect(cardHtml).toContain('Main core driver (60/100)');
+  expect(cardHtml.indexOf('Main core driver (60/100)')).toBeLessThan(cardHtml.indexOf('Small weight core (0/100)'));
+  expect(dashHtml).toContain('Main core driver (60/100)');
+  expect(dashHtml).not.toContain('Optional outlier');
   const data = metabolic(); add(data, 'diabetes.hba1c', 1000);
   const ai = (buildBiologyScoresAIContext as (data:FixtureData,...args:Parameters<typeof buildBiologyScoresAIContext> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof buildBiologyScoresAIContext>)(data, { profileContext, includeScoreSections: true });
-  const line = ai.split('\n').find(line => line.startsWith('- Metabolic Flexibility:'));
+  const line = ai.split('\n').find(line => line.startsWith('- Metabolic Health:'));
   expect(line).not.toMatch(/drag:.*hba1c/i);
 });
 
@@ -176,23 +180,23 @@ it('a slow context save cannot overwrite an AI answer that finishes at the same 
   expect(persisted!.biologyScoreAI[s!.id]!.summary).toBe('Saved insight.');
 });
 
-it('baseline and advanced boundaries preserve all scores and the twelve overview domains', async () => {
+it('baseline and advanced boundaries preserve all scores and the eleven overview domains', async () => {
   const { groupBiologyScores, renderBiologicalCoherenceLensHero } = await import('../js/biology-score-render.js');
   const scores = compute(metabolic());
   const groups = groupBiologyScores(scores);
-  expect(Object.values(groups).flat()).toHaveLength(18);
+  expect(Object.values(groups).flat()).toHaveLength(12);
   expect(groups.baseline.every(s => s.panelTier !== 'extended')).toBe(true);
   expect(groups.advanced.every(s => s.panelTier === 'extended')).toBe(true);
   expect(groups.waiting.every(s => getScorePresentation(s).value == null)).toBe(true);
   const overview = scores[0];
-  expect(overview!.available.length + overview!.missing.length).toBe(12);
+  expect(overview!.available.length + overview!.missing.length).toBe(11);
   expect(overview!.missing.every(s => s.primaryScoreId && s.unavailableReason)).toBe(true);
   const html = (renderBiologicalCoherenceLensHero as unknown as (ctx:{data:FixtureData},reader:typeof compute)=>ReturnType<typeof renderBiologicalCoherenceLensHero>)({ data: metabolic() }, compute);
   expect(html.match(/class="biology-coherence-domain-row/g)).toHaveLength(overview!.available.length);
   expect(html).not.toContain('biology-coherence-domain-unavailable');
   expect(html).toContain('biology-membership-count');
   expect(html).not.toContain('See contributors');
-  expect(html).toContain('Iron Handling and Blood Flow Context share one domain');
+  expect(html).toContain('11 non-overlapping baseline domains');
 });
 
 it('review ordering separates current concerns, reassuring results, historical estimates and unscored panels', async () => {
@@ -239,19 +243,16 @@ it('overview hides unscored domains but retains zero and historical numeric resu
   }
 });
 
-it('membership follows actual contributors even when the shared blood domain includes only one score', () => {
+it('membership follows actual contributors and excludes mixed-date baseline domains', () => {
   const data = add(dataset(), 'hematology.hemoglobin', 150);
-  add(data, 'hematology.hematocrit', 45); add(data, 'hematology.platelets', 250);
   add(data, 'iron.ferritin', 100, { singleDate: '2024-01-01' }); add(data, 'iron.transferrinSat', 30);
+  add(data, 'lipids.apoB', 0.7);
   const scores = compute(data);
   const overview = scores[0];
-  const blood = overview!.available.find(d => d.key === 'blood');
-  expect(blood!.contributorIds).toContain('bloodFlowViscosity');
-  expect(blood!.contributorIds).not.toContain('ironHandling');
-  expect((scores.find(s => s.id === 'bloodFlowViscosity') as FixtureDomain).overviewMembership!.included).toBe(true);
   expect((scores.find(s => s.id === 'ironHandling') as FixtureDomain).overviewMembership).toMatchObject({ included: false, label: 'Excluded · Mixed dates' });
-  expect(overview!.membership).toHaveLength(13);
-  expect((scores.find(s => s.id === 'nerveMuscleSignal') as FixtureDomain).overviewMembership!.optional).toBe(true);
+  expect((scores.find(s => s.id === 'cardiovascularLipoprotein') as FixtureDomain).overviewMembership!.included).toBe(true);
+  expect(overview!.membership).toHaveLength(11);
+  expect((scores.find(s => s.id === 'lipidMembrane') as FixtureDomain).overviewMembership!.optional).toBe(true);
 });
 
 it('historical-only overview labels its real contributors as historical, without changing AI cache keys', async () => {

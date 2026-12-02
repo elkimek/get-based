@@ -221,7 +221,7 @@ function scoreAIRefreshReasonForMaterial(record: BiologySectionAnswer, current: 
     if (!record.coveredMaterials && before.rangeMode !== after.rangeMode) {
       return `Saved ${before.rangeMode === 'reference' ? 'Reference' : 'Optimal'} interpretation. Refresh once to compare ranges and dates.`;
     }
-    const names: Record<string, string> = { version: 'scoring model', rangeMode: 'selected ranges', available: 'marker results or their interpretation', missing: 'marker coverage', profileContext: 'profile context', flags: 'context or collection notes', recency: 'collection-window status', historical: 'historical inputs', collectionDates: 'collection dates', score: 'score', rawScore: 'historical score', confidence: 'input confidence' };
+    const names: Record<string, string> = { version: 'scoring model', rangeMode: 'selected ranges', available: 'marker results or their interpretation', missing: 'marker coverage', profileContext: 'profile context', flags: 'context or collection notes', recency: 'collection-window status', historical: 'historical inputs', collectionDates: 'collection dates', score: 'score', rawScore: 'historical score', scoreTrend: 'score trend', confidence: 'input confidence' };
     const changed = Object.keys(names).filter(key => JSON.stringify(stable(before[key])) !== JSON.stringify(stable(after[key]))).map(key => names[key]);
     return changed.length ? `Changed since this explanation: ${changed.join(', ')}.` : 'This explanation uses an older context format.';
   } catch { return 'This explanation uses an older context format.'; }
@@ -237,7 +237,8 @@ export function getScoreAIMaterialKey(score: BiologySectionScore) {
   return JSON.stringify(stable({ materialFormat: 2, version: BIOLOGY_SCORE_VERSION, id: score.id, panelRoute: score.panelRoute || '', score: score.score, rawScore: score.rawScore,
     historical: score.historicalSnapshot ? { available: order(score.historicalSnapshot.available), dates: score.historicalSnapshot.presentationDates, recency: score.historicalSnapshot.recencyStatus } : null,
     ...(score.presentationDates ? { collectionDates: score.presentationDates } : {}),
-    rangeMode: (score.aiRangeMode || state.rangeMode) === 'both' ? 'optimal' : (score.aiRangeMode || state.rangeMode), profileContext: pick(score.profileContext, ['sex', 'ageYears', 'cycleStatus', 'menopauseStatus', 'hormoneTherapy', 'lowMuscleMass', 'recentHardTraining', 'acuteInflammationContext']), confidence: score.scoreConfidence,
+    ...(score.scoreTrend ? { scoreTrend: pick(score.scoreTrend, ['delta', 'previousScore', 'previousDate']) } : {}),
+    rangeMode: 'optimal', profileContext: pick(score.profileContext, ['sex', 'ageYears', 'cycleStatus', 'menopauseStatus', 'hormoneTherapy', 'lowMuscleMass', 'recentHardTraining', 'acuteInflammationContext']), confidence: score.scoreConfidence,
     recency: score.recencyStatus, flags: (score.flags || []).map(normalizeAdvisoryFlag).sort(),
     available: order(score.available), missing: order(score.missing) }));
 }

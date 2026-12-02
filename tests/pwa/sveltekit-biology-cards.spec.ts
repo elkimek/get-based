@@ -11,7 +11,7 @@ import {readyLightArtifact as ready} from '../helpers/light-artifact-navigation.
 async function openScores(page:Page){
  const menu=page.getByRole('button',{name:'Menu',exact:true});if(await menu.isVisible())await menu.click();
  await page.locator('[data-nav-action="navigate"][data-nav-route="biology-scores"]').click();
- await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+ await expect(page.locator('.biology-score-compact')).toHaveCount(12);
 }
 async function order(page:Page){
  return page.locator('[data-lens-order-key="biology-scores-baseline"] > [data-widget-id]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-widget-id')!));

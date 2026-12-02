@@ -2,6 +2,8 @@ import type { ActiveData, ActiveMarker } from './data-view-types.js';
 import type { LabCollectionContext } from '../types/lab-data.js';
 import type { ProfileContextOptions, getBiologyProfileContext } from './profile-context.js';
 
+export type ScoreDirection = 'band' | 'lower-better' | 'higher-better';
+
 /** Inputs share one contract across computation, core coverage and the lab planner. */
 export interface ScoreInput {
   key: string;
@@ -19,6 +21,7 @@ export interface ScoreInput {
   contextOnly?: string;
   plannerOptional?: boolean;
   profileContext?: string;
+  direction?: ScoreDirection;
 }
 export interface ScoreDefinition {
   id: string;
@@ -57,22 +60,25 @@ export type ScoreProfileContext = Partial<Omit<ReturnType<typeof getBiologyProfi
   body?: Partial<ReturnType<typeof getBiologyProfileContext>['body']>;
   light?: Partial<ReturnType<typeof getBiologyProfileContext>['light']>;
 };
-export interface ScoreOptions extends ProfileContextOptions { profileContext?: ScoreProfileContext }
+export interface ScoreTrend { delta: number; previousScore: number; previousDate: string }
+export interface ScoreOptions extends ProfileContextOptions { profileContext?: ScoreProfileContext; skipTrend?: boolean }
 export interface ProfileScoreModifier {
   score: boolean; flag: string; weightScale: number; contextOnly?: boolean; limited?: boolean;
+  suppressReferenceAlert?: boolean;
   rangeOverride?: ScoreRange | null | undefined; referenceRangeOverride?: ScoreRange | null | undefined; rangeLabel?: string;
 }
 export interface ScorePart extends Omit<Partial<MarkerHit>, 'path'>, Omit<Partial<ScoreInput>, 'key' | 'label' | 'weight'> {
   key: string; label: string; weight: number; partial: number | null;
   path?: string | undefined; familyWeight?: number | undefined; effectiveWeight?: number; configuredWeight?: number;
-  profileContextOnly?: boolean; contextReason?: string; contextNote?: string; contextLimited?: boolean;
-  referenceDirection?: string; evidenceRole?: string;
+  profileContextOnly?: boolean; suppressReferenceAlert?: boolean; contextReason?: string; contextNote?: string; contextLimited?: boolean;
+  referenceDirection?: string; evidenceRole?: string; tone?: string | null | undefined;
 }
 export interface MissingScoreInput extends ScoreInput { path?: string | undefined; familyWeight?: number | undefined }
 export interface ScoreResult {
   score?: number | null; tone?: string | null; coverage?: number;
   available?: ScorePart[]; missing?: Array<Pick<ScorePart, 'key' | 'label'> & Partial<ScorePart>>;
   flags?: string[]; anchorWarning?: string; recencyMessage?: string; contextLimited?: boolean;
+  patternLabel?: string;
 }
 export type CanonicalScoringMarker = ActiveMarker & { dateIndices?: Record<string, number> };
 export interface DerivedMarkerRecipe { left: string | string[]; right: string | string[]; max: number; subtract?: boolean; multiply?: boolean }

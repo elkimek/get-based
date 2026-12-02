@@ -529,11 +529,11 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'biochemistry.egfr': { optimalMin: 1.50, optimalMax: 2.30 },
   'biochemistry.bilirubinTotal': { optimalMin: 8.0, optimalMax: 17.0 },
   'biochemistry.ast': { optimalMin: 0.17, optimalMax: 0.58 },
-  'biochemistry.alt': { optimalMin: 0.17, optimalMax: 0.42 },
+  'biochemistry.alt': { optimalMin: 0.17, optimalMax: 0.42, optimalMin_f: 0.15, optimalMax_f: 0.32 },
   'biochemistry.alp': { optimalMin: 0.67, optimalMax: 1.67 },
-  'biochemistry.ggt': { optimalMin: 0.17, optimalMax: 0.42 },
+  'biochemistry.ggt': { optimalMin: 0.17, optimalMax: 0.42, optimalMin_f: 0.13, optimalMax_f: 0.33 },
   'biochemistry.ldh': { optimalMin: 2.25, optimalMax: 3.00 },
-  'biochemistry.uricAcid': { optimalMin: 200, optimalMax: 350 },
+  'biochemistry.uricAcid': { optimalMin: 200, optimalMax: 350, optimalMin_f: 150, optimalMax_f: 300 },
   'biochemistry.cystatinC': { optimalMin: 0.61, optimalMax: 0.82 },
   'biochemistry.gfrCystatin': { optimalMin: 1.50, optimalMax: null },
   // General-population NHANES lower-risk stratum; PMCID PMC9125743.
@@ -563,7 +563,7 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'electrolytes.selenium': { optimalMin: 1.01, optimalMax: 1.65 },
   // Iron
   'iron.iron': { optimalMin: 12.0, optimalMax: 25.0 },
-  'iron.ferritin': { optimalMin: 40, optimalMax: 200 },
+  'iron.ferritin': { optimalMin: 50, optimalMax: 150, optimalMin_f: 40, optimalMax_f: 120 },
   'iron.transferrinSat': { optimalMin: 25.0, optimalMax: 35.0 },
   'iron.transferrin': { optimalMin: 2.2, optimalMax: 3.2 },
   'iron.tibc': { optimalMin: 45.0, optimalMax: 61.0 },
@@ -571,7 +571,7 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   // Lipids
   'lipids.cholesterol': { optimalMin: 3.9, optimalMax: 5.2 },
   'lipids.triglycerides': { optimalMin: 0.45, optimalMax: 1.00 },
-  'lipids.hdl': { optimalMin: 1.50, optimalMax: 2.10 },
+  'lipids.hdl': { optimalMin: 1.30, optimalMax: 2.10, optimalMin_f: 1.50, optimalMax_f: 2.30 },
   'lipids.ldl': { optimalMin: 1.20, optimalMax: 2.60 },
   'lipids.nonHdl': { optimalMin: 1.80, optimalMax: 2.60 },
   'lipids.apoB': { optimalMin: 0.40, optimalMax: 0.70 },
@@ -584,8 +584,8 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'proteins.totalProtein': { optimalMin: 69.0, optimalMax: 74.0 },
   'proteins.albumin': { optimalMin: 42.0, optimalMax: 50.0 },
   'proteins.ceruloplasmin': { optimalMin: 0.20, optimalMax: 0.30 },
-  // Thyroid
-  'thyroid.tsh': { optimalMin: 1.0, optimalMax: 2.5 },
+  // Thyroid (adults <65; 65+ uses age-adjusted optimal band in CONTEXT_OPTIMAL_RANGES)
+  'thyroid.tsh': { optimalMin: 0.5, optimalMax: 2.0 },
   'thyroid.ft3': { optimalMin: 4.6, optimalMax: 6.0 },
   'thyroid.ft4': { optimalMin: 14.0, optimalMax: 17.0 },
   'thyroid.reverseT3': { optimalMin: 0, optimalMax: 0.32 },
@@ -608,8 +608,8 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'vitamins.vitaminC': { optimalMin: 50, optimalMax: 114 },
   // Diabetes
   'diabetes.hba1c': { optimalMin: 20.0, optimalMax: 36.0 },
-  'diabetes.insulin': { optimalMin: 2.6, optimalMax: 10.0 },
-  'diabetes.homaIR': { optimalMin: 0, optimalMax: 1.5 },
+  'diabetes.insulin': { optimalMin: 2.0, optimalMax: 6.5 },
+  'diabetes.homaIR': { optimalMin: 0, optimalMax: 1.2 },
   'diabetes.cPeptide': { optimalMin: 0.8, optimalMax: 2.5 },
   'diabetes.fructosamine': { optimalMin: 205, optimalMax: 250 },
   // Hematology
@@ -678,5 +678,11 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'calculatedRatios.crpHdlRatio': { optimalMin: 0, optimalMax: 0.02 },
   // Dose-response diabetes risk becomes steeper above 8.6 (PMID 34086260).
   // A known non-fasting sample suppresses this band in data.js.
-  'calculatedRatios.tygIndex': { optimalMin: null, optimalMax: 8.6 },
+  'calculatedRatios.tygIndex': { optimalMin: null, optimalMax: 8.5, optimalMin_f: null, optimalMax_f: 8.3 },
+  'calculatedRatios.fib4Index': { optimalMin: 0, optimalMax: 1.3 },
+  'calculatedRatios.systemicImmuneInflammationIndex': { optimalMin: 200, optimalMax: 550 },
+  'calculatedRatios.anionGap': { optimalMin: 6, optimalMax: 11 },
+  'urinalysis.albuminCreatinineRatio': { optimalMin: 0, optimalMax: 1.0 },
+  'proteins.esr': { optimalMin: 0, optimalMax: 10, optimalMax_f: 15 },
+  'thyroid.trab': { optimalMin: 0, optimalMax: 1.0 },
 };

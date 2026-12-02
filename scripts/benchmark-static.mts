@@ -349,7 +349,7 @@ export async function measure(browser: Browser, artifact: Artifact, name: Benchm
       await cdp.send('Network.emulateNetworkConditions', {offline: false, latency: 100, downloadThroughput: 1250000, uploadThroughput: 625000, connectionType: 'cellular4g'});
       phase = 'navigation'; const start = performance.now(); await page.goto(artifact.server.origin + '/app?dev-sw=1', {waitUntil: 'domcontentloaded'});
       phase = 'app-ready'; await page.locator('html[data-app-ready][data-shell-framework="sveltekit"]').waitFor({state: 'attached', timeout: 90000});
-      phase = 'biology-cards'; if (name !== 'empty') await page.waitForFunction(() => document.querySelectorAll('.biology-score-compact').length === 18, undefined, {timeout: 90000});
+      phase = 'biology-cards'; if (name !== 'empty') await page.waitForFunction(() => document.querySelectorAll('.biology-score-compact').length === 12, undefined, {timeout: 90000});
       const startupMs = performance.now() - start;
       assert.equal(await page.evaluate(() => (window as Window & {APP_BUILD_ID?: unknown}).APP_BUILD_ID), artifact.buildId, 'Browser/static artifact build identity differs');
       phase = 'network-idle'; await page.waitForLoadState('networkidle'); phase = 'settle'; await page.waitForTimeout(1500);

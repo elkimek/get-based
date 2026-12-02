@@ -16,7 +16,7 @@ it('calculates complete ordered score records without loading Biology UI or AI o
   const scores = computeBiologyScores({}, { profileContext: { sex: 'male', ageYears: 38 } });
   const definitions = getBiologyScoreMapping();
   expect(scores.map(score => score.id)).toEqual(definitions.map(definition => definition.id));
-  expect(scores).toHaveLength(19);
+  expect(scores).toHaveLength(13);
   expect(getBiologyScoreWidgetDefinitions().map(widget => widget.scoreId)).toEqual(scores.map(score => score.id));
   expect(scores[0]!.id).toBe('biologicalCoherence');
   expect(CONTEXT_REVIEW_RANGES).toEqual(['all', '1y', '6m', '3m']);

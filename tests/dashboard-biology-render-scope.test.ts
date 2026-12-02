@@ -142,7 +142,7 @@ for (const mode of ['desktop', 'mobile'] as const) it(`actual ${mode} compositio
   const views = ports[mode]!.getVisibleDashboardWidgetViews;
   const ctx = context(), selected = prefs(ids.map(widget));
   const compute = vi.spyOn(computation, 'computeBiologyScores');
-  const first = views(ctx, selected); expect(first).toHaveLength(19); expect(compute).toHaveBeenCalledTimes(1);
+  const first = views(ctx, selected); expect(first).toHaveLength(13); expect(compute).toHaveBeenCalledTimes(1);
   const second = views(ctx, selected); expect(second).toEqual(first); expect(compute).toHaveBeenCalledTimes(2);
 });
 

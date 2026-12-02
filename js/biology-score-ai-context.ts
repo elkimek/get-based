@@ -43,7 +43,7 @@ function scoreSectionName(label: unknown) {
 
 function scoreSectionAliases(score: BiologyContextScore) {
   const aliases = [scoreSectionName(score.title), score.id];
-  if (score.id === 'oneCarbonCoherence') aliases.push('oneCarbon');
+  if (score.id === 'oneCarbonCoherence') aliases.push('methylation', 'oneCarbon');
   if (score.id === 'redoxStress') aliases.push('inflammation');
   return aliases.filter(Boolean);
 }
@@ -53,12 +53,15 @@ function formatBiologyScoreLine(score: BiologyContextScore) {
   const toneText = score.tone ? (TONE_LABELS as Readonly<Record<string, string | undefined>>)[score.tone] : 'not scored';
   const coverageText = `${Math.round((score.coverage || 0) * 100)}% coverage`;
   const recencyText = score.recencyStatus && score.recencyStatus !== 'fresh' ? `; ${score.recencyBadge}` : '';
+  const trendText = score.scoreTrend && Number.isFinite(score.scoreTrend.delta)
+    ? `; trend: ${score.scoreTrend.delta >= 0 ? '+' : ''}${score.scoreTrend.delta} vs ${score.scoreTrend.previousDate}`
+    : '';
   const impacts = coreScoreDrivers(score)
     .filter(row => Number.isFinite(row.impact) && row.impact > 0.05)
     .slice(0, 1)
     .map(row => `${row.item.label} ${Math.round(row.item.partial)}/100`);
   const missing = shortList(effectiveMissingMarkers(score).map(item => markerDisplayLabel(item)), 2);
-  let line = `- ${score.title}: ${scoreText}, ${toneText}, ${coverageText}${recencyText}; ${score.evidence}; ${score.scoreConfidenceLabel}`;
+  let line = `- ${score.title}: ${scoreText}, ${toneText}, ${coverageText}${recencyText}${trendText}; ${score.evidence}; ${score.scoreConfidenceLabel}`;
   if (score.panelLabel) line += `; route: ${score.panelLabel}`;
   if (impacts.length) line += `; drag: ${impacts.join('; ')}`;
   // Keep the principal limitation here; complete marker and context facts are
@@ -77,7 +80,10 @@ function formatBiologicalCoherenceLine(score: BiologyContextScore | null | undef
   const scoreText = Number.isFinite(score.score) ? `${score.score}/100` : 'not currently scored';
   const toneText = score.tone ? (TONE_LABELS as Readonly<Record<string, string | undefined>>)[score.tone] : 'not scored';
   const coverageText = `${Math.round((score.coverage || 0) * 100)}% domain coverage`;
-  const domainSummary = (score.flags || []).find(flag => /minimum domains live/i.test(flag));
+  const domainSummary = (score.flags || []).find(flag => /(?:minimum|baseline) domains live/i.test(flag));
+  const trendText = score.scoreTrend && Number.isFinite(score.scoreTrend.delta)
+    ? `; trend: ${score.scoreTrend.delta >= 0 ? '+' : ''}${score.scoreTrend.delta} vs ${score.scoreTrend.previousDate}`
+    : '';
   const weakest = (score.available || [])
     .filter(item => Number.isFinite(item.partial))
     .slice()
@@ -85,7 +91,8 @@ function formatBiologicalCoherenceLine(score: BiologyContextScore | null | undef
     .slice(0, 2)
     .map(item => `${item.label} ${Math.round(item.partial!)}/100`);
   const missing = shortList((score.missing || []).map(item => item.label), 3);
-  let line = `- Biological Coherence: ${scoreText}, ${toneText}, ${coverageText}; ${score.scoreConfidenceLabel}; ${score.attention || score.scoreConfidenceWarning || ''}`;
+  const note = score.attention || score.scoreConfidenceWarning || '';
+  let line = `- Biological Coherence: ${scoreText}, ${toneText}, ${coverageText}${trendText}; ${score.scoreConfidenceLabel}${note ? `; ${note}` : ''}`;
   if (domainSummary) line += `; ${domainSummary}`;
   if (weakest.length && !score.attention) line += `; weakest domains: ${weakest.join(', ')}`;
   if (missing) line += `; missing domains: ${missing}`;
@@ -133,8 +140,16 @@ export function buildBiologyScoresAIContext(data: Parameters<typeof computeBiolo
     'Enabled results/context only; may differ from local Biology Scores.',
   ];
   if (coherenceLine) lines.push(coherenceLine);
-  const limit = Number.isFinite(options.limit) ? Math.max(1, Number(options.limit)) : 5;
-  const ordered = live.slice().sort((a, b) => (Number.isFinite(a.score) ? a.score! : -1) - (Number.isFinite(b.score) ? b.score! : -1));
+  const limit = Number.isFinite(options.limit)
+    ? Math.max(1, Number(options.limit))
+    : (options.includeScoreSections || options.ignoreContextToggles) ? 12 : 6;
+  // Prioritize live scored domains (lowest first) ahead of unscored/stale panels.
+  const ordered = live.slice().sort((a, b) => {
+    const aLive = Number.isFinite(a.score) ? 0 : 1;
+    const bLive = Number.isFinite(b.score) ? 0 : 1;
+    if (aLive !== bLive) return aLive - bLive;
+    return (Number.isFinite(a.score) ? a.score! : 1000) - (Number.isFinite(b.score) ? b.score! : 1000);
+  });
   for (const score of ordered.slice(0, limit)) {
     lines.push(formatBiologyScoreLine(score));
   }
@@ -158,8 +173,8 @@ export function buildBiologyScoresAIContext(data: Parameters<typeof computeBiolo
       '[/section:biologicalCoherence]',
       '',
       '[section:biologyCoherence]',
-      '## Biology Coherence',
-      'Alias for Biological Coherence.',
+      '## Biological Coherence',
+      'System-level Biology Scores aggregate.',
       coherenceLine,
       '[/section:biologyCoherence]'
     );

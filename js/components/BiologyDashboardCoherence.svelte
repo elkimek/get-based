@@ -5,7 +5,7 @@
   let {view}: {view: BiologyDashboardCoherenceView} = $props();
 </script>
 {#snippet content(domain: BiologyDashboardDomain)}
-  <span class={c('bc-micro-domain-label')}>{domain.label}</span><div class={c('bc-micro-domain-bar')} aria-hidden="true"><div class={c(`bc-micro-domain-fill bc-micro-domain-fill-${domain.tone}`)} style:width={`${domain.width}%`} style:background={domain.color}></div></div><span class={c('bc-micro-domain-score')}>{domain.value}</span>
+  <span class={c('bc-micro-domain-label')}>{domain.label}</span><span class={c('bc-micro-domain-bar')} aria-hidden="true"><span class={c(`bc-micro-domain-fill bc-micro-domain-fill-${domain.tone}`)} style:width={`${domain.width}%`} style:background={domain.color}></span></span><span class={c('bc-micro-domain-score')}>{domain.value}</span>
 {/snippet}
 <section data-biology-overview-view class={c('db-bio-coherence-hero')}>
   <BiologyDashboardScore view={view.headline}/>

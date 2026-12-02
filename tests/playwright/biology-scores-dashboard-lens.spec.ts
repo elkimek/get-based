@@ -22,7 +22,7 @@ test('dashboard renders Biological Coherence hero and domain rows', async ({ pag
   await expect(hero.locator('.dashboard-widget-description')).toHaveCount(0);
 
   const domainRows = hero.locator('.bc-micro-domain');
-  await expect(domainRows).toHaveCount(12);
+  await expect(domainRows).toHaveCount(11);
 
   const firstRow = domainRows.first();
   await expect(firstRow).toHaveAttribute('data-biology-score-action', 'jump-to-domain');
@@ -116,7 +116,7 @@ test('Biology Scores lens renders coherence hero with dashboard toggle and score
 
   // Demo profiles should now be fully unlocked and complete: every individual
   // Biology Score detail card is live, with no "needs more data" disclosure.
-  await expect(page.locator('.biology-score-detail')).toHaveCount(18);
+  await expect(page.locator('.biology-score-detail')).toHaveCount(12);
   await expect(page.locator('[data-biology-group=baseline]')).toBeVisible();
   await expect(page.locator('[data-biology-group=advanced]')).toBeVisible();
   await expect(page.locator('.biology-score-coverage-planner')).toHaveAttribute('open', '');
@@ -170,7 +170,7 @@ test('scores stay accessible without AI and mobile details preserve all controls
     delete state.importedData.biologyScoreContextAI;
     (await import('/js/views.js')).navigate('biology-scores');
   });
-  await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+  await expect(page.locator('.biology-score-compact')).toHaveCount(12);
   await expect(page.locator('.biology-score-compact[open]')).toHaveCount(0);
   await expect(page.locator('.biology-score-context-gate')).toHaveCount(0);
   await page.screenshot({ path: '/tmp/biology-scores-desktop-after.png', fullPage: false });
@@ -249,7 +249,7 @@ test('domain bars and several score cards are visible without opening disclosure
   await expect(page.locator('.biology-coherence-domain-row').first()).toBeVisible();
   await expect(page.locator('.biology-domain-meter').first()).toBeVisible();
   const dials = page.locator('.biology-score-compact > .biology-score-summary .biology-score-dial');
-  await expect(dials).toHaveCount(18);
+  await expect(dials).toHaveCount(12);
   await page.locator('.biology-score-lens-row').first().scrollIntoViewIfNeeded();
   const visible = await dials.evaluateAll(elements => elements.filter(el => el.getBoundingClientRect().bottom <= innerHeight).length);
   expect(visible).toBeGreaterThanOrEqual(3);
@@ -259,12 +259,19 @@ test('domain bars and several score cards are visible without opening disclosure
 test('overview colors, readable details and visible planning follow the app table design', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1050 });
   await prepareDemoProfile(page);
-  await page.evaluate(async () => (await import('/js/views.js')).navigate('biology-scores'));
+  await page.evaluate(async () => {
+    const { state } = await import('/js/state.js');
+    const latest = state.importedData.entries.at(-1);
+    if (latest?.markers) latest.markers['biochemistry.alt'] = 2.8;
+    (await import('/js/data.js')).invalidateActiveDataCache();
+    await (await import('/js/views.js')).navigate('biology-scores');
+  });
+  await expect(page.locator('.biology-coherence-domain-row').first()).toBeVisible();
   const colors = await page.locator('.biology-coherence-domain-row').evaluateAll(rows => rows.map(row => ({
     score: Number(row.querySelector('strong')!.textContent),
     color: getComputedStyle(row.querySelector('.biology-domain-meter > span')!).backgroundColor,
   })));
-  expect(colors.find(row => row.score >= 85)!.color).not.toBe(colors.find(row => row.score < 35)!.color);
+  expect(colors.find(row => row.score >= 85)!.color).not.toBe(colors.find(row => row.score < 50)!.color);
   const planning = page.locator('.biology-planning-grid');
   await expect(planning.locator('.biology-planning-card[open]')).toHaveCount(2);
   const panelHeights = await planning.locator('.biology-planning-card').evaluateAll(elements => elements.map(el => Math.round(el.getBoundingClientRect().height)));
@@ -492,8 +499,8 @@ test('requested insights survive reload and backups; bulk updates reuse complete
   // The 6x CPU slowdown also delays lazy context preparation before inference.
   await expect(first).toContainText('The core markers show a mixed pattern.', { timeout: 30000 });
   const initialCalls = calls.length;
-  expect(initialCalls).toBeGreaterThan(1);
-  expect(calls.every(ids => ids.length <= 4)).toBe(true);
+  expect(initialCalls).toBe(1);
+  expect(calls.every(ids => ids.length <= 13)).toBe(true);
   expect(new Set(calls.flat()).size).toBe(calls.flat().length);
   const exported = await page.evaluate(async () => {
     const { state } = await import('/js/state.js');
@@ -681,7 +688,7 @@ test('delayed Light hydration reuses all six saved insights and a single refresh
   await page.waitForTimeout(1200);
   expect(calls).toHaveLength(0);
   await page.evaluate(async () => { (globalThis as unknown as { finishLightHydration: () => void }).finishLightHydration(); await (globalThis as unknown as { biologyReadyCheck: Promise<unknown> }).biologyReadyCheck; });
-  const affected = ['cardiovascularLipoprotein', 'redoxStress', 'anabolicRecoverySignal', 'hormoneAxis', 'stressResilience', 'boneMineralSignal'];
+  const affected = ['cardiovascularLipoprotein', 'redoxStress', 'hormoneAxis', 'boneMineralSignal'];
   for (const id of affected) {
     const teaser = page.locator(`[data-biology-score-ai-summary="${id}"]`);
     await expect(teaser).toContainText('Saved insight remains useful.');
@@ -728,10 +735,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       (await import('/js/views.js')).navigate('biology-scores');
     });
     const main = page.locator('#main-content');
-    await expect(main).toContainText('Higher scores mean closer agreement');
-    await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+    await expect(main).toContainText('Scored against sex- and age-adjusted optimal wellness targets');
+    await expect(page.locator('.biology-score-compact')).toHaveCount(12);
     const domains = page.locator('.biology-coherence-visual .biology-coherence-domain-row');
-    await expect(domains).toHaveCount(12);
+    await expect(domains).toHaveCount(11);
     for (const domain of await domains.all()) await expect(domain).toBeVisible();
     await page.screenshot({ path: `/tmp/biology-audit-${viewport.width}-overview.png` });
     for (const [name, selector] of [
@@ -791,7 +798,7 @@ test('context review failure restores its button and can be retried without movi
   await button.click();
   await expect(button).toBeEnabled();
   await expect(button).toHaveText(label!);
-  await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+  await expect(page.locator('.biology-score-compact')).toHaveCount(12);
 });
 
 
@@ -825,7 +832,7 @@ test('numeric-only overviews keep coverage actionable and optional cards reachab
   });
   await page.evaluate(async () => (await import('/js/views.js')).navigate('dashboard'));
   const dashboardOverview = page.locator('.db-bio-coherence-hero');
-  await expect(dashboardOverview.locator('.bc-micro-domain')).toHaveCount(11);
+  await expect(dashboardOverview.locator('.bc-micro-domain')).toHaveCount(10);
   await expect(dashboardOverview.locator('.bc-micro-domain[data-biology-score-id=thyroidCoherence]')).toHaveCount(0);
   await expect(dashboardOverview.locator('.biology-coherence-coverage-link')).toHaveCount(0);
   await dashboardOverview.locator('.db-hero-biology-score').click();
@@ -834,7 +841,7 @@ test('numeric-only overviews keep coverage actionable and optional cards reachab
   await expect(waiting).not.toHaveAttribute('open', '');
   await expect(waiting.locator('#biology-score-thyroidCoherence > .biology-score-summary')).not.toBeVisible();
   const domains = page.locator('.biology-coherence-domains .biology-coherence-domain-row');
-  await expect(domains).toHaveCount(11);
+  await expect(domains).toHaveCount(10);
   await expect(page.locator('.biology-coherence-domain-row[data-biology-score-id=thyroidCoherence]')).toHaveCount(0);
   await page.locator('#biology-score-membership > summary').click();
   await expect(page.locator('#biology-score-membership')).toHaveAttribute('open', '');
@@ -942,10 +949,10 @@ test('bounded comparison assessment survives range switching, reload and JSON re
     await (await import('/js/biology-scores.js')).loadBiologyScoreInsights();
   });
   const warmedCalls = calls.length;
-  // This multi-window fixture uses bounded groups. Each score is assessed
-  // once; its explanation remains shared across all date/range views.
-  expect(warmedCalls).toBeGreaterThan(1);
-  expect(calls.every(ids => ids.length <= 4)).toBe(true);
+  // Always-Optimal scoring fits the full catalog in one shared pass while
+  // keeping each explanation current across all date/range views.
+  expect(warmedCalls).toBe(1);
+  expect(calls.every(ids => ids.length <= 13)).toBe(true);
   expect(new Set(calls.flat()).size).toBe(calls.flat().length);
   const checkViews = async () => page.evaluate(async () => {
     const { state } = await import('/js/state.js');
@@ -1054,7 +1061,7 @@ test('large comparison profiles refresh in bounded groups and reuse saved answer
   });
   await install();
   await page.evaluate(async () => { (await import('/js/views.js')).navigate('biology-scores'); await (await import('/js/biology-scores.js')).loadBiologyScoreInsights(); });
-  expect(requests.length).toBeGreaterThan(1); expect(requests.length).toBeLessThan(19);
+  expect(requests.length).toBeGreaterThanOrEqual(1); expect(requests.length).toBeLessThan(13);
   expect(requests.every(r => r.chars < 100000)).toBe(true);
   const ids = requests.flatMap(r => r.ids); expect(new Set(ids).size).toBe(ids.length);
   await expect(page.locator('.biology-score-ai-error').filter({ hasText: /invalid prompt|could not/ })).toHaveCount(0);

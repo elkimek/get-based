@@ -488,10 +488,15 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
         if (json.channelMixAI && typeof json.channelMixAI === 'object') {
           (state.importedData as ImportedDataOperations).channelMixAI = json.channelMixAI;
         }
-        // Preserve an optional saved context review; deterministic scores do
-        // not need an AI review or a synthetic demo "unlock" record.
-        if (json.biologyScoreContextAI && typeof json.biologyScoreContextAI === 'object') {
-          (state.importedData as ImportedDataOperations).biologyScoreContextAI = json.biologyScoreContextAI;
+        // Preserve an optional saved context review; validate shape and prefer the fresher review.
+        if (json.biologyScoreContextAI && typeof json.biologyScoreContextAI === 'object' && !Array.isArray(json.biologyScoreContextAI)) {
+          const incoming = json.biologyScoreContextAI as { updatedAt?: unknown; summary?: unknown };
+          const existing = (state.importedData as ImportedDataOperations).biologyScoreContextAI as { updatedAt?: unknown } | undefined;
+          const incomingAt = Number(incoming.updatedAt || 0);
+          const existingAt = Number(existing?.updatedAt || 0);
+          if ((typeof incoming.summary === 'string' || incomingAt > 0) && (!existing || incomingAt >= existingAt)) {
+            (state.importedData as ImportedDataOperations).biologyScoreContextAI = json.biologyScoreContextAI;
+          }
         }
         // Merge saved range/window variants, retaining the latest matching evidence.
         if (json.biologyScoreAI && typeof json.biologyScoreAI === 'object' && !Array.isArray(json.biologyScoreAI)) {

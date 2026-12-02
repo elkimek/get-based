@@ -50,12 +50,23 @@ const classes: Record<string, string> = {
   'biology-score-dial-zero': styles(
     "gb:biology-card:[outline:1px_solid_var(--score-color)] gb:biology-card:[outline-offset:2px]",
   ),
+  'biology-score-dial-historical': styles(
+    "gb:biology-card:[opacity:0.78] gb:biology-card:[outline:2px_dashed_var(--yellow,#fbbf24)] gb:biology-card:[outline-offset:3px]",
+  ),
   'biology-score-summary-copy': styles(
     "gb:biology-card:[display:grid] gb:biology-card:[gap:7px] gb:biology-card:[flex:1]",
     "gb:biology-card:[min-width:0]",
   ),
   'biology-card-status': styles(
     "gb:biology-card:[font-size:14px] gb:biology-card:[color:var(--text-primary)]",
+  ),
+  'biology-card-trend': styles(
+    "gb:biology-card:[display:inline-block] gb:biology-card:[margin-left:6px] gb:biology-card:[vertical-align:middle]",
+    "gb:biology-card:[font-size:11px] gb:biology-card:[font-weight:600] gb:biology-card:[line-height:1.3]",
+    "gb:biology-card:[padding:1px_6px] gb:biology-card:[border-radius:999px] gb:biology-card:[font-variant-numeric:tabular-nums]",
+    "gb:biology-card:[color:var(--text-secondary)] gb:biology-card:[background:color-mix(in_srgb,var(--text-muted)_14%,transparent)]",
+    "gb:biology-card:data-[trend-direction=up]:[color:var(--green,#34d399)] gb:biology-card:data-[trend-direction=up]:[background:color-mix(in_srgb,var(--green,#34d399)_14%,transparent)]",
+    "gb:biology-card:data-[trend-direction=down]:[color:var(--yellow,#fbbf24)] gb:biology-card:data-[trend-direction=down]:[background:color-mix(in_srgb,var(--yellow,#fbbf24)_14%,transparent)]",
   ),
   'biology-card-sentence': styles(
     "gb:biology-card:[font-size:13px] gb:biology-card:[line-height:1.5] gb:biology-card:[color:var(--text-secondary)]",

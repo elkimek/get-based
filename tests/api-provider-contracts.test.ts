@@ -1906,7 +1906,8 @@ describe('AI provider request contracts', () => {
   it.each([
     { reasoningEffort: undefined, expectReasoningDisabled: false },
     { reasoningEffort: 'none', expectReasoningDisabled: true },
-  ])('keeps thinking-disable controls enabled for e2ee-glm-5-3-flash (reasoningEffort=$reasoningEffort)', async ({ reasoningEffort, expectReasoningDisabled }) => {
+    { reasoningEffort: 'low', expectReasoningDisabled: false },
+  ])('keeps thinking-disable controls enabled for e2ee-glm-5-3-flash without contradictory reasoning_effort (reasoningEffort=$reasoningEffort)', async ({ reasoningEffort, expectReasoningDisabled }) => {
     configureVeniceE2EEFixture('sk-venice-glm53-flash', 'e2ee-glm-5-3-flash');
     globalThis.fetch = vi.fn(async () => streamResponse([
       'data: {"choices":[{"delta":{"content":"encrypted-glm53-flash-reply"}}]}\n\n',

@@ -171,10 +171,10 @@ state.profileDob = '1987-01-01';
 const scores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data);
 const byId = Object.fromEntries(scores.map((score) => [score.id, score]));
 
-assert('computes all score definitions', scores.length === 19, `got ${scores.length}`);
+assert('computes all score definitions', scores.length === 13, `got ${scores.length}`);
 assert('biological coherence score is live from minimum-panel domains', Number.isFinite(byId.biologicalCoherence!.score) && byId.biologicalCoherence!.available.length >= 8, JSON.stringify(byId.biologicalCoherence!));
-assert('biological coherence excludes extended-only lipid membrane from baseline denominator', byId.biologicalCoherence!.flags.some(flag => flag.includes('extended-only')) && !byId.biologicalCoherence!.available.some(item => item.label === 'Cell membrane fats' || item.label === 'Membrane lipids'), JSON.stringify(byId.biologicalCoherence!));
-assert('biological coherence includes cardiovascular domain', byId.biologicalCoherence!.available.some(item => item.label === 'Cardiovascular risk'), JSON.stringify(byId.biologicalCoherence!.available.map(a => a.label)));
+assert('biological coherence excludes extended-only lipid membrane from baseline denominator', byId.biologicalCoherence!.flags.some(flag => flag.includes('optional score')) && !byId.biologicalCoherence!.available.some(item => item.label === 'Cell membrane fats' || item.label === 'Membrane lipids'), JSON.stringify(byId.biologicalCoherence!));
+assert('biological coherence includes cardiovascular domain', byId.biologicalCoherence!.available.some(item => item.label === 'Cardiovascular lipids'), JSON.stringify(byId.biologicalCoherence!.available.map(a => a.label)));
 assert('metabolic score is live', Number.isFinite(byId.metabolicFlexibility!.score), JSON.stringify(byId.metabolicFlexibility!));
 assert('cardiovascular score is live with ApoB data', Number.isFinite(byId.cardiovascularLipoprotein!.score), JSON.stringify(byId.cardiovascularLipoprotein!));
 assert('cardiovascular score maps ApoB and ApoA1', byId.cardiovascularLipoprotein!.available.some(i => i.dotKey === 'lipids.apoB') && byId.cardiovascularLipoprotein!.available.some(i => i.dotKey === 'lipids.apoAI'), JSON.stringify(byId.cardiovascularLipoprotein!.available.map(a => a.dotKey)));
@@ -205,7 +205,7 @@ assert('cardiovascular score accepts legacy Lipid Panel Chol/HDL ratio when pres
 assert('fluid filtration score maps eGFR and electrolytes', byId.fluidFiltrationCoherence!.available.some(i => i.dotKey === 'biochemistry.egfr') && byId.fluidFiltrationCoherence!.available.some(i => i.dotKey === 'electrolytes.potassium'));
 assert('liver-bile score maps core liver enzymes', ['biochemistry.alt', 'biochemistry.ast', 'biochemistry.ggt', 'biochemistry.alp'].every(dot => byId.liverBileSignal!.available.some(i => i.dotKey === dot)));
 assert('bone-mineral score maps vitamin D calcium phosphorus', ['vitamins.vitaminD', 'electrolytes.calciumTotal', 'electrolytes.phosphorus'].every(dot => byId.boneMineralSignal!.available.some(i => i.dotKey === dot)));
-assert('tier 2 scores are live on common panels', ['immuneCellBalance', 'anabolicRecoverySignal', 'hormoneAxis'].every(id => Number.isFinite(byId![id]!.score)), JSON.stringify(Object.fromEntries(['immuneCellBalance', 'anabolicRecoverySignal', 'hormoneAxis'].map(id => [id, byId[id]?.score]))));
+assert('tier 2 scores are live on common panels', ['immuneCellBalance', 'hormoneAxis'].every(id => Number.isFinite(byId![id]!.score)), JSON.stringify(Object.fromEntries(['immuneCellBalance', 'hormoneAxis'].map(id => [id, byId[id]?.score]))));
 assert('immune mapping includes CBC differential hs-CRP and NLR', ['hematology.wbc', 'differential.neutrophils', 'differential.lymphocytes', 'calculatedRatios.nlr', 'proteins.hsCRP'].every(dot => byId.immuneCellBalance!.available.some(i => i.dotKey === dot)));
 let capturedScoreAISystem: unknown = '';
 let capturedScoreAIUser: unknown = '';
@@ -228,21 +228,18 @@ assert('embedded Biology Score AI prompt includes exact optimal range for hs-CRP
   && (capturedScoreAISystem as string).includes('Use only the provided optimal/reference/cycle-phase ranges')
   && (capturedScoreAISystem as string).includes('never invent alternate cutoffs'),
   JSON.stringify({ system: capturedScoreAISystem, user: capturedScoreAIUser }));
-assert('anabolic recovery maps hormones protein and inflammation context', ['hormones.testosterone', 'hormones.freeTestosterone', 'proteins.albumin', 'proteins.totalProtein', 'proteins.hsCRP'].every(dot => byId.anabolicRecoverySignal!.available.some(i => i.dotKey === dot)));
 const savedProfileSexForWeights = state.profileSex;
 state.profileSex = 'female';
-const femaleAnabolic = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'anabolicRecoverySignal');
+const femaleHormone = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'hormoneAxis');
 state.profileSex = savedProfileSexForWeights;
-assert('female anabolic recovery downweights androgen markers and gates estradiol until cycle context is known',
-  femaleAnabolic!.available.find(i => i.key === 'testosterone')!?.weight < byId!.anabolicRecoverySignal!.available.find(i => i.key === 'testosterone')!?.weight
-  && femaleAnabolic!.available.find(i => i.key === 'freeTestosterone')!?.weight < byId!.anabolicRecoverySignal!.available.find(i => i.key === 'freeTestosterone')!?.weight
-  && femaleAnabolic!.available.find(i => i.key === 'estradiol')?.profileContextOnly === true,
-  JSON.stringify(femaleAnabolic!.available.filter(i => ['testosterone','freeTestosterone','estradiol'].includes(i.key)).map(i => [i.key, i.weight, i.profileContextOnly])));
+assert('female hormone axis gates estradiol until cycle context is known',
+  femaleHormone!.available.find(i => i.key === 'estradiol')?.profileContextOnly === true,
+  JSON.stringify(femaleHormone!.available.filter(i => ['testosterone','freeTestosterone','estradiol'].includes(i.key)).map(i => [i.key, i.weight, i.profileContextOnly])));
 const savedContextForFlags = { sex: state.profileSex, dob: state.profileDob, importedData: state.importedData };
 state.profileSex = 'female'; state.profileDob = '1960-01-01';
 (state as { importedData: unknown }).importedData = { ...state.importedData, diagnoses: { conditions: [], flags: { hormoneTherapy: true, postmenopause: true, intenseTrainingRecent: true, acuteIllnessNearDraw: true } }, menstrualCycle: null, exercise: null, supplements: [], contextNotes: '' };
-const contextFlagScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'anabolicRecoverySignal');
-assert('anabolic recovery flags hormone therapy, cycle state, training, acute illness, and age context', ['cycle status is postmenopause', 'Hormone-medication', 'Recent/intense training', 'Acute illness', 'Age context'].every(text => contextFlagScore!.flags.some(flag => flag.includes(text))), JSON.stringify(contextFlagScore!.flags));
+const redoxContextFlagScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'redoxStress');
+assert('inflammatory balance flags training and acute illness context', redoxContextFlagScore!.flags.some(flag => /illness or recent hard training/i.test(flag)), JSON.stringify(redoxContextFlagScore!.flags));
 const hormoneContextFlagScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'hormoneAxis');
 assert('hormone axis is sex age therapy and female-cycle context aware', ['cycle status is postmenopause', 'Hormone-medication', 'Age context'].every(text => hormoneContextFlagScore!.flags.some(flag => flag.includes(text))), JSON.stringify(hormoneContextFlagScore!.flags));
 state.profileSex = savedContextForFlags.sex; state.profileDob = savedContextForFlags.dob; (state as { importedData: unknown }).importedData = savedContextForFlags.importedData;
@@ -311,31 +308,6 @@ assert('postmenopause hormone axis does not punish expected high LH/FSH with cyc
   && postmenoHormoneScore!.flags.some(flag => /postmenopause context only/i.test(flag)),
   JSON.stringify(postmenoHormoneScore!.available.filter(i => ['estradiol','progesterone','lh','fsh'].includes(i.key))));
 state.profileSex = 'male';
-(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
-invalidateActiveDataCache();
-const noTimeStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(getActiveData()).find(score => score.id === 'stressResilience');
-(state as { importedData: unknown }).importedData = { entries: [{ date: RECENT_DAY21_DATE, context: { sampleTime: '08:30' }, markers: { 'hormones.cortisol': 500, 'hormones.dheaS': 6, 'biochemistry.glucose': 4.8 } }], diagnoses: null, contextNotes: '', interpretiveLens: '' };
-invalidateActiveDataCache();
-const timedStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(getActiveData()).find(score => score.id === 'stressResilience');
-assert('single-point cortisol is context-only without sample time and scored with sample-time context',
-  noTimeStressScore!.available.some(i => i.key === 'cortisol' && i.profileContextOnly === true)
-  && timedStressScore!.available.some(i => i.key === 'cortisol' && i.profileContextOnly !== true && i.partial! > 0)
-  && timedStressScore!.flags.some(flag => /representative morning assay range/i.test(flag)),
-  JSON.stringify({ noTime: noTimeStressScore!.available, timed: timedStressScore!.available, flags: timedStressScore!.flags }));
-const ambiguousSampleStressScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_DAY21_DATE], entryContextByDate: { [RECENT_DAY21_DATE]: { sampleTime: 'sample time unknown' } }, categories: {
-  hormones: { label: 'Hormones', markers: { cortisol: marker('Cortisol', 'nmol/L', 140, 620, 500), dheaS: marker('DHEA-S', 'umol/L', 2.41, 11.6, 6) } },
-  biochemistry: { label: 'Biochemistry', markers: { glucose: marker('Glucose', 'mmol/L', 4.11, 5.6, 4.8) } },
-} }).find(score => score.id === 'stressResilience');
-assert('cortisol sample-time parser does not treat the word sample as AM',
-  ambiguousSampleStressScore!.available.some(i => i.key === 'cortisol' && i.profileContextOnly === true),
-  JSON.stringify(ambiguousSampleStressScore!.available.find(i => i.key === 'cortisol')));
-const usCortisolScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({ dates: [RECENT_DAY21_DATE], entryContextByDate: { [RECENT_DAY21_DATE]: { sampleTime: '08:30' } }, categories: {
-  hormones: { label: 'Hormones', markers: { cortisol: marker('Cortisol', 'µg/dl', 5, 22, 18), dheaS: marker('DHEA-S', 'umol/L', 2.41, 11.6, 6) } },
-  biochemistry: { label: 'Biochemistry', markers: { glucose: marker('Glucose', 'mmol/L', 4.11, 5.6, 4.8) } },
-} }).find(score => score.id === 'stressResilience');
-assert('cortisol sample-time override respects US µg/dl units',
-  usCortisolScores!.available.some(i => i.key === 'cortisol' && i.partial! > 80),
-  JSON.stringify(usCortisolScores!.available.find(i => i.key === 'cortisol')));
 state.profileSex = savedHormoneContextState.sex; state.profileDob = savedHormoneContextState.dob; (state as { importedData: unknown }).importedData = savedHormoneContextState.importedData; invalidateActiveDataCache();
 const savedDiagnoses = state.importedData.diagnoses;
 const savedContextNotes = state.importedData.contextNotes;
@@ -345,9 +317,6 @@ const lowMuscleById = Object.fromEntries((computeBiologyScores as unknown as Fix
 assert('low-muscle profile treats creatinine-derived filtration markers as context only', ['biochemistry.creatinine', 'biochemistry.egfr', 'calculatedRatios.bunCreatRatio'].every(dot => lowMuscleById.fluidFiltrationCoherence!.available.some(i => i.dotKey === dot && i.profileContextOnly === true && i.weight === 0)), JSON.stringify(lowMuscleById.fluidFiltrationCoherence!.available));
 assert('low-muscle profile keeps cystatin filtration markers scored', lowMuscleById.fluidFiltrationCoherence!.available.some(i => i.dotKey === 'biochemistry.cystatinC' && i.profileContextOnly !== true && i.weight > 0));
 assert('low-muscle profile adds interpretation flag for creatinine context', lowMuscleById.fluidFiltrationCoherence!.flags.some(flag => /low muscle mass|neuromuscular/i.test(flag)), JSON.stringify(lowMuscleById.fluidFiltrationCoherence!.flags));
-assert('low-muscle profile also treats Blood Flow BUN/creatinine ratio as context only',
-  lowMuscleById.bloodFlowViscosity!.available.some(i => i.dotKey === 'calculatedRatios.bunCreatRatio' && i.profileContextOnly === true && i.weight === 0),
-  JSON.stringify(lowMuscleById.bloodFlowViscosity!.available));
 assert('cystatin eGFR can complete the core despite resolved creatinine exclusions',
   lowMuscleById.fluidFiltrationCoherence!.scoreConfidenceLabel === 'Core complete'
   && lowMuscleById.fluidFiltrationCoherence!.available.some(i => i.key === 'gfrCystatin' && !i.profileContextOnly));
@@ -437,11 +406,11 @@ assert('low-sunlight vitamin D target respects US ng/ml units',
   usVitaminDScores!.available.some(item => item.dotKey === 'vitamins.vitaminD' && item.partial === 100),
   JSON.stringify(usVitaminDScores!.available.find(i => i.dotKey === 'vitamins.vitaminD')));
 (state as { importedData: unknown }).importedData = { entries: [], wearableSummary: { metrics: { hrv_rmssd: { rolling: { d7: 24 }, baselineP25: 35 }, rhr: { rolling: { d7: 78 }, baselineP75: 70 }, sleep_score: { rolling: { d7: 62 }, baseline: 78 } } }, contextNotes: '', interpretiveLens: '' };
-const bodyRecovery = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'anabolicRecoverySignal');
-assert('Body/wearable context flags recovery and hormone-adjacent Biology Scores without diluting marker math',
-  bodyRecovery!.flags.some(flag => /Body context/i.test(flag))
-  && Number.isFinite(bodyRecovery!.score),
-  JSON.stringify(bodyRecovery!.flags));
+const bodyHormone = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'hormoneAxis');
+assert('Body/wearable context flags hormone-adjacent Biology Scores without diluting marker math',
+  bodyHormone!.flags.some(flag => /Body context/i.test(flag))
+  && Number.isFinite(bodyHormone!.score),
+  JSON.stringify(bodyHormone!.flags));
 (state as { importedData: unknown }).importedData = savedRichContextState.importedData; state.profileSex = savedRichContextState.sex; state.profileDob = savedRichContextState.dob;
 const savedImportedData = state.importedData;
 const savedDob = state.profileDob;
@@ -502,40 +471,6 @@ for (const prefix of ['fattyAcids', 'spadiaFA', 'omegaquantFA', 'zinzinoFA', 'me
     JSON.stringify({ prefix, available: vendorLipid!.available.map(item => [item.key, item.dotKey, item.derivedFrom]), missing: vendorLipid!.missing }));
 }
 
-const oatScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
-  dates: [RECENT_BASE_DATE],
-  categories: {
-    oatMetabolic: { label: 'OAT Metabolic', markers: {
-      lactic: marker('Lactic Acid', 'mmol/mol creatinine', 0, 48, 20),
-      pyruvic: marker('Pyruvic Acid', 'mmol/mol creatinine', 0, 19, 8),
-      succinic: marker('Succinic Acid', 'mmol/mol creatinine', 0, 9, 4),
-      fumaric: marker('Fumaric Acid', 'mmol/mol creatinine', 0, 0.6, 0.3),
-      malic: marker('Malic Acid', 'mmol/mol creatinine', 0, 2.8, 1.1),
-      oxoglutaric2: marker('2-Oxoglutaric Acid', 'mmol/mol creatinine', 0, 25, 12),
-      aconitic: marker('Aconitic Acid', 'mmol/mol creatinine', 0, 60, 25),
-      methylglutaconic3: marker('3-Methylglutaconic Acid', 'mmol/mol creatinine', 0, 4, 1.8),
-    }},
-    oatAminoFatty: { label: 'OAT Amino/Fatty', markers: {
-      ethylmalonic: marker('Ethylmalonic Acid', 'mmol/mol creatinine', 0, 6.8, 2.2),
-      methylsuccinic: marker('Methylsuccinic Acid', 'mmol/mol creatinine', 0, 2.3, 1.0),
-      adipic: marker('Adipic Acid', 'mmol/mol creatinine', 0, 3.9, 1.5),
-      suberic: marker('Suberic Acid', 'mmol/mol creatinine', 0, 2.1, 0.8),
-      sebacic: marker('Sebacic Acid', 'mmol/mol creatinine', 0, 0.8, 0.3),
-    }},
-    oatNutritional: { label: 'OAT Nutritional', markers: { hmg: marker('HMG', 'mmol/mol creatinine', 0, 3, 1.2) } },
-    oatMicrobial: { label: 'OAT Microbial', markers: {
-      arabinose: marker('Arabinose', 'mmol/mol creatinine', 0, 20, 8),
-      hphpa: marker('HPHPA', 'mmol/mol creatinine', 0, 150, 30),
-      cresol4: marker('4-Cresol', 'mmol/mol creatinine', 0, 75, 20),
-      dArabinitol: marker('D-Arabinitol', 'mmol/mol creatinine', 0, 60, 15),
-    }},
-  },
-});
-assert('OAT adapter markers wire into cellular energy and gut scores',
-  oatScores!.find(score => score.id === 'cellularEnergyCoherence')!?.available.length >= 10
-  && oatScores!.find(score => score.id === 'gutImmuneSignal')!?.available.length >= 4,
-  JSON.stringify(oatScores.filter(score => ['cellularEnergyCoherence', 'gutImmuneSignal'].includes(score.id)).map(score => [score.id, score.available.map(item => item.dotKey), score.missing])));
-
 const biostarksScores = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)({
   dates: [RECENT_BASE_DATE],
   categories: {
@@ -545,11 +480,6 @@ const biostarksScores = (computeBiologyScores as unknown as FixtureBiologyCall<t
       epa: marker('EPA', 'µmol/L', 3, 20, 9),
       linoleicAcid: marker('Linoleic Acid', 'µmol/L', 500, 2000, 1000),
     }},
-    biostarksAmino: { label: 'BioStarks Amino Acids', markers: { carnitine: marker('Carnitine', 'µmol/L', 25, 80, 45) } },
-    biostarksHormone: { label: 'BioStarks Hormones', markers: {
-      cortisol: marker('Cortisol', 'nmol/L', 140, 620, 360),
-      testCortisolRatio: marker('Testosterone/Cortisol Ratio', 'U', 3.5, 15, 8),
-    }},
     biostarksMineral: { label: 'BioStarks Minerals', markers: {
       magnesium: marker('Magnesium (RBC)', 'µg/gHb', 250, 480, 360),
       selenium: marker('Selenium (RBC)', 'µg/gHb', 0.57, 1.2, 0.8),
@@ -558,8 +488,6 @@ const biostarksScores = (computeBiologyScores as unknown as FixtureBiologyCall<t
 });
 assert('BioStarks adapter markers wire into biology scores',
   biostarksScores.find(score => score.id === 'lipidMembrane')?.available.some(item => item.dotKey === 'biostarksFA.omega3Index')
-  && biostarksScores.find(score => score.id === 'cellularEnergyCoherence')?.available.some(item => item.dotKey === 'biostarksAmino.carnitine')
-  && biostarksScores.find(score => score.id === 'stressResilience')?.available.some(item => item.dotKey === 'biostarksHormone.testCortisolRatio')
   && biostarksScores.find(score => score.id === 'redoxStress')?.available.some(item => item.dotKey === 'biostarksMineral.selenium'),
   JSON.stringify(biostarksScores.map(score => [score.id, score.available.map(item => item.dotKey)])));
 
@@ -649,7 +577,7 @@ assert('biology score dashboard widgets work without an AI context review', lock
 state.importedData.biologyScoreContextAI = { summary: 'Context checked for tests', suggestions: [], fingerprint: (buildBiologyScoreContextFingerprint as unknown as FixtureBiologyCall<typeof buildBiologyScoreContextFingerprint>)(data), fingerprintsByRange: (buildBiologyScoreContextFingerprintsByRange as unknown as FixtureBiologyCall<typeof buildBiologyScoreContextFingerprintsByRange>)(data), unlockedRanges: ['all', '1y', '6m', '3m'], range: state.dateRangeFilter || 'all', updatedAt: Date.now() };
 const widgetHtml = renderBiologyScoresWidget({ data });
 assert('render includes native widget class', widgetHtml.includes('biology-scores-widget'));
-assert('render escapes score titles as text', widgetHtml.includes('Metabolic Flexibility') && widgetHtml.includes('Methylation') && widgetHtml.includes('Immune Cell Balance') && widgetHtml.includes('Recovery Context') && !widgetHtml.includes('One-Carbon Coherence'));
+assert('render escapes score titles as text', widgetHtml.includes('Metabolic Health') && widgetHtml.includes('Methylation &amp; B-Vitamins') && widgetHtml.includes('Immune &amp; Blood Counts') && !widgetHtml.includes('One-Carbon Coherence'));
 assert('dashboard widget score cards are clickable and jump to their score', widgetHtml.includes('data-biology-score-action="jump-to-domain"') && widgetHtml.includes('data-biology-score-id="metabolicFlexibility"'));
 assert('available marker tokens are delegated buttons', !!parseHTML(widgetHtml).querySelector('button.biology-score-token[data-biology-score-action="open-marker"][data-biology-marker-id="biochemistry_glucose"]'));
 assert('biology score UI avoids cropped pill chip class', !widgetHtml.includes('biology-score-chip'));
@@ -751,7 +679,7 @@ const dashboardDomainRowCount = (coherenceWidgetHtml.match(/class="bc-micro-doma
 assert('dashboard coherence hero uses domain rows as the lens navigation instead of a duplicate CTA', coherenceWidgetHtml.includes('data-biology-score-action="jump-to-domain"') && !coherenceWidgetHtml.includes('data-biology-score-action="open-lens"'));
 assert('dashboard coherence hero shows every live coherence domain, not a hidden top-8 subset', dashboardDomainRowCount === coherenceDomainCount, JSON.stringify({ dashboardDomainRowCount, coherenceDomainCount }));
 assert('dashboard coherence hero domain labels avoid slash shorthand', byId.biologicalCoherence!.available.every(d => !String(d.label || '').includes('/')), JSON.stringify(byId.biologicalCoherence!.available.map(d => d.label)));
-assert('dashboard coherence hero uses user-friendly domain labels', ['Kidney and filtration', 'Bone and mineral balance', 'Iron and blood health', 'Liver and bile flow', 'Hormone axis'].every(label => coherenceWidgetHtml.includes(label)), coherenceWidgetHtml);
+assert('dashboard coherence hero uses user-friendly domain labels', ['Kidney &amp; filtration', 'Bone &amp; mineral health', 'Iron status', 'Liver &amp; bile flow', 'Hormone axis'].every(label => coherenceWidgetHtml.includes(label)), coherenceWidgetHtml);
 
 import { renderDashboardBiologyScoreWidget } from '../js/biology-scores.js';
 const metabolicWidgetHtml = renderDashboardBiologyScoreWidget({ data }, 'metabolicFlexibility');
@@ -874,10 +802,7 @@ assert('coverage planner treats active B12 as satisfying the B12 core group',
 assert('coverage planner marker chips use lab-orderable marker names instead of explanatory context labels',
   !coveragePlannerHtml.includes('>Reverse T3<')
   && coveragePlannerHtml.includes('>TPO antibodies<')
-  && coveragePlannerHtml.includes('>Lactate<')
-  && coveragePlannerHtml.includes('>Pyruvate<')
-  && !coveragePlannerHtml.includes('>Lactate / lactic acid<')
-  && !coveragePlannerHtml.includes('>Pyruvate / pyruvic acid<')
+  && coveragePlannerHtml.includes('>Omega-3 index<')
   && !coveragePlannerHtml.includes('>Reverse T3 brake context<')
   && !coveragePlannerHtml.includes('>TPO antibody context<')
   && !coveragePlannerHtml.includes('>D-dimer activation context<'),
@@ -885,17 +810,17 @@ assert('coverage planner marker chips use lab-orderable marker names instead of 
 const thyroidDetailHtml = renderScoreDetail(byId.thyroidCoherence!);
 assert('score detail uses lab-orderable marker names for missing optional thyroid markers', thyroidDetailHtml.includes('Reverse T3') && thyroidDetailHtml.includes('TPO antibodies') && !thyroidDetailHtml.includes('Reverse T3 brake context'));
 assert('lens exposes embedded AI answer panel', lensHtml.includes('biology-score-ai') && lensHtml.includes('data-biology-score-action="interpret-score-ai"'));
-assert('lens describes evidence maturity without suggesting score validation', ['Established marker biology', 'Contextual proxy', 'Exploratory pattern', 'heuristic score'].every(text => lensHtml.includes(text)) && !lensHtml.includes('Production'));
-const cellularDetailHtml = renderScoreDetail(byId.cellularEnergyCoherence!);
-assert('specialty scores expose anchor completeness and interpretation limits', cellularDetailHtml.includes('Core markers') && cellularDetailHtml.includes('not a mitochondrial-efficiency test'));
+assert('lens describes evidence maturity without suggesting score validation', ['Established marker biology', 'Contextual proxy', 'heuristic score'].every(text => lensHtml.includes(text)) && !lensHtml.includes('Production'));
+const membraneDetailHtml = renderScoreDetail(byId.lipidMembrane!);
+assert('optional specialty score exposes anchor completeness and interpretation limits', membraneDetailHtml.includes('Core markers') && membraneDetailHtml.includes('RBC Omega-3 Index reflects long-term EPA + DHA'));
 assert('every score has one compact summary and deeper methodology disclosure', liveScoresDesc.every(score => { const html = renderScoreDetail(score); return html.includes('biology-score-summary-copy') && html.includes('How this score works') && html.includes(' core · '); }));
 assert('established markers are distinguished from heuristic composite validation', renderScoreDetail(byId.metabolicFlexibility!).includes('Established marker biology · heuristic score'));
-assert('thyroid coherence is now contextual rather than experimental evidence', byId.thyroidCoherence!.evidence === 'contextual' && renderScoreDetail(byId.thyroidCoherence!).includes('Contextual') && !renderScoreDetail(byId.thyroidCoherence!).includes('Experimental'));
+assert('thyroid coherence uses established clinical evidence', byId.thyroidCoherence!.evidence === 'production' && renderScoreDetail(byId.thyroidCoherence!).includes('Established marker biology') && !renderScoreDetail(byId.thyroidCoherence!).includes('Experimental'));
 assert('score detail preserves ranges dates and contribution with optional methodology', ['Scoring range', 'Collected', 'Range fit / contribution', 'How this score works'].every(text => lensHtml.includes(text)));
 
 const lensWidgets = getBiologyScoreLensWidgets({ data });
 assert('lens keeps a stable order across changing score values', lensWidgets.map(w => w.id).join('|') === scores.filter(s => s.id !== 'biologicalCoherence').map(s => `biology-score-detail-${s.id}`).join('|'));
-assert('all individual scores remain discoverable as compact rows', lensWidgets.length === 18 && lensWidgets.every(w => { const dom = parseHTML(w.body); const cards = dom.querySelectorAll('.biology-score-detail.biology-score-compact'); return cards.length === 1 && cards[0]!.id === w.opts.dashboardId && !!cards[0]!.querySelector('button[data-biology-score-action="toggle-score"]'); }));
+assert('all individual scores remain discoverable as compact rows', lensWidgets.length === 12 && lensWidgets.every(w => { const dom = parseHTML(w.body); const cards = dom.querySelectorAll('.biology-score-detail.biology-score-compact'); return cards.length === 1 && cards[0]!.id === w.opts.dashboardId && !!cards[0]!.querySelector('button[data-biology-score-action="toggle-score"]'); }));
 assert('lens widget dashboard ids match score ids', lensWidgets.some(w => w.id === 'biology-score-detail-metabolicFlexibility' && w.opts.dashboardId === 'biology-score-metabolicFlexibility'));
 const coherenceTopDomains = [...byId.biologicalCoherence!.available].sort((a, b) => Number(b.partial || 0) - Number(a.partial || 0));
 assert('biological coherence hero domain rows link to primary score anchors', coherenceTopDomains.every(d => !(d as unknown as { primaryScoreId: unknown }).primaryScoreId || lensHtml.includes(`data-biology-score-action="jump-to-domain" data-biology-score-id="${(d as unknown as { primaryScoreId: unknown }).primaryScoreId}"`)), JSON.stringify(coherenceTopDomains.map(d => [d.label, (d as unknown as { primaryScoreId: unknown }).primaryScoreId])));
@@ -1011,7 +936,7 @@ assert('refreshing a Biology Score uses the combined assessment while retaining 
   biologyScoresSrc.includes('computeBiologyScoreAssessments(rawData).find(item => item.id === scoreId)')
   && biologyScoreComputeSrc.includes('computeBiologyScores(filterDatesByRange(data, { fallbackToAll: false }), options)')
   && biologyScoresSrc.includes("import { computeBiologyScores, computeBiologyScoreView } from './biology-score-compute.js';")
-  && biologyScoresSrc.includes('const current = computeBiologyScoreView(data, { rangeMode: state.rangeMode, dateRangeFilter: state.dateRangeFilter }, options)')
+  && biologyScoresSrc.includes("const current = computeBiologyScoreView(data, { rangeMode: 'optimal', dateRangeFilter: state.dateRangeFilter }, options)")
   && biologyScoresSrc.includes('for (const score of computeBiologyScoreView(data, { rangeMode, dateRangeFilter }, options))')
   && biologyScoresSrc.includes("for (const dateRangeFilter of ['all', '1y', '6m', '3m'])"),
   'Single-score refresh should cover all supported views without an all-history fallback.');
@@ -1175,7 +1100,7 @@ const contextDOM = parseHTML(renderBiologyContextSection());
 assert('actual Biology Scores page offers optional context before the overview without gating results',
   contextDOM.querySelector('summary')?.textContent?.includes('Profile & collection context')
   && !lensPagesSrc.includes('if (!contextReady)')
-  && actualPageDOM.querySelectorAll('.biology-score-compact').length === 18
+  && actualPageDOM.querySelectorAll('.biology-score-compact').length === 12
   && actualPageDOM.querySelector('.biology-context-review-details') && actualPageDOM.querySelector('.biology-coherence-hero')
   && !!(actualPageDOM.querySelector('.biology-context-review-details')!.compareDocumentPosition(actualPageDOM.querySelector('.biology-coherence-hero')!) & 4));
 assert('actual Biology Scores lens route reconciles embedded AI panels after DOM insert so F5 hydration cannot leave a stale banner mounted',
@@ -1203,10 +1128,10 @@ for (const score of mapping) {
 }
 assert('every Biology Score input has a schema, specialty-adapter, or deterministic derived source', unresolvedScoreInputs.length === 0, JSON.stringify(unresolvedScoreInputs));
 assert('primary Biology Score paths are canonical before legacy fallbacks', fallbackOnlyScoreInputs.length === 0, JSON.stringify(fallbackOnlyScoreInputs));
-assert('Gut–Immune specialty stool markers are available to imports and score wiring', ['stool.calprotectin', 'stool.zonulin', 'stool.secretoryIgA'].every(key => specialtyMarkerKeys.has(key) && mapping.find(s => s.id === 'gutImmuneSignal')?.inputs.some(i => i.paths.includes(key))));
+assert('specialty stool markers remain available in schema/adapters', ['stool.calprotectin', 'stool.zonulin', 'stool.secretoryIgA'].every(key => specialtyMarkerKeys.has(key)));
 assert('mapping export includes all scores', mapping.length === scores.length, `got ${mapping.length}`);
 assert('mapping marks metabolic as evidence-backed', mapping.find(s => s.id === 'metabolicFlexibility')?.evidence === 'production');
-assert('mapping promotes thyroid coherence to profile-aware evidence', mapping.find(s => s.id === 'thyroidCoherence')?.evidence === 'contextual');
+assert('mapping marks thyroid coherence as established evidence', mapping.find(s => s.id === 'thyroidCoherence')?.evidence === 'production');
 assert('mapping exposes marker candidate paths', mapping.find(s => s.id === 'redoxStress')?.inputs.some(i => i.paths.includes('proteins.hsCRP')));
 assert('thyroid coherence mapping includes production-upgrade context markers', mapping.find(s => s.id === 'thyroidCoherence')?.inputs.some(i => i.paths.includes('thyroid.reverseT3')) && mapping.find(s => s.id === 'thyroidCoherence')?.inputs.some(i => i.paths.includes('thyroid.antiTPO')));
 assert('iron handling mapping includes CRP and sTfR guardrails', mapping.find(s => s.id === 'ironHandling')?.inputs.some(i => i.paths.includes('proteins.crp')) && mapping.find(s => s.id === 'ironHandling')?.inputs.some(i => i.paths.includes('iron.solubleTransferrinReceptor')));
@@ -1236,17 +1161,17 @@ assert('remaining minimum optimal gaps are timing/cycle/specialty-context marker
   JSON.stringify(unresolvedStaticOptimalInputs));
 assert('liver-bile mapping includes ALT AST GGT ALP', ['biochemistry.alt', 'biochemistry.ast', 'biochemistry.ggt', 'biochemistry.alp'].every(path => mapping.find(s => s.id === 'liverBileSignal')?.inputs.some(i => i.paths.includes(path))));
 assert('bone-mineral mapping includes D calcium phosphorus', mapping.find(s => s.id === 'boneMineralSignal')?.inputs.some(i => i.paths.includes('vitamins.vitaminD')) && mapping.find(s => s.id === 'boneMineralSignal')?.inputs.some(i => i.paths.includes('electrolytes.calciumTotal')) && mapping.find(s => s.id === 'boneMineralSignal')?.inputs.some(i => i.paths.includes('electrolytes.phosphorus')));
-assert('tier 2 mapping exports recovery and immune axes', ['immuneCellBalance', 'anabolicRecoverySignal'].every(id => mapping.some(s => s.id === id)));
+assert('tier 2 mapping exports immune and hormone axes', ['immuneCellBalance', 'hormoneAxis'].every(id => mapping.some(s => s.id === id)));
 assert('immune mapping includes CBC differential and NLR', ['hematology.wbc', 'differential.neutrophils', 'differential.lymphocytes', 'calculatedRatios.nlr'].every(path => mapping.find(s => s.id === 'immuneCellBalance')?.inputs.some(i => i.paths.includes(path))));
-assert('anabolic recovery mapping includes hormones proteins and CK', ['hormones.testosterone', 'hormones.freeTestosterone', 'proteins.albumin', 'proteins.totalProtein', 'biochemistry.creatineKinase'].every(path => mapping.find(s => s.id === 'anabolicRecoverySignal')?.inputs.some(i => i.paths.includes(path))));
 assert('cardiovascular mapping includes ApoB ApoA1 and Lp(a)', ['lipids.apoB', 'lipids.apoAI'].every(path => mapping.find(s => s.id === 'cardiovascularLipoprotein')?.inputs.some(i => i.paths.includes(path))) && mapping.find(s => s.id === 'cardiovascularLipoprotein')?.inputs.some(i => i.paths.includes('lipids.lpA')) && mapping.find(s => s.id === 'cardiovascularLipoprotein')?.inputs.some(i => i.paths.includes('calculatedRatios.apoBapoAIRatio')));
 assert('core biology score mapping includes hormone axis', mapping.some(s => s.id === 'hormoneAxis' && s.panelTier === 'minimum'));
-assert('advanced biology score mapping exports energy stress gut and nerve-muscle axes', ['cellularEnergyCoherence', 'stressResilience', 'gutImmuneSignal', 'nerveMuscleSignal'].every(id => mapping.some(s => s.id === id && s.panelTier === 'extended')));
-assert('cellular energy mapping includes OAT lactate pyruvate and fatty-acid oxidation markers', ['oatMetabolic.lactic', 'oatMetabolic.pyruvic', 'oatAminoFatty.ethylmalonic'].every(path => mapping.find(s => s.id === 'cellularEnergyCoherence')?.inputs.some(i => i.paths.includes(path))));
+assert('optional biology score mapping includes lipidMembrane and omits retired experimental scores',
+  mapping.some(s => s.id === 'lipidMembrane' && s.panelTier === 'extended')
+  && ['bloodFlowViscosity', 'anabolicRecoverySignal', 'cellularEnergyCoherence', 'stressResilience', 'gutImmuneSignal', 'nerveMuscleSignal'].every(id => !mapping.some(s => s.id === id)));
 assert('hormone axis mapping includes sex pituitary and androgen-conversion hormones', ['hormones.testosterone', 'hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh', 'hormones.prolactin', 'hormones.dht', 'hormones.androstenedione'].every(path => mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.paths.includes(path))));
 assert('hormone axis has sex-aware core markers now that it is baseline coherence',
   mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.key === 'shbg' && i.core === true)
-  && mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.key === 'prolactin' && i.core === true)
+  && mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.key === 'prolactin' && i.core === false)
   && mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.coreGroup === 'maleAndrogenStatus' && i.coreSex.includes('male'))
   && mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.coreGroup === 'femaleSexHormoneStatus' && i.coreSex.includes('female'))
   && mapping.find(s => s.id === 'hormoneAxis')?.inputs.some(i => i.key === 'lh' && i.core === true && !i.coreGroup)
@@ -1256,33 +1181,11 @@ assert('mapping marks core score markers for confidence', mapping.find(s => s.id
 assert('mito thyroid is removed from mapping', !mapping.some(s => s.id === 'mitoThyroid'));
 
 const coherenceDomainsAfterAdvanced = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(data).find(score => score.id === 'biologicalCoherence');
-assert('advanced specialty scores do not penalize baseline Biological Coherence denominator',
-  coherenceDomainsAfterAdvanced!.flags.some(flag => flag.includes('5 extended-only scores are outside the baseline coherence denominator.'))
+assert('optional specialty score does not penalize baseline Biological Coherence denominator',
+  coherenceDomainsAfterAdvanced!.flags.some(flag => flag.includes('1 optional score remains outside the baseline overview.'))
   && coherenceDomainsAfterAdvanced!.available.some(item => item.key === 'hormones' && item.label === 'Hormone axis')
   && !coherenceDomainsAfterAdvanced!.available.some(item => ['energy', 'stress', 'gut', 'neuromuscular'].includes(item.key)),
   JSON.stringify(coherenceDomainsAfterAdvanced!.flags));
-
-const advancedEnergyData = {
-  dates: [RECENT_BASE_DATE],
-  categories: {
-    oatMetabolic: { label: 'OAT: Metabolic', markers: {
-      lactic: marker('Lactic Acid', 'mmol/mol creatinine', 0.74, 19, 12),
-      pyruvic: marker('Pyruvic Acid', 'mmol/mol creatinine', 0.28, 6.7, 3.2),
-      succinic: marker('Succinic Acid', 'mmol/mol creatinine', 0, 5.3, 2.4),
-      fumaric: marker('Fumaric Acid', 'mmol/mol creatinine', 0, 0.49, 0.22),
-      malic: marker('Malic Acid', 'mmol/mol creatinine', 0, 1.1, 0.7),
-    }},
-    oatAminoFatty: { label: 'OAT: Amino Acids & Lipids', markers: {
-      ethylmalonic: marker('Ethylmalonic Acid', 'mmol/mol creatinine', 0.13, 2.7, 1.1),
-      adipic: marker('Adipic Acid', 'mmol/mol creatinine', 0, 2.9, 1.2),
-      suberic: marker('Suberic Acid', 'mmol/mol creatinine', 0, 1.9, 0.9),
-    }},
-    oatNutritional: { label: 'OAT: Nutritional', markers: { hmg: marker('3-Hydroxy-3-methylglutaric', 'mmol/mol creatinine', 0, 26, 12) } },
-    biostarksAmino: { label: 'BioStarks Amino Acids', markers: { carnitine: marker('Carnitine', 'µmol/L', 25, 80, 48) } },
-  },
-};
-const advancedEnergyScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(advancedEnergyData).find(score => score.id === 'cellularEnergyCoherence');
-assert('cellular energy score computes from advanced OAT/metabolomics-style markers', Number.isFinite(advancedEnergyScore!.score) && advancedEnergyScore!.available.some(i => i.key === 'lactate') && advancedEnergyScore!.available.some(i => i.key === 'carnitine'), JSON.stringify(advancedEnergyScore));
 
 const thinHormoneData = {
   dates: [RECENT_BASE_DATE],
@@ -1292,9 +1195,9 @@ const savedSexForThinHormone = state.profileSex;
 state.profileSex = 'male';
 const thinHormoneScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(thinHormoneData).find(score => score.id === 'hormoneAxis');
 state.profileSex = savedSexForThinHormone;
-assert('thin male hormone axis reports missing core SHBG prolactin LH and FSH',
+assert('thin male hormone axis reports missing core SHBG LH and FSH',
   thinHormoneScore!.score === null && !!thinHormoneScore!.anchorWarning
-  && ['shbg', 'lh', 'fsh', 'prolactin'].every(key => thinHormoneScore!.missing.some(item => item.key === key && item.core === true)),
+  && ['shbg', 'lh', 'fsh'].every(key => thinHormoneScore!.missing.some(item => item.key === key && item.core === true)),
   JSON.stringify(thinHormoneScore));
 
 const advancedAndrogenData = {
@@ -1418,7 +1321,7 @@ const staleRatioCardioData = {
     lipids: { label: 'Lipids', markers: {
       apoB: markerValues('ApoB', 'g/l', 0.6, 1.1, [0.85, null]),
       apoAI: markerValues('ApoA1', 'g/l', 1.2, 2.2, [1.6, null]),
-      ldl: markerValues('LDL Cholesterol', 'mmol/l', 0, 3, [null, 2.3]),
+      ldl: markerValues('LDL Cholesterol', 'mmol/l', 0, 3, [2.3, null]),
     } },
     calculatedRatios: { label: 'Calculated Ratios', markers: {
       apoBapoAIRatio: markerValues('ApoB/ApoA-I Ratio', '', 0, 0.9, [0.53, null]),
@@ -1491,22 +1394,6 @@ assert('glucose alone cannot create a fasting-regulation headline',
   thinMetabolic!.score === null && /glucose.*insulin|HOMA/i.test(thinMetabolic!.anchorWarning),
   JSON.stringify({ score: thinMetabolic!.score, confidence: thinMetabolic!.scoreConfidence, flags: thinMetabolic!.flags }));
 
-const dDimerData = {
-  dates: [RECENT_BASE_DATE],
-  categories: {
-    hematology: { label: 'Hematology', markers: {
-      hematocrit: marker('Hematocrit', 'ratio', 0.40, 0.50, 0.45),
-      hemoglobin: marker('Hemoglobin', 'g/l', 135, 175, 150),
-      platelets: marker('Platelets', '10^9/l', 150, 400, 250),
-    } },
-    coagulation: { label: 'Coagulation', markers: { dDimer: marker('D-dimer', 'mg/l', 0, 0.5, 1.2) } },
-  },
-};
-const dDimerScore = (computeBiologyScores as unknown as FixtureBiologyCall<typeof computeBiologyScores>)(dDimerData).find(s => s.id === 'bloodFlowViscosity');
-assert('elevated D-dimer triggers clinical guardrail independent of composite score',
-  dDimerScore!.flags.some(f => f.includes('outside its reference range') && f.includes('D-dimer')),
-  JSON.stringify(dDimerScore!.flags));
-
 const potassiumData = {
   dates: [RECENT_BASE_DATE],
   categories: {
@@ -1520,7 +1407,7 @@ assert('out-of-range potassium triggers clinical guardrail',
   JSON.stringify(potassiumScore!.flags));
 
 const severeContext = (buildBiologyScoresAIContext as unknown as FixtureBiologyCall<typeof buildBiologyScoresAIContext>)({ dates: [RECENT_BASE_DATE], categories: { proteins: { label: 'Proteins', markers: { hsCRP: marker('hs-CRP', 'mg/l', 0, 3, 30) } }, biochemistry: { label: 'Biochemistry', markers: { ggt: marker('GGT', 'ukat/l', 0.17, 1.19, 3.5) } } } });
-assert('AI context describes low range fit without implying clinical severity', !severeContext.includes('undefined') && /Inflammatory Load: 0\/100, Far from range/.test(severeContext), severeContext);
+assert('AI context describes low range fit without implying clinical severity', !severeContext.includes('undefined') && /Inflammatory Balance: \d+\/100, (?:Low range fit|Far from range)/.test(severeContext), severeContext);
 
 {
   const { scoreAgainstRange } = await import('../js/biology-score-engine.js');

@@ -45,9 +45,9 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Biology Scores integrity', () => {
-  it('keeps all six reported scores current across live Light estimate drift, including previously saved keys', () => {
+  it('keeps all reported Light-aware scores current across live Light estimate drift, including previously saved keys', () => {
     const previous = configureProfileContextLightDeps({ rollingVitaminDIU: null, rollingChannelTotals: null });
-    const ids = ['cardiovascularLipoprotein', 'redoxStress', 'anabolicRecoverySignal', 'hormoneAxis', 'stressResilience', 'boneMineralSignal'];
+    const ids = ['cardiovascularLipoprotein', 'redoxStress', 'hormoneAxis', 'boneMineralSignal'];
     state.importedData.sunSessions = [{ endedAt: Date.now() }];
     try {
       const cold = (computeBiologyScores as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScores> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScores>)(thyroid());
@@ -197,10 +197,10 @@ describe('Biology Scores integrity', () => {
     expect(kidney!.coreCovered).toBe(3); expect(kidney!.score).toBe(100);
     expect(all[0].available.find(i => i.key === 'kidney')!.partial).toBe(kidney!.score);
   });
-  it('requires specialty anchors instead of manufacturing a stress score from routine markers', () => {
+  it('requires specialty anchors instead of manufacturing a fatty-acid score from routine markers', () => {
     const d = add(dataset(), 'biochemistry.glucose', 5);
     add(d, 'proteins.hsCRP', 1); add(d, 'thyroid.tsh', 1.5);
-    expect(score(d, 'stressResilience').score).toBeNull();
+    expect(score(d, 'lipidMembrane').score).toBeNull();
   });
   it('does not invent sunlight or genetic numeric targets', () => {
     const d = add(dataset(), 'vitamins.vitaminD', 80);
@@ -233,9 +233,9 @@ describe('Biology Scores integrity', () => {
     add(d, 'lipids.cholesterol', 5, { singleDate: '2025-01-01' }); add(d, 'lipids.hdl', 1.5);
     expect((getMarkerHit as unknown as (fixture:FixtureData,...args:Parameters<typeof getMarkerHit> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof getMarkerHit>)(d, 'calculatedRatios.cholHdlRatio')).toBeNull();
   });
-  it('keeps overview domain weights independent of additional coverage and all five specialty scores outside baseline', () => {
+  it('keeps overview domain weights independent of additional coverage and specialty scores outside baseline', () => {
     const all = scores(thyroid());
-    expect(all[0].available.length + all[0].missing.length).toBe(12);
+    expect(all[0].available.length + all[0].missing.length).toBe(11);
     expect(all[0].available[0]!.effectiveWeight).toBe(all[0].available[0]!.weight);
     expect(all[0].coverage).toBeLessThan(1); expect(all[0].scoreConfidence).not.toBe('high');
   });
@@ -274,7 +274,7 @@ describe('Biology Scores integrity', () => {
     expect(persisted.notes).toEqual(state.importedData.notes);
     expect(renderScoreAIAnswer(first)).not.toContain('biology-score-ai-stale');
   });
-  it('retains distinct range explanations and reuses identical evidence after serialization', async () => {
+  it('reuses Optimal-scored explanations cleanly across chart range toggles and invalidates when evidence changes', async () => {
     vi.spyOn(dataModule, 'saveImportedDataForProfile').mockResolvedValue(true);
     state.dateRangeFilter = 'all';
     const data = thyroid();
@@ -282,14 +282,14 @@ describe('Biology Scores integrity', () => {
     const optimal = (computeBiologyScoreView as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreView> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreView>)(data, { rangeMode: 'optimal', dateRangeFilter: 'all' }).find(s => s.id === reference!.id);
     expect(state.rangeMode).toBe('reference');
     expect(state.dateRangeFilter).toBe('all');
-    await writeScoreAIAnswer(reference!, { summary: 'Reference summary.', text: 'Reference details.' });
+    expect(reference!.score).toBe(optimal!.score);
     await writeScoreAIAnswer(optimal!, { summary: 'Optimal summary.', text: 'Optimal details.' });
     (state as {importedData:unknown}).importedData = (JSON.parse as (text:string)=>unknown)(JSON.stringify(state.importedData));
     for (const window of ['all', '1y', '6m', '3m']) {
       for (const mode of ['reference', 'optimal', 'both']) {
         const current = (computeBiologyScoreView as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreView> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreView>)(data, { rangeMode: mode, dateRangeFilter: window }).find(s => s.id === reference!.id);
         expect(scoreAIAnswerNeedsRefresh(current!)).toBe(false);
-        expect(readScoreAIAnswer(current!)!.summary).toBe(mode === 'reference' ? 'Reference summary.' : 'Optimal summary.');
+        expect(readScoreAIAnswer(current!)!.summary).toBe('Optimal summary.');
       }
     }
     const changed = { ...optimal!, score: 1 };
@@ -298,27 +298,38 @@ describe('Biology Scores integrity', () => {
     expect(readScoreAIAnswer(optimal!)!.summary).toBe('Optimal summary.');
     expect(readScoreAIAnswer(changed)!.summary).toBe('Changed summary.');
   });
-  it('authors one shared interpretation using explicit evidence from both range modes', async () => {
+  it('authors one shared interpretation across date filters under Always-Optimal scoring', async () => {
     vi.spyOn(dataModule, 'saveImportedDataForProfile').mockResolvedValue(true);
     state.dateRangeFilter = 'all';
-    const assessment = (computeBiologyScoreAssessments as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreAssessments> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreAssessments>)(thyroid()).find(s => s.id === 'thyroidCoherence');
+    const multiDate: FixtureData = {
+      dates: ['2026-02-01', '2026-09-01'],
+      categories: {
+        thyroid: {
+          markers: {
+            tsh: { name: 'TSH', unit: 'mU/l', refMin: 0.27, refMax: 4.2, values: [3.2, 1.5] },
+            ft4: { name: 'Free T4', unit: 'pmol/l', refMin: 12, refMax: 22, values: [14, 16] },
+            ft3: { name: 'Free T3', unit: 'pmol/l', refMin: 3.1, refMax: 6.8, values: [4.2, 4.8] },
+          },
+        },
+      },
+    };
+    const assessment = (computeBiologyScoreAssessments as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreAssessments> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreAssessments>)(multiDate).find(s => s.id === 'thyroidCoherence');
     const prompt = scoreLine(assessment!);
-    expect(prompt).toContain('COMPARISON SCOPE');
     expect(prompt).toContain('optimal / all');
-    expect(prompt).toContain('reference / all');
     expect(prompt).toContain('optimal / 3m');
+    expect(prompt).not.toContain('reference / all');
     expect(prompt.match(/Model:/g)).toHaveLength(1);
-    await writeScoreAIAnswer(assessment!, { summary: 'Reference fits can differ from tighter optimal targets.', text: 'The range comparison covers all supplied windows.' });
+    await writeScoreAIAnswer(assessment!, { summary: 'Thyroid markers align with optimal targets across recent draws.', text: 'The assessment covers all supplied date windows.' });
     expect(hasCurrentScoreAIAssessment(assessment!)).toBe(true);
     for (const view of assessment!.aiViews) {
       expect(scoreAIAnswerNeedsRefresh(view.score)).toBe(false);
-      expect(readScoreAIAnswer(view.score)!.summary).toBe('Reference fits can differ from tighter optimal targets.');
+      expect(readScoreAIAnswer(view.score)!.summary).toBe('Thyroid markers align with optimal targets across recent draws.');
     }
     const changed = (computeBiologyScoreAssessments as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreAssessments> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreAssessments>)(thyroid(14)).find(s => s.id === assessment!.id);
     expect(hasCurrentScoreAIAssessment(changed!)).toBe(false);
     expect(scoreAIAnswerNeedsRefresh(changed!)).toBe(true);
   });
-  it('keeps legacy range-specific answers without automatically purchasing a shared upgrade', async () => {
+  it('keeps legacy per-view answers usable without automatically purchasing a shared upgrade', async () => {
     vi.spyOn(dataModule, 'saveImportedDataForProfile').mockResolvedValue(true);
     state.dateRangeFilter = 'all';
     const data = thyroid();
@@ -326,9 +337,10 @@ describe('Biology Scores integrity', () => {
     await writeScoreAIAnswer((computeBiologyScoreView as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreView> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreView>)(data, { rangeMode: 'optimal', dateRangeFilter: 'all' }).find(s => s.id === 'thyroidCoherence')!, { summary: 'Existing optimal insight.', text: 'Existing optimal details.' });
     state.rangeMode = 'reference';
     const assessment = (computeBiologyScoreAssessments as unknown as (fixture:FixtureData,...args:Parameters<typeof computeBiologyScoreAssessments> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof computeBiologyScoreAssessments>)(data).find(s => s.id === 'thyroidCoherence');
-    expect(scoreAIAnswerNeedsRefresh(assessment!)).toBe(true);
+    // Toggling chart rangeMode no longer marks Optimal-scored explanations stale.
+    expect(scoreAIAnswerNeedsRefresh(assessment!)).toBe(false);
     expect(hasCurrentScoreAIAssessment(assessment!)).toBe(true);
-    // Explicit upgrade replaces the old view-dependent reading across modes.
+    // Explicit upgrade replaces the saved answer across all date views.
     await writeScoreAIAnswer(assessment!, { summary: 'Combined comparison insight.', text: 'Combined comparison details.' });
     expect(assessment!.aiViews.every(view => readScoreAIAnswer(view.score)!.summary === 'Combined comparison insight.')).toBe(true);
   });
@@ -375,8 +387,8 @@ describe('Biology Scores integrity', () => {
     await expect(writeScoreAIAnswer(s, 'Wrong destination', 'biology-integrity', original)).rejects.toThrow(/Profile changed/);
     expect(state.importedData.biologyScoreAI).toBeUndefined();
   });
-  it('keeps all 19 scores, the rename, and a missing overview distinct from zero without AI gating', () => {
-    const all = scores(dataset()); expect(all).toHaveLength(19);
+  it('keeps all 13 scores, the rename, and a missing overview distinct from zero without AI gating', () => {
+    const all = scores(dataset()); expect(all).toHaveLength(13);
     expect(all.find(i => i.id === 'fluidFiltrationCoherence')!.title).toBe('Kidney & Filtration');
     expect(all.some(i => /hydration/i.test(i.title))).toBe(false);
     const html = (renderDashboardBiologicalCoherenceWidget as unknown as (ctx:{data:FixtureData},compute:typeof scores)=>ReturnType<typeof renderDashboardBiologicalCoherenceWidget>)({ data: dataset() }, scores);
@@ -384,7 +396,7 @@ describe('Biology Scores integrity', () => {
     expect(number).not.toBeNull();
     expect(number!.firstChild!.nodeType).toBe(3);
     expect(number!.firstChild!.nodeValue).toBe('—');
-    expect(number!.querySelector('small')!.textContent).toBe('/100');
+    expect(number!.querySelector('small')).toBeNull();
     expect(html).not.toContain('locked');
     expect(getBiologyScoreMapping().find(i => i.id === 'ironHandling')!.inputs.filter(i => i.core)).toHaveLength(3);
   });
@@ -424,19 +436,20 @@ describe('Biology Scores integrity', () => {
     await expect(writeScoreAIAnswer(s, 'Unsaved answer')).rejects.toThrow(/Could not save/);
     expect(state.importedData.biologyScoreAI).toBeUndefined();
   });
-  it('flags low-muscle effects on urine-normalized specialty markers', () => {
-    const d = add(dataset(), 'oatMetabolic.lactic', 3, { refMin: 0, refMax: 5, unit: 'mmol/mol creatinine' });
-    add(d, 'oatMetabolic.pyruvic', 2, { refMin: 0, refMax: 5, unit: 'mmol/mol creatinine' });
-    const s = score(d, 'cellularEnergyCoherence', { ...context, lowMuscleMass: true });
-    expect(s.score).not.toBeNull(); expect(s.scoreConfidenceLabel).toBe('Needs context');
+  it('flags low-muscle effects on urine-creatinine-normalized markers', () => {
+    const d = add(dataset(), 'biochemistry.gfrCystatin', 2.0);
+    add(d, 'electrolytes.sodium', 140); add(d, 'electrolytes.potassium', 4.2);
+    add(d, 'urinalysis.albuminCreatinineRatio', 1.5, { refMin: 0, refMax: 3, unit: 'mg/mmol creatinine' });
+    const s = score(d, 'fluidFiltrationCoherence', { ...context, lowMuscleMass: true });
+    expect(s.score).not.toBeNull();
     expect(s.flags.join(' ')).toMatch(/urine creatinine/);
   });
 
   it('does not borrow a blood draw date for an undated specialty panel', () => {
-    const d = add(dataset(), 'oatMetabolic.lactic', 3, { unit: 'mmol/mol creatinine', refMin: 0, refMax: 5 });
-    d.categories.oatMetabolic!.singlePoint = true;
-    expect((getMarkerHit as unknown as (fixture:FixtureData,...args:Parameters<typeof getMarkerHit> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof getMarkerHit>)(d, 'oatMetabolic.lactic')!.date).toBe('');
-    expect(score(d, 'cellularEnergyCoherence').score).toBeNull();
+    const d = add(dataset(), 'fattyAcids.omega3Index', 9, { unit: '%', refMin: 8, refMax: 12 });
+    d.categories.fattyAcids!.singlePoint = true;
+    expect((getMarkerHit as unknown as (fixture:FixtureData,...args:Parameters<typeof getMarkerHit> extends [unknown,...infer Rest]?Rest:never)=>ReturnType<typeof getMarkerHit>)(d, 'fattyAcids.omega3Index')!.date).toBe('');
+    expect(score(d, 'lipidMembrane').score).toBeNull();
   });
 
   it('shows a labeled historical or mixed-date estimate without calling it current', () => {

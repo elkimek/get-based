@@ -349,6 +349,7 @@ export async function persistPulledImportedData(localKey: string, profileId: str
     const liveBaseline = baseline && (liveBeforeWrite ? profileDataBaseline(state.importedData) ?? baseline.live : null);
     if (liveBaseline && liveBeforeWrite) committed = mergeProfileMutation(liveBaseline, liveBeforeWrite, committed);
     preserveFreshLocalBiologyScoreAI(committed, latest, null);
+    preserveFreshLocalBiologyScoreContextAI(committed, latest, null);
     migrateProfileData(committed as ProfileData);
     await encryptedSetItem(localKey, JSON.stringify(committed));
     localStorage.setItem(`labcharts-${profileId}-sync-ts`, String(remoteUpdated));

@@ -65,14 +65,28 @@ export function configureProfileContextLightDeps(deps: Partial<ProfileContextLig
 
 const LOW_MUSCLE_TERMS = ['low muscle mass', 'muscle wasting', 'muscle atrophy', 'sarcopenia', 'wheelchair', 'neuromuscular', 'cmt', 'charcot', 'neuropathy', 'myopathy', 'muscular dystrophy', 'cachexia', 'amputation'];
 const LOW_SUNLIGHT_TERMS = ['wheelchair', 'bedbound', 'housebound', 'minimal sun', 'minimal outdoor', 'low sunlight', 'little sun', 'no sun', 'indoors', 'homebound', 'limited mobility', 'minimal uvb', 'low uvb'];
-const TRT_TERMS = ['trt', 'testosterone replacement', 'testosterone therapy', 'testosterone gel', 'testosterone injection', 'nebido', 'sustanon', 'hcg', 'clomid', 'enclomiphene', 'hrt', 'hormone replacement', 'menopausal hormone therapy', 'estrogen patch', 'estradiol patch', 'estradiol gel', 'progesterone therapy', 'micronized progesterone'];
-const ACUTE_TERMS = ['acute illness', 'infection', 'fever', 'flu', 'covid', 'cold', 'virus', 'viral', 'bacterial', 'sick', 'injury', 'surgery'];
-const HARD_TRAINING_TERMS = ['intense', 'hiit', 'heavy lifting', 'strength', 'marathon', 'race', 'overtraining', 'hard training', 'workout', 'training block'];
-const HORMONAL_CONTRACEPTION_TERMS = ['ocp', 'pill', 'patch', 'ring', 'implant', 'mirena', 'hormonal iud', 'depo', 'injection', 'contraceptive pill', 'birth control pill'];
+const TRT_PATTERNS = [
+  /\btrt\b/, /\btestosterone\s+(?:replacement|therapy|gel|injection|cypionate|enanthate|undecanoate)\b/,
+  /\bnebido\b/, /\bsustanon\b/, /\bhcg\b/, /\bclomid\b/, /\benclomiphene\b/,
+  /\bhrt\b/, /\bhormone\s+replacement\b/, /\bmenopausal\s+hormone\s+therapy\b/,
+  /\bestr(?:ogen|adiol)\s+(?:patch|gel|therapy)\b/, /\bprogesterone\s+therapy\b/, /\bmicronized\s+progesterone\b/,
+];
+const ACUTE_PATTERNS = [
+  /\bacute\s+illness\b/, /\bactive\s+infection\b/, /\binfection\b/, /\bfever\b/, /\bflu\b/,
+  /\bcovid\b/, /\b(?:common|head)\s+cold\b/, /\bviral\s+illness\b/, /\bbacterial\s+infection\b/,
+  /\bsick\b/, /\brecent\s+(?:injury|surgery)\b/,
+];
+const HARD_TRAINING_TERMS = ['overtraining', 'hard training', 'intense training', 'training block', 'recent workout', 'trained yesterday', 'post-exercise'];
+const HORMONAL_CONTRACEPTION_PATTERNS = [
+  /\bocp\b/, /\b(?:birth\s+control|contraceptive)\s+pill\b/, /\bpill\b/, /\bcontraceptive\s+patch\b/,
+  /\b(?:nuva|annovera|vaginal)\s*ring\b/, /\bcontraceptive\s+implant\b/, /\bnexplanon\b/,
+  /\bmirena\b/, /\bkyleena\b/, /\bhormonal\s+iud\b/, /\bdepo\b/, /\bdepo-provera\b/,
+];
 const NON_HORMONAL_CONTRACEPTION_TERMS = ['copper', 'copper iud', 'non-hormonal', 'non hormonal'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function textMatchesAny(text: unknown, terms: string[]) { const value = String(text || '').toLowerCase(); return terms.some(term => value.includes(term)); }
+function textMatchesPatterns(text: unknown, patterns: RegExp[]) { const value = String(text || '').toLowerCase(); return patterns.some(pattern => pattern.test(value)); }
 
 function profileContextSetting(slug: string, importedValue: unknown = true, ignoreContextToggles = false, options: ProfileContextOptions = {}) {
   if (ignoreContextToggles) return true;
@@ -90,7 +104,7 @@ function isHormonalContraception(value: unknown) {
   const text = String(value || '').toLowerCase();
   if (!text) return false;
   if (NON_HORMONAL_CONTRACEPTION_TERMS.some(term => text.includes(term))) return false;
-  return HORMONAL_CONTRACEPTION_TERMS.some(term => text.includes(term));
+  return HORMONAL_CONTRACEPTION_PATTERNS.some(pattern => pattern.test(text));
 }
 
 function collectGeneticModifiers(data: ContextProfileData, options: ProfileContextOptions = {}) {
@@ -270,14 +284,17 @@ export function buildBiologyProfileContext(profile: Pick<AppState, 'importedData
     !!flags.lowSunlight || textMatchesAny(allText, LOW_SUNLIGHT_TERMS) || !!light.lowLoggedSunlight || !!light.lowVitaminDSynthesis
   );
   // An explicitly reviewed false flag must not be re-enabled by general habits
-  // (e.g. strength training) or a mention of an old illness in free text.
+  // or a mention of cold exposure / old illness in free text.
+  const acuteSourceText = [conditionText, diagnoses.note, includeInsightCards ? data.contextNotes : ''].filter(Boolean).join(' ');
   const acuteInflammationContext = typeof flags.acuteIllnessNearDraw === 'boolean'
-    ? flags.acuteIllnessNearDraw : textMatchesAny(allText, ACUTE_TERMS);
+    ? flags.acuteIllnessNearDraw : textMatchesPatterns(acuteSourceText, ACUTE_PATTERNS);
   const recentHardTraining = typeof flags.intenseTrainingRecent === 'boolean'
     ? flags.intenseTrainingRecent : textMatchesAny(exerciseText, HARD_TRAINING_TERMS) || textMatchesAny(includeInsightCards ? data.contextNotes : '', ['recent workout', 'trained yesterday', 'post-exercise']);
   const sex = profile.profileSex === 'female' ? 'female' : profile.profileSex === 'male' ? 'male' : null;
   const cycleStatus = sex === 'female' ? (flags.postmenopause ? 'postmenopause' : (mc ? (mc.cycleStatus || 'regular') : null)) : null;
-  const hormoneTherapy = !!flags.hormoneTherapy || textMatchesAny(allText, TRT_TERMS) || (sex === 'female' && isHormonalContraception(mc?.contraceptive));
+  const hormoneTherapy = typeof flags.hormoneTherapy === 'boolean'
+    ? flags.hormoneTherapy
+    : textMatchesPatterns(allText, TRT_PATTERNS) || (sex === 'female' && isHormonalContraception(mc?.contraceptive));
   return {
     sex, ageYears: profileAgeYears(profile.profileDob, options.now || new Date()), cycleStatus, menopauseStatus, hormoneTherapy, acuteInflammationContext, recentHardTraining, lowMuscleMass,
     lowMuscleMassInferred,

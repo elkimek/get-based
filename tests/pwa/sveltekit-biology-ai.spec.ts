@@ -10,7 +10,7 @@ import {readyLightArtifact as ready} from '../helpers/light-artifact-navigation.
 async function inspect(page:Page){
  const menu=page.getByRole('button',{name:'Menu',exact:true});if(await menu.isVisible())await menu.click();
  await page.locator('[data-nav-action="navigate"][data-nav-route="biology-scores"]').click();
- await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+ await expect(page.locator('.biology-score-compact')).toHaveCount(12);
  const card=page.locator('#biology-score-metabolicFlexibility');
  const summary=card.locator('[data-biology-score-ai-summary]');
  await expect(summary.locator('.biology-score-ai-teaser-text')).toHaveText('Stored independent insight.');

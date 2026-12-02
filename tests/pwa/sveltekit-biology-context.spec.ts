@@ -19,7 +19,7 @@ async function openScores(page: Page) {
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   if (await menu.isVisible()) await menu.click();
   await page.locator('[data-nav-action="navigate"][data-nav-route="biology-scores"]').click();
-  await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+  await expect(page.locator('.biology-score-compact')).toHaveCount(12);
 }
 async function openContext(page: Page) {
   const section = page.locator('.biology-context-review-details[data-biology-context-view]');

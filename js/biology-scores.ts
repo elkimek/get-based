@@ -99,15 +99,18 @@ async function runEmbeddedScoreAI(el: HTMLElement) {
 
 const automaticAttempts = new Map<string, boolean>();
 const sharedExplanationLoads = new Map<string, Promise<void>>();
+const forcedExplanationLoads = new Map<string, Promise<void>>();
 
 export function loadBiologyScoreInsights({ force = false }: {force?: unknown} = {}) {
   const profileId = state.currentProfile;
+  if (force && forcedExplanationLoads.has(profileId)) return forcedExplanationLoads.get(profileId)!;
   if (sharedExplanationLoads.has(profileId)) {
     if (!force) return sharedExplanationLoads.get(profileId)!;
-    // Explicit refresh is scoped to the current assessment; pending keys deduplicate it.
-    return prepareBiologyScoresContext().then(async () => {
+    const forced = prepareBiologyScoresContext().then(async () => {
       if (state.currentProfile === profileId) await loadPreparedBiologyScoreInsights(profileId, true);
-    });
+    }).finally(() => forcedExplanationLoads.delete(profileId));
+    forcedExplanationLoads.set(profileId, forced);
+    return forced;
   }
   if (!force && !canAutomaticallyExplainBiologyScores()) return Promise.resolve();
   // Match the ready context used by chat before comparing saved fingerprints.
@@ -120,24 +123,29 @@ export function loadBiologyScoreInsights({ force = false }: {force?: unknown} = 
     await loadPreparedBiologyScoreInsights(profileId, force);
   }).catch(error => {
     if (state.currentProfile === profileId) {
-      const errorEl = document.querySelector('#biology-score-biologicalCoherence .biology-score-ai-error');
-      if (errorEl) errorEl.textContent = error instanceof Error ? error.message : 'Context could not load. Refresh to retry.';
+      const msg = error instanceof Error ? error.message : 'Context could not load. Refresh to retry.';
+      const coherence = computeBiologyScores(getBiologyScoresActiveData()).find(s => s.id === 'biologicalCoherence');
+      if (coherence) setScoreExplanationError([getScoreAIRequestKey(coherence, profileId)], msg);
+      reconcileBiologyScoreAIPanels();
     }
-  }).finally(() => sharedExplanationLoads.delete(profileId));
+  }).finally(() => {
+    sharedExplanationLoads.delete(profileId);
+    forcedExplanationLoads.delete(profileId);
+  });
   sharedExplanationLoads.set(profileId, pending);
+  if (force) forcedExplanationLoads.set(profileId, pending);
   return pending;
 }
 
-// One comparison-aware answer covers all standard views. Repeated evidence
-// is described once; this does not make eight independent AI assessments.
+// One comparison-aware answer covers all standard date filters under Optimal scoring.
 export function computeBiologyScoreAssessments(data: BiologyData): BiologyAssessment[] {
   // Profile context describes the whole assessment across lab date filters.
   // Capture live rollups once so all views use the same context snapshot.
   const options = { profileContext: getBiologyProfileContext() };
-  const current = computeBiologyScoreView(data, { rangeMode: state.rangeMode, dateRangeFilter: state.dateRangeFilter }, options);
+  const current = computeBiologyScoreView(data, { rangeMode: 'optimal', dateRangeFilter: state.dateRangeFilter }, options);
   const groups = new Map(current.map(score => [score.id, { ...score, aiViews: [] as BiologyAssessment['aiViews'] }]));
   for (const dateRangeFilter of ['all', '1y', '6m', '3m']) {
-    for (const rangeMode of ['optimal', 'reference']) {
+    for (const rangeMode of ['optimal']) {
       for (const score of computeBiologyScoreView(data, { rangeMode, dateRangeFilter }, options)) {
         const group = groups.get(score.id)!;
         const material = getScoreAIMaterialKey(score);
@@ -245,8 +253,11 @@ function reconcileBiologyScoreAIPanels() {
   }
 }
 
+let reconcileTimers: ReturnType<typeof setTimeout>[] = [];
 export function scheduleBiologyScoreAIReconcile() {
   if (typeof globalThis === 'undefined' || typeof document === 'undefined') return;
+  for (const timer of reconcileTimers) clearTimeout(timer);
+  reconcileTimers = [];
   const profileId = state.currentProfile;
   const run = async () => {
     try {
@@ -259,9 +270,8 @@ export function scheduleBiologyScoreAIReconcile() {
     } catch {}
   };
   if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(run);
-  else setTimeout(run, 0);
-  setTimeout(run, 250);
-  setTimeout(run, 1000);
+  else reconcileTimers.push(setTimeout(run, 0));
+  reconcileTimers.push(setTimeout(run, 250));
 }
 
 configureBiologyScoreNavigation({

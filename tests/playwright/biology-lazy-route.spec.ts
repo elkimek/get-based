@@ -41,7 +41,7 @@ test('cold Biology contains a failed module with shared CSS ready and genuinely 
   expect(await open(page)).toBe(true);
   expect(new URL((await retryRequest).url()).searchParams.get('lazy-retry')).toBe('1');
   await expect(page.locator('.biology-scores-page')).toHaveCount(1);
-  await expect(page.locator('.biology-score-compact')).toHaveCount(18);
+  await expect(page.locator('.biology-score-compact')).toHaveCount(12);
   const warm = await page.evaluate(async () => {
     const result = (await import('/js/views.js')).navigate('biology-scores');
     return { promise: result instanceof Promise, page: !!document.querySelector('.biology-scores-page') };
