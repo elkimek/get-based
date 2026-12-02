@@ -61,6 +61,30 @@ describe('Security: URL SSRF validation & weekly fallback sanitization', () => {
       expect(view.fallback.html).toContain('<strong>summary</strong>');
       expect(view.fallback.html).not.toMatch(/<script|onerror|<img|javascript:/i);
     }
+
+    // Exercise SSR token-scan fallback path (no DOMParser) against nested tag splicing.
+    const origDOMParser = globalThis.DOMParser;
+    try {
+      (globalThis as { DOMParser?: unknown }).DOMParser = undefined;
+      const ssr = projectReviewAI({
+        kind: 'weekly',
+        status: 'idle',
+        variant: 'unavailable',
+        analysis: null,
+        actionOwner: 'light',
+        fallback: {
+          kind: 'public-html',
+          value: '<div class="light-weekly-fallback"><scr<script>evil()</script>ipt>alert(1)</script><p>ok</p></div>',
+        },
+      });
+      expect(ssr.fallback?.kind).toBe('weekly-public-fallback');
+      if (ssr.fallback?.kind === 'weekly-public-fallback') {
+        expect(ssr.fallback.html).toContain('<p>ok</p>');
+        expect(ssr.fallback.html).not.toMatch(/<script|evil\(\)/i);
+      }
+    } finally {
+      globalThis.DOMParser = origDOMParser;
+    }
   });
 });
 

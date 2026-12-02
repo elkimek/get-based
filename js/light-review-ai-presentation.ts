@@ -35,6 +35,7 @@ const actions = { today: 'refresh-day', dashboard: 'refresh-day', weekly: 'refre
 
 const SAFE_FALLBACK_TAGS = new Set(['div', 'p', 'span', 'strong', 'em', 'b', 'i', 'br', 'ul', 'ol', 'li']);
 const VOID_FALLBACK_TAGS = new Set(['br']);
+const DROP_CONTENT_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'template']);
 
 function escapeFallbackText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -55,7 +56,7 @@ function sanitizePublicFallbackHtml(raw: unknown): LightPublicFallbackHTML {
         if (node.nodeType !== 1) return '';
         const el = node as Element;
         const tag = el.tagName.toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'template') return '';
+        if (DROP_CONTENT_TAGS.has(tag)) return '';
         const children = Array.from(el.childNodes).map(serialize).join('');
         if (!SAFE_FALLBACK_TAGS.has(tag)) return children;
         const rawClass = el.getAttribute('class') || '';
@@ -68,18 +69,35 @@ function sanitizePublicFallbackHtml(raw: unknown): LightPublicFallbackHTML {
       return escapeFallbackText(input) as LightPublicFallbackHTML;
     }
   }
-  // SSR fallback when DOMParser is unavailable: strip executable blocks and
-  // allow only simple benign tags with class attributes.
-  const withoutDangerous = input.replace(/<(script|style|iframe|object|embed|template)\b[\s\S]*?<\/\1>/gi, '');
+  // SSR fallback when DOMParser is unavailable: single-pass token scan that
+  // drops executable subtrees and emits only allowlisted tags with safe class
+  // tokens, escaping all text chunks so nested tag splicing cannot form markup.
   let out = '';
   let lastIndex = 0;
-  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+  let dropTag: string | null = null;
+  let dropDepth = 0;
+  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^<>]*)>/g;
   let match: RegExpExecArray | null;
-  while ((match = tagRe.exec(withoutDangerous)) !== null) {
-    out += escapeFallbackText(withoutDangerous.slice(lastIndex, match.index));
+  while ((match = tagRe.exec(input)) !== null) {
+    if (!dropTag) out += escapeFallbackText(input.slice(lastIndex, match.index));
     lastIndex = match.index + match[0].length;
     const isClose = match[0].startsWith('</');
     const tag = match[1]!.toLowerCase();
+    if (dropTag) {
+      if (tag === dropTag) {
+        if (isClose) {
+          dropDepth -= 1;
+          if (dropDepth <= 0) { dropTag = null; dropDepth = 0; }
+        } else if (!match[0].endsWith('/>')) {
+          dropDepth += 1;
+        }
+      }
+      continue;
+    }
+    if (DROP_CONTENT_TAGS.has(tag)) {
+      if (!isClose && !match[0].endsWith('/>')) { dropTag = tag; dropDepth = 1; }
+      continue;
+    }
     if (!SAFE_FALLBACK_TAGS.has(tag)) continue;
     if (isClose) {
       if (!VOID_FALLBACK_TAGS.has(tag)) out += `</${tag}>`;
@@ -91,7 +109,7 @@ function sanitizePublicFallbackHtml(raw: unknown): LightPublicFallbackHTML {
     const attr = safeClass ? ` class="${safeClass}"` : '';
     out += `<${tag}${attr}>`;
   }
-  out += escapeFallbackText(withoutDangerous.slice(lastIndex));
+  if (!dropTag) out += escapeFallbackText(input.slice(lastIndex));
   return out as LightPublicFallbackHTML;
 }
 
