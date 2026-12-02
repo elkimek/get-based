@@ -925,6 +925,7 @@ describe('AI proxy runtime behavior', () => {
   });
 
   it('pins hosted CAMS to the authenticated private route and rounds again server-side', async () => {
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'app.getbased.health';
     const hosted = {
       clientIp: '203.0.113.210',
       requestUrl: 'https://app.getbased.health/api/proxy',
@@ -1715,6 +1716,27 @@ describe('AI proxy runtime behavior', () => {
     const [redirectUrl, redirectInit] = (globalThis.fetch as Mock<typeof fetch>).mock.calls[1] as CapturedFetchCall;
     expect(redirectUrl).toBe('https://uv-cdn.example.com/result');
     expect(redirectInit.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('does not let spoofed Host headers override a self-hoster custom UVDATA_UPSTREAM or leak UVDATA_BEARER', async () => {
+    process.env.UVDATA_UPSTREAM = 'https://selfhost-uv.example.com';
+    process.env.UVDATA_BEARER = 'selfhost-private-token';
+    globalThis.fetch = vi.fn<typeof fetch>(async () => jsonResponse({ uv: 2.5 }));
+
+    const relayed = await proxyHandler(makeProxyRequest({
+      meteo: 'cams',
+      latitude: 50.1,
+      longitude: 14.4,
+    }, {
+      clientIp: '203.0.113.88',
+      requestUrl: 'https://integrations.getbased.health/api/proxy',
+    }));
+
+    expect(relayed.status).toBe(200);
+    const [url, init] = (globalThis.fetch as Mock<typeof fetch>).mock.calls[0] as CapturedFetchCall;
+    expect(String(url)).toMatch(/^https:\/\/selfhost-uv\.example\.com\/uv\?/);
+    expect(String(url)).not.toContain('uvdata.getbased.health');
+    expect(init.headers.Authorization).toBe('Bearer selfhost-private-token');
   });
 });
 
