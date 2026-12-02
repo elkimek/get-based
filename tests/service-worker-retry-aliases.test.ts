@@ -426,3 +426,70 @@ it('leaves cross-origin and non-GET Kit retry requests outside the app cache', a
   expect(await f.request(kitAlias, '', {method: 'POST', body: 'synthetic'})).toBe(null);
   expect(f.fetchImpl).not.toHaveBeenCalled();
 });
+
+it('rebuilds an existing build cache immediately when its stored index is unreadable', async () => {
+  const f = fixture(), name = 'labcharts-vbuild-' + buildA;
+  let corrupted = true;
+  f.stores.set(name, new Map());
+  const originalOpen = f.storage.open.getMockImplementation()!;
+  const originalDelete = f.storage.delete.getMockImplementation()!;
+  f.storage.delete.mockImplementation(async target => {
+    if (target === name) corrupted = false;
+    return originalDelete(target);
+  });
+  f.storage.open.mockImplementation(async target => {
+    const cache = await originalOpen(target);
+    if (target !== name || !corrupted) return cache;
+    return {
+      match: async () => { throw new DOMException("Failed to execute 'match' on 'Cache': Unexpected internal error.", 'UnknownError'); },
+      put: cache.put,
+    };
+  });
+  await f.install();
+  expect(f.storage.delete).toHaveBeenCalledExactlyOnceWith(name);
+  const rebuilt = f.stores.get(name)!;
+  expect([...rebuilt.keys()].sort()).toEqual([origin + '/index.html', origin + canonical].sort());
+  expect(JSON.parse(rebuilt.get(origin + canonical)!.headers.get(proofHeader)!)).toEqual({v: 1, build: buildA, canonical, sha256: hash});
+});
+
+it('deletes an existing build cache when a later entry read throws so the next install can recover', async () => {
+  const f = fixture({appShell: ['/index.html', canonical]}), name = 'labcharts-vbuild-' + buildA;
+  let brokenEntry = true;
+  f.stores.set(name, new Map([[origin + '/index.html', new Response('cached-index')]]));
+  const originalOpen = f.storage.open.getMockImplementation()!;
+  const originalDelete = f.storage.delete.getMockImplementation()!;
+  f.storage.delete.mockImplementation(async target => {
+    if (target === name) brokenEntry = false;
+    return originalDelete(target);
+  });
+  f.storage.open.mockImplementation(async target => {
+    const cache = await originalOpen(target);
+    if (target !== name || !brokenEntry) return cache;
+    return {
+      match: async (request: string | Request) => {
+        const href = typeof request === 'string' ? request : request.url;
+        if (href === canonical || href === origin + canonical) {
+          throw new DOMException("Failed to execute 'match' on 'Cache': Unexpected internal error.", 'UnknownError');
+        }
+        return cache.match(request);
+      },
+      put: cache.put,
+    };
+  });
+  await expect(f.install()).rejects.toThrow('Unexpected internal error.');
+  expect(f.storage.delete).toHaveBeenCalledExactlyOnceWith(name);
+  expect(f.stores.has(name)).toBe(false);
+  await f.install();
+  expect([...f.stores.get(name)!.keys()].sort()).toEqual([origin + '/index.html', origin + canonical].sort());
+});
+
+it('invalidates an existing build cache when a cached retry chunk body stream cannot be read', async () => {
+  const f = fixture(), name = 'labcharts-vbuild-' + buildA;
+  await f.install();
+  const brokenBody = new ReadableStream({
+    start(controller) { controller.error(new DOMException('truncated disk entry', 'UnknownError')); },
+  });
+  f.stores.get(name)!.set(origin + canonical, new Response(brokenBody, {status: 200}));
+  await expect(f.install()).rejects.toThrow('Unreadable cached retry canonical body');
+  expect(f.stores.has(name)).toBe(false);
+});
