@@ -138,7 +138,9 @@ function installServiceWorkerRuntime({
     for (const [canonical, expectedHash] of verifiedRetryChunks) {
       const response = await cache.match(canonical);
       if (response?.status !== 200) throw new RetryCacheIntegrityError('Missing successful retry canonical body', canonical);
-      const bytes = await response.clone().arrayBuffer();
+      let bytes: ArrayBuffer;
+      try { bytes = await response.clone().arrayBuffer(); }
+      catch { throw new RetryCacheIntegrityError('Unreadable cached retry canonical body', canonical); }
       if (await retryBodyHash(bytes) !== expectedHash) throw new RetryCacheIntegrityError('Retry canonical body hash mismatch', canonical);
       // A terminated installation may leave an already annotated matching entry.
       // It is safe to resume only the exact same build/path/body declaration.
@@ -292,17 +294,43 @@ function installServiceWorkerRuntime({
   scope.addEventListener('install', (event) => {
     event.waitUntil((async () => {
       const name = await resolveCacheName();
-      const existing = !!buildId && (await caches.keys()).includes(name);
+      let existing = !!buildId && (await caches.keys()).includes(name);
       // Imported-script changes can reinstall the same BUILD_ID. Keep only
       // changed/missing responses in memory until this attempt is verified;
       // existing bodies stay in the installed cache. An interrupted worker
       // therefore leaves neither mutations nor an orphaned persistent cache.
       const candidate = new Map<string, Response>();
+      let existingCacheCorrupt = false;
       try {
         await verifyDeployment();
-        const installed = await caches.open(name);
+        let installed: Cache;
+        if (existing) {
+          try {
+            installed = await caches.open(name);
+            // A browser or OS crash mid-install can leave a named cache with a
+            // truncated index or unreadable entry where Cache reads throw; rebuild cleanly.
+            if (appShell.length) {
+              const probe = await installed.match(appShell[0]!);
+              if (probe) await probe.clone().arrayBuffer();
+            }
+          } catch {
+            await caches.delete(name);
+            existing = false;
+            installed = await caches.open(name);
+          }
+        } else {
+          installed = await caches.open(name);
+        }
         const cache: InstallCache = existing ? {
-          match: async url => candidate.get(url)?.clone() || installed.match(url),
+          match: async url => {
+            const staged = candidate.get(url);
+            if (staged) return staged.clone();
+            try {
+              const cached = await installed.match(url);
+              if (cached) await cached.clone().arrayBuffer();
+              return cached;
+            } catch (error) { existingCacheCorrupt = true; throw error; }
+          },
           put: async (url, response) => {
             // Complete the body before the final deployment check, retaining
             // the original Response URL, status and headers for publication.
@@ -315,9 +343,10 @@ function installServiceWorkerRuntime({
         await verifyDeployment();
         for (const [url, response] of candidate) await installed.put(url, response);
       } catch (error) {
-        // Invalid cached producer proof still invalidates that cache. A failed
-        // candidate or deployment probe cannot delete an existing valid build.
-        if (buildId && (!existing || (error instanceof RetryCacheIntegrityError && !candidate.has(error.canonical)))) {
+        // Invalid cached producer proof or unreadable storage still invalidates
+        // that cache. A failed candidate or deployment probe cannot delete an
+        // existing valid build.
+        if (buildId && (!existing || existingCacheCorrupt || (error instanceof RetryCacheIntegrityError && !candidate.has(error.canonical)))) {
           await caches.delete(name);
         }
         throw error;
@@ -399,9 +428,11 @@ function installServiceWorkerRuntime({
   async function hasExactBuildCache(id: string): Promise<boolean> {
     const name = `labcharts-vbuild-${id}`;
     if (!(await caches.keys()).includes(name)) return false;
-    const version = await (await caches.open(name)).match('/version.js');
-    return version?.status === 200
-      && (await version.text()).match(/\bAPP_BUILD_ID\s*=\s*(['"])([^'"]+)\1/)?.[2] === id;
+    try {
+      const version = await (await caches.open(name)).match('/version.js');
+      return version?.status === 200
+        && (await version.text()).match(/\bAPP_BUILD_ID\s*=\s*(['"])([^'"]+)\1/)?.[2] === id;
+    } catch { return false; }
   }
 
   let activationRequest: Promise<boolean> | null = null;
@@ -518,33 +549,42 @@ function installServiceWorkerRuntime({
         if (await hasRetainedBuilds()) return unavailableOwnedResponse();
       } catch { return unavailableOwnedResponse(); }
     }
-    const current = await matchCurrentCache(request);
+    let current: Response | undefined;
+    try { current = await matchCurrentCache(request); } catch {}
     if (!current && !url.search && !url.hash) {
       const canonical = verifiedFontAliases.get(url.pathname);
       if (canonical) {
-        const font = await matchCurrentCache(canonical);
-        if (font) return font;
+        try {
+          const font = await matchCurrentCache(canonical);
+          if (font) return font;
+        } catch {}
       }
       const sqliteCanonical = verifiedSqliteAliases.get(url.pathname);
       if (sqliteCanonical) {
-        const asset = await matchCurrentCache(sqliteCanonical);
-        if (asset?.status === 200) {
-          // A fresh Response has no canonical URL. Browsers therefore retain
-          // the requested module/worker base, with identical bytes and headers.
-          return new Response(asset.clone().body, {
-            status: asset.status, statusText: asset.statusText, headers: asset.headers,
-          });
-        }
+        try {
+          const asset = await matchCurrentCache(sqliteCanonical);
+          if (asset?.status === 200) {
+            // A fresh Response has no canonical URL. Browsers therefore retain
+            // the requested module/worker base, with identical bytes and headers.
+            return new Response(asset.clone().body, {
+              status: asset.status, statusText: asset.statusText, headers: asset.headers,
+            });
+          }
+        } catch {}
       }
     }
     if (current || !buildId || !retainedCaches
       || !(/^\/js\/bundle-[a-z\d_-]+\.js$/i.test(url.pathname)
         || /^\/_app\/immutable\/.+\.(?:js|css)$/.test(url.pathname))) return current;
-    const currentName = await resolveCacheName();
-    for (const key of (await caches.keys()).filter(key => key.startsWith('labcharts-v') && key !== currentName)) {
-      const cached = await (await caches.open(key)).match(request);
-      if (cached) return cached;
-    }
+    try {
+      const currentName = await resolveCacheName();
+      for (const key of (await caches.keys()).filter(key => key.startsWith('labcharts-v') && key !== currentName)) {
+        try {
+          const cached = await (await caches.open(key)).match(request);
+          if (cached) return cached;
+        } catch { /* An unreadable retained or crashed staging cache cannot block immutable fetches. */ }
+      }
+    } catch {}
     return undefined;
   }
 
@@ -552,12 +592,15 @@ function installServiceWorkerRuntime({
     const qualified = async (response: Response | undefined) => response?.status === 200
       && await retryBodyHash(await response.clone().arrayBuffer()) === expectedHash;
     try {
-      const current = await matchCurrentCache(request);
+      let current: Response | undefined;
+      try { current = await matchCurrentCache(request); } catch {}
       if (await qualified(current)) return current!;
       const currentName = await resolveCacheName();
       for (const name of (await caches.keys()).filter(key => key.startsWith('labcharts-v') && key !== currentName)) {
-        const retained = await (await caches.open(name)).match(request);
-        if (await qualified(retained)) return retained!;
+        try {
+          const retained = await (await caches.open(name)).match(request);
+          if (await qualified(retained)) return retained!;
+        } catch { /* Skip unreadable retained caches so healthy caches and network still work. */ }
       }
       // Do not add a previous runtime to the new build cache. Its URL base and
       // complete bytes remain unchanged whether served online or offline.
@@ -618,7 +661,7 @@ function installServiceWorkerRuntime({
         fetchAndCache(event.request, event).catch(async () => {
           // Offline metadata is unavailable, not an installed-version result.
           // An explicit non-cacheable failure avoids invalid/error SW responses.
-          return (await matchCurrentCache(event.request)) || new Response(null, {
+          return (await matchCurrentCache(event.request).catch(() => undefined)) || new Response(null, {
             status: 503,
             headers: { 'Cache-Control': 'no-store' },
           });
@@ -646,7 +689,7 @@ function installServiceWorkerRuntime({
     // Bind a new document only when returning the exact current cached app
     // shell. A network navigation can race a deployment and proves no build.
     const ownedNavigationShell = async () => {
-      const shell = await cachedAppShell();
+      const shell = await cachedAppShell().catch(() => undefined);
       if (shell?.status === 200 && buildId && event.resultingClientId
         && await resolveCacheName() === `labcharts-vbuild-${buildId}`) {
         bindNavigationProof(event.resultingClientId);
@@ -658,7 +701,7 @@ function installServiceWorkerRuntime({
       if (!isProduction) {
         event.respondWith(
           fetchAndCache(event.request, event).catch(async () => (migrationDocument
-            ? await matchCurrentCache('/app/migration.html') : undefined) || ownedNavigationShell()) as Promise<Response>
+            ? await matchCurrentCache('/app/migration.html').catch(() => undefined) : undefined) || ownedNavigationShell()) as Promise<Response>
         );
         return;
       }
@@ -667,8 +710,8 @@ function installServiceWorkerRuntime({
         // A fresh deployment's HTML is not evidence for this worker's build.
         // Never promote unproven network documents into its owned app cache.
         const fetchNavigation = () => buildId ? fetch(event.request) : fetchAndCache(event.request, event);
-        const cached = (await matchCurrentCache(event.request))
-          || (migrationDocument ? await matchCurrentCache('/app/migration.html') : undefined);
+        const cached = (await matchCurrentCache(event.request).catch(() => undefined))
+          || (migrationDocument ? await matchCurrentCache('/app/migration.html').catch(() => undefined) : undefined);
         if (cached) {
           if ((appDocument || migrationDocument) && cached.status === 200 && buildId && event.resultingClientId
             && await resolveCacheName() === `labcharts-vbuild-${buildId}`) {

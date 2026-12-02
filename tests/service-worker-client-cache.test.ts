@@ -797,3 +797,77 @@ it.each(['/', '/app', '/app/', '/index.html'])('fails two consecutive missing at
   expect(second.postMessage).toHaveBeenCalledWith({type: 'REQUEST_CLIENT_BUILD_ID'});
   expect(worker.fetchImpl).not.toHaveBeenCalled();
 });
+
+it('skips an unreadable staging or retained cache when resolving immutable assets', async () => {
+  const worker = runtime([]);
+  const corruptKey = 'labcharts-vbuild-crashed';
+  // Insert the corrupt cache before the healthy retained cache so keys() visits it first.
+  const oldEntries = worker.stores.get(oldKey)!;
+  worker.stores.delete(oldKey);
+  worker.stores.set(corruptKey, new Map());
+  worker.stores.set(oldKey, oldEntries);
+  await worker.put(oldKey, '/_app/immutable/nodes/2.OldRetained.js', 'healthy retained chunk');
+  const corruptMatch = vi.fn(async () => { throw new DOMException("Failed to execute 'match' on 'Cache': Unexpected internal error.", 'UnknownError'); });
+  const oldMatchCalls: string[] = [];
+  const originalOpen = worker.cacheStorage.open.getMockImplementation()!;
+  worker.cacheStorage.open.mockImplementation(async (name: string) => {
+    const cache = await originalOpen(name);
+    if (name === corruptKey) return {...cache, match: corruptMatch};
+    if (name === oldKey) {
+      return {
+        ...cache,
+        match: vi.fn(async (request: string | Request) => {
+          oldMatchCalls.push(typeof request === 'string' ? request : request.url);
+          return cache.match(request);
+        }),
+      };
+    }
+    return cache;
+  });
+  worker.fetchImpl.mockResolvedValueOnce(new Response('fresh immutable module', {status: 200}));
+  const fresh = await worker.fetch('/_app/immutable/entry/app.Da0P06mk.js');
+  expect(fresh?.status).toBe(200);
+  expect(await fresh!.text()).toBe('fresh immutable module');
+  corruptMatch.mockClear();
+  oldMatchCalls.length = 0;
+  const retained = await worker.fetch('/_app/immutable/nodes/2.OldRetained.js');
+  expect(retained?.status).toBe(200);
+  expect(await retained!.text()).toBe('healthy retained chunk');
+  expect(corruptMatch).toHaveBeenCalledOnce();
+  expect(oldMatchCalls).toEqual([origin + '/_app/immutable/nodes/2.OldRetained.js']);
+});
+
+it('falls back to network for immutable assets and fails closed for app navigation when the current cache is unreadable', async () => {
+  const worker = runtime([]);
+  const originalOpen = worker.cacheStorage.open.getMockImplementation()!;
+  worker.cacheStorage.open.mockImplementation(async (name: string) => {
+    const cache = await originalOpen(name);
+    if (name !== currentKey) return cache;
+    return {
+      ...cache,
+      match: vi.fn(async () => { throw new DOMException("Failed to execute 'match' on 'Cache': Unexpected internal error.", 'UnknownError'); }),
+    };
+  });
+  worker.fetchImpl.mockResolvedValueOnce(new Response('network immutable fallback', {status: 200}));
+  const asset = await worker.fetch('/_app/immutable/entry/app.Da0P06mk.js');
+  expect(asset?.status).toBe(200);
+  expect(await asset!.text()).toBe('network immutable fallback');
+  await expectUnavailableResponse(await worker.fetch('/app', {}, '', 'doc-corrupt', true));
+});
+
+it('defers SKIP_WAITING cleanly when a live client build cache is unreadable', async () => {
+  const old = client('old'), worker = runtime([old]);
+  const originalOpen = worker.cacheStorage.open.getMockImplementation()!;
+  worker.cacheStorage.open.mockImplementation(async (name: string) => {
+    const cache = await originalOpen(name);
+    if (name !== oldKey) return cache;
+    return {
+      ...cache,
+      match: vi.fn(async () => { throw new DOMException("Failed to execute 'match' on 'Cache': Unexpected internal error.", 'UnknownError'); }),
+    };
+  });
+  replyToBuildProbe(worker, old, 'a');
+  await worker.skip(old);
+  expect(worker.scope.skipWaiting).not.toHaveBeenCalled();
+  expect(old.postMessage).toHaveBeenCalledWith({type: 'UPDATE_ACTIVATION_DEFERRED'});
+});
