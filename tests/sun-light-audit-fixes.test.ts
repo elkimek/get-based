@@ -99,19 +99,19 @@ describe('Photobiology & solar physics: action spectra, ozone UVC, eye/glass opt
     const bare = computeChannelDoses({
       spectrum: spec,
       durationMin: 20,
-      bodyExposure: { fraction: 0.25 },
+      bodyExposureFraction: 0.25,
       eyeExposure: { mode: 'direct', lensTint: 'dark', durationSec: 1200 },
     });
     const directClear = computeChannelDoses({
       spectrum: spec,
       durationMin: 20,
-      bodyExposure: { fraction: 0.25 },
+      bodyExposureFraction: 0.25,
       eyeExposure: { mode: 'direct', lensTint: 'clear', durationSec: 1200 },
     });
     const glasses = computeChannelDoses({
       spectrum: spec,
       durationMin: 20,
-      bodyExposure: { fraction: 0.25 },
+      bodyExposureFraction: 0.25,
       eyeExposure: { mode: 'clear-glasses', durationSec: 1200 },
     });
     expect(bare.pbm_red).toBe(0);
@@ -240,7 +240,7 @@ describe('Indoor environment & biomarker correlations', () => {
         eveningHoursAfterSunset: 0.5,
       }],
       screens: [],
-    }, []);
+    });
     expect(bedroomOnly.color).toBe('green');
   });
 
@@ -260,7 +260,7 @@ describe('Indoor environment & biomarker correlations', () => {
     state.currentProfile = 'audit-corr-test';
     state.importedData = { entries, sunSessions, deviceSessions: [] } as never;
 
-    const direct = computeSunCorrelations(undefined, now);
+    const direct = computeSunCorrelations();
     expect(direct.weeks).toBe(26);
     expect(direct.pairs.some(p => p.channel === 'vitamin_d' && p.biomarkerKey === 'vitamins.vitaminD' && p.r > 0.9)).toBe(true);
 
