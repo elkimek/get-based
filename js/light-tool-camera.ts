@@ -267,7 +267,7 @@ export function cameraLockStatusLine(lock: Partial<CameraLockResult> | null | un
 // When `prevRowMeans` (from the previous frame) is provided, row means are
 // temporally differenced so static spatial gradients (e.g. a bright DC bulb
 // against a dark ceiling) cancel out, while a within-frame periodic stripe
-// check (>=3 alternating bands) stays active so phase-locked 120 Hz flicker at
+// check (>=2 alternating bands) stays active so phase-locked 120 Hz flicker at
 // 30/60/120 fps is still detected.
 export function computeRowBanding(data: ArrayLike<number>, W: number, H: number, prevRowMeans?: Float32Array | null) {
   const rowMeans = new Float32Array(H);
@@ -345,7 +345,7 @@ export function computeRowBanding(data: ArrayLike<number>, W: number, H: number,
   // removes slow scene envelopes (bright bulb on dark ceiling) while catching
   // phase-locked multi-band flicker (e.g. 120 Hz at 30/60/120 fps) whose
   // stripes stay stationary across consecutive frames.
-  const halfWin = Math.max(2, Math.floor(H / 8));
+  const halfWin = Math.max(2, Math.floor(H / 4));
   const periodicSignal = new Float32Array(H);
   for (let y = 0; y < H; y++) {
     const lo = Math.max(0, y - halfWin);
@@ -356,7 +356,7 @@ export function computeRowBanding(data: ArrayLike<number>, W: number, H: number,
   }
   const periodic = measureSignal(periodicSignal, 1);
 
-  if (periodic.stripes >= 3 && periodic.bandingRatio > temporal.bandingRatio) {
+  if (periodic.stripes >= 2 && periodic.bandingRatio > temporal.bandingRatio) {
     return { frameMean, frameMax, bandingRatio: periodic.bandingRatio, stripes: periodic.stripes, rowMeans };
   }
   return { frameMean, frameMax, bandingRatio: temporal.bandingRatio, stripes: temporal.stripes, rowMeans };

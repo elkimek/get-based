@@ -271,10 +271,27 @@ describe('Camera tools: temporal row-banding, phase-locked flicker, calibration 
     expect(flicker2.bandingRatio).toBeGreaterThan(0.1);
     expect(flicker2.stripes).toBeGreaterThanOrEqual(3);
 
-    // Matching-phase (phase-locked 120 Hz at 30/60/120 fps) periodic stripes must still be detected.
+    // Matching-phase (phase-locked 120 Hz at 30/60 fps) periodic stripes must still be detected.
     const locked2 = computeRowBanding(makeFrame(0, 35), w, h, flicker1.rowMeans);
     expect(locked2.bandingRatio).toBeGreaterThan(0.1);
-    expect(locked2.stripes).toBeGreaterThanOrEqual(3);
+    expect(locked2.stripes).toBeGreaterThanOrEqual(2);
+
+    // 2-cycle matching-phase flicker (e.g. 120 Hz at 60 fps) must also be detected.
+    const makeTwoCycle = () => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const val = Math.round(130 + 35 * Math.sin((2 * Math.PI * 2 * y) / h));
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          data[i] = val; data[i + 1] = val; data[i + 2] = val; data[i + 3] = 255;
+        }
+      }
+      return data;
+    };
+    const twoCycle1 = computeRowBanding(makeTwoCycle(), w, h);
+    const twoCycle2 = computeRowBanding(makeTwoCycle(), w, h, twoCycle1.rowMeans);
+    expect(twoCycle2.bandingRatio).toBeGreaterThan(0.1);
+    expect(twoCycle2.stripes).toBeGreaterThanOrEqual(2);
   });
 
   it('versions saved camera lux calibration so legacy pre-linearized factors require recalibration', () => {
