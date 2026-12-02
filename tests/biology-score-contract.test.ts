@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SCORE_DEFINITIONS } from '../js/biology-score-compute.js';
 import { getScoreInputs } from '../js/biology-score-contract.js';
@@ -8,6 +9,9 @@ describe('built-in score definitions and panel contracts', () => {
     const ids = SCORE_DEFINITIONS.map(score => score.id);
     for (const retired of ['bloodFlowViscosity', 'anabolicRecoverySignal', 'cellularEnergyCoherence', 'stressResilience', 'gutImmuneSignal', 'nerveMuscleSignal']) {
       expect(ids).not.toContain(retired);
+    }
+    for (const removedModule of ['js/biology-score-blood-flow.ts', 'js/biology-score-iron.ts', 'js/biology-score-thyroid.ts']) {
+      expect(existsSync(removedModule)).toBe(false);
     }
   });
 
