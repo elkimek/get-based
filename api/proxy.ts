@@ -37,21 +37,20 @@ const PUBLIC_PAGE_RATE_WINDOW_MS = 60_000;
 const PUBLIC_PAGE_RATE_MAX = 15;
 const publicPageHits = new Map<string, number[]>();
 
-function checkPublicPageRateLimit(req: Request): { limited: boolean; retryAfterSeconds: number } {
-  const forwarded = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown';
-  const ip = forwarded.split(',')[0]!.trim() || 'unknown';
+function checkPublicPageRateLimit(subject: string): { limited: boolean; retryAfterSeconds: number } {
+  const key = subject || 'unknown-client';
   const now = Date.now();
   const cutoff = now - PUBLIC_PAGE_RATE_WINDOW_MS;
-  const recent = (publicPageHits.get(ip) || []).filter(ts => ts > cutoff);
+  const recent = (publicPageHits.get(key) || []).filter(ts => ts > cutoff);
   if (recent.length >= PUBLIC_PAGE_RATE_MAX) {
     const oldest = recent[0]!;
     return { limited: true, retryAfterSeconds: Math.max(1, Math.ceil((oldest + PUBLIC_PAGE_RATE_WINDOW_MS - now) / 1000)) };
   }
   recent.push(now);
-  publicPageHits.set(ip, recent);
+  publicPageHits.set(key, recent);
   if (publicPageHits.size > 512) {
-    for (const [key, timestamps] of publicPageHits) {
-      if (!timestamps.some(ts => ts > cutoff)) publicPageHits.delete(key);
+    for (const [k, timestamps] of publicPageHits) {
+      if (!timestamps.some(ts => ts > cutoff)) publicPageHits.delete(k);
     }
   }
   return { limited: false, retryAfterSeconds: 0 };
@@ -97,8 +96,10 @@ export async function handler(req: Request) {
   }
 
   let rateLimit;
+  let rateLimitSubject = 'unknown-client';
   try {
-    const { enforceProxyRateLimit } = await loadProxyRateLimit();
+    const { enforceProxyRateLimit, getProxyRateLimitSubject } = await loadProxyRateLimit();
+    rateLimitSubject = getProxyRateLimitSubject(req);
     rateLimit = await enforceProxyRateLimit(req, { allowInstanceFallback: !operatedHost });
   } catch {
     return proxyJsonResponse(req, 503, {
@@ -302,7 +303,7 @@ export async function handler(req: Request) {
     }
     hostedOperation = hostedRequest.operation;
     if (hostedOperation === 'public-page') {
-      const pageLimit = checkPublicPageRateLimit(req);
+      const pageLimit = checkPublicPageRateLimit(rateLimitSubject);
       if (pageLimit.limited) {
         return proxyJsonResponse(req, 429, {
           error: 'Too many product page fetch requests. Try again shortly.',

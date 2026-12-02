@@ -66,7 +66,7 @@ function normalizeRateLimitSubject(rawIp: string) {
   return `${words.slice(0, 4).map(w => w.toString(16).padStart(4, '0')).join(':')}::/64`;
 }
 
-function getProxyRateLimitSubject(req: Pick<ProxyCaller, 'headers'>) {
+export function getProxyRateLimitSubject(req: Pick<ProxyCaller, 'headers'>) {
   const forwarded = req.headers.get('x-vercel-forwarded-for')
     || req.headers.get('x-forwarded-for')
     || '';
