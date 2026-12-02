@@ -4,7 +4,7 @@ import type {BiologyScoreMetricView} from './biology-card-presentation.js';
 import type {BiologyReadingFact} from './biology-reading-presentation.js';
 import type {LensDashboardToggleView} from './lens-page-shell-core.js';
 import {clamp} from './biology-score-engine.js';
-import {getScorePresentation, biologyScoreSentence, projectBiologyScoreMetric} from './biology-card-presentation.js';
+import {getScorePresentation, biologyScoreSentence, formatScoreTrend, projectBiologyScoreMetric} from './biology-card-presentation.js';
 import {biologyScoreColor, projectBiologyFacts} from './biology-reading-presentation.js';
 import {projectBiologyAISummary, projectBiologyAIAnswer} from './biology-ai-presentation.js';
 
@@ -70,11 +70,25 @@ export function projectBiologyContributors(score: BiologyRenderScore): BiologyCo
   const rows = (score.membership || []).map(item => ({
     id: item.id,
     title: item.title,
-    sharedBloodDomain: item.domain === 'blood',
+    sharedBloodDomain: false,
     included: item.included,
     label: item.label,
   }));
   return {included: rows.filter(item => item.included).length, rows};
+}
+
+function domainColor(tone: string | null | undefined, partial: number | null | undefined): string {
+  if (tone === 'strained') return 'var(--yellow, #f59e0b)';
+  if (tone === 'poor' || tone === 'concerning' || tone === 'severe') return 'var(--red, #ef4444)';
+  if (tone === 'excellent' || tone === 'good') return 'var(--green, #22c55e)';
+  return biologyScoreColor(partial);
+}
+
+function domainBarTone(tone: string | null | undefined, pct: number): 'good' | 'fair' | 'poor' {
+  if (tone === 'strained') return 'fair';
+  if (tone === 'poor' || tone === 'concerning' || tone === 'severe') return 'poor';
+  if (tone === 'excellent' || tone === 'good') return 'good';
+  return pct >= 70 ? 'good' : pct >= 50 ? 'fair' : 'poor';
 }
 
 export function projectBiologyCoherence(
@@ -85,12 +99,14 @@ export function projectBiologyCoherence(
   const score = source.historicalSnapshot || source;
   const domains = (score.available || []).filter(item => Number.isFinite(item.partial));
   const presentation = getScorePresentation(score);
+  const trend = presentation.historical ? null : formatScoreTrend(score);
+  const trendNote = trend && score.scoreTrend ? ` · ${trend.label} vs ${new Date(`${score.scoreTrend.previousDate}T00:00:00Z`).toLocaleDateString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })}` : '';
   return {
     metric: projectBiologyScoreMetric(score),
     explanation: score.anchorWarning || (presentation.historical
       ? `${presentation.status} · ${presentation.period}`
       : score.coverage < 1 ? 'Your available core domains, brought together.' : 'Your core domains at a glance.'),
-    coverage: `${domains.length}/${domains.length + score.missing.length} domains · ${Math.round(score.coverage * 100)}% core coverage`,
+    coverage: `${domains.length}/${domains.length + score.missing.length} domains · ${Math.round(score.coverage * 100)}% core coverage${trendNote}`,
     aiSummary: projectBiologyAISummary(source, ai),
     aiAnswer: projectBiologyAIAnswer(source, ai),
     domains: domains.map(item => ({
@@ -98,13 +114,13 @@ export function projectBiologyCoherence(
       label: item.label,
       value: item.partial!,
       width: clamp(item.partial!, 0, 100),
-      color: biologyScoreColor(item.partial),
+      color: domainColor(item.tone, item.partial),
     })),
     contributors: projectBiologyContributors(source),
     facts: projectBiologyFacts([
-      ['What is combined', '13 baseline scores form 12 domains: Iron Handling and Blood Flow Context share one domain. An overview needs at least 3 domains and 25% core coverage. Available domain results remain visible below that threshold. Excluded domains remain reflected in coverage; open Overview contributors to see exactly which scores are included.'],
-      ['What the colors mean', 'Green: strong range fit (70–100). Amber: review pattern (50–69). Red: lower range fit (0–49). These describe range agreement, not clinical severity.'],
-      ['Coverage stays separate', 'Missing core inputs reduce coverage. Additional tests add context without increasing a domain’s vote. Five optional scores stay outside the baseline.'],
+      ['What is combined', '11 non-overlapping baseline domains form Biological Coherence. An overview needs at least 3 domains and 25% core coverage. Available domain results remain visible below that threshold. Open Overview contributors to see which domains are included.'],
+      ['What the colors mean', 'Green: strong range fit (70–100). Amber: review pattern (50–69, or a flagged core alert). Red: low range fit (0–49). Missing markers reduce coverage separately from color.'],
+      ['Coverage stays separate', 'Missing core inputs reduce coverage without forcing healthy scores amber. Additional tests add context without increasing a domain’s vote. Optional specialty scores stay outside the baseline.'],
       ['Dates stay visible', presentation.historical ? `${presentation.status}: ${presentation.period}. This estimate combines the available historical results, not a current simultaneous panel.` : 'Current domains use the collection-date limits. Historical and mixed-date estimates are labeled separately.'],
     ]),
     flags: score.flags || [],
@@ -144,7 +160,11 @@ export function projectBiologyDashboardCoherence(source: BiologyRenderScore): Bi
   const missingCount = score.missing?.length || 0;
   const presentation = getScorePresentation(score);
   const meta = `${domains.length}/${domains.length + missingCount} domains${presentation.historical ? ` · ${presentation.period}` : ''}`;
-  const insight = weakest ? `Review first: ${weakest.label} (${weakest.partial}/100).` : 'Open Biology Scores to review missing markers or collection context.';
+  const insight = !weakest
+    ? 'Open Biology Scores to review missing markers or collection context.'
+    : Number(weakest.partial) >= 100
+      ? 'All available baseline domains fit optimal targets.'
+      : `Review first: ${weakest.label} (${weakest.partial}/100).`;
   return {
     headline: dashboardHeadline(score, meta, insight),
     domains: domains.map(item => {
@@ -155,8 +175,8 @@ export function projectBiologyDashboardCoherence(source: BiologyRenderScore): Bi
         title: item.primaryScoreId ? `Jump to ${item.label} score` : `${item.label} — no individual score available yet`,
         width: pct,
         value: Math.round(pct),
-        color: biologyScoreColor(pct),
-        tone: pct >= 70 ? 'good' : pct >= 50 ? 'fair' : 'poor',
+        color: domainColor(item.tone, pct),
+        tone: domainBarTone(item.tone, pct),
       };
     }),
   };

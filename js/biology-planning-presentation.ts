@@ -23,21 +23,21 @@ export function projectBiologyNextChecks(live: readonly BiologyRenderScore[], wa
     .slice()
     .sort((a, b) => Number(a.partial || 0) - Number(b.partial || 0))[0];
   const openFirst = weakestCoherenceDomain
-    ? { id: weakestCoherenceDomain.primaryScoreId, title: weakestCoherenceDomain.label }
+    ? { id: weakestCoherenceDomain.primaryScoreId, title: weakestCoherenceDomain.label, score: Number(weakestCoherenceDomain.partial) }
     : weakest
-      ? { id: weakest.id, title: weakest.title }
+      ? { id: weakest.id, title: weakest.title, score: Number(weakest.score) }
       : null;
   const lowConfidence = live.filter(score => score.scoreConfidence && score.scoreConfidence !== 'high').sort((a, b) => a.score! - b.score!);
   const stale = waiting.find(score => score.recencyStatus && score.recencyStatus !== 'fresh');
   const nextMissing = lowConfidence
-    .flatMap(score => effectiveMissingMarkers(score).filter(item => item.core).map(item => ({ ...item, scoreTitle: score.title })))
+    .flatMap(score => effectiveMissingMarkers(score).filter(item => item.core).map(item => ({ ...item, scoreTitle: score.title, scoreId: score.id })))
     [0]
-    || lowConfidence.flatMap(score => effectiveMissingMarkers(score).slice(0, 1).map(item => ({ ...item, scoreTitle: score.title })))[0]
-    || waiting.flatMap(score => effectiveMissingMarkers(score).slice(0, 1).map(item => ({ ...item, scoreTitle: score.title })))[0];
+    || lowConfidence.flatMap(score => effectiveMissingMarkers(score).slice(0, 1).map(item => ({ ...item, scoreTitle: score.title, scoreId: score.id })))[0]
+    || waiting.flatMap(score => effectiveMissingMarkers(score).slice(0, 1).map(item => ({ ...item, scoreTitle: score.title, scoreId: score.id })))[0];
   const contextCheck = [...live, ...waiting].filter(s => s.panelTier !== 'extended').flatMap(s => effectiveContextMarkers(s, { unresolvedOnly: true }).filter(i => i.core).map(i => ({ ...i, score: s })))[0];
   return [
-    openFirst ? { label: 'Open first', text: `${openFirst.title}: lowest range fit in your available results.`, scoreId: openFirst.id } : null,
-    contextCheck ? { label: 'Review collection context', text: `${contextCheck.score.title}: ${markerDisplayLabel(contextCheck)} needs collection or profile details. Check the existing result before ordering more tests.`, scoreId: contextCheck.score.id } : nextMissing ? { label: 'Complete the core panel', text: `${markerDisplayLabel(nextMissing)} would improve coverage${nextMissing.scoreTitle ? ` for ${nextMissing.scoreTitle}` : ''}.` } : null,
+    openFirst && openFirst.score < 100 ? { label: 'Open first', text: `${openFirst.title}: lowest range fit in your available results.`, scoreId: openFirst.id } : null,
+    contextCheck ? { label: 'Review collection context', text: `${contextCheck.score.title}: ${markerDisplayLabel(contextCheck)} needs collection or profile details. Check the existing result before ordering more tests.`, scoreId: contextCheck.score.id } : nextMissing ? { label: 'Complete the core panel', text: `${markerDisplayLabel(nextMissing)} would improve coverage${nextMissing.scoreTitle ? ` for ${nextMissing.scoreTitle}` : ''}.`, scoreId: nextMissing.scoreId } : null,
     stale ? { label: 'Retest together', text: `${stale.title}: ${stale.recencyBadge || 'some inputs are stale or date-mismatched'}.`, scoreId: stale.id } : null,
   ].filter(row => row !== null);
 }

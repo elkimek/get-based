@@ -276,10 +276,14 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     const disableGlmThinking = isGlmE2EE && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
     const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
     const disableRequestedReasoning = requestedReasoningEffort === 'none' && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
+    const thinkingActive = !disableGlmThinking && !disableRequestedReasoning && (isGlm52E2EE || isGlm53AlwaysReasoningE2EE);
+    const effectiveMaxTokens = thinkingActive && !opts.strictTokenLimit
+      ? Math.max(maxTokens || 4096, 16384)
+      : (maxTokens || 4096);
     const body: EncryptedRequest = {
       model: modelId,
       messages: apiMessages,
-      max_tokens: maxTokens || 4096,
+      max_tokens: effectiveMaxTokens,
       stream: useStream,
       venice_parameters: {
         enable_e2ee: true,
@@ -288,7 +292,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       },
     };
     if (disableRequestedReasoning) body.reasoning = { enabled: false };
-    else if (requestedReasoningEffort && requestedReasoningEffort !== 'none') body.reasoning_effort = requestedReasoningEffort;
+    else if (!disableGlmThinking && requestedReasoningEffort && requestedReasoningEffort !== 'none') body.reasoning_effort = requestedReasoningEffort;
     if (useStream) body.stream_options = { include_usage: true };
     let res;
     try {

@@ -1,12 +1,11 @@
-// Panel routes and minimum interpretable inputs. These are product heuristics.
-import { getMarkerHit } from './biology-score-inputs.js';
+// Panel routes and minimum interpretable inputs.
 import { getScoreInputs } from './biology-score-contract.js';
 import { getAgeDays, SCORE_DATE_SPAN_DAYS, SCORE_STALE_DAYS } from './biology-score-dates.js';
-import { sameLabViewCollection } from './lab-view-collections.js';
 import type { ScoringData, ScoreDefinition, ScoreInput, ScorePart, MarkerHit, ScoreProfileContext } from './biology-score-types.js';
 
 // Alternative assays can corroborate one sampling period, but an older route
-// must not invalidate a complete newer one. Invalid/context-only hits cannot win.
+// must not invalidate a complete newer one. Invalid/future hits are preserved
+// for recency detection rather than silently marked superseded.
 export function selectCurrentCoreAlternatives(available: ScorePart[]) {
   const groups = new Map<string, ScorePart[]>();
   for (const item of available) {
@@ -22,14 +21,16 @@ export function selectCurrentCoreAlternatives(available: ScorePart[]) {
     if (latestAge == null) continue;
     for (const item of available.filter(i => i.core && i.coreGroup === newest.coreGroup && i !== newest && !i.profileContextOnly)) {
       const age = getAgeDays(item.date);
-      if (age != null && age >= 0 && age - latestAge <= SCORE_DATE_SPAN_DAYS && !(age > SCORE_STALE_DAYS && latestAge <= SCORE_STALE_DAYS)) continue;
+      // Never hide a future-dated item as "superseded"; let recency report it.
+      if (age != null && age < 0) continue;
+      if (age != null && age - latestAge <= SCORE_DATE_SPAN_DAYS && !(age > SCORE_STALE_DAYS && latestAge <= SCORE_STALE_DAYS)) continue;
       item.profileContextOnly = true; item.partial = null; item.weight = 0; item.recencyRequired = false;
       item.contextReason = 'Superseded by an interpretable alternative in the newer sampling period; retained as historical context.';
     }
   }
 }
 
-export function specimenLabel(hit: Pick<Partial<MarkerHit>, "specimen" | "dotKey"> & { path?: string | undefined } | null | undefined) {
+export function specimenLabel(hit: Pick<Partial<MarkerHit>, 'specimen' | 'dotKey'> & { path?: string | undefined } | null | undefined) {
   const explicit = String(hit?.specimen || '').trim();
   if (explicit) return explicit;
   const path = String(hit?.dotKey || hit?.path || '');
@@ -40,63 +41,15 @@ export function specimenLabel(hit: Pick<Partial<MarkerHit>, "specimen" | "dotKey
   return '';
 }
 
-function specimenKind(hit: Partial<MarkerHit> | null | undefined) {
-  const text = specimenLabel(hit).toLowerCase();
-  if (/urine|urinary/.test(text)) return 'urine';
-  if (/blood|serum|plasma/.test(text)) return 'blood';
-  if (/stool|fecal|faecal/.test(text)) return 'stool';
-  return text;
-}
-
-function sameDrawPair(data: ScoringData | null | undefined, inputs: ScoreInput[], kind: string): MarkerHit[] | null {
-  const latest = inputs.map(i => getMarkerHit(data, i.paths));
-  const dates = [...new Set([...(data?.dates || []), ...latest.map(i => i?.date)])].filter(Boolean).sort().reverse() as string[];
-  for (const date of dates) {
-    const hits = inputs.map(i => getMarkerHit(data, i.paths, { date })).filter((hit): hit is MarkerHit => !!hit);
-    if (hits.length === inputs.length && hits.every(hit => !kind || specimenKind(hit) === kind)
-      && sameLabViewCollection(data?.labCollections, date, hits.map(hit => hit.dotKey))) return hits;
-  }
-  return null;
-}
-
-export function resolveScorePanel(data: ScoringData | null | undefined, def: ScoreDefinition) {
-  let inputs = getScoreInputs(def);
-  // Built-in route keys are catalog invariants; covered by the score contract tests.
-  const hits = new Map<string, MarkerHit>();
-  const extra: Array<{ input: ScoreInput; hit: MarkerHit }> = [];
-  let panelLabel = '', panelRoute = '';
-  if (def.id === 'cellularEnergyCoherence' || def.id === 'gutImmuneSignal') {
-    const energy = def.id === 'cellularEnergyCoherence';
-    const routes = energy ? [
-      { id: 'urine', label: 'Urine organic-acid panel', keys: ['lactate', 'pyruvate'], kind: 'urine' },
-      { id: 'blood', label: 'Blood lactate / pyruvate panel', keys: ['bloodLactate', 'bloodPyruvate'], kind: 'blood' },
-    ] : [
-      { id: 'stool', label: 'Stool inflammation', keys: ['calprotectin'], kind: 'stool' },
-      { id: 'microbial', label: 'Exploratory urine metabolites', keys: ['arabinose', 'hphpa'], kind: 'urine' },
-    ];
-    const candidates = routes.map(route => ({ ...route, pair: sameDrawPair(data, route.keys.map(key => inputs.find(i => i.key === key)!), route.kind),
-      latest: route.keys.map(key => getMarkerHit(data, ((inputs.find(i => i.key === key)!)).paths)?.date || '').sort().at(-1) }));
-    // Prefer the newest complete route. An unmatched newer sample stays visible below.
-    const selected = candidates.filter(r => r.pair).sort((a, b) => b.pair![0]!.date.localeCompare(a.pair![0]!.date))[0]
-      || candidates.slice().sort((a, b) => b.latest!.localeCompare(a.latest!))[0]!;
-    panelLabel = selected.label; panelRoute = selected.id;
-    const routeKeys = routes.flatMap(r => r.keys);
-    inputs = inputs.map(input => {
-      if (!routeKeys.includes(input.key)) return input;
-      const core = selected.keys.includes(input.key);
-      return { ...input, core, coreGroup: core ? input.key : '', coreGroupLabel: '',
-        ...(core ? {} : { contextOnly: 'A different specimen or biological route; retained as additional context.' }) };
-    });
-    selected.pair?.forEach((hit, index) => {
-      const key = selected.keys[index]!;
-      hits.set(key, hit);
-      const input = (inputs.find(i => i.key === key)!);
-      const recent = getMarkerHit(data, input.paths);
-      if (recent && recent.date > hit.date) extra.push({ input: { ...input, key: `${key}Unpaired`, label: `${input.label} (newer unpaired result)`, core: false, coreGroup: '',
-        contextOnly: 'A newer result without a matching panel partner; retained for comparison.' }, hit: recent });
-    });
-  }
-  return { inputs, hits, extra, panelLabel, panelRoute };
+export function resolveScorePanel(_data: ScoringData | null | undefined, def: ScoreDefinition) {
+  const inputs = getScoreInputs(def);
+  return {
+    inputs,
+    hits: new Map<string, MarkerHit>(),
+    extra: [] as Array<{ input: ScoreInput; hit: MarkerHit }>,
+    panelLabel: '',
+    panelRoute: '',
+  };
 }
 
 export function panelAnchorWarning(def: ScoreDefinition, available: ScorePart[], profile: ScoreProfileContext) {
@@ -105,49 +58,97 @@ export function panelAnchorWarning(def: ScoreDefinition, available: ScorePart[],
   const all = (keys: string[]) => keys.every(has);
   const any = (keys: string[]) => keys.some(has);
   const checks: Record<string, () => boolean> = {
-    metabolicFlexibility: () => has('homaIR') || all(['glucose', 'insulin']),
+    metabolicFlexibility: () => has('homaIR') || all(['glucose', 'insulin']) || all(['glucose', 'tygIndex']),
     thyroidCoherence: () => all(['tsh', 'ft4']),
-    cardiovascularLipoprotein: () => has('apoB'),
+    cardiovascularLipoprotein: () => has('atherogenicParticles'),
     redoxStress: () => has('inflammation'),
     fluidFiltrationCoherence: () => has('filtration'),
-    bloodFlowViscosity: () => any(['hct', 'hgb']) && has('platelets'),
     ironHandling: () => has('ferritin') && any(['transferrinSat', 'hgb']),
     oneCarbonCoherence: () => has('homocysteine') && any(['b12Status', 'folate']),
     liverBileSignal: () => any(['alt', 'ast']) && any(['ggt', 'alp']),
-    boneMineralSignal: () => has('calciumStatus') && any(['vitaminD', 'phosphorus']),
+    boneMineralSignal: () => has('calciumStatus') && (has('vitaminD') || available.some(i => i.key === 'phosphorus' && !i.profileContextOnly && Number.isFinite(i.partial))),
     immuneCellBalance: () => has('wbc') && any(['neutrophils', 'lymphocytes']),
-    anabolicRecoverySignal: () => !!profile.sex && has('sexHormone') && any(['albumin', 'totalProtein']),
-    stressResilience: () => all(['cortisol', 'dheaS']),
     hormoneAxis: () => !!profile.sex && any(['maleAndrogenStatus', 'femaleSexHormoneStatus']) && any(['lh', 'fsh']),
     lipidMembrane: () => has('omega3Index'),
-    nerveMuscleSignal: () => has('ck') && any(['b12Status', 'homocysteine']),
   };
-  if (def.id === 'cellularEnergyCoherence' || def.id === 'gutImmuneSignal') {
-    const keys = def.panelRoute === 'blood' ? ['bloodLactate', 'bloodPyruvate'] : def.panelRoute === 'urine' ? ['lactate', 'pyruvate']
-      : def.panelRoute === 'microbial' ? ['arabinose', 'hphpa'] : ['calprotectin'];
-    if (!all(keys) || new Set(core.map(i => `${i.date}:${i.collectionIndex ?? ''}`)).size !== 1) return `Needs the ${def.panelLabel!.toLowerCase()} from one collection before scoring this route.`;
-    return '';
-  }
   if (checks[def.id] && !checks[def.id]!()) {
     const anchors: Record<string, string> = {
-      metabolicFlexibility: 'fasting glucose and insulin, or HOMA-IR', thyroidCoherence: 'TSH and Free T4',
-      cardiovascularLipoprotein: 'ApoB', redoxStress: 'CRP or hs-CRP', fluidFiltrationCoherence: 'an interpretable eGFR',
-      bloodFlowViscosity: 'hemoglobin or hematocrit, plus platelets', ironHandling: 'ferritin plus transferrin saturation or hemoglobin',
-      oneCarbonCoherence: 'homocysteine plus B12 or folate', liverBileSignal: 'ALT or AST, plus GGT or ALP',
-      boneMineralSignal: 'calcium plus vitamin D or phosphorus', immuneCellBalance: 'WBC plus neutrophil or lymphocyte counts',
-      anabolicRecoverySignal: 'profile-appropriate sex hormones plus albumin or total protein', stressResilience: 'timed cortisol and DHEA-S',
-      hormoneAxis: 'profile-appropriate sex hormones plus LH or FSH', lipidMembrane: 'a reported Omega-3 Index',
-      nerveMuscleSignal: 'CK plus B12 or homocysteine',
+      metabolicFlexibility: 'fasting glucose plus insulin/HOMA-IR or TyG index',
+      thyroidCoherence: 'TSH and Free T4',
+      cardiovascularLipoprotein: 'ApoB, Non-HDL, or LDL cholesterol',
+      redoxStress: 'CRP or hs-CRP',
+      fluidFiltrationCoherence: 'an interpretable eGFR',
+      ironHandling: 'ferritin plus transferrin saturation or hemoglobin',
+      oneCarbonCoherence: 'homocysteine plus B12 or folate',
+      liverBileSignal: 'ALT or AST, plus GGT or ALP',
+      boneMineralSignal: 'calcium plus vitamin D',
+      immuneCellBalance: 'WBC plus neutrophil or lymphocyte counts',
+      hormoneAxis: 'profile-appropriate sex hormones plus LH or FSH',
+      lipidMembrane: 'a reported Omega-3 Index',
     };
     return `Needs ${anchors[def.id]} with usable collection and profile context before scoring.`;
   }
   if (def.id === 'metabolicFlexibility' && new Set(core.filter(i => i.evidenceGroup === 'glucoseInsulin').map(i => `${i.date}:${i.collectionIndex ?? ''}`)).size > 1) {
-    return 'Needs glucose, insulin and HOMA-IR from the same draw to interpret fasting regulation together.';
+    return 'Needs glucose, insulin, and HOMA-IR / TyG from the same draw to interpret fasting regulation together.';
   }
   return '';
 }
 
+function isOutsideReferenceRange(item: ScorePart) {
+  const range = item.canonicalReferenceRange || item.referenceRange;
+  const value = item.canonicalReferenceRange ? item.canonicalValue : item.value;
+  if (!range || !Number.isFinite(value)) return false;
+  if (Number.isFinite(range.min) && Number.isFinite(range.max) && range.min === 0 && range.max === 0) return false;
+  return (Number.isFinite(range.min) && value! < range.min!) || (Number.isFinite(range.max) && value! > range.max!);
+}
+
 export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], flags: string[]) {
+  // Prefer gold-standard ApoB over Non-HDL / LDL fallback when ApoB is present.
+  if (def.id === 'cardiovascularLipoprotein') {
+    const apoB = available.find(i => i.key === 'apoB' && !i.profileContextOnly && Number.isFinite(i.partial));
+    if (apoB) {
+      def.panelRoute = 'apoB';
+      def.panelLabel = 'ApoB particle panel';
+      for (const fallback of available.filter(i => (i.key === 'nonHdl' || i.key === 'ldl') && i.core)) {
+        fallback.core = false; fallback.recencyRequired = false;
+      }
+    } else {
+      const nonHdl = available.find(i => i.key === 'nonHdl' && !i.profileContextOnly && Number.isFinite(i.partial));
+      const ldl = available.find(i => i.key === 'ldl' && !i.profileContextOnly && Number.isFinite(i.partial));
+      if (nonHdl && ldl) { ldl.core = false; ldl.recencyRequired = false; }
+      if (nonHdl || ldl) {
+        def.panelRoute = 'standardLipids';
+        def.panelLabel = 'Standard lipid panel (Non-HDL / LDL)';
+        flags.push('Scored from standard lipids (Non-HDL / LDL); ApoB directly counts atherogenic particles and improves precision when available.');
+      }
+    }
+    return;
+  }
+
+  // Prefer fasting insulin / HOMA-IR over TyG fallback when insulin is present.
+  if (def.id === 'metabolicFlexibility') {
+    const hasInsulinRoute = available.some(i => (i.key === 'homaIR' || i.key === 'insulin') && !i.profileContextOnly && Number.isFinite(i.partial));
+    const tyg = available.find(i => i.key === 'tygIndex');
+    if (hasInsulinRoute && tyg) {
+      tyg.core = false; tyg.recencyRequired = false;
+    } else if (!hasInsulinRoute && tyg && !tyg.profileContextOnly && Number.isFinite(tyg.partial)) {
+      def.panelRoute = 'tygFallback';
+      def.panelLabel = 'Fasting glucose + TyG index';
+      flags.push('Scored with fasting glucose and TyG index; adding fasting insulin enables HOMA-IR for direct insulin-resistance context.');
+    }
+    return;
+  }
+
+  // Prefer hs-CRP over standard CRP when both are present on the same period.
+  if (def.id === 'redoxStress') {
+    const hsCrp = available.find(i => i.key === 'hsCrp' && !i.profileContextOnly && Number.isFinite(i.partial));
+    const crp = available.find(i => i.key === 'crp' && !i.profileContextOnly && Number.isFinite(i.partial));
+    if (hsCrp && crp) {
+      crp.core = false; crp.recencyRequired = false;
+    }
+    return;
+  }
+
   if (def.id !== 'boneMineralSignal') return;
   const total = available.find(i => i.key === 'calcium');
   const ionized = available.find(i => i.key === 'calciumIonized' && !i.profileContextOnly);
@@ -159,10 +160,11 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
   }
   const albumin = available.find(i => i.key === 'albumin' && !i.profileContextOnly && i.date === total.date
     && i.collectionIndex === total.collectionIndex);
-  if (!albumin || albumin.partial! < 100) {
+  // Gate calcium reliability on albumin's lab reference interval, not a narrower optimal band.
+  if (!albumin || isOutsideReferenceRange(albumin)) {
     total.contextLimited = true;
     total.contextNote = !albumin ? 'Total calcium needs same-draw albumin or an ionized-calcium result for interpretation.'
-      : 'Albumin is outside the selected range; total calcium needs albumin context or an ionized-calcium result.';
+      : 'Albumin is outside its reference range; total calcium needs albumin context or an ionized-calcium result.';
     flags.push(total.contextNote);
   }
 }

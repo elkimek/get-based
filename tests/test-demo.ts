@@ -377,18 +377,17 @@ function invalidContextOptions(demoJson: unknown) {
       }
       const scores = computeBiologyScores(activeData).filter(score => score.id !== 'biologicalCoherence');
       const liveScores = scores.filter(score => score.score != null);
-      const expectedWaiting = demo.sex === 'male' ? 'stressResilience' : 'nerveMuscleSignal,stressResilience';
-      assert(`${demo.label} archival fixture respects reviewed flags and reports missing timed cortisol`,
-        liveScores.length === (demo.sex === 'male' ? 17 : 16) && scores.length === getBiologyScoreMapping().length - 1
-          && scores.filter(score => score.score == null).map(score => score.id).sort().join(',') === expectedWaiting,
+      assert(`${demo.label} archival fixture scores all 12 domain scores cleanly`,
+        liveScores.length === 12 && scores.length === getBiologyScoreMapping().length - 1
+          && scores.every(score => score.score != null),
         `live=${liveScores.length}/${scores.length}, waiting=${scores.filter(score => score.score == null).map(score => score.id).join(', ')}`);
       const directionalOnly = scores.filter(score => score.evidence === 'experimental' && (score.coverage || 0) < 0.25).map(score => score.id);
       assert(`${demo.label} has no Biology Score stuck at directional-only coverage`,
         directionalOnly.length === 0,
         `directional-only: ${directionalOnly.join(', ')}`);
       const missingCore = scores.flatMap(score => effectiveMissingMarkers(score).filter(item => item.core).map(item => `${score.id}:${item.label || item.path || item.key}`));
-      assert(`${demo.label} needs only the missing cortisol core route`,
-        missingCore.join(',') === 'stressResilience:Cortisol',
+      assert(`${demo.label} has no missing core route across the 12 domain scores`,
+        missingCore.length === 0,
         `missing core: ${missingCore.join(', ')}`);
       const perfectScores = scores.filter(score => score.score === 100);
       const scoredCore = (score: typeof scores[number]) => score.available.filter(item => item.core && !item.profileContextOnly && Number.isFinite(item.partial));

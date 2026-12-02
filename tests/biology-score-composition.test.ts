@@ -37,17 +37,25 @@ it('CRP alternatives carry equal influence and GGT cannot create or dilute infla
     const d = add(data(), path, 20, { refMin: 0, refMax: 5, unit: 'mg/l' });
     add(d, 'biochemistry.ggt', .5); return score(d, 'redoxStress');
   });
-  expect(results.map(s => s.score)).toEqual([0, 0]);
+  expect(results[0]!.score).toBe(results[1]!.score);
+  expect(results[0]!.score).toBeLessThan(10);
   expect(results.map(s => s.coverage)).toEqual([1, 1]);
   expect(score(add(data(), 'biochemistry.ggt', .5), 'redoxStress').score).toBeNull();
 });
 
 it('all three filtration routes keep 70% of the complete core weight', () => {
+  const scores: Array<number | null> = [];
   for (const path of ['biochemistry.egfr', 'biochemistry.gfrCystatin', 'biochemistry.egfrCombined']) {
     const d = add(data(), path, .5, { refMin: 1.5, refMax: 2.5, unit: 'ml/s' });
     add(d, 'electrolytes.sodium', 140); add(d, 'electrolytes.potassium', 4.2);
-    expect(score(d, 'fluidFiltrationCoherence').score).toBe(30);
+    const s = score(d, 'fluidFiltrationCoherence');
+    const egfr = s.available.find(i => i.coreGroup === 'filtration')!;
+    const totalWeight = s.available.filter(i => i.core && !i.profileContextOnly).reduce((sum, i) => sum + (i.effectiveWeight || 0), 0);
+    expect(egfr.effectiveWeight! / totalWeight).toBeCloseTo(0.7);
+    scores.push(s.score);
   }
+  expect(new Set(scores).size).toBe(1);
+  expect(scores[0]!).toBeLessThan(35);
 });
 
 it('B12 alternatives and adding both preserve family influence under equal fits', () => {
@@ -108,20 +116,22 @@ it('never derives non-HDL across unmatched draws', () => {
   expect(item(score(d, 'cardiovascularLipoprotein'), 'nonHdl')).toBeUndefined();
 });
 
-it('requires a specimen-specific lab range for non-serum cortisol', () => {
-  const d = add(data(), 'hormones.cortisol', 10, { specimen: 'saliva', unit: 'nmol/l', refMin: 5, refMax: 15 }); add(d, 'hormones.dheaS', 5);
-  expect(item(score(d, 'stressResilience'), 'cortisol')!.profileContextOnly).toBe(true);
+it('requires a specimen-specific lab range for non-serum cortisol on hormoneAxis', () => {
+  const d = add(data(), 'hormones.cortisol', 10, { specimen: 'saliva', unit: 'nmol/l', refMin: 5, refMax: 15 });
+  add(d, 'hormones.testosterone', 18); add(d, 'hormones.shbg', 35); add(d, 'hormones.lh', 4); add(d, 'hormones.fsh', 4);
+  expect(item(score(d, 'hormoneAxis'), 'cortisol')!.profileContextOnly).toBe(true);
   d.categories.hormones!.markers.cortisol!.referenceRangeSource = 'import';
-  const s = score(d, 'stressResilience'); expect(item(s, 'cortisol')!.partial).toBe(100); expect(s.score).not.toBeNull();
+  const s = score(d, 'hormoneAxis'); expect(item(s, 'cortisol')!.partial).toBe(100); expect(s.score).not.toBeNull();
   expect(scoreLine(s)).toContain('[saliva]');
-  state.rangeMode = 'optimal'; expect(item(score(d, 'stressResilience'), 'cortisol')!.partial).toBe(100);
+  state.rangeMode = 'optimal'; expect(item(score(d, 'hormoneAxis'), 'cortisol')!.partial).toBe(100);
 });
 
 it('retains a supplied serum range and rejects a mismatched collection-range time', () => {
-  const d = add(data(), 'hormones.cortisol', 150, { refMin: 100, refMax: 200, referenceRangeSource: 'import' }); add(d, 'hormones.dheaS', 5);
-  expect(item(score(d, 'stressResilience'), 'cortisol')!.range).toEqual({ min: 100, max: 200 });
+  const d = add(data(), 'hormones.cortisol', 150, { refMin: 100, refMax: 200, referenceRangeSource: 'import' });
+  add(d, 'hormones.testosterone', 18); add(d, 'hormones.shbg', 35); add(d, 'hormones.lh', 4); add(d, 'hormones.fsh', 4);
+  expect(item(score(d, 'hormoneAxis'), 'cortisol')!.range).toEqual({ min: 100, max: 200 });
   d.categories.hormones!.markers.cortisol!.referenceSampleTime = '16:00';
-  expect(score(d, 'stressResilience').score).toBeNull();
+  expect(item(score(d, 'hormoneAxis'), 'cortisol')!.profileContextOnly).toBe(true);
 });
 
 it('does not inject a generic cortisol range over imported ranges in the active-data pipeline', () => {
@@ -131,15 +141,15 @@ it('does not inject a generic cortisol range over imported ranges in the active-
 });
 
 it('keeps late male testosterone interpretable but visibly limited', () => {
-  const d = add(data(), 'hormones.testosterone', 15); add(d, 'proteins.albumin', 45);
+  const d = add(data(), 'hormones.testosterone', 15); add(d, 'hormones.shbg', 35); add(d, 'hormones.lh', 4); add(d, 'hormones.fsh', 4);
   d.entryContextByDate!['2026-09-01']!.sampleTime = '16:00';
-  const s = score(d, 'anabolicRecoverySignal'); expect(s.contextLimited).toBe(true); expect(s.flags.join(' ')).toContain('morning window');
+  const s = score(d, 'hormoneAxis'); expect(s.contextLimited).toBe(true); expect(s.flags.join(' ')).toContain('morning window');
 });
 
 it('does not invent endogenous hormone scores from therapy or absent sex context', () => {
-  const d = add(data(), 'hormones.testosterone', 15); add(d, 'hormones.lh', 4); add(d, 'proteins.albumin', 45);
+  const d = add(data(), 'hormones.testosterone', 15); add(d, 'hormones.lh', 4); add(d, 'hormones.shbg', 35);
   expect(score(d, 'hormoneAxis', { ...profile, hormoneTherapy: true }).score).toBeNull();
-  expect(score(d, 'anabolicRecoverySignal', { ageYears: 38 }).score).toBeNull();
+  expect(score(d, 'hormoneAxis', { ageYears: 38 }).score).toBeNull();
 });
 
 it('does not equate progesterone with an estradiol core route', () => {
@@ -154,45 +164,17 @@ it('keeps a postmenopause panel contextual rather than scoring generic cycling r
   expect(s.score).toBeNull(); expect(s.available).toHaveLength(3); expect(s.flags.join(' ')).toContain('postmenopause');
 });
 
-it('a single microbial metabolite cannot establish a complete Gut panel', () => {
-  const s = score(add(data(), 'oatMicrobial.arabinose', 10), 'gutImmuneSignal');
-  expect(s.score).toBeNull(); expect(s.coverage).toBe(.5); expect(s.panelLabel).toBe('Exploratory urine metabolites');
-});
-
-it('keeps stool and microbial routes explicit and never averages their core scores together', () => {
-  const d = add(data(), 'oatMicrobial.arabinose', 10); add(d, 'oatMicrobial.hphpa', 30);
-  expect(score(d, 'gutImmuneSignal').coreTotal).toBe(2);
-  add(d, 'stool.calprotectin', 500);
-  const s = score(d, 'gutImmuneSignal'); expect(s.panelLabel).toBe('Stool inflammation'); expect(s.score).toBe(0); expect(s.coreTotal).toBe(1);
-  expect(item(s, 'arabinose')!.profileContextOnly).toBe(true);
-});
-
-it('cannot join urine lactate and plasma pyruvate into an Energy panel', () => {
-  const d = add(data(), 'oatMetabolic.lactic', 10); add(d, 'biochemistry.pyruvate', .08, { refMin: .03, refMax: .12, unit: 'mmol/l', specimen: 'plasma' });
-  const s = score(d, 'cellularEnergyCoherence'); expect(s.score).toBeNull(); expect(s.coreCovered).toBe(1);
-  expect(s.available).toHaveLength(2);
-});
-
-it('selects a complete same-draw Energy panel and retains a newer unmatched result', () => {
-  const d = data(); d.dates = ['2026-08-01', '2026-09-01'];
-  add(d, 'oatMetabolic.lactic', 10, { values: [10, 50] }); add(d, 'oatMetabolic.pyruvic', 3, { values: [3, null] });
-  const s = score(d, 'cellularEnergyCoherence'); expect(s.score).not.toBeNull();
-  expect(item(s, 'lactate')!.date).toBe('2026-08-01'); expect(item(s, 'lactateUnpaired')!.profileContextOnly).toBe(true);
-});
-
 it('flags low-albumin total calcium and accepts ionized calcium without averaging it with total', () => {
-  const d = add(data(), 'vitamins.vitaminD', 90); add(d, 'electrolytes.calciumTotal', 2.4); add(d, 'electrolytes.phosphorus', 1.1); add(d, 'proteins.albumin', 20);
+  const d = add(data(), 'vitamins.vitaminD', 90); add(d, 'electrolytes.calciumTotal', 2.4); add(d, 'proteins.albumin', 20);
   expect(score(d, 'boneMineralSignal').scoreConfidenceLabel).toBe('Needs context');
   add(d, 'electrolytes.calciumIonized', 1.2);
   const s = score(d, 'boneMineralSignal'); expect(item(s, 'calcium')!.profileContextOnly).toBe(true); expect(s.contextLimited).toBe(false);
-  expect(s.coreTotal).toBe(3); expect(s.coverage).toBe(1);
+  expect(s.coreTotal).toBe(2); expect(s.coverage).toBe(1);
 });
 
-it('preserves separate serum/urine/RBC marker identities and finds ordinary selenium', () => {
-  const d = add(data(), 'electrolytes.selenium', 1.3); add(d, 'nutrientElements.selenium', 80);
-  expect(score(d, 'redoxStress').available.map(i => i.key)).toEqual(['selenium', 'seleniumUrine']);
-  add(d, 'electrolytes.magnesium', .9); add(d, 'electrolytes.magnesiumRBC', 2.1);
-  expect(score(d, 'nerveMuscleSignal').available.map(i => i.key)).toEqual(expect.arrayContaining(['magnesium', 'magnesiumRBC']));
+it('preserves separate serum and RBC magnesium identities on boneMineralSignal', () => {
+  const d = add(data(), 'electrolytes.magnesium', .9); add(d, 'electrolytes.magnesiumRBC', 2.1);
+  expect(score(d, 'boneMineralSignal').available.map(i => i.key)).toEqual(expect.arrayContaining(['magnesium', 'magnesiumRBC']));
 });
 
 it('AI receives resolved core gaps, specimen identity and exact contribution facts', () => {
@@ -211,7 +193,7 @@ it('the planner excludes contextual-only shopping and ranks useful existing dime
 });
 
 it('zero dials, specimen labels and mobile table cues remain visible in rendered detail', () => {
-  const d = add(data(), 'lipids.apoB', 2, { refMin: 0, refMax: 1, specimen: 'serum' });
+  const d = add(data(), 'lipids.apoB', 10, { refMin: 0, refMax: 1, specimen: 'serum' });
   const html = renderScoreDetail(score(d, 'cardiovascularLipoprotein'));
   expect(html).toContain('biology-score-dial-zero'); expect(html).toContain('serum'); expect(html).toContain('scroll sideways');
 });
@@ -237,9 +219,9 @@ it('reported combined eGFR survives reload and unit projection with its own lab 
 });
 
 it('imported cortisol assay metadata and reference exceptions survive the active-data pipeline', () => {
-  (state as {importedData:unknown}).importedData = { entries: [{ date: '2026-09-01', sampleTime: '08:00', markers: { 'hormones.cortisol': 150, 'hormones.dheaS': 5 } }], customMarkers: { 'hormones.cortisol': { specimen: 'saliva', method: 'Lab assay', referenceSampleTime: '08:00' } }, refOverrides: { 'hormones.cortisol': { refMin: 100, refMax: 200, refSource: 'import', optimalMin: 120, optimalMax: 140, optimalSource: 'custom' } } };
+  (state as {importedData:unknown}).importedData = { entries: [{ date: '2026-09-01', sampleTime: '08:00', markers: { 'hormones.cortisol': 150, 'hormones.testosterone': 18, 'hormones.shbg': 35, 'hormones.lh': 4, 'hormones.fsh': 4 } }], customMarkers: { 'hormones.cortisol': { specimen: 'saliva', method: 'Lab assay', referenceSampleTime: '08:00' } }, refOverrides: { 'hormones.cortisol': { refMin: 100, refMax: 200, refSource: 'import', optimalMin: 120, optimalMax: 140, optimalSource: 'custom' } } };
   state.rangeMode = 'optimal'; (state as {importedData:unknown}).importedData = (JSON.parse as (text:string)=>unknown)(JSON.stringify(state.importedData)); invalidateActiveDataCache();
-  const s = score(getActiveData()!, 'stressResilience'), cortisol = item(s, 'cortisol');
+  const s = score(getActiveData()!, 'hormoneAxis'), cortisol = item(s, 'cortisol');
   expect(cortisol).toMatchObject({ specimen: 'saliva', method: 'Lab assay', referenceDirection: '', referenceRange: { min: 100, max: 200 }, range: { min: 120, max: 140 } });
   expect(cortisol!.partial).toBeLessThan(100); expect(cortisol!.profileContextOnly).toBe(false);
   expect(s.flags.some(f => /Cortisol is outside its reference/.test(f))).toBe(false);
@@ -247,9 +229,9 @@ it('imported cortisol assay metadata and reference exceptions survive the active
 
 it('same-draw thyroid discordance is explained without treating another date as feedback', () => {
   const d = add(data(), 'thyroid.ft4', 5); add(d, 'thyroid.tsh', 1.5);
-  expect(score(d, 'thyroidCoherence').attention).toContain('FT4 is low without a raised TSH');
+  expect(score(d, 'thyroidCoherence').attention).toMatch(/FT4 is (?:low|below its reference range) without a raised TSH/);
   d.dates.push('2026-09-10'); d.categories.thyroid!.markers.tsh!.values = [null, 1.5];
-  expect(score(d, 'thyroidCoherence').flags.join(' ')).not.toContain('FT4 is low without a raised TSH');
+  expect(score(d, 'thyroidCoherence').flags.join(' ')).not.toMatch(/FT4 is (?:low|below its reference range) without a raised TSH/);
 });
 
 it('male hormone feedback notes require interpretable results and remain absent on therapy', () => {

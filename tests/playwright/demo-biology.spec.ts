@@ -93,7 +93,7 @@ for (const sex of ['male', 'female']) test(`${sex} demo has explorable Biology S
     return output;
   });
   expect(matrix).toHaveLength(8);
-  expect(matrix.every(view => view.scored === 19 && view.stale === 0 && view.draws >= 2)).toBe(true);
+  expect(matrix.every(view => view.scored === 13 && view.stale === 0 && view.draws >= 2)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { demoBiologyCalls: number }).demoBiologyCalls)).toBe(0);
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 650, height: 844 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
@@ -115,7 +115,7 @@ for (const sex of ['male', 'female']) test(`${sex} demo has explorable Biology S
     await page.screenshot({ path: `/tmp/getbased-demo-${sex}-${viewport.width}.png` });
     await page.locator('[data-biology-group=baseline]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `/tmp/getbased-demo-cards-${sex}-${viewport.width}.png` });
-    await page.getByRole('button', { name: 'Details for Metabolic Flexibility', exact: true }).click();
+    await page.getByRole('button', { name: 'Details for Metabolic Health', exact: true }).click();
     const details = page.locator('#biology-score-panel-metabolicFlexibility');
     await expect(details).toBeVisible();
     await expect(details).toContainText('Demo explanation');
@@ -123,7 +123,7 @@ for (const sex of ['male', 'female']) test(`${sex} demo has explorable Biology S
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await details.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `/tmp/getbased-demo-details-${sex}-${viewport.width}.png` });
-    await page.getByRole('button', { name: 'Details for Metabolic Flexibility', exact: true }).click();
+    await page.getByRole('button', { name: 'Details for Metabolic Health', exact: true }).click();
   }
   await page.locator('[data-biology-score-ai-summary="metabolicFlexibility"] button').click();
   await expect(page.locator('[data-biology-score-ai-summary="metabolicFlexibility"]')).toContainText('This is a saved test interpretation');
@@ -133,5 +133,5 @@ for (const sex of ['male', 'female']) test(`${sex} demo has explorable Biology S
   await page.evaluate(async () => (await import('/js/views.js')).navigate('biology-scores'));
   await expect(page.locator('[data-biology-score-ai-summary="metabolicFlexibility"]')).toContainText('This is a saved test interpretation');
   await expect(page.locator('[data-biology-score-ai-summary="metabolicFlexibility"]')).not.toContainText('refresh needed');
-  await expect(page.locator('[data-biology-score-ai-summary="stressResilience"]')).toContainText('Demo insight');
+  await expect(page.locator('[data-biology-score-ai-summary="thyroidCoherence"]')).toContainText('Demo insight');
 });

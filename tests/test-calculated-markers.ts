@@ -747,7 +747,8 @@ const { MARKER_SCHEMA, OPTIMAL_RANGES, UNIT_CONVERSIONS } = await import('../js/
     `expected 12, got ${added?.anionGap?.values?.[0]}`);
   assert('Calculated indices expose evidence-bounded wellness guidance',
     OPTIMAL_RANGES['calculatedRatios.atherogenicIndexPlasma']?.optimalMax === 0.11
-      && OPTIMAL_RANGES['calculatedRatios.tygIndex']?.optimalMax === 8.6
+      && OPTIMAL_RANGES['calculatedRatios.tygIndex']?.optimalMax === 8.5
+      && OPTIMAL_RANGES['calculatedRatios.tygIndex']?.optimalMax_f === 8.3
       && MARKER_SCHEMA.calculatedRatios!.markers.tygIndex!.rangePolicy === 'guidance'
       && MARKER_SCHEMA.calculatedRatios!.markers.fib4Index!.rangePolicy === 'guidance'
       && MARKER_SCHEMA.calculatedRatios!.markers.systemicImmuneInflammationIndex!.rangePolicy === 'guidance'

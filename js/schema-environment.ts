@@ -154,7 +154,36 @@ export const CONTEXT_REFERENCE_RANGES: ContextRanges = {
 export const CONTEXT_OPTIMAL_RANGES: ContextRanges = {
   'hormones.testosterone': {
     male: [
+      { minAge: 50, maxAge: 70, min: 12.0, max: 22.0, label: 'Age-adjusted optimal band (50–69)' },
       { minAge: 70, maxAge: 90, min: 9.8, max: 15.8, label: 'Lower-mortality cohort band (70–89)' },
+    ],
+  },
+  'hormones.freeTestosterone': {
+    male: [
+      { minAge: 50, maxAge: 70, min: 55.0, max: 115.0, label: 'Age-adjusted optimal free T (50–69)' },
+      { minAge: 70, maxAge: 90, min: 40.0, max: 95.0, label: 'Age-adjusted optimal free T (70–89)' },
+    ],
+  },
+  'calculatedRatios.fib4Index': {
+    all: [
+      { minAge: 65, maxAge: 120, min: 0, max: 2.0, label: 'AASLD threshold (65+)' },
+    ],
+  },
+  'thyroid.tsh': {
+    all: [
+      { minAge: 65, maxAge: 120, min: 0.5, max: 3.0, label: 'Age-adjusted optimal TSH (65+)' },
+    ],
+  },
+  'biochemistry.egfr': {
+    all: [
+      { minAge: 60, maxAge: 75, min: 1.25, max: 2.30, label: 'Age-adjusted optimal eGFR (60–74)' },
+      { minAge: 75, maxAge: 120, min: 1.00, max: 2.30, label: 'Age-adjusted optimal eGFR (75+)' },
+    ],
+  },
+  'biochemistry.gfrCystatin': {
+    all: [
+      { minAge: 60, maxAge: 75, min: 1.25, max: 2.60, label: 'Age-adjusted optimal Cystatin-C eGFR (60–74)' },
+      { minAge: 75, maxAge: 120, min: 1.00, max: 2.60, label: 'Age-adjusted optimal Cystatin-C eGFR (75+)' },
     ],
   },
 };

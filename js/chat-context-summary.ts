@@ -57,7 +57,7 @@ export function getContextSummary(context: unknown = '') {
       labSections.push(content);
       continue;
     }
-    const label = name.startsWith('biology')
+    const label = /^biolog(?:y|ical)/i.test(name)
       ? 'Biology Scores'
       : /^marker(Value)?Notes$/.test(name)
         ? 'Lab Notes'

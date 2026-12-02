@@ -8,9 +8,11 @@
 {#if props.kind === 'panel'}
   <BiologyContextReview view={props.view}/>
 {:else}
-  <details data-biology-context-view class="biology-context-review-details">
-    <summary class={c('biology-context-review-summary biology-context-control')}>Profile &amp; collection context</summary>
-    <BiologyContextBanner labels={props.view.labels}/>
-    <BiologyContextReview view={props.view.review}/>
-  </details>
+  <div data-biology-context-view class="biology-context-section">
+    {#if props.view.labels.length}<BiologyContextBanner labels={props.view.labels}/>{/if}
+    <details data-biology-context-view class="biology-context-review-details">
+      <summary class={c('biology-context-review-summary biology-context-control')}>Profile &amp; collection context</summary>
+      <BiologyContextReview view={props.view.review}/>
+    </details>
+  </div>
 {/if}

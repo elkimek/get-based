@@ -5,10 +5,12 @@ import { state } from './state.js';
 import { routeRevision } from './route-lifecycle.js';
 import { createNewThread } from './chat-loader.js';
 import { buildBiologyScoreCoveragePlannerModel, formatBiologyScoreCoveragePlannerPrompt } from './biology-score-coverage-planner.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
+import type { ActiveData } from './data-view-types.js';
 import {
   canOpenBiologyScoresChatPanel, getBiologyScoresActiveData, hasBiologyScoresAIProvider,
   navigateBiologyScoresRoute, navigateBiologyScoresRouteAndWait, openBiologyScoreMarkerDetail,
-  openBiologyScoresChatPanel, scheduleBiologyScoresTask, showBiologyScoresNotification, useBiologyScoresChatPrompt,
+  openBiologyScoresChatPanel, showBiologyScoresNotification,
 } from './biology-scores-runtime.js';
 
 interface BiologyScoreNavigationDeps {
@@ -49,10 +51,19 @@ export function installBiologyScoreDelegates() {
       navigateBiologyScoresRoute('biology-scores');
       event.preventDefault();
     } else if (action === 'interpret-lens') {
-      openBiologyScoresChatPanel();
-      scheduleBiologyScoresTask(() => {
-        useBiologyScoresChatPrompt('Interpret my Biology Scores. Focus on the strongest and most strained patterns, any stale or mixed-date scores that need retesting, and the most useful next checks. Treat the scores as deterministic pattern summaries, not diagnoses.');
-      }, 250);
+      if (!canOpenBiologyScoresChatPanel()) {
+        showBiologyScoresNotification('Chat is not available on this screen.', 'error');
+        event.preventDefault();
+        return;
+      }
+      if (hasBiologyScoresAIProvider() === false) {
+        showBiologyScoresNotification('Connect an AI provider before discussing your Biology Scores.', 'error');
+        openBiologyScoresChatPanel();
+        event.preventDefault();
+        return;
+      }
+      createNewThread();
+      openBiologyScoresChatPanel('Interpret my Biology Scores. Focus on the strongest and most strained patterns, any stale or mixed-date scores that need retesting, and the most useful next checks. Treat the scores as deterministic pattern summaries, not diagnoses.');
       event.preventDefault();
     } else if (action === 'plan-coverage-chat') {
       if (!canOpenBiologyScoresChatPanel()) {
@@ -67,8 +78,9 @@ export function installBiologyScoreDelegates() {
         return;
       }
       const rawData = getBiologyScoresActiveData();
-      const scoreData = filterDatesByRange(rawData, { fallbackToAll: false });
-      const scores = computeBiologyScores(scoreData);
+      const scoreData = filterDatesByRange(rawData, { fallbackToAll: false }) as Partial<ActiveData>;
+      const visibleData = scoreData?.dates && scoreData?.categories ? createLabContextDisclosure().project(scoreData as ActiveData) : scoreData;
+      const scores = computeBiologyScores(visibleData);
       const detailScores = scores.filter((score) => score.id !== 'biologicalCoherence');
       const coherence = scores.find((score) => score.id === 'biologicalCoherence');
       const planner = buildBiologyScoreCoveragePlannerModel(detailScores, coherence);

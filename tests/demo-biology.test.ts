@@ -43,7 +43,7 @@ describe('rolling Biology Score demos', () => {
         const filtered = filterDatesByRange(getActiveData(), { fallbackToAll: false });
         expect(filtered.dates.length).toBeGreaterThanOrEqual(window === '3m' ? 2 : window === '6m' ? 3 : 6);
         const result = computeBiologyScores(filtered);
-        expect(result).toHaveLength(19);
+        expect(result).toHaveLength(13);
         for (const score of result) {
           expect(score.score, `${sex}/${window}/${mode}/${score.id}`).not.toBeNull();
           expect(score.coverage, score.id).toBe(1);
@@ -90,16 +90,19 @@ describe('rolling Biology Score demos', () => {
     state.importedData.biologyScoreAI = { [score!.id]: answer };
     expect(readScoreAIAnswer(score!)).toBe(answer);
     state.rangeMode = 'reference';
-    const changed = scores().find(item => item.id === score!.id);
-    expect(readScoreAIAnswer(changed!)).toBe(answer);
-    expect(getScoreAIRefreshReason(changed!)).not.toBe('');
+    const sameUnderRangeToggle = scores().find(item => item.id === score!.id);
+    expect(readScoreAIAnswer(sameUnderRangeToggle!)).toBe(answer);
+    expect(getScoreAIRefreshReason(sameUnderRangeToggle!)).toBe('');
+    const changed = { ...sameUnderRangeToggle!, score: 1 };
+    expect(readScoreAIAnswer(changed)).toBe(answer);
+    expect(getScoreAIRefreshReason(changed)).not.toBe('');
     delete (state.importedData as {biologyScoreAI?:unknown}).biologyScoreAI; state.profiles![0].tags = [];
-    expect(readScoreAIAnswer(changed!)).toBeNull();
+    expect(readScoreAIAnswer(changed)).toBeNull();
   });
 
   it('respects explicitly reviewed collection flags while retaining inference for unreviewed profiles', () => {
     activate('male', new Date());
-    state.importedData.exercise = { types: ['strength'], notes: 'Regular heavy lifting.' };
+    state.importedData.exercise = { types: ['strength'], notes: 'Hard training block this week.' };
     state.importedData.contextNotes = 'A prior infection is recorded.';
     expect(getBiologyProfileContext()).toMatchObject({ recentHardTraining: false, acuteInflammationContext: false });
     state.importedData.diagnoses!.flags = { intenseTrainingRecent: true, acuteIllnessNearDraw: true };

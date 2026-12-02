@@ -21,6 +21,8 @@ export function markerDisplayLabel(item: PlannerMarker | null | undefined) {
     platelets: 'Platelets',
     fibrinogen: 'Fibrinogen',
     dDimer: 'D-dimer',
+    lactate: 'Lactate',
+    pyruvate: 'Pyruvate',
     albumin: 'Albumin',
     sodium: 'Sodium',
     bunCreatRatio: 'BUN/creatinine ratio',
@@ -76,8 +78,22 @@ export function markerDisplayLabel(item: PlannerMarker | null | undefined) {
     cPeptide: 'C-peptide',
     fructosamine: 'Fructosamine',
     selenium: 'Selenium',
-    lactate: 'Lactate',
-    pyruvate: 'Pyruvate',
+    tygIndex: 'TyG index',
+    fib4: 'FIB-4 Index',
+    aip: 'AIP',
+    crpHdlRatio: 'hs-CRP/HDL ratio',
+    sii: 'SII',
+    esr: 'ESR',
+    vitaminB6: 'Vitamin B6 (PLP)',
+    bicarbonate: 'Bicarbonate',
+    anionGap: 'Anion gap',
+    trab: 'TRAb',
+    rdw: 'RDW-CV',
+    tScoreSpine: 'DEXA T-score (Spine)',
+    tScoreFemurNeck: 'DEXA T-score (Femoral neck)',
+    p1np: 'P1NP',
+    ctx: 'Beta-CTX',
+    visceralFatArea: 'DEXA visceral fat area',
   };
   if (item?.key && byKey[item.key]) return byKey[item.key]!;
   return String(item?.label || '')
@@ -199,12 +215,24 @@ function bundle(markers: readonly PlannerMarker[], emptyText: string) {
 
 export function optionalMarkerReason(item: PlannerMarker) {
   if (item.conditionalReason) return item.conditionalReason;
-  const reasons: Record<string, string> = { uacr: 'Adds kidney-damage information beyond filtration.', lpA: 'Adds an inherited lipoprotein dimension beyond ApoB.', nonHdl: 'Calculated from total cholesterol and HDL; no separate assay.', hba1c: 'Adds longer-term glucose context; consider red-cell and iron factors.', albumin: 'Helps interpret total calcium and protein context.', calciumIonized: 'Can clarify calcium status when total calcium is difficult to interpret.', pth: 'Helps explain a calcium–phosphate pattern.', mma: 'Can clarify an unresolved B12 result; kidney function matters.', ft3: 'Adds active thyroid-hormone context to TSH and FT4.' };
+  const reasons: Record<string, string> = {
+    uacr: 'Adds kidney-damage (albuminuria) information beyond eGFR filtration.',
+    lpA: 'Adds an inherited lipoprotein risk dimension independent of ApoB or LDL.',
+    nonHdl: 'Calculated from total cholesterol and HDL; no separate assay.',
+    hba1c: 'Adds 2–3 month glucose context; consider red-cell and iron factors.',
+    albumin: 'Helps interpret total calcium and hepatic protein synthesis.',
+    calciumIonized: 'Clarifies active calcium status when albumin is abnormal.',
+    pth: 'Helps explain a calcium–phosphate or vitamin D pattern.',
+    mma: 'Clarifies borderline B12 status; interpret with kidney function.',
+    ft3: 'Adds active thyroid-hormone context alongside TSH and Free T4.',
+    fib4: 'Calculated from age, AST, ALT, and platelets for fibrosis screening (ages 35+).',
+    vitaminB6: 'Supports one-carbon and homocysteine metabolism alongside B12 and folate.',
+  };
   return reasons[item.key!] || `Consider for a specific question about ${item.scoreTitle || 'this marker pattern'}.`;
 }
 
 function optionalPriority(item: PlannerMarker) {
-  const keys = ['uacr', 'lpA', 'nonHdl', 'hba1c', 'albumin', 'calciumIonized', 'pth', 'mma', 'ft3'];
+  const keys = ['uacr', 'lpA', 'hba1c', 'albumin', 'calciumIonized', 'pth', 'mma', 'ft3', 'fib4', 'vitaminB6', 'nonHdl'];
   const index = keys.indexOf(item.key!);
   return index < 0 ? keys.length : index;
 }
@@ -284,5 +312,5 @@ export function formatBiologyScoreCoveragePlannerPrompt(model: ReturnType<typeof
           : 'additional context';
     return `- ${row.score.title}: ${markers} (${label}; ${row.coveragePct}% coverage)`;
   }).join('\n') || '- No score-specific baseline gaps.';
-  return `Make a lab-order plan from this exact Biology Scores Coverage Planner snapshot. Do not replace it with generic tiers and do not recommend markers already satisfied by an equivalent marker/core group. Calculate HOMA-IR and lipid ratios from same-draw component markers when possible; do not order duplicate derived tests. Non-HDL cholesterol is calculated from total cholesterol minus HDL. Do not add routine D-dimer, reverse T3, zonulin, calcitriol or NfL to complete a wellness panel. Optional tests must answer a concrete unresolved question; retain all existing results as context. A conditional alternative explicitly listed below may resolve a limitation in an existing route; explain that reason rather than treating it as routine duplicate testing. If Active B12 satisfies the B12 group, do not ask for Total vitamin B12 unless you clearly label it optional redundancy.\n\nBaseline coverage: ${model.baselineCoverage}% (${model.liveDomains} live core domains, ${model.missingDomains} missing domains).\nBaseline first / best next lab bundle: ${baseline}.\nOptional tests for specific questions: ${optional}.\nReasons: ${model.optionalUpgrades.map(item => `${markerDisplayLabel(item)}: ${optionalMarkerReason(item)}`).join(' ')}\nAdvanced depth / specialty tests: ${advanced}.\n\nScore-by-score gaps shown in the planner:\n${scoreLines}\n\nPlease turn that exact planner into a concise, user-friendly ordering plan: what to order first, what can wait, and which Biology Scores each marker improves.`;
+  return `Make a lab-order plan from this exact Biology Scores Coverage Planner snapshot. Do not replace it with generic tiers and do not recommend markers already satisfied by an equivalent marker/core group. Calculate HOMA-IR, TyG index, FIB-4, and lipid ratios from same-draw component markers when possible; do not order duplicate derived tests. Non-HDL cholesterol is calculated from total cholesterol minus HDL. Do not add routine reverse T3 or calcitriol merely to complete a wellness panel. Optional tests must answer a concrete unresolved question; retain all existing results as context. A conditional alternative explicitly listed below may resolve a limitation in an existing route; explain that reason rather than treating it as routine duplicate testing. If Active B12 satisfies the B12 group, do not ask for Total vitamin B12 unless you clearly label it optional redundancy.\n\nBaseline coverage: ${model.baselineCoverage}% (${model.liveDomains} live core domains, ${model.missingDomains} missing domains).\nBaseline first / best next lab bundle: ${baseline}.\nOptional tests for specific questions: ${optional}.\nReasons: ${model.optionalUpgrades.map(item => `${markerDisplayLabel(item)}: ${optionalMarkerReason(item)}`).join(' ')}\nAdvanced depth / specialty tests: ${advanced}.\n\nScore-by-score gaps shown in the planner:\n${scoreLines}\n\nPlease turn that exact planner into a concise, user-friendly ordering plan: what to order first, what can wait, and which Biology Scores each marker improves.`;
 }

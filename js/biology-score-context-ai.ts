@@ -21,6 +21,8 @@ type SafeContext = Record<string, boolean | number | string | string[]> | (SafeC
 import { biologyAIRequestOptions } from './biology-score-ai.js';
 import { queueBiologyScoreWrite } from './biology-score-persistence.js';
 import { mergeProfileMutation } from './profile-data-writes.js';
+import { isProfileReadBlocked } from './profile-load-safety.js';
+import { AGENT_HOST_MAX_PROMPT_CHARS } from '../shared/agent-host-protocol.js';
 import { getErrorMessage } from './caught-error.js';
 import { filterDatesByRange, getActiveData, invalidateActiveDataCache, saveImportedDataForProfile } from './data.js';
 import {
@@ -122,11 +124,13 @@ function geneticsSummary(imported: ContextProfile | null | undefined) {
   return Object.keys(out).length ? out : null;
 }
 
-function lightSummary(imported: ContextProfile | null | undefined) {
+function lightSummary(imported: ContextProfile | null | undefined, { includeRollingCounts = true } = {}) {
   const includeLightContext = isLightSunContextEnabled();
   if (!includeLightContext) return { includeLightContext: false };
+  const lightCircadian = safeStructuredContext(imported?.lightCircadian, ['amLight','daytime','uvExposure','skinType','evening','screenTime','techEnv','cold','grounding','mealTiming','note','morningLight','daylight','eveningLight','screenUse','notes'], 120);
+  if (!includeRollingCounts) return { lightCircadian, includeLightContext };
   return {
-    lightCircadian: safeStructuredContext(imported?.lightCircadian, ['amLight','daytime','uvExposure','skinType','evening','screenTime','techEnv','cold','grounding','mealTiming','note','morningLight','daylight','eveningLight','screenUse','notes'], 120),
+    lightCircadian,
     sunSessions14d: Array.isArray(imported?.sunSessions) ? imported.sunSessions.filter(s => Number(s?.endedAt || s?.startedAt || 0) >= Date.now() - 14 * 86400000).length : 0,
     deviceSessions14d: Array.isArray(imported?.deviceSessions) ? imported.deviceSessions.filter(s => Number(s?.endedAt || s?.startedAt || 0) >= Date.now() - 14 * 86400000).length : 0,
     measurements14d: Array.isArray(imported?.lightMeasurements) ? imported.lightMeasurements.filter(m => Number(m?.capturedAt || 0) >= Date.now() - 14 * 86400000).length : 0,
@@ -152,6 +156,7 @@ function supplementsSummary(imported: ContextProfile | null | undefined, data: R
 }
 
 function supplementInventoryFingerprint(imported: ContextProfile | null | undefined) {
+  if (!isSupplementsMedsContextEnabled()) return '';
   try { return hashString(JSON.stringify(imported?.supplements || [])); }
   catch { return hashString(String(imported?.supplements || '')); }
 }
@@ -164,7 +169,12 @@ function latest(data: ReviewData, cat: string, key: string) {
   return `${m.name || key}: ${m.values[idx]}${m.unit ? ` ${m.unit}` : ''} (${data?.dates?.[idx] || m.singleDate || 'date unknown'})`;
 }
 
-const BIOLOGY_CONTEXT_LABS: [string, string][] = [['biochemistry','creatinine'], ['biochemistry','egfr'], ['biochemistry','eGFR'], ['biochemistry','cystatinC'], ['proteins','hsCRP'], ['proteins','crp'], ['hematology','hemoglobin'], ['hematology','hct'], ['biochemistry','ck'], ['hormones','testosterone'], ['hormones','estradiol'], ['hormones','shbg']];
+const BIOLOGY_CONTEXT_LABS: [string, string][] = [
+  ['biochemistry', 'creatinine'], ['biochemistry', 'egfr'], ['biochemistry', 'cystatinC'], ['biochemistry', 'gfrCystatin'],
+  ['proteins', 'hsCRP'], ['proteins', 'crp'], ['hematology', 'hemoglobin'], ['hematology', 'hematocrit'], ['hematology', 'wbc'],
+  ['iron', 'ferritin'], ['biochemistry', 'ast'], ['biochemistry', 'alt'], ['biochemistry', 'creatineKinase'],
+  ['hormones', 'testosterone'], ['hormones', 'estradiol'], ['hormones', 'shbg'], ['hormones', 'lh'], ['hormones', 'fsh'],
+];
 
 function recentContextLabs(data: ReviewData) {
   if (!isLabMarkersContextEnabled() || !data?.dates || !data.categories) return [];
@@ -217,7 +227,7 @@ export function buildBiologyScoreContextFingerprint(data: ReviewData, range = st
     interpretiveLens: safeContextText(imported.interpretiveLens, 240),
     supplementInventoryFingerprint: supplementInventoryFingerprint(imported),
     insight,
-    light: lightSummary(imported),
+    light: lightSummary(imported, { includeRollingCounts: false }),
     genetics: geneticsSummary(imported),
     body: bodySummary(imported),
     labs,
@@ -278,30 +288,47 @@ export function hasBiologyScoreContextReview(_data = null) {
 function buildReviewContext(data: ReviewData) {
   const imported = (state.importedData || {}) as ContextProfile;
   const insight = buildInsightContextPayload(imported, data);
+  const dismissed = Array.isArray(imported?.biologyScoreContextAI?.dismissed) ? imported.biologyScoreContextAI!.dismissed : [];
   const context = {
     profileSex: state.profileSex || 'not set',
     profileDob: state.profileDob || 'not set',
     interpretiveLens: safeContextText(imported.interpretiveLens, 240),
-    insight,
+    previouslyDismissedFlags: dismissed,
+    insight: { ...insight, supplements: Array.isArray(insight.supplements) ? insight.supplements.slice(0, 40) : [] },
     light: lightSummary(imported),
     genetics: geneticsSummary(imported),
     body: bodySummary(imported),
     recentLabs: recentContextLabs(data),
   };
-  return `[section:untrusted-profile-context]\n${JSON.stringify(context, null, 2)}\n[/section:untrusted-profile-context]`;
+  const serialized = JSON.stringify(context, null, 2).replace(/\[(\/?)section:/gi, '[$1section-escaped:');
+  return `[section:untrusted-profile-context]\n${serialized}\n[/section:untrusted-profile-context]`;
 }
 
 function parseReview(text: unknown, allowedFlags: readonly string[]) {
   const cleaned = String(text || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  const json = cleaned.match(/```json\s*([\s\S]*?)```/i)?.[1] || cleaned.match(/\{[\s\S]*\}/)?.[0] || cleaned;
-  const parsed = JSON.parse(json) as { summary?: unknown; suggestions?: unknown } | null;
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
+  const json = fenced || (start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned);
+  let parsed: { summary?: unknown; suggestions?: unknown } | null = null;
+  try { parsed = JSON.parse(json) as { summary?: unknown; suggestions?: unknown } | null; }
+  catch { throw new Error('The AI returned an incomplete context review. Your saved review is unchanged.'); }
   if (!parsed || typeof parsed.summary !== 'string' || !parsed.summary.trim()) throw new Error('The AI returned an incomplete context review. Your saved review is unchanged.');
   const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
+  const seen = new Set<string>();
   return {
     summary: String(parsed.summary || '').slice(0, 1200),
     suggestions: (suggestions as ({ flag?: unknown; value?: unknown; confidence?: unknown; reason?: unknown; evidence?: unknown; affects?: unknown } | null)[])
-      .filter(s => s && allowedFlags.includes(s.flag as string) && s.value !== false)
-      .map(s => ({ flag: s!.flag as string, value: true, confidence: ['high','medium','low'].includes(s!.confidence as string) ? s!.confidence as string : 'medium', reason: String(s!.reason || '').slice(0, 700), evidence: Array.isArray(s!.evidence) ? (s!.evidence as unknown[]).slice(0, 8).map(String) : [], affects: Array.isArray(s!.affects) ? (s!.affects as unknown[]).slice(0, 10).map(String) : [],
+      .filter(s => {
+        if (!s || !allowedFlags.includes(s.flag as string) || s.value !== true || seen.has(s.flag as string)) return false;
+        seen.add(s.flag as string);
+        return true;
+      })
+      .map(s => ({
+        flag: s!.flag as string, value: true,
+        confidence: ['high','medium','low'].includes(s!.confidence as string) ? s!.confidence as string : 'medium',
+        reason: String(s!.reason || '').slice(0, 700),
+        evidence: Array.isArray(s!.evidence) ? (s!.evidence as unknown[]).slice(0, 8).map(String) : [],
+        affects: Array.isArray(s!.affects) ? (s!.affects as unknown[]).slice(0, 10).map(String) : [],
       })),
   };
 }
@@ -330,14 +357,19 @@ export function generateBiologyScoreContextReview(data: ReviewData) {
 }
 
 async function requestBiologyScoreContextReview(data: ReviewData): Promise<BiologyContextReview> {
+  if (isProfileReadBlocked(state.currentProfile)) throw new Error('This profile is read-blocked until unlocked.');
   if (!biologyScoreContextAIDeps.hasAIProvider()) throw new Error('Connect an AI provider first.');
   if (biologyScoreContextAIDeps.isAIPaused()) throw new Error('AI features are paused.');
   const profileId = state.currentProfile;
   const material = reviewMaterial(data);
   const baseData = structuredClone(state.importedData);
+  const priorDismissed = Array.isArray((baseData as ContextProfile)?.biologyScoreContextAI?.dismissed)
+    ? [...new Set((baseData as ContextProfile).biologyScoreContextAI!.dismissed!)]
+    : [];
   const allowedFlags = applicableFlagKeys();
   const identity = getAssistantFeatureIdentity();
   const prompt = buildReviewContext(data);
+  if (prompt.length > AGENT_HOST_MAX_PROMPT_CHARS - 4_096) throw new Error('Profile context is too large for one context review request.');
   const { contextSystem, contextSchema } = await import('./biology-score-ai-protocol.js');
   const result = await biologyScoreContextAIDeps.callClaudeAPI({
     system: contextSystem(allowedFlags),
@@ -347,7 +379,15 @@ async function requestBiologyScoreContextReview(data: ReviewData): Promise<Biolo
     maxTokens: 1800,
     ...biologyAIRequestOptions(),
   }) as { text: string; usage?: unknown };
-  const review = { ...parseReview(result.text, allowedFlags), ...material, profileId, generation: { provider: identity.provider, modelId: identity.modelId, generatedAt: Date.now(), ...(result.usage ? { usage: result.usage } : {}) } };
+  const parsed = parseReview(result.text, allowedFlags);
+  const review = {
+    ...parsed,
+    suggestions: parsed.suggestions.filter(s => !priorDismissed.includes(s.flag)),
+    ...(priorDismissed.length ? { dismissed: priorDismissed } : {}),
+    ...material,
+    profileId,
+    generation: { provider: identity.provider, modelId: identity.modelId, generatedAt: Date.now(), ...(result.usage ? { usage: result.usage } : {}) },
+  };
   reviewBases.set(review, baseData);
   return review;
 }
@@ -398,6 +438,7 @@ export async function saveBiologyScoreContextReview(review: BiologyContextReview
 
 export async function applyBiologyScoreContextFlag(flag: string, value = true) {
   if (!applicableFlagKeys().includes(flag)) return;
+  const wasCurrent = hasCurrentBiologyScoreContextReview(getActiveData());
   await persistContextChange(imported => {
     imported.diagnoses ||= { conditions: [], familyHistory: [], note: '', flags: {} };
     imported.diagnoses.flags ||= {};
@@ -406,8 +447,10 @@ export async function applyBiologyScoreContextFlag(flag: string, value = true) {
     if (Array.isArray(review?.suggestions)) {
       review.suggestions = review.suggestions!.filter(s => s.flag !== flag);
       review.updatedAt = Date.now();
-      invalidateActiveDataCache();
-      Object.assign(review, reviewMaterial(getActiveData()));
+      if (wasCurrent) {
+        invalidateActiveDataCache();
+        Object.assign(review, reviewMaterial(getActiveData()));
+      }
     }
   }, 'biology-score-context-flag');
 }
@@ -441,6 +484,16 @@ export function renderBiologyScoreContextAI(data: ReviewData = null) {
   return renderContext({kind: 'panel', view: getBiologyContextReviewView(data)});
 }
 
+function navigateKeepingContextOpen() {
+  biologyScoreContextAIDeps.navigate?.('biology-scores');
+  const reopen = () => {
+    const details = document.querySelector<HTMLDetailsElement>('.biology-context-review-details');
+    if (details) details.open = true;
+  };
+  reopen();
+  if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(reopen);
+}
+
 export function installBiologyScoreContextAIDelegates() {
   if (installed || typeof document === 'undefined') return;
   installed = true;
@@ -450,7 +503,7 @@ export function installBiologyScoreContextAIDelegates() {
     el.disabled = true;
     try {
       await applyBiologyScoreContextFlag(el.dataset.biologyContextFlag!, el.checked);
-      biologyScoreContextAIDeps.navigate?.('biology-scores');
+      navigateKeepingContextOpen();
     } catch (error) { showNotification(getErrorMessage(error, 'Could not save context'), 'error'); el.checked = !el.checked; }
     finally { el.disabled = false; }
   });
@@ -468,11 +521,11 @@ export function installBiologyScoreContextAIDelegates() {
         const profileId = state.currentProfile;
         const review = await generateBiologyScoreContextReview(getActiveData());
         await saveBiologyScoreContextReview(review);
-        if (state.currentProfile === profileId) biologyScoreContextAIDeps.navigate?.('biology-scores');
+        if (state.currentProfile === profileId) navigateKeepingContextOpen();
       } else if (action === 'apply-context-ai') {
-        await applyBiologyScoreContextFlag(el.dataset.contextFlag || ''); showNotification('Context flag applied', 'success'); biologyScoreContextAIDeps.navigate?.('biology-scores');
+        await applyBiologyScoreContextFlag(el.dataset.contextFlag || ''); showNotification('Context flag applied', 'success'); navigateKeepingContextOpen();
       } else {
-        await dismissBiologyScoreContextFlag(el.dataset.contextFlag || ''); showNotification('Context suggestion dismissed', 'info'); biologyScoreContextAIDeps.navigate?.('biology-scores');
+        await dismissBiologyScoreContextFlag(el.dataset.contextFlag || ''); showNotification('Context suggestion dismissed', 'info'); navigateKeepingContextOpen();
       }
     } catch (err) { showNotification(getErrorMessage(err, 'Context AI failed'), 'error'); }
     finally { el.removeAttribute('disabled'); el.textContent = originalText; }

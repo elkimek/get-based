@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { SCORE_DEFINITIONS } from '../js/biology-score-compute.js';
 import { getScoreInputs } from '../js/biology-score-contract.js';
-import { TIER2_BIOLOGY_SCORE_DEFINITIONS } from '../js/biology-score-tier2-definitions.js';
 
-describe('built-in score panel routes', () => {
-  it.each([
-    ['cellularEnergyCoherence', ['lactate', 'pyruvate', 'bloodLactate', 'bloodPyruvate']],
-    ['gutImmuneSignal', ['calprotectin', 'arabinose', 'hphpa']],
-  ] as const)('%s supplies every route input exactly once', (id, routeKeys) => {
-    const definition = TIER2_BIOLOGY_SCORE_DEFINITIONS.find(score => score.id === id);
-    if (!definition) throw new Error(`Missing score definition: ${id}`);
-    const inputs = getScoreInputs(definition);
-    for (const key of routeKeys) expect(inputs.filter(input => input.key === key)).toHaveLength(1);
+describe('built-in score definitions and panel contracts', () => {
+  it('exposes the curated 13-score catalog with no retired experimental scores', () => {
+    expect(SCORE_DEFINITIONS).toHaveLength(13);
+    const ids = SCORE_DEFINITIONS.map(score => score.id);
+    for (const retired of ['bloodFlowViscosity', 'anabolicRecoverySignal', 'cellularEnergyCoherence', 'stressResilience', 'gutImmuneSignal', 'nerveMuscleSignal']) {
+      expect(ids).not.toContain(retired);
+    }
+  });
+
+  it('declares unique input keys and explicit directionality on every individual score', () => {
+    for (const def of SCORE_DEFINITIONS.filter(score => score.id !== 'biologicalCoherence')) {
+      const inputs = getScoreInputs(def);
+      expect(inputs.length).toBeGreaterThan(0);
+      const keys = inputs.map(input => input.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
   });
 });

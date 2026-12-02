@@ -23,15 +23,26 @@ beforeEach(() => {
 });
 afterEach(() => { if (previous) configureBiologyScoreAIDeps(previous); previous = null; vi.restoreAllMocks(); });
 function profileAcrossDates() {
-  const data = getActiveData(); data.dates = ['2025-12-01', '2026-04-01', '2026-08-01'];
+  const data = getActiveData(); data.dates = ['2025-06-01', '2025-12-01', '2026-04-01', '2026-08-01'];
   let index = 0;
   for (const category of Object.values(data.categories)) for (const marker of Object.values(category.markers)) {
     const value = marker.values?.filter(v => v != null).at(-1);
     if (value == null) continue;
-    marker.values = [null, null, null]; marker.values[index++ % 3] = value;
+    marker.values = [null, null, null, null]; marker.values[index++ % 4] = value;
     delete marker.canonicalScoring; delete marker.contextRefRanges; delete marker.contextOptimalRanges;
   }
-  return computeBiologyScoreAssessments(data);
+  const assessments = computeBiologyScoreAssessments(data);
+  // Add realistic multi-draw comparison flags so the combined 13-score payload exceeds Companion's 100k limit
+  return assessments.map(score => ({
+    ...score,
+    aiViews: score.aiViews.map((view, idx) => ({
+      ...view,
+      score: {
+        ...view.score,
+        flags: [...(view.score.flags || []), `Comparison window note ${idx}: ${'clinical context detail '.repeat(24)}`],
+      },
+    })),
+  }));
 }
 function configure(call:BudgetCall) {
   previous = (configureBiologyScoreAIDeps as unknown as (config:Omit<NonNullable<Parameters<typeof configureBiologyScoreAIDeps>[0]>,"callClaudeAPI">&{callClaudeAPI:BudgetCall})=>ReturnType<typeof configureBiologyScoreAIDeps>)({ callClaudeAPI: call, hasAIProvider: () => true, isAIPaused: () => false });
@@ -61,7 +72,7 @@ it('reproduces the Companion rejection and sends complete bounded comparison gro
   });
   configure(call);
   const result = await generateBiologyScoreAIAnswers(scores, { automatic: true });
-  expect(result.failedIds).toEqual([]); expect(Object.keys(result.answers)).toHaveLength(19);
+  expect(result.failedIds).toEqual([]); expect(Object.keys(result.answers)).toHaveLength(13);
   expect(call.mock.calls.length).toBeGreaterThan(1); expect(call.mock.calls.length).toBeLessThan(19);
   for (const score of scores) {
     const matching = call.mock.calls.filter(([options]) => options.jsonSchema.properties[score.id]);
@@ -71,14 +82,16 @@ it('reproduces the Companion rejection and sends complete bounded comparison gro
   }
 });
 
-it('bounds score count and output even when the whole profile fits the input limit', async () => {
+it('sends the full 13-score catalog in one shared pass when it fits the input limit, with thinking-model output headroom', async () => {
   const scores = computeBiologyScoreAssessments(getActiveData()); const call = vi.fn(validResponse); configure(call);
-  expect((await generateBiologyScoreAIAnswers(scores)).failedIds).toEqual([]); expect(call.mock.calls.length).toBeGreaterThan(1);
-  for (const [options] of call.mock.calls) {
-    expect(Object.keys(options.jsonSchema.properties).length).toBeLessThanOrEqual(4);
-    expect(options.maxTokens).toBeLessThanOrEqual(2800);
-    expect(options).toMatchObject({ requestRetries: 0, reasoningEffort: 'low', strictTokenLimit: true, preferNativeContext: true });
-  }
+  expect((await generateBiologyScoreAIAnswers(scores)).failedIds).toEqual([]);
+  expect(call).toHaveBeenCalledTimes(1);
+  const [options] = call.mock.calls[0]!;
+  expect(Object.keys(options.jsonSchema.properties)).toHaveLength(13);
+  expect(options.maxTokens).toBeGreaterThanOrEqual(900 * 13);
+  expect(options.maxTokens).toBeLessThanOrEqual(16_384);
+  expect(options).toMatchObject({ requestRetries: 0, reasoningEffort: 'low', preferNativeContext: true });
+  expect((options as Record<string, unknown>).strictTokenLimit).toBeUndefined();
   const before = call.mock.calls.length;
   call.mockResolvedValueOnce({ text: JSON.stringify(answer) });
   await generateBiologyScoreAIAnswer(scores[1]); expect(call).toHaveBeenCalledTimes(before + 1);
@@ -96,7 +109,6 @@ it('bounds score count and output even when the whole profile fits the input lim
       maxTokens: 1800,
       requestRetries: 0,
       reasoningEffort: 'low',
-      strictTokenLimit: true,
       preferNativeContext: true,
       jsonSchema: { type: 'object', required: ['summary', 'suggestions'] },
     });

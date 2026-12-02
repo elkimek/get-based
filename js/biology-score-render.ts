@@ -1,5 +1,5 @@
 import type { BiologySectionScore } from './biology-score-sections.js';
-import type { ScoreDefinition, ScorePart, ScoringData } from './biology-score-types.js';
+import type { ScoreDefinition, ScorePart, ScoreTrend, ScoringData } from './biology-score-types.js';
 import type { finalizeCustomScore } from './biology-score-engine.js';
 import type { computeBiologicalCoherence } from './biology-score-coherence.js';
 import type { addScoreInterpretation } from './biology-score-methodology.js';
@@ -13,7 +13,7 @@ export interface BiologyRenderScore extends Omit<BiologySectionScore,
   'available' | 'missing' | 'historicalSnapshot' | 'presentationDates' | 'title'>,
   Pick<ScoreDefinition, 'title' | 'kicker' | 'summary'>,
   Partial<Pick<ComputedScore, 'coreCovered' | 'coreTotal' | 'optionalAvailable' | 'coverageLabel' | 'scoreConfidenceWarning' | 'refinedScore' | 'recencyMessage'>>,
-  Partial<Pick<InterpretedScore, 'descriptiveRatio' | 'sourceUrl'>> {
+  Partial<Pick<InterpretedScore, 'descriptiveRatio' | 'sourceUrl' | 'patternLabel'>> {
   coverage: number;
   available: RenderMarker[];
   missing: Array<Pick<ScorePart, 'key' | 'label'> & Partial<ScorePart>>;
@@ -21,6 +21,7 @@ export interface BiologyRenderScore extends Omit<BiologySectionScore,
   presentationDates?: CoherenceScore['presentationDates'];
   membership?: CoherenceScore['membership'];
   overviewMembership?: Pick<NonNullable<CoherenceScore['membership']>[number], 'included' | 'optional' | 'label'>;
+  scoreTrend?: ScoreTrend | null;
 }
 type ScoreContext = { data?: ScoringData | null } | null | undefined;
 type ComputeScores = (data: ScoringData) => BiologyRenderScore[];

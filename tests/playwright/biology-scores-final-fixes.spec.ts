@@ -13,7 +13,8 @@ async function installAI(page: Page, mode = 'success') {
         if (mode === 'fail') throw new Error('Provider unavailable. Retry this score.');
         if (mode === 'hold-second' && (globalThis as unknown as { biologyAuditCalls: string[][] }).biologyAuditCalls.length === 2) await new Promise<void>(resolve => (globalThis as unknown as { releaseBiologyBatch: () => void }).releaseBiologyBatch = resolve);
         const answer = { summary: 'Saved complete interpretation. Check the collection dates.', explanation: '## Main signal\nThe core markers describe a range pattern.\n## Context\nDates and ranges affect interpretation.\n## Next check\nReview the core panel.' };
-        return { text: JSON.stringify(ids.includes('summary') ? answer : Object.fromEntries(ids.map(id => [id, answer]))) };
+        const emittedIds = mode === 'partial-first' ? ids.slice(0, 4) : ids;
+        return { text: JSON.stringify(ids.includes('summary') ? answer : Object.fromEntries(emittedIds.map(id => [id, answer]))) };
       },
     });
   }, mode);
@@ -96,16 +97,15 @@ test('completed batches are durable before the next finishes and resume only mis
     state.importedData.sunSessions = []; state.importedData.deviceSessions = []; state.importedData.sunDefaults = { completedAt: Date.now() };
     await (await import('/js/data.js')).saveImportedData();
   });
-  await installAI(page, 'hold-second');
-  await page.evaluate(async () => { (await import('/js/views.js')).navigate('biology-scores'); void (await import('/js/biology-scores.js')).loadBiologyScoreInsights(); });
-  await page.waitForFunction(() => (globalThis as unknown as { biologyAuditCalls: string[][] }).biologyAuditCalls.length === 2);
+  await installAI(page, 'partial-first');
+  await assess(page);
   const completed = await page.evaluate(async () => {
     const { state } = await import('/js/state.js');
     const { profileStorageKey } = await import('/js/profile.js');
     const saved = JSON.parse((await (await import('/js/crypto.js')).encryptedGetItem(profileStorageKey(state.currentProfile, 'imported'))!)!);
     return { requested: (globalThis as unknown as { biologyAuditCalls: string[][] }).biologyAuditCalls[0], saved: Object.keys(saved.biologyScoreAI || {}) };
   });
-  expect(completed.saved.sort()).toEqual(completed.requested!.sort());
+  expect(completed.saved.sort()).toEqual(completed.requested!.slice(0, 4).sort());
   for (const id of completed.saved) await expect(page.locator(`[data-biology-score-ai-summary="${id}"]`)).toHaveAttribute('aria-busy', 'false');
   await page.reload(); await prepareDemoProfile(page); await installAI(page); await assess(page);
   const resumed = await page.evaluate(() => (globalThis as unknown as { biologyAuditCalls: string[][] }).biologyAuditCalls.flat());
@@ -147,7 +147,7 @@ test('score controls have independent keyboard actions and valid accessible stat
   await prepareDemoProfile(page);
   await page.evaluate(async () => { (await import('/js/utils.js')).dismissAnalyticsConsent(); (await import('/js/views.js')).navigate('biology-scores'); });
   const card = page.locator('#biology-score-metabolicFlexibility');
-  const toggle = card.getByRole('button', { name: 'Details for Metabolic Flexibility' });
+  const toggle = card.getByRole('button', { name: 'Details for Metabolic Health' });
   await toggle.focus(); await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator('.biology-score-expanded')).toBeVisible();
@@ -365,7 +365,7 @@ test('failed AI checkpoint exposes a save-only retry and preserves the paid answ
     const { encryptedGetItem } = await import('/js/crypto.js');
     const data = JSON.parse((await encryptedGetItem(`labcharts-${state.currentProfile}-imported`)!)!);
     return Object.keys(data.biologyScoreAI);
-  })).toHaveLength(4);
+  })).toHaveLength(13);
 });
 
 test('context review button saves a completed answer to its original profile after switching', async ({ page }) => {

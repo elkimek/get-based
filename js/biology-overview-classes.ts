@@ -143,10 +143,10 @@ const classes: Record<string, string> = {
     "gb:biology-overview:[.db-hero-biology-score_&]:[color:var(--text-secondary)]",
   ),
   'db-hero-bio-bar-track': styles(
-    "gb:biology-overview:[position:relative] gb:biology-overview:[overflow:visible] gb:biology-overview:[background:var(--bg-hover)]",
+    "gb:biology-overview:[display:block] gb:biology-overview:[position:relative] gb:biology-overview:[overflow:visible] gb:biology-overview:[background:var(--bg-hover)]",
   ),
   'db-hero-bio-bar-fill': styles(
-    "gb:biology-overview:[height:100%] gb:biology-overview:[border-radius:inherit] gb:biology-overview:[opacity:.9]",
+    "gb:biology-overview:[display:block] gb:biology-overview:[height:100%] gb:biology-overview:[border-radius:inherit] gb:biology-overview:[opacity:.9]",
     "gb:biology-overview:[transition:width_.2s_ease]",
   ),
   'db-hero-bio-bar-pin': styles(
@@ -189,11 +189,11 @@ const classes: Record<string, string> = {
     "gb:biology-overview:[color:var(--text-secondary)] gb:biology-overview:[font-size:11px]",
   ),
   'bc-micro-domain-bar': styles(
-    "gb:biology-overview:[height:4px] gb:biology-overview:[border-radius:2px] gb:biology-overview:[background:color-mix(in_srgb,var(--accent)_12%,var(--border))]",
+    "gb:biology-overview:[display:block] gb:biology-overview:[height:4px] gb:biology-overview:[border-radius:2px] gb:biology-overview:[background:color-mix(in_srgb,var(--accent)_12%,var(--border))]",
     "gb:biology-overview:[overflow:hidden]",
   ),
   'bc-micro-domain-fill': styles(
-    "gb:biology-overview:[height:100%] gb:biology-overview:[border-radius:2px]",
+    "gb:biology-overview:[display:block] gb:biology-overview:[height:100%] gb:biology-overview:[border-radius:2px]",
   ),
   'bc-micro-domain-fill-good': styles(
     "gb:biology-overview:[background:var(--green,#22c55e)]",
