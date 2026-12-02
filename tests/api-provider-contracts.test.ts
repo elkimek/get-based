@@ -1881,6 +1881,28 @@ describe('AI provider request contracts', () => {
     expect(request.body).not.toHaveProperty('venice_parameters.strip_thinking_response');
   });
 
+  it('omits thinking-disable controls for always-reasoning Venice GLM 5.3 E2EE even when reasoningEffort is none', async () => {
+    configureVeniceE2EEFixture('sk-venice-glm53', 'e2ee-glm-5-3-p');
+    globalThis.fetch = vi.fn(async () => streamResponse([
+      'data: {"choices":[{"delta":{"content":"encrypted-glm53-reply"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]));
+
+    await expect(callClaudeAPI({
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 64,
+      reasoningEffort: 'none',
+      requestTimeoutMs: 1000,
+    })).resolves.toMatchObject({ text: 'decrypted:encrypted-glm53-reply' });
+    const request = providerRequestFromFetchCall();
+    expect(request.body).toMatchObject({ venice_parameters: { enable_e2ee: true } });
+    expect(request.body).not.toHaveProperty('reasoning');
+    expect(request.body).not.toHaveProperty('reasoning_effort');
+    expect(request.body).not.toHaveProperty('venice_parameters.disable_thinking');
+    expect(request.body).not.toHaveProperty('venice_parameters.strip_thinking_response');
+  });
+
   it('reports an empty Venice E2EE stream instead of silently rendering a blank answer', async () => {
     configureVeniceE2EEFixture('sk-venice-empty', 'e2ee-empty-contract');
     globalThis.fetch = vi.fn(async () => streamResponse([

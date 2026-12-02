@@ -268,12 +268,14 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     const useStream = !forceNonStream;
     const isGlmE2EE = /(?:^|-)glm(?:-|$)/i.test(modelId);
     const isGlm52E2EE = /(?:^|-)glm-5-2(?:-|$)/i.test(modelId);
-    // Venice's live GLM 5.2 E2EE gateway currently converts its thinking-disable
-    // controls into an invalid zero-token reasoning budget. Let that model use its
-    // native reasoning path; the stream reader below handles reasoning_content.
-    const disableGlmThinking = isGlmE2EE && !isGlm52E2EE;
+    const isGlm53AlwaysReasoningE2EE = /(?:^|-)glm-5-3(?!-flash)(?:-|$)/i.test(modelId);
+    // Venice's live GLM 5.2 and GLM 5.3 (non-flash) E2EE gateways reject
+    // thinking-disable controls (invalid zero-token budget / reasoning cannot
+    // be disabled). Let those models use their native reasoning path; the
+    // stream reader below handles reasoning_content.
+    const disableGlmThinking = isGlmE2EE && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
     const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
-    const disableRequestedReasoning = requestedReasoningEffort === 'none';
+    const disableRequestedReasoning = requestedReasoningEffort === 'none' && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
     const body: EncryptedRequest = {
       model: modelId,
       messages: apiMessages,
@@ -286,7 +288,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       },
     };
     if (disableRequestedReasoning) body.reasoning = { enabled: false };
-    else if (requestedReasoningEffort) body.reasoning_effort = requestedReasoningEffort;
+    else if (requestedReasoningEffort && requestedReasoningEffort !== 'none') body.reasoning_effort = requestedReasoningEffort;
     if (useStream) body.stream_options = { include_usage: true };
     let res;
     try {

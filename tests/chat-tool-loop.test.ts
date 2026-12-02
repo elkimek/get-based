@@ -298,7 +298,32 @@ it('retries once when an unconstrained structured model replies with plain prose
   const result = await runChatToolLoop({ ...options, protocol: 'structured' });
   expect(result.text).toBe('Done after read.');
   expect(options.complete).toHaveBeenCalledTimes(3);
-  expect((options.complete.mock.calls[1]![0] as { system: string }).system).toContain('Application format requirement');
-  expect((options.complete.mock.calls[2]![0] as { system: string }).system).not.toContain('Application format requirement');
+  const retryCall = options.complete.mock.calls[1]![0] as { system: string; messages: Array<{ role: string; content: string }> };
+  const followUpCall = options.complete.mock.calls[2]![0] as { system: string; messages: Array<{ role: string; content: string }> };
+  expect(retryCall.system).toContain('Application format requirement');
+  expect(retryCall.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Application format requirement') });
+  expect(followUpCall.system).not.toContain('Application format requirement');
+  expect(followUpCall.messages.some(m => typeof m.content === 'string' && m.content.includes('Application format requirement'))).toBe(false);
+  expect(followUpCall.messages.find(m => m.role === 'assistant')?.content).toBe('{"reply":"","calls":[{"id":"r1","name":"getbased_read_context_card","arguments":"{}"}]}');
   expect(options.execute).toHaveBeenCalledOnce();
+});
+
+it('wraps prior plain-text assistant history as structured JSON envelopes without mutating input messages', async () => {
+  const options = setup();
+  const history = [
+    { role: 'user', content: 'How is my ferritin?' },
+    { role: 'assistant', content: 'Your ferritin is 52 ng/mL.' },
+    { role: 'user', content: 'What about Vitamin D?' },
+  ];
+  options.complete.mockResolvedValueOnce({ text: '{"reply":"Vitamin D is 41 ng/mL.","calls":[]}' });
+  const result = await runChatToolLoop({ ...options, messages: history, protocol: 'structured' });
+  expect(result.text).toBe('Vitamin D is 41 ng/mL.');
+  const sent = (options.complete.mock.calls[0]![0] as { messages: Array<{ role: string; content: string }> }).messages;
+  expect(sent).toEqual([
+    { role: 'user', content: 'How is my ferritin?' },
+    { role: 'assistant', content: '{"reply":"Your ferritin is 52 ng/mL.","calls":[]}' },
+    { role: 'user', content: 'What about Vitamin D?' },
+  ]);
+  expect(history[1]!.content).toBe('Your ferritin is 52 ng/mL.');
+  expect(options.execute).not.toHaveBeenCalled();
 });

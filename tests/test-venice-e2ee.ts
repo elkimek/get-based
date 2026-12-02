@@ -66,7 +66,8 @@ assert('Venice GLM E2EE handles hidden reasoning without a transport-chunk cutof
     && e2eeGlmEnd > e2eeGlmStart
     && e2eeGlmRequestSrc.includes('disable_thinking: true')
     && e2eeGlmRequestSrc.includes('isGlm52E2EE')
-    && e2eeGlmRequestSrc.includes('isGlmE2EE && !isGlm52E2EE')
+    && e2eeGlmRequestSrc.includes('isGlm53AlwaysReasoningE2EE')
+    && e2eeGlmRequestSrc.includes('isGlmE2EE && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE')
     && !e2eeGlmRequestSrc.includes('reasoning: { enabled: false }')
     && !apiVeniceSrc.includes('MAX_HIDDEN_REASONING_CHUNKS'));
 
