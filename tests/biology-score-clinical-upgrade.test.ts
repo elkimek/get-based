@@ -6,6 +6,7 @@ import { buildBiologyScoresAIContext } from '../js/biology-score-ai-context.js';
 import { projectBiologyCoherence, projectBiologyDashboardCoherence } from '../js/biology-overview-presentation.js';
 import { biologyScoreSentence } from '../js/biology-card-presentation.js';
 import { projectBiologyMarkerSections } from '../js/biology-reading-presentation.js';
+import { getScoreAIMaterialKey, getScoreAIRefreshReason } from '../js/biology-score-sections.js';
 import { getActiveData, invalidateActiveDataCache } from '../js/data.js';
 import { parseBatch } from '../js/biology-score-ai-protocol.js';
 import type { BiologyRenderScore } from '../js/biology-score-render.js';
@@ -324,5 +325,62 @@ describe('Biology Scores clinical & wellness calibration', () => {
     const coherence = all.find(s => s.id === 'biologicalCoherence')!;
     const sentence = biologyScoreSentence(coherence as unknown as BiologyRenderScore);
     expect(sentence).not.toMatch(/\/100 \(\d+\/100\)/);
+  });
+
+  it('uses the <=48 clinical out-of-reference curve even when optimal and reference bounds coincide', () => {
+    // Age 75+ eGFR has optimalMin === refMin === 1.00; 0.99 must grade <= 48, not ~73.
+    const egfr75 = scoreAgainstRange(0.99, { min: 1.0, max: 2.3 }, { referenceRange: { min: 1.0, max: 2.3 }, direction: 'higher-better', dotKey: 'biochemistry.egfr' });
+    expect(egfr75).not.toBeNull();
+    expect(egfr75!).toBeLessThanOrEqual(48);
+    // Equal upper bounds (e.g. FIB-4 optimalMax === refMax === 1.3) also use <= 48 above reference.
+    const fib4High = scoreAgainstRange(1.35, { min: 0, max: 1.3 }, { referenceRange: { min: 0, max: 1.3 }, direction: 'lower-better', dotKey: 'calculatedRatios.fib4Index' });
+    expect(fib4High).not.toBeNull();
+    expect(fib4High!).toBeLessThanOrEqual(48);
+  });
+
+  it('prefers a complete same-draw fasting glucose + TyG panel over an older insulin draw', () => {
+    state.profileSex = 'male';
+    state.profileDob = '1984-05-01';
+    (state as { importedData: unknown }).importedData = {
+      entries: [
+        { date: '2026-08-01', fasting: true, sampleTime: '08:00', markers: { 'diabetes.insulin': 6.0 } },
+        { date: '2026-09-01', fasting: true, sampleTime: '08:00', markers: { 'biochemistry.glucose': 4.8, 'lipids.triglycerides': 0.85, 'lipids.hdl': 1.55 } },
+      ],
+      diagnoses: { flags: {} },
+    };
+    invalidateActiveDataCache();
+    const metabolic = computeBiologyScores(getActiveData()).find(s => s.id === 'metabolicFlexibility')!;
+    expect(metabolic.score).not.toBeNull();
+    expect(metabolic.panelRoute).toBe('tygFallback');
+    expect(metabolic.anchorWarning).toBe('');
+  });
+
+  it('invalidates saved AI explanations when scoreTrend changes after editing an older draw', () => {
+    state.profileSex = 'male';
+    state.profileDob = '1984-05-01';
+    (state as { importedData: unknown }).importedData = {
+      entries: [
+        { date: '2026-04-01', fasting: true, sampleTime: '08:00', markers: { 'lipids.apoB': 0.95 } },
+        { date: '2026-09-01', fasting: true, sampleTime: '08:00', markers: { 'lipids.apoB': 0.65 } },
+      ],
+      diagnoses: { flags: {} },
+    };
+    invalidateActiveDataCache();
+    const before = computeBiologyScores(getActiveData()).find(s => s.id === 'cardiovascularLipoprotein')!;
+    expect(before.scoreTrend).toBeTruthy();
+    const savedKey = getScoreAIMaterialKey(before);
+    state.importedData.biologyScoreAI = {
+      [before.id]: { summary: 'Saved summary.', text: 'Saved details.', materialFingerprint: savedKey },
+    };
+    expect(getScoreAIRefreshReason(before)).toBe('');
+
+    // Edit only the earlier draw so the latest score/markers stay identical but trend changes.
+    state.importedData.entries![0]!.markers!['lipids.apoB'] = 0.65;
+    invalidateActiveDataCache();
+    const after = computeBiologyScores(getActiveData()).find(s => s.id === 'cardiovascularLipoprotein')!;
+    expect(after.score).toBe(before.score);
+    expect(after.scoreTrend!.delta).not.toBe(before.scoreTrend!.delta);
+    expect(getScoreAIMaterialKey(after)).not.toBe(savedKey);
+    expect(getScoreAIRefreshReason(after)).toContain('score trend');
   });
 });

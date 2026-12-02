@@ -144,19 +144,24 @@ export function scoreAgainstRange(value: number, range: ScoreRange | null | unde
   const ref = options.referenceRange;
   const rawRefMin = ref && Number.isFinite(ref.min) ? Number(ref.min) : null;
   const rawRefMax = ref && Number.isFinite(ref.max) ? Number(ref.max) : null;
-  const refMin = direction === 'lower-better' ? null : rawRefMin;
-  const refMax = direction === 'higher-better' ? null : rawRefMax;
+  const degenerateRef = rawRefMin === 0 && rawRefMax === 0;
+  const refMin = degenerateRef || direction === 'lower-better' ? null : rawRefMin;
+  const refMax = degenerateRef || direction === 'higher-better' ? null : rawRefMax;
   const clinical = options.dotKey ? CLINICAL_HALF_DROP[options.dotKey] : undefined;
 
   if ((min == null || value >= min) && (max == null || value <= max)) return 100;
 
   if (max != null && value > max) {
-    // Optimal band inside a wider clinical reference range: smooth 88 -> 52 across the normal zone.
-    if (refMax != null && refMax > max) {
-      if (value <= refMax) return Math.round(clamp(lerp(value, max, refMax, 88, 52), 52, 88));
+    // Clinical out-of-reference uses <= 48 whenever an upper reference bound exists
+    // (including when optimal and reference ceilings coincide).
+    if (refMax != null && value > refMax) {
       const excess = value - refMax;
       const halfDrop = clinical?.high ?? fallbackHalfDrop(refMin, refMax, 'high');
       return Math.round(clamp(48 * Math.exp(-Math.LN2 * (excess / halfDrop)), 0, 48));
+    }
+    // Optimal band inside a wider clinical reference range: smooth 88 -> 52 across the normal zone.
+    if (refMax != null && refMax > max && value <= refMax) {
+      return Math.round(clamp(lerp(value, max, refMax, 88, 52), 52, 88));
     }
     const excess = value - max;
     const halfDrop = clinical?.high ?? fallbackHalfDrop(min, max, 'high');
@@ -165,11 +170,13 @@ export function scoreAgainstRange(value: number, range: ScoreRange | null | unde
 
   if (min != null && value < min) {
     if (min > 0 && value <= 0) return 0;
-    if (refMin != null && refMin < min) {
-      if (value >= refMin) return Math.round(clamp(lerp(value, min, refMin, 88, 52), 52, 88));
+    if (refMin != null && value < refMin) {
       const excess = refMin - value;
       const halfDrop = clinical?.low ?? fallbackHalfDrop(refMin, refMax, 'low');
       return Math.round(clamp(48 * Math.exp(-Math.LN2 * (excess / halfDrop)), 0, 48));
+    }
+    if (refMin != null && refMin < min && value >= refMin) {
+      return Math.round(clamp(lerp(value, min, refMin, 88, 52), 52, 88));
     }
     const excess = min - value;
     const halfDrop = clinical?.low ?? fallbackHalfDrop(min, max, 'low');

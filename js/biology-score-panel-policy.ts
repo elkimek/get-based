@@ -125,13 +125,37 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
     return;
   }
 
-  // Prefer fasting insulin / HOMA-IR over TyG fallback when insulin is present.
+  // Prefer fasting insulin / HOMA-IR over TyG when they form a complete same-draw
+  // route, but never let an older insulin draw block a newer same-draw glucose + TyG panel.
   if (def.id === 'metabolicFlexibility') {
-    const hasInsulinRoute = available.some(i => (i.key === 'homaIR' || i.key === 'insulin') && !i.profileContextOnly && Number.isFinite(i.partial));
-    const tyg = available.find(i => i.key === 'tygIndex');
-    if (hasInsulinRoute && tyg) {
+    const scoredCore = (key: string) => available.find(i => i.key === key && !i.profileContextOnly && Number.isFinite(i.partial));
+    const sameDraw = (a: ScorePart | undefined, b: ScorePart | undefined) => !!a && !!b && a.date === b.date && a.collectionIndex === b.collectionIndex;
+    const glucose = scoredCore('glucose');
+    const homa = scoredCore('homaIR');
+    const insulin = scoredCore('insulin');
+    const tyg = scoredCore('tygIndex');
+    const hasSameDrawInsulinRoute = (!!homa && (!glucose || sameDraw(homa, glucose))) || (!!insulin && !!glucose && sameDraw(insulin, glucose));
+    const hasSameDrawTygRoute = !!tyg && !!glucose && sameDraw(tyg, glucose);
+    if (hasSameDrawInsulinRoute) {
+      if (tyg) { tyg.core = false; tyg.recencyRequired = false; }
+      const anchor = homa && (!glucose || sameDraw(homa, glucose)) ? homa : insulin!;
+      for (const staleSibling of [homa, insulin].filter((i): i is ScorePart => !!i && i !== anchor && !sameDraw(i, anchor))) {
+        staleSibling.core = false; staleSibling.recencyRequired = false;
+        staleSibling.profileContextOnly = true; staleSibling.partial = null; staleSibling.weight = 0;
+        staleSibling.contextReason = 'Collected on a different draw than the primary fasting insulin/HOMA-IR route; retained as context.';
+      }
+    } else if (hasSameDrawTygRoute) {
+      for (const older of [homa, insulin].filter((i): i is ScorePart => !!i && !sameDraw(i, glucose))) {
+        older.core = false; older.recencyRequired = false;
+        older.profileContextOnly = true; older.partial = null; older.weight = 0;
+        older.contextReason = 'Collected on a different draw than fasting glucose and TyG; retained as supporting context.';
+      }
+      def.panelRoute = 'tygFallback';
+      def.panelLabel = 'Fasting glucose + TyG index';
+      flags.push('Scored with fasting glucose and TyG index; adding same-draw fasting insulin enables HOMA-IR for direct insulin-resistance context.');
+    } else if ((homa || insulin) && tyg) {
       tyg.core = false; tyg.recencyRequired = false;
-    } else if (!hasInsulinRoute && tyg && !tyg.profileContextOnly && Number.isFinite(tyg.partial)) {
+    } else if (!(homa || insulin) && tyg) {
       def.panelRoute = 'tygFallback';
       def.panelLabel = 'Fasting glucose + TyG index';
       flags.push('Scored with fasting glucose and TyG index; adding fasting insulin enables HOMA-IR for direct insulin-resistance context.');
