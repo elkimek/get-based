@@ -105,8 +105,10 @@ export function commitNativeNutritionMeal(profileId: string, expected: unknown, 
     if (!profileDataValuesEqual(before, snapshot)) return stale();
     const eatenAt = new Date(String(candidate.eatenAt || ''));
     if (!Number.isFinite(eatenAt.getTime())) throw new Error('Choose a valid meal date and time.');
+    const nowMs = Date.now();
     const prevUpdatedMs = before?.updatedAt ? Date.parse(String(before.updatedAt)) : NaN;
-    const at = new Date(Number.isFinite(prevUpdatedMs) ? Math.max(Date.now(), prevUpdatedMs + 1) : Date.now()).toISOString();
+    const atMs = Number.isFinite(prevUpdatedMs) && prevUpdatedMs < Date.UTC(2100, 0, 1) ? Math.max(nowMs, prevUpdatedMs + 1) : nowMs;
+    const at = new Date(atMs).toISOString();
     const after = sanitizeNutritionMeal({ ...candidate, id: recordId, eatenAt: eatenAt.toISOString(), createdAt: before?.createdAt || candidate.createdAt || at, updatedAt: at, reviewed: true }) as MealProfile['nutritionMeals'][number];
     const next = structuredClone(source.data), index = next.nutritionMeals.findIndex(row => row.id === recordId);
     if (before === null) appendImportedArrayItem(next, 'nutritionMeals', after);

@@ -269,9 +269,10 @@ function normalizeMeal(meal: unknown, { preserveUpdatedAt = false } = {}): Norma
   if (!Number.isFinite(eatenAt.getTime())) throw new Error('A valid meal date is required.');
   const suppliedUpdatedAt = new Date((sanitized?.updatedAt || '') as string | number);
   const suppliedMs = suppliedUpdatedAt.getTime();
-  const updatedAt = preserveUpdatedAt && Number.isFinite(suppliedMs)
+  const validSuppliedMs = Number.isFinite(suppliedMs) && suppliedMs >= 0 && suppliedMs < Date.UTC(2100, 0, 1);
+  const updatedAt = preserveUpdatedAt && validSuppliedMs
     ? suppliedUpdatedAt.toISOString()
-    : new Date(Number.isFinite(suppliedMs) ? Math.max(nowMs, suppliedMs + 1) : nowMs).toISOString();
+    : new Date(validSuppliedMs ? Math.max(nowMs, suppliedMs + 1) : nowMs).toISOString();
   return {
     ...sanitized,
     id: String(sanitized?.id || createMealId()),

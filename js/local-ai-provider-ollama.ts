@@ -80,6 +80,23 @@ export const ollamaProviderAdapter = Object.freeze({
   unload: unloadOllamaModel,
 });
 
+const MAX_CACHED_OLLAMA_CAPABILITIES = 200;
+const ollamaCapabilitiesCache = new Map<string, unknown[]>();
+
+function ollamaCapabilityKey(baseUrl: string, name: unknown) {
+  return `${baseUrl}\n${String(name || '')}`;
+}
+
+function rememberOllamaCapabilities(baseUrl: string, name: string, capabilities: unknown[]) {
+  const key = ollamaCapabilityKey(baseUrl, name);
+  ollamaCapabilitiesCache.delete(key);
+  ollamaCapabilitiesCache.set(key, capabilities);
+  if (ollamaCapabilitiesCache.size > MAX_CACHED_OLLAMA_CAPABILITIES) {
+    const oldest = ollamaCapabilitiesCache.keys().next().value;
+    if (oldest !== undefined) ollamaCapabilitiesCache.delete(oldest);
+  }
+}
+
 function indexRunningOllamaModels(rawModels: (OllamaModelView | null | undefined)[]) {
   const index = new Map<unknown, OllamaModelView>();
   for (const model of rawModels) {
@@ -142,7 +159,10 @@ export async function discoverOllamaProvider({
         return Array.isArray(data?.capabilities) ? { name, capabilities: data.capabilities } : null;
       }));
       for (const item of showResults) {
-        if (item.status === 'fulfilled' && item.value) showCapabilities.set(item.value.name, item.value.capabilities);
+        if (item.status === 'fulfilled' && item.value) {
+          showCapabilities.set(item.value.name, item.value.capabilities);
+          rememberOllamaCapabilities(baseUrl, item.value.name, item.value.capabilities);
+        }
       }
     }
     const modelDetails = raw.map(model => {
@@ -150,7 +170,7 @@ export async function discoverOllamaProvider({
       const running = runningIndex.get(name);
       const capabilities = Array.isArray(model?.capabilities)
         ? model.capabilities as unknown[]
-        : (name ? showCapabilities.get(String(name)) || [] : []);
+        : (name ? showCapabilities.get(String(name)) || ollamaCapabilitiesCache.get(ollamaCapabilityKey(baseUrl, name)) || [] : []);
       const supportsThinking = capabilities.includes('thinking');
       const gptOss = /(?:^|[/_.:-])gpt[-_.]?oss(?:$|[/_.:-])/i.test(String(name || ''));
       return {

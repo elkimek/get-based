@@ -71,12 +71,18 @@ function sanitizeMealComponent(component: unknown) {
 }
 
 /** Canonical meal shape allowed in IndexedDB, exports, and cross-device sync. */
+const MAX_VALID_MEAL_TIMESTAMP_MS = Date.UTC(2100, 0, 1);
+
 export function sanitizeNutritionMeal(meal: NutritionMeal): NutritionMeal;
 export function sanitizeNutritionMeal(meal: unknown): unknown;
 export function sanitizeNutritionMeal(meal: unknown): unknown {
   if (!meal || typeof meal !== 'object' || Array.isArray(meal)) return meal;
   const fields = meal as PersistedFields;
   const sanitized: PersistedFields = { ...meal };
+  if (fields.updatedAt != null) {
+    const updatedMs = Date.parse(String(fields.updatedAt));
+    if (!Number.isFinite(updatedMs) || updatedMs < 0 || updatedMs > MAX_VALID_MEAL_TIMESTAMP_MS) delete sanitized.updatedAt;
+  }
   if (Array.isArray(fields.components)) sanitized.components = (fields.components as unknown[]).map(sanitizeMealComponent).slice(0, 100);
   const sourceImages = Array.isArray(fields.images) && (fields.images as unknown[]).length
     ? fields.images as unknown[]
@@ -146,6 +152,12 @@ export function validateNutritionArchiveMeals(archive: { version?: unknown; meal
     if (typeof record.name !== 'string' || record.name.length > 120) throw new Error('A meal record has an invalid name.');
     if (typeof record.id !== 'string' || !/^[A-Za-z0-9._-]{1,160}$/.test(record.id)) throw new Error('A meal record has an invalid identifier.');
     if (!Number.isFinite(new Date(record.eatenAt as string | number).getTime())) throw new Error('A meal record has an invalid date.');
+    if (record.updatedAt != null) {
+      const updatedMs = Date.parse(String(record.updatedAt));
+      if (!Number.isFinite(updatedMs) || updatedMs < 0 || updatedMs > MAX_VALID_MEAL_TIMESTAMP_MS) {
+        throw new Error('A meal record has an invalid update timestamp.');
+      }
+    }
     if (record.images != null && !Array.isArray(record.images)) throw new Error('A meal record has an invalid photo collection.');
     if (Array.isArray(record.images) && record.images.length > 4) throw new Error('A meal record contains too many photos.');
     for (const image of (record.images as Record<string, unknown>[] | undefined) || []) validateArchiveImage(image);
