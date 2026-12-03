@@ -114,7 +114,7 @@ export function hydrateNutritionLocalAICatalog({ includeConfigured = false } = {
   if (nutritionLocalCatalogPromise) return nutritionLocalCatalogPromise;
   const config = getOllamaConfig();
   nutritionLocalCatalogLoading = true;
-  nutritionLocalCatalogPromise = discoverLocalAI(config.url, config.apiKey, { force: includeConfigured })
+  nutritionLocalCatalogPromise = discoverLocalAI(config.url, config.apiKey, { force: includeConfigured, probeCapabilities: true })
     .then(result => {
       nutritionLocalCatalogLoading = false;
       const current = getOllamaConfig();

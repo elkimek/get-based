@@ -133,10 +133,6 @@ const reviewedLeafEdits: Readonly<Record<string, readonly (readonly [string, str
     [
       "<h3 id=\"nutrition-benchmark-heading\" class=\"gb:nutrition:mb-0.5\">Meal benchmark</h3>",
       "<h3 class=\"gb:nutrition:mb-0.5\">Meal benchmark</h3>"
-    ],
-    [
-      "<input id=\"nutrition-benchmark-photo-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\" multiple class=",
-      "<input id=\"nutrition-benchmark-photo-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\" capture=\"environment\" multiple class="
     ]
   ],
   "js/components/NutritionComparisonResults.svelte": [

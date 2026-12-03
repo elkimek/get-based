@@ -79,12 +79,12 @@ export async function checkOpenAICompatibleProvider(baseUrl: string, apiKey: unk
   return publicDiscoveryResult(openAI, compatibleAdapter);
 }
 
-export async function checkOllamaProvider(baseUrl: string, apiKey: unknown = '') {
-  const result = await ollamaProviderAdapter.discover({ baseUrl, apiKey });
+export async function checkOllamaProvider(baseUrl: string, apiKey: unknown = '', options: { probeCapabilities?: boolean } = {}) {
+  const result = await ollamaProviderAdapter.discover({ baseUrl, apiKey, ...(options.probeCapabilities ? { probeCapabilities: true } : {}) });
   return publicDiscoveryResult(result, ollamaProviderAdapter);
 }
 
-export async function discoverLocalAiProviders(baseUrl: string, apiKey: unknown = '') {
+export async function discoverLocalAiProviders(baseUrl: string, apiKey: unknown = '', options: { probeCapabilities?: boolean } = {}) {
   const openai = await checkOpenAICompatibleProvider(baseUrl, apiKey);
   // Once a compatible endpoint identifies the server, do not send it
   // Ollama-only probes. Other backends log unknown /api/tags and /api/ps routes.
@@ -96,7 +96,7 @@ export async function discoverLocalAiProviders(baseUrl: string, apiKey: unknown 
         })),
         capabilities: ollamaProviderAdapter.capabilities,
       }
-    : await checkOllamaProvider(baseUrl, apiKey);
+    : await checkOllamaProvider(baseUrl, apiKey, options);
   const primary = ollama.available && ollama.models.length > 0
     ? ollama
     : openai.available ? openai : ollama.available ? ollama : openai;

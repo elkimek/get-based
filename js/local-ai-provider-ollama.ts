@@ -17,7 +17,7 @@ import {
 
 import type { LocalAiModel } from './local-ai-provider-shared.js';
 
-interface LocalAiDiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number }
+interface LocalAiDiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number; probeCapabilities?: boolean }
 interface OllamaModelView {
   name?: unknown; model?: unknown; capabilities?: unknown; size?: unknown; context_length?: unknown; size_vram?: unknown;
   details?: { parameter_size?: unknown; quantization_level?: unknown; family?: unknown; format?: unknown; context_length?: unknown } | null;
@@ -93,6 +93,7 @@ export async function discoverOllamaProvider({
   baseUrl,
   apiKey = '',
   timeoutMs = LOCAL_AI_DISCOVERY_TIMEOUT_MS,
+  probeCapabilities = false,
 }: LocalAiDiscoveryOptions) {
   const headers = createLocalAiHeaders(apiKey);
   const request = (path: string) => fetch(`${baseUrl}${path}`, {
@@ -122,7 +123,9 @@ export async function discoverOllamaProvider({
       runningRaw = Array.isArray(runningData.models) ? runningData.models as (OllamaModelView | null | undefined)[] : [];
     }
     const runningIndex = indexRunningOllamaModels(runningRaw);
-    const missingCaps = raw.filter(model => (model?.name || model?.model) && !isLikelyEmbeddingModel(model?.name || model?.model) && !Array.isArray(model?.capabilities)).slice(0, 24);
+    const missingCaps = probeCapabilities
+      ? raw.filter(model => (model?.name || model?.model) && !isLikelyEmbeddingModel(model?.name || model?.model) && !Array.isArray(model?.capabilities)).slice(0, 24)
+      : [];
     const showCapabilities = new Map<string, unknown[]>();
     if (missingCaps.length) {
       const showHeaders = createLocalAiHeaders(apiKey, { json: true });

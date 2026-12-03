@@ -16,7 +16,7 @@
       <div class="nutrition-widget-actions gb:nutrition:flex gb:nutrition:flex-wrap gb:nutrition:gap-2 gb:nutrition:@max-[500px]/nutrition-widget:w-full gb:nutrition:@max-[500px]/nutrition-widget:[&_button]:flex-1">
         {#if view.hasMeals}<button type="button" class={`${button} ${dashboardLoading}`} data-nutrition-action="open-history">History</button>{/if}
         <button type="button" class={`${button} ${dashboardLoading}`} data-nutrition-action="open-targets">Customize</button>
-        <button type="button" class={`${button} ${dashboardLoading}`} data-nutrition-action="open-fluid-log">Log drink</button>
+        {#if !view.hasMeals || !view.goals.some(goal => goal.fluid)}<button type="button" class={`${button} ${dashboardLoading}`} data-nutrition-action="open-fluid-log">Log drink</button>{/if}
         <button type="button" class={`${primary} ${dashboardLoading}`} data-nutrition-action="open">Log meal</button>
       </div>
     </div>

@@ -22,11 +22,11 @@ type DiscoveryResult = LocalAiDiscoveryResult & {
   baseUrl: string; discoveredAt: number; executionLocation: ReturnType<typeof getLocalAiExecutionLocation>;
   openai: ProviderDiscovery['openai']; ollama: ProviderDiscovery['ollama'];
 };
-interface DiscoveryOptions { force?: boolean }
+interface DiscoveryOptions { force?: boolean; probeCapabilities?: boolean }
 
 const DISCOVERY_CACHE_MS = 30000;
 const FAILED_DISCOVERY_CACHE_MS = 3000;
-const discoveryCache = new Map<string, { at: number; result: DiscoveryResult }>();
+const discoveryCache = new Map<string, { at: number; probedCapabilities: boolean; result: DiscoveryResult }>();
 const latestDiscoveryKey = new Map<string, string>();
 
 export { getLocalAiExecutionLocation, isCloudModel, isLikelyEmbeddingModel };
@@ -56,8 +56,9 @@ export async function discoverLocalAI(url: unknown, apiKey?: unknown, options: D
   const cacheKey = `${baseUrl}\n${String(apiKey || '')}`;
   const cached = discoveryCache.get(cacheKey);
   const maxAge = cached?.result?.available ? DISCOVERY_CACHE_MS : FAILED_DISCOVERY_CACHE_MS;
-  if (!options.force && cached && Date.now() - cached.at < maxAge) return cached.result;
-  const { primary, openai, ollama } = await discoverLocalAiProviders(baseUrl, apiKey);
+  const needsCapabilities = options.probeCapabilities === true && !cached?.probedCapabilities;
+  if (!options.force && !needsCapabilities && cached && Date.now() - cached.at < maxAge) return cached.result;
+  const { primary, openai, ollama } = await discoverLocalAiProviders(baseUrl, apiKey, options.probeCapabilities ? { probeCapabilities: true } : {});
   const result: DiscoveryResult = {
     ...primary,
     baseUrl,
@@ -66,7 +67,7 @@ export async function discoverLocalAI(url: unknown, apiKey?: unknown, options: D
     openai,
     ollama,
   };
-  discoveryCache.set(cacheKey, { at: Date.now(), result });
+  discoveryCache.set(cacheKey, { at: Date.now(), probedCapabilities: options.probeCapabilities === true, result });
   latestDiscoveryKey.set(baseUrl, cacheKey);
   return result;
 }
