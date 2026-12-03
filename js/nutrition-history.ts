@@ -6,14 +6,14 @@ import { openDashboardChatPrompt } from './dashboard-widget-runtime.js';
 import { isNutritionContextEnabled } from './lab-context-settings.js';
 import { openModalOverlay } from './modal-lifecycle.js';
 import { closeNutritionEditor } from './nutrition-modal-controller.js';
-import { hasSuspendedNutritionEditor } from './nutrition-editor-navigation.js';
+import { hasSuspendedNutritionEditor, suspendedNutritionEditorHasDraft } from './nutrition-editor-navigation.js';
 import { HISTORY_MEAL_PAGE_SIZE, buildNutritionHistoryView, ensureNutritionStylesheet } from './nutrition-render.js';
 import { buildNutritionHistoryAnalysisPrompt } from './nutrition-summary-context.js';
 import { computeNutritionHistory, NUTRITION_HISTORY_RANGES } from './nutrition-summary.js';
-import { listNutritionMeals } from './nutrition-store.js';
+import { listNutritionMeals, loadLocalSleepIntervals } from './nutrition-store.js';
 import { state } from './state.js';
 import { mountNutritionHistory } from './nutrition-history-view.js';
-import { showNotification } from './utils.js';
+import { showConfirmDialog, showNotification } from './utils.js';
 import { commitHistoryViewPreferences, writeHistoryViewPreferencesNow } from './history-view-preferences.js';
 
 export interface NutritionHistoryOptions { view?: unknown; focus?: unknown; resetMeals?: unknown; preserveScroll?: unknown; returnTo?: unknown; persistPreferences?: boolean; onPreferencesCommitted?: (receipt: Awaited<ReturnType<typeof commitHistoryViewPreferences>>) => void }
@@ -89,8 +89,11 @@ export async function openNutritionHistory(rangeKey: unknown = getNutritionHisto
     catch { if (pending()) showNotification('The history view is available, but its preferences could not be saved.', 'error'); }
     if (!pending()) return false;
   }
+  const sleepDays = selectedRange === '30d' ? 35 : selectedRange === '3m' ? 100 : selectedRange === '6m' ? 190 : 370;
+  const sleepIntervals = await loadLocalSleepIntervals(profile, { days: sleepDays }).catch(() => []);
+  if (!pending()) return false;
   const history = {
-    ...computeNutritionHistory(meals, { rangeKey: selectedRange }),
+    ...computeNutritionHistory(meals, { rangeKey: selectedRange, sleepIntervals }),
     view: selectedView,
     visibleMealCount,
   };
@@ -146,6 +149,11 @@ export async function askAIAboutNutritionHistory(rangeKey: unknown) {
       showNotification('There are no logged meals in this timeframe to analyze.', 'info');
       return false;
     }
+    if (suspendedNutritionEditorHasDraft() && !await showConfirmDialog(
+      'Open AI chat and discard the unsaved meal draft you left open?',
+      { confirmLabel: 'Ask AI & discard draft', cancelLabel: 'Keep meal draft', ariaLabel: 'Discard open meal draft' },
+    )) return false;
+    if (!current()) return false;
     closeNutritionEditor();
     await openDashboardChatPrompt(prompt);
     return true;

@@ -70,10 +70,10 @@ function importSupplements(target: ImportedDataOperations, records: unknown, rep
   }
 }
 
-async function _importNutritionData(profileId: string, nutrition: unknown) {
+async function _importNutritionData(profileId: string, nutrition: unknown, profileData?: Record<string, unknown> | null) {
   if (!nutrition) return 0;
   const { restoreNutritionArchive } = await import('./nutrition-store.js');
-  return restoreNutritionArchive(profileId, nutrition);
+  return restoreNutritionArchive(profileId, nutrition, profileData ? { profileData } : {});
 }
 
 function _reviveImportedProfileSyncIdentity(profileId: string) {
@@ -768,13 +768,13 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
         try { if (!await updateProfileMeta(existing.id, meta)) throw new Error('Metadata save failed.'); }
         finally { onProfileSaved(existing.id, current); }
         if (bp.chat) await _importChatData(existing.id, bp.chat);
-        await _importNutritionData(existing.id, bp.nutrition);
+        await _importNutritionData(existing.id, bp.nutrition, current as Record<string, unknown>);
       } else {
         const id = await saveNewPortableProfile(bp, importData, typeof bp.id === 'string' ? bp.id : undefined);
         if (!firstImportedId) firstImportedId = id;
         created++;
         if (bp.chat) await _importChatData(id, bp.chat);
-        await _importNutritionData(id, bp.nutrition);
+        await _importNutritionData(id, bp.nutrition, importData as Record<string, unknown>);
       }
     }
   } catch (error) { throw new Error(`Saved profiles: ${created + merged}. Import stopped: ${getErrorMessage(error)}`); }

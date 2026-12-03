@@ -17,10 +17,11 @@ import type { CanonicalWearableMetricId } from './wearable-adapters.js';
 import type { DeviceSessionRecord, LightDeviceRecord } from './light-devices-store.js';
 import type { SunSessionRecord } from './sun-sessions-store.js';
 
-export type ReportMeal = Omit<ReportNutritionMeal, 'eatenAt'> & Pick<Partial<StoredNutritionMeal>, 'eatenAt'> & Partial<Pick<NutritionMeal, 'id' | 'name' | 'components'>> & {
+export type ReportMeal = Omit<ReportNutritionMeal, 'eatenAt'> & Pick<Partial<StoredNutritionMeal>, 'eatenAt'> & Partial<Pick<NutritionMeal, 'id' | 'name' | 'components' | 'note'>> & {
   images?: unknown; image?: unknown; dataUrl?: unknown; photoDataUrl?: unknown; fullSizePhoto?: unknown;
   notes?: unknown;
   assumptions?: { join?: (separator: string) => unknown } | null;
+  warnings?: { join?: (separator: string) => unknown } | null;
   uncertainties?: { join?: (separator: string) => unknown } | null;
 };
 interface ReportSessionSafety extends Partial<NonNullable<DeviceSessionRecord['safety']>> {
@@ -112,7 +113,7 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
     add('nutrition', 'Nutrition and hydration', ['Date / meal', 'Recorded nutrients', 'Source and notes'], meals.map(meal => [
       `${meal.localDate || reportDay(meal.eatenAt) || 'Undated'} ${meal.name || 'Meal'}${meal.components?.length ? '\nFoods: ' + meal.components.map(item => item.name || item.description || '').filter(Boolean).join(', ') : ''}`,
       NUTRIENT_DEFINITIONS.filter(field => typeof meal.nutrients?.[field.key] === 'number' && Number.isFinite(meal.nutrients[field.key])).map(field => `${field.label}: ${formatValue(meal.nutrients![field.key] as number)} ${field.unit}`).join('\n') || 'Not recorded',
-      [humanize(meal.source?.kind || 'Not specified'), meal.notes, meal.assumptions?.join?.('; '), meal.uncertainties?.join?.('; ')].filter(Boolean).join('\n'),
+      [humanize(meal.source?.kind || 'Not specified'), (meal as { note?: unknown }).note || meal.notes, meal.assumptions?.join?.('; '), ((meal as { warnings?: unknown[] }).warnings || meal.uncertainties)?.join?.('; ')].filter(Boolean).join('\n'),
     ]), 'Recorded or estimated intake, not a complete dietary assessment. Missing nutrients are not zero. Photos are excluded.');
     result[result.length - 1]!.summary = summarizeNutrition(meals);
   }

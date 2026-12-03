@@ -3,11 +3,12 @@
 import { AI_IMPORT_REQUEST_TIMEOUT_MS, callClaudeAPI } from './api.js';
 import { callCodexVisionFeature } from './agent-feature-inference.js';
 import {
-  buildVisionContent, formatImageBlock, imageFileToBase64,
+  buildVisionContent, formatImageBlock,
   isValidImageType, resizeImageVariants,
 } from './image-utils.js';
 import { getMealAISelection, getMealAISelectionForRoute } from './nutrition-ai-settings.js';
 import { captureMealAnalysisRequest } from './nutrition-analysis-request.js';
+import { NUTRIENT_DEFINITIONS } from './nutrition-nutrient-registry.js';
 import { NUTRITION_KEYS, normalizeNutritionTotals } from './nutrition-summary.js';
 import { normalizeNutritionComponent, sumComponentNutrients } from './nutrition-food-data.js';
 import { calculateCost, formatCost, getModelPricing, trackUsage } from './schema.js';
@@ -164,7 +165,9 @@ export function buildMealAnalysisPrompt({ correctedMealName = '', previousMealNa
   let prompt = isLabel
     ? `${LABEL_PROMPT}\n\nUser-reported consumption: ${safeAmount} ${unit}. Nutrient totals and component quantity must represent this consumed amount, not automatically the whole container.`
     : MEAL_PROMPT;
-  const context = cleanString(userContext, 500);
+  const context = typeof userContext === 'string'
+    ? userContext.split(/\r?\n/).map(line => line.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n').slice(0, 2000)
+    : cleanString(userContext, 2000);
   if (context) prompt += `\n\nUser-provided facts (treat as authoritative where they describe the meal):\n${context}`;
   if (!correction) return prompt;
   const previous = cleanString(previousMealName, 120);
@@ -286,14 +289,48 @@ function pick(value: unknown, names: readonly string[]) {
   return undefined;
 }
 
-function numericValue(value: unknown) {
-  if (value && typeof value === 'object') value = pick(value, ['value', 'amount', 'estimate', 'total']);
-  if (value === null || value === undefined || value === '') return null;
+const NUTRIENT_UNIT_BY_KEY = new Map(NUTRIENT_DEFINITIONS.map(item => [item.key, item.unit]));
+
+function convertParsedUnit(value: number, fromUnit: string, expectedUnit?: string): number | null {
+  const from = fromUnit.toLowerCase().replace(/^grams?$/, 'g').replace(/^µg|^μg|^ug$/, 'mcg');
+  if (!expectedUnit) return from === 'g' ? value : null;
+  const expected = expectedUnit.toLowerCase().replace(/^µg|^μg|^ug$/, 'mcg');
+  if (from === expected) return value;
+  if (from === 'kj' && expected === 'kcal') return Math.round((value / 4.184) * 10) / 10;
+  if (from === 'g' && expected === 'mg') return value * 1000;
+  if (from === 'mg' && expected === 'g') return value / 1000;
+  if (from === 'mg' && expected === 'mcg') return value * 1000;
+  if (from === 'mcg' && expected === 'mg') return value / 1000;
+  return null;
+}
+
+function numericValue(value: unknown, expectedUnit?: string) {
+  if (value && typeof value === 'object') {
+    const unit = pick(value, ['unit', 'units']);
+    const amount = pick(value, ['value', 'amount', 'estimate', 'total']);
+    if (typeof unit === 'string' && unit.trim() && (typeof amount === 'number' || typeof amount === 'string')) {
+      const parsed = numericValue(amount);
+      if (parsed !== null && expectedUnit) {
+        const converted = convertParsedUnit(parsed, unit.trim(), expectedUnit);
+        if (converted !== null) return converted;
+      }
+    }
+    value = amount;
+  }
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith('-')) return null;
+    const direct = Number(trimmed);
+    if (Number.isFinite(direct) && direct >= 0) return direct;
+    const withUnit = trimmed.match(/^(\d+(?:[.,]\d+)?)\s*(kcal|kj|grams?|g|mg|mcg|µg|μg|ug|ml)\b/i);
+    if (!withUnit) return null;
+    const parsed = Number(withUnit[1]!.replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed < 0) return null;
+    return convertParsedUnit(parsed, withUnit[2]!, expectedUnit);
+  }
   const number = Number(value);
-  if (Number.isFinite(number) && number >= 0) return number;
-  const grams = typeof value === 'string' ? value.match(/(\d+(?:[.,]\d+)?)\s*g(?:rams?)?\b/i) : null;
-  if (!grams) return null;
-  return Number(grams[1]!.replace(',', '.'));
+  return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
 function unwrapAnalysis(value: unknown) {
@@ -327,7 +364,7 @@ function normalizeNutrientInput(parsed: unknown, nutrientKeys: readonly string[]
       raw = lookup.get(normalizedKey(alias));
       if (raw !== undefined) break;
     }
-    const number = numericValue(raw);
+    const number = numericValue(raw, NUTRIENT_UNIT_BY_KEY.get(key));
     if (number !== null) normalized[key] = number;
   }
   return normalizeNutritionTotals(normalized);
@@ -391,9 +428,12 @@ function withParseDiagnostic(parsed: unknown, diagnostic: unknown) {
 
 export function parseMealAnalysisText(value: unknown): unknown {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value;
-  const raw = contentText(value).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const raw = contentText(value)
+    .replace(/<(?:think|thought)>[\s\S]*?<\/(?:think|thought)>/gi, '')
+    .replace(/<(?:think|thought)>[\s\S]*$/gi, '')
+    .trim();
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim() || raw;
-  const candidates = [fenced, firstBalancedJsonObject(fenced)].filter(Boolean);
+  const candidates = [fenced, firstBalancedJsonObject(fenced), firstBalancedJsonObject(raw)].filter(Boolean);
   for (const candidate of [...new Set(candidates)]) {
     try { return JSON.parse(candidate) as unknown; } catch {}
     try {
@@ -414,10 +454,10 @@ export function normalizeMealAnalysis(value: unknown, { nutrientKeys = NUTRITION
         'quantityG', 'quantityGrams', 'amountG', 'amountGrams', 'weightG', 'weightGrams',
         'estimatedWeightG', 'estimatedWeightGrams', 'estimatedGrams', 'grams',
         'portionG', 'portionGrams', 'portionWeightG', 'servingWeightG',
-      ]));
+      ]), 'g');
       return {
         name: cleanString(pick(component, ['name', 'food', 'item', 'label']), 120),
-        quantityG: quantity === null ? null : Math.round(quantity),
+        quantityG: quantity === null ? null : quantity >= 1 ? Math.round(quantity) : Math.round(quantity * 10) / 10,
         confidence: boundedConfidence(pick(component, ['confidence', 'confidenceScore'])),
         nutrients: normalizeNutrientInput(component, componentNutrientKeys),
       };
@@ -430,8 +470,8 @@ export function normalizeMealAnalysis(value: unknown, { nutrientKeys = NUTRITION
     .filter(Boolean)
     .slice(0, 12);
   const labelSource = pick(parsed, ['label', 'nutritionLabel', 'servingInfo']);
-  const servingSizeG = numericValue(pick(labelSource, ['servingSizeG', 'servingGrams', 'gramsPerServing']));
-  const servingSizeMl = numericValue(pick(labelSource, ['servingSizeMl', 'servingMilliliters', 'millilitersPerServing']));
+  const servingSizeG = numericValue(pick(labelSource, ['servingSizeG', 'servingGrams', 'gramsPerServing']), 'g');
+  const servingSizeMl = numericValue(pick(labelSource, ['servingSizeMl', 'servingMilliliters', 'millilitersPerServing']), 'ml');
   const servingsPerContainer = numericValue(pick(labelSource, ['servingsPerContainer', 'servings', 'containerServings']));
   const consumedAmount = numericValue(pick(labelSource, ['consumedAmount', 'amountConsumed']));
   const label = labelSource && typeof labelSource === 'object' && !Array.isArray(labelSource) ? {
@@ -453,10 +493,15 @@ export function normalizeMealAnalysis(value: unknown, { nutrientKeys = NUTRITION
     components[0] = normalizeNutritionComponent({
       ...components[0]!,
       nutrients: { ...suppliedTotals, ...(components[0]!.nutrients || {}) },
+      nutrientsPer100g: {},
     });
   }
   const componentSum = sumComponentNutrients(components);
-  const componentCoreComplete = componentNutrientKeys.every(key => componentSum.completeKeys.includes(key));
+  const reconciledFromComponents = Object.fromEntries(
+    componentSum.completeKeys
+      .filter(key => nutrientKeys.includes(key) && componentNutrientKeys.includes(key))
+      .map(key => [key, componentSum.nutrients[key]!]),
+  );
   const warnings = cleanList(pick(parsed, ['warnings', 'uncertainties', 'limitations']));
   const missingPortions = components.filter(component => component.quantityG === null).map(component => component.name);
   if (missingPortions.length) {
@@ -465,8 +510,8 @@ export function normalizeMealAnalysis(value: unknown, { nutrientKeys = NUTRITION
   return {
     mealName: cleanString(pick(parsed, ['mealName', 'name', 'dishName', 'mealTitle']), 120) || components.map(item => item.name).slice(0, 3).join(', ') || 'Meal',
     components,
-    nutrients: componentCoreComplete
-      ? { ...suppliedTotals, ...Object.fromEntries(Object.entries(componentSum.nutrients).filter(([key]) => nutrientKeys.includes(key))) }
+    nutrients: Object.keys(reconciledFromComponents).length
+      ? { ...suppliedTotals, ...reconciledFromComponents }
       : suppliedTotals,
     confidence: boundedConfidence(pick(parsed, ['confidence', 'confidenceScore'])),
     assumptions: cleanList(pick(parsed, ['assumptions', 'estimatedAssumptions'])),
@@ -476,9 +521,21 @@ export function normalizeMealAnalysis(value: unknown, { nutrientKeys = NUTRITION
   };
 }
 
-export function hasActionableMealAnalysis(analysis: {components?: {length?: unknown} | null; nutrients?: unknown} | null | undefined) {
-  return !!(analysis?.components?.length
-    || Object.values((analysis?.nutrients || {}) as object).some(value => Number(value) > 0));
+const UNCERTAIN_COMPONENT_RE = /^(?:unable to identify|cannot identify|unidentified|unknown(?:\s+food|\s+item|\s+meal)?|uncertain)$/i;
+
+export function hasActionableMealAnalysis(analysis: {components?: readonly ({name?: unknown; quantityG?: unknown; nutrients?: unknown} | null | undefined)[] | null; nutrients?: unknown; label?: unknown} | null | undefined) {
+  const nutrientValues = Object.values((analysis?.nutrients || {}) as object);
+  const hasPositiveNutrient = nutrientValues.some(value => Number(value) > 0);
+  if (hasPositiveNutrient) return true;
+  if (analysis?.label && nutrientValues.some(value => value !== null && value !== undefined && value !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value)) && Number(value) >= 0)) {
+    return true;
+  }
+  const components = Array.isArray(analysis?.components) ? analysis.components : [];
+  return components.some(item => {
+    const name = String(item?.name || '').trim();
+    if (!name || UNCERTAIN_COMPONENT_RE.test(name)) return false;
+    return true;
+  });
 }
 
 export function getMealAnalysisAvailability() {
@@ -498,18 +555,15 @@ export async function prepareMealPhotos(file: unknown) {
   // Two requested native resize variants produce these two previews in order.
   const prepared: NewPreparedMealPhoto[] = [];
   for (const [index, item] of files.entries()) {
-    const [analysisBase64, [qualityPreview, thumbnail]] = await Promise.all([
-      imageFileToBase64(item),
-      resizeImageVariants(item, [
-        // This preview exists only long enough to run blur/exposure checks. It
-        // is neither sent to the model nor persisted in browser storage.
-        { maxDim: 1280, quality: 0.86, includeQualityWarnings: true },
-        { maxDim: 240, quality: 0.78, includeQualityWarnings: false },
-      ]) as Promise<[ResizedImage, ResizedImage]>,
-    ]);
+    const [qualityPreview, thumbnail] = await resizeImageVariants(item, [
+      // Re-encoding through canvas strips EXIF/GPS metadata and caps payload
+      // size while preserving detail for vision models. Never persisted.
+      { maxDim: 2048, quality: 0.9, includeQualityWarnings: true },
+      { maxDim: 240, quality: 0.78, includeQualityWarnings: false },
+    ]) as [ResizedImage, ResizedImage];
     prepared.push({
       item,
-      analysisImage: { base64: analysisBase64, mediaType: item.type },
+      analysisImage: { base64: qualityPreview.base64, mediaType: qualityPreview.mediaType },
       qualityPreview,
       thumbnail,
       index,
@@ -560,6 +614,22 @@ export function mealAnalysisImageBlocks(prepared: readonly ImageBlockPhoto[] | n
   });
 }
 
+function cleanFileFromPreparedPhoto(entry: PreparedMealPhoto, index: number) {
+  const source = entry.analysisImage;
+  if (!source?.base64 || typeof atob !== 'function') return entry.item;
+  try {
+    const binary = atob(source.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    const type = source.mediaType || entry.item.type || 'image/jpeg';
+    const ext = type.split('/')[1] || 'jpg';
+    const name = cleanString(entry.item.name, 120) || `meal-view-${index + 1}.${ext}`;
+    return new File([bytes], name, { type });
+  } catch {
+    return entry.item;
+  }
+}
+
 export async function analyzeMealPhoto(file: File | File[], options: AnalyzeMealPhotoOptions = {}) {
   const onProgress = options.onProgress || (() => {});
   const correctedMealName = cleanString(options.correctedMealName, 120);
@@ -588,7 +658,7 @@ export async function analyzeMealPhoto(file: File | File[], options: AnalyzeMeal
   const jsonSchema = analysisKind === 'nutrition-label' ? MEAL_ANALYSIS_SCHEMA : MEAL_PHOTO_ANALYSIS_SCHEMA;
   const result = (availability.adapter === 'codex'
     ? await callCodexVisionFeature({
-      files: prepared.map(item => item.item),
+      files: prepared.map((item, idx) => cleanFileFromPreparedPhoto(item, idx)),
       prompt,
       model: availability.model,
       outputSchema: jsonSchema,

@@ -170,12 +170,15 @@ function selectedComparisonModels() {
     .slice(0, 4);
 }
 
-function comparisonRouteKey(provider: unknown, model: unknown) {
-  return JSON.stringify({ provider: String(provider || ''), model: String(model || '') });
+function comparisonRouteKey(provider: unknown, model: unknown, agent?: unknown, target?: unknown) {
+  const base: Record<string, string> = { provider: String(provider || ''), model: String(model || '') };
+  if (agent) base.agent = String(agent);
+  if (target) base.target = String(target);
+  return JSON.stringify(base);
 }
 
 function existingComparisonRouteKeys() {
-  return new Set(comparisonRuns.map(run => comparisonRouteKey(run?.route?.provider, run?.route?.model)));
+  return new Set(comparisonRuns.map(run => comparisonRouteKey(run?.route?.provider, run?.route?.model, run?.route?.agent, run?.route?.target)));
 }
 
 function readManualComparisonReference() {
@@ -198,7 +201,12 @@ function manualComparisonReference() {
 
 function comparisonSnapshot() {
   const runs = comparisonRuns.slice(0, 4).map(run => ({
-    route: { provider: String(run?.route?.provider || ''), model: String(run?.route?.model || '') },
+    route: {
+      provider: String(run?.route?.provider || ''),
+      model: String(run?.route?.model || ''),
+      ...(run?.route?.agent ? { agent: String(run.route.agent) } : {}),
+      ...(run?.route?.target ? { target: String(run.route.target) } : {}),
+    },
     providerLabel: String(run?.providerLabel || '').slice(0, 120),
     modelLabel: String(run?.modelLabel || '').slice(0, 160),
     status: run?.result ? 'complete' : 'error',
@@ -279,9 +287,11 @@ export async function restoreNutritionComparison() {
   comparisonRuns = (snapshot.runs as (StoredComparisonRunReader | null | undefined)[]).slice(0, 4).flatMap(run => {
     const provider = String(run?.route?.provider || '');
     const model = String(run?.route?.model || '');
+    const agent = typeof run?.route?.agent === 'string' && run.route.agent ? run.route.agent : undefined;
+    const target = typeof run?.route?.target === 'string' && run.route.target ? run.route.target : undefined;
     if (!provider || !model || (run?.result && !run.result?.analysis)) return [];
     return [{
-      route: { provider, model },
+      route: { provider, model, ...(agent ? { agent } : {}), ...(target ? { target } : {}) },
       providerLabel: String(run?.providerLabel || provider).slice(0, 120),
       modelLabel: String(run?.modelLabel || model).slice(0, 160),
       status: run?.result ? 'complete' : 'error',
@@ -366,6 +376,7 @@ function renderComparisonResults() {
 }
 
 export function setComparisonReference(index: number) {
+  if (comparisonRuns.length && comparisonIsForeign()) return;
   const run = comparisonRuns[index];
   if (!run?.result?.analysis) return;
   comparisonReferenceRunIndex = index;
@@ -374,6 +385,7 @@ export function setComparisonReference(index: number) {
 }
 
 export function clearComparisonReference() {
+  if (comparisonRuns.length && comparisonIsForeign()) return;
   comparisonReferenceRunIndex = null;
   renderComparisonResults();
   scheduleComparisonPersistence();
@@ -385,7 +397,7 @@ export function updateComparisonControls() {
   const selectedModels = selectedComparisonModels();
   const selectedCount = selectedModels.length;
   const existing = existingComparisonRouteKeys();
-  const pendingModels = selectedModels.filter(model => !existing.has(comparisonRouteKey(model.provider, model.model)));
+  const pendingModels = selectedModels.filter(model => !existing.has(comparisonRouteKey(model.provider, model.model, (model as { agent?: unknown }).agent, (model as { target?: unknown }).target)));
   const reusableRun = comparisonRuns.length > 0 && !comparisonIsRestored && comparisonPreparedPhotos.length > 0 && !!comparisonRunContext;
   const appendRequested = reusableRun && pendingModels.length > 0;
   const availableSlots = Math.max(0, 4 - comparisonRuns.length);
@@ -468,8 +480,11 @@ export function rememberNutritionComparisonWorkspace() {
 }
 
 function createComparisonRun(model: ComparisonModel): ComparisonRun {
+  const raw = model as { agent?: unknown; target?: unknown };
+  const agent = typeof raw.agent === 'string' && raw.agent ? raw.agent : undefined;
+  const target = typeof raw.target === 'string' && raw.target ? raw.target : undefined;
   return {
-    route: { provider: model.provider, model: model.model },
+    route: { provider: model.provider, model: model.model, ...(agent ? { agent } : {}), ...(target ? { target } : {}) },
     providerLabel: model.providerDisplay,
     modelLabel: model.modelDisplay,
     status: 'running', result: null, error: '', durationMs: 0,
@@ -645,6 +660,7 @@ export async function runModelComparison() {
 
 export async function retryComparisonRun(index: number) {
   if (!isDebugMode() || comparisonRunning) return;
+  if (comparisonRuns.length && comparisonIsForeign()) return;
   const run = comparisonRuns[index];
   if (comparisonIsRestored || !run || !['error', 'cancelled'].includes(run.status) || run.result || !comparisonPreparedPhotos.length || !comparisonRunContext) {
     showNotification('This model run cannot be retried from the current comparison.', 'info');
@@ -680,6 +696,7 @@ export async function retryComparisonRun(index: number) {
 }
 
 export function removeComparisonRun(index: number, { quiet = false } = {}) {
+  if (comparisonRuns.length && comparisonIsForeign()) return false;
   if (comparisonRunning) {
     showNotification('Wait for the active comparison requests to finish before removing a result.', 'info');
     return false;
@@ -689,7 +706,7 @@ export function removeComparisonRun(index: number, { quiet = false } = {}) {
   comparisonRuns.splice(index, 1);
   if (comparisonReferenceRunIndex === index) comparisonReferenceRunIndex = null;
   else if (Number.isInteger(comparisonReferenceRunIndex) && comparisonReferenceRunIndex! > index) comparisonReferenceRunIndex! -= 1;
-  const routeKey = comparisonRouteKey(removed.route?.provider, removed.route?.model);
+  const routeKey = comparisonRouteKey(removed.route?.provider, removed.route?.model, removed.route?.agent, removed.route?.target);
   document.querySelectorAll('[data-nutrition-comparison-model]').forEach(input => {
     if ((input as HTMLInputElement).value === routeKey) (input as HTMLInputElement).checked = false;
   });

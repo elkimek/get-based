@@ -260,6 +260,7 @@ function modelCatalog(provider: string) {
     byId.set(activeId, { id: activeId, name: getActiveModelDisplay(provider) || activeId });
   }
   const candidates = [...byId.values()].filter(model => ['custom', 'ollama'].includes(provider)
+    || (provider === 'ppq' && isPpqPrivateModel(model.id))
     || model.id === activeId
     || isRecommendedModel(provider, model.id)
     || isNutritionBenchmarkCandidate(model.id));

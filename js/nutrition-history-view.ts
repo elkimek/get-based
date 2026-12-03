@@ -11,7 +11,7 @@ interface View {
   previousLabel: string | null; previousLabelledBy: string | null;
   releaseSurface?: () => void;
 }
-const geometry = 'gb:nutrition-modal:w-[min(960px,96vw)] gb:nutrition-modal:max-w-[960px]';
+const geometry = 'gb:nutrition-modal:w-[min(960px,96vw)] gb:nutrition-modal:max-w-[960px] gb:nutrition-modal:max-[720px]:w-full gb:nutrition-modal:max-[720px]:max-w-full';
 let view: View | null = null;
 export function ownsReadonlyNutritionHistory(): boolean {
   return !!view && current(view) && !view.overlay.hasAttribute('data-modal-dismiss-protected');

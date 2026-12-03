@@ -680,6 +680,7 @@ async function disableEncryptionStorage() {
       // funding monitor can write new v1 rows under a DEK about to be removed.
       localStorage.removeItem('labcharts-encryption-enabled');
       try {
+        await migrateLocalIDB('plain');
         await cashuStore.migrateCashuWalletStorage('plain');
         await decryptAllSensitiveKeys();
       } catch (error) {
@@ -691,8 +692,6 @@ async function disableEncryptionStorage() {
       clearKeyCache();
       await decryptKeyCache();
     };
-    // Decrypt non-wallet IDB stores first while _sessionKey is still active.
-    await migrateLocalIDB('plain');
     if (globalThis.navigator?.locks) {
       await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, finalizeUnderWalletLock);
     } else {
@@ -767,6 +766,7 @@ export function initBroadcastChannel() {
         state.importedData = adoptProfileData(live, result.data);
         rememberProfileData(state.importedData, result.baseline);
         cryptoProfileDeps.invalidateData?.();
+        if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('labcharts-sync-applied', { detail: { profileId, source: 'broadcast' } }));
         buildCryptoSidebar();
         navigateCryptoView(state.currentView || 'dashboard');
       }).catch(() => { /* retain current data if the remote snapshot cannot be read */ });

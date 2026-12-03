@@ -6,6 +6,7 @@ import { isProfileReadBlocked } from './profile-load-safety.js';
 import { saveImportedDataForProfile, notifyProfileDataContextChanged } from './data.js';
 import { appendImportedArrayItem, replaceImportedArrayItem, deleteImportedArrayItem, clearTombstone } from './data-merge.js';
 import { listNutritionMeals, sanitizeNutritionMeal, refreshNutritionMealsFromSnapshot, isNutritionSyncInitialized, mealFreshness } from './nutrition-store.js';
+import { requestPersistentNutritionStorage } from './nutrition-storage-permission.js';
 import { queueNutritionOperation } from './nutrition-operation-lock.js';
 import { createMealRecordSnapshot, parseMealRecordSnapshot, projectMealCommand } from './nutrition-record-commands.js';
 import { agentDataObject, parseAgentDataPatch, normalizeAgentDataProposal } from '../shared/agent-data-contract.js';
@@ -64,6 +65,7 @@ async function commitMealProfile(profileId: string, source: NutritionProfileRead
   let refreshPending = false;
   try { await refreshNutritionMealsFromSnapshot(profileId, structuredClone(profileDataBaseline(next) || next)); }
   catch { refreshPending = true; }
+  void requestPersistentNutritionStorage();
   try { notifyProfileDataContextChanged(profileId); } catch { /* Already committed. */ }
   return refreshPending;
 }
@@ -103,7 +105,8 @@ export function commitNativeNutritionMeal(profileId: string, expected: unknown, 
     if (!profileDataValuesEqual(before, snapshot)) return stale();
     const eatenAt = new Date(String(candidate.eatenAt || ''));
     if (!Number.isFinite(eatenAt.getTime())) throw new Error('Choose a valid meal date and time.');
-    const at = new Date().toISOString();
+    const prevUpdatedMs = before?.updatedAt ? Date.parse(String(before.updatedAt)) : NaN;
+    const at = new Date(Number.isFinite(prevUpdatedMs) ? Math.max(Date.now(), prevUpdatedMs + 1) : Date.now()).toISOString();
     const after = sanitizeNutritionMeal({ ...candidate, id: recordId, eatenAt: eatenAt.toISOString(), createdAt: before?.createdAt || candidate.createdAt || at, updatedAt: at, reviewed: true }) as MealProfile['nutritionMeals'][number];
     const next = structuredClone(source.data), index = next.nutritionMeals.findIndex(row => row.id === recordId);
     if (before === null) appendImportedArrayItem(next, 'nutritionMeals', after);

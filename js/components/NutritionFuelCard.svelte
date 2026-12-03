@@ -18,7 +18,7 @@
     </div>
     <div class="nutrition-fuel-meta gb:nutrition:text-[10px] gb:nutrition:text-secondary gb:nutrition:text-right gb:nutrition-dashboard:text-secondary">{view.meta}</div>
     {#if view.scope === 'window'}<p class="nutrition-fuel-neutral {copy} gb:nutrition:m-0">A centered split is not automatically good or bad; amount and food quality matter more.</p>{/if}
-    {#if view.guidance}<div class="nutrition-fuel-guidance {goalHead}"><span class={copy}>Worth reviewing</span><strong class="gb:nutrition:text-xs">{view.guidance}</strong></div>{/if}
+    {#if view.guidance}<div class="nutrition-fuel-guidance gb:nutrition:grid gb:nutrition:gap-0.5"><div class={goalHead}><span class={copy}>{view.guidanceLabel || 'Worth reviewing'}</span><strong class="gb:nutrition:text-xs">{view.guidance}</strong></div>{#if view.guidanceDetail}<p class="{copy} gb:nutrition:m-0">{view.guidanceDetail}</p>{/if}</div>{/if}
     {#if view.pattern}<div class="nutrition-fuel-response-status is-ready gb:nutrition:grid gb:nutrition:gap-0.5 gb:nutrition:border-t gb:nutrition:border-line gb:nutrition:pt-[9px]"><strong class="gb:nutrition:text-[10px] gb:nutrition:text-accent">Check-in pattern · {view.pattern.count} meals</strong><span class={copy}>{view.pattern.copy} Personal association only.</span></div>{/if}
     {#if !view.compact}
       <details class="nutrition-fuel-explainer gb:nutrition:border-t gb:nutrition:border-line gb:nutrition:pt-2">

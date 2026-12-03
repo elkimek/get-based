@@ -8,7 +8,8 @@ export const COMPONENT_NUTRIENT_KEYS = Object.freeze([
 ]);
 
 function finiteNonNegative(value: unknown) {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }

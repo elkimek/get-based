@@ -122,10 +122,32 @@ export async function discoverOllamaProvider({
       runningRaw = Array.isArray(runningData.models) ? runningData.models as (OllamaModelView | null | undefined)[] : [];
     }
     const runningIndex = indexRunningOllamaModels(runningRaw);
+    const missingCaps = raw.filter(model => (model?.name || model?.model) && !isLikelyEmbeddingModel(model?.name || model?.model) && !Array.isArray(model?.capabilities)).slice(0, 24);
+    const showCapabilities = new Map<string, unknown[]>();
+    if (missingCaps.length) {
+      const showHeaders = createLocalAiHeaders(apiKey, { json: true });
+      const showResults = await Promise.allSettled(missingCaps.map(async model => {
+        const name = String(model?.name || model?.model || '');
+        const res = await fetch(`${baseUrl}/api/show`, {
+          method: 'POST',
+          headers: showHeaders,
+          body: JSON.stringify({ model: name }),
+          signal: AbortSignal.timeout(Math.min(timeoutMs, 3000)),
+        });
+        if (!res.ok) return null;
+        const data = await res.json() as { capabilities?: unknown };
+        return Array.isArray(data?.capabilities) ? { name, capabilities: data.capabilities } : null;
+      }));
+      for (const item of showResults) {
+        if (item.status === 'fulfilled' && item.value) showCapabilities.set(item.value.name, item.value.capabilities);
+      }
+    }
     const modelDetails = raw.map(model => {
       const name = model?.name || model?.model;
       const running = runningIndex.get(name);
-      const capabilities = Array.isArray(model?.capabilities) ? model.capabilities as unknown[] : [];
+      const capabilities = Array.isArray(model?.capabilities)
+        ? model.capabilities as unknown[]
+        : (name ? showCapabilities.get(String(name)) || [] : []);
       const supportsThinking = capabilities.includes('thinking');
       const gptOss = /(?:^|[/_.:-])gpt[-_.]?oss(?:$|[/_.:-])/i.test(String(name || ''));
       return {

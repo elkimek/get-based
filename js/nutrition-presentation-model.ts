@@ -13,7 +13,14 @@ export function formatNumber(value: unknown, maximumFractionDigits = 1) {
 }
 
 export function hasFiniteNumber(value: unknown) {
-  return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+  if (value === null || value === undefined || typeof value === 'boolean') return false;
+  if (typeof value === 'string' && !value.trim()) return false;
+  return Number.isFinite(Number(value));
+}
+
+function goalDigits(value: unknown, unit: string) {
+  if (unit !== 'mg') return 1;
+  return hasFiniteNumber(value) && Math.abs(Number(value)) > 0 && Math.abs(Number(value)) < 10 ? 2 : 0;
 }
 
 function goalPercent(value: unknown, target: unknown) {
@@ -22,7 +29,11 @@ function goalPercent(value: unknown, target: unknown) {
 }
 
 function targetAttainment(value: unknown, target: unknown, kind = 'goal') {
-  if (!hasFiniteNumber(value) || !hasFiniteNumber(target) || Number(target) <= 0) return null;
+  if (!hasFiniteNumber(value) || !hasFiniteNumber(target) || Number(target) < 0) return null;
+  if (Number(target) === 0) {
+    if (kind === 'limit') return Number(value) === 0 ? { tone: 'excellent', label: 'Within guide' } : { tone: 'poor', label: 'Above guide' };
+    return null;
+  }
   const percent = goalPercent(value, target);
   if (kind === 'limit') {
     if (percent <= 90) return { tone: 'excellent', label: 'Within guide' };
@@ -73,11 +84,12 @@ export interface NutritionGoalView {
 export function projectNutritionGoal(period: PeriodReader | null | undefined, targets: TargetReader | null | undefined, [key, label, unit, targetKey, kind]: GoalField): NutritionGoalView {
   const value = period?.dailyAverages?.[key], target = targetKey ? targets?.[targetKey] : null;
   const observedDays = Number(period?.nutrientCoverage?.[key]?.completeDays || 0);
-  if (kind === 'observe') return { label, comparison: hasFiniteNumber(value) ? `${formatNumber(value, unit === 'mg' ? 0 : 1)} ${unit} recorded avg` : 'No logged values', observation: true, percent: 0, grade: null, fluid: false, aria: '',
+  const valueDigits = goalDigits(value, unit), targetDigits = goalDigits(target, unit);
+  if (kind === 'observe') return { label, comparison: hasFiniteNumber(value) ? `${formatNumber(value, valueDigits)} ${unit} recorded avg` : 'No logged values', observation: true, percent: 0, grade: null, fluid: false, aria: '',
     note: observedDays ? `${observedDays} day${observedDays === 1 ? '' : 's'} with recorded values` : 'Optional display · no adequacy score' };
   const comparison = hasFiniteNumber(value) && hasFiniteNumber(target)
-    ? `${formatNumber(value, unit === 'mg' ? 0 : 1)} ${unit} recorded · ${formatNumber(target, unit === 'mg' ? 0 : 1)} guide`
-    : `— recorded · ${hasFiniteNumber(target) ? `${formatNumber(target, unit === 'mg' ? 0 : 1)} ${unit} guide` : 'no guide'}`;
+    ? `${formatNumber(value, valueDigits)} ${unit} recorded · ${formatNumber(target, targetDigits)} guide`
+    : `— recorded · ${hasFiniteNumber(target) ? `${formatNumber(target, targetDigits)} ${unit} guide` : 'no guide'}`;
   const coverage = observedDays ? `${observedDays} day${observedDays === 1 ? '' : 's'} with values for logged ${kind === 'fluid' ? 'drinks' : 'entries'}` : `No recorded ${kind === 'fluid' ? 'drinks' : 'values'}`;
   const personal = targets?.configured === true, grade = personal ? targetAttainment(value, target, kind) : null;
   const guideLabel = personal ? 'personal guide' : 'starter guide';
@@ -85,21 +97,22 @@ export function projectNutritionGoal(period: PeriodReader | null | undefined, ta
     : kind === 'fluid' ? `${personal ? 'Personal fluid guide' : 'Starter fluid guide'}; beverage volume, not net hydration`
     : `${kind === 'minimum' ? guideLabel : personal ? 'personal target' : 'starter guide'}; partial-day logs may be below actual intake`;
   return { label, comparison, observation: false, percent: goalPercent(value, target), grade, fluid: kind === 'fluid',
-    note: `${coverage} · ${note}${key === 'proteinG' ? ` · ${proteinTargetSource(targets!)}` : ''}`,
+    note: `${coverage} · ${note}${key === 'proteinG' && targets ? ` · ${proteinTargetSource(targets)}` : ''}`,
     aria: `${label}: ${comparison}.${grade ? ` ${grade.label}.` : ''} ${note}` };
 }
 export interface NutritionRingView { label: string; value: string; unit: string; guide: string; aria: string; percent: number; accent: boolean; grade: { tone: string; label: string } | null; }
-export function projectNutritionRing(label: string, value: unknown, target: unknown, unit: string, accent = false, personal = true): NutritionRingView {
-  const percent = goalPercent(value, target), grade = personal ? targetAttainment(value, target, 'goal') : null;
-  const read = hasFiniteNumber(target) ? `${personal ? 'target' : 'starter guide'} ${formatNumber(target, unit === 'kcal' ? 0 : 1)} ${unit}` : 'no guide';
+export function projectNutritionRing(label: string, value: unknown, target: unknown, unit: string, accent = false, personal: unknown = true): NutritionRingView {
+  const isPersonal = personal === true;
+  const percent = goalPercent(value, target), grade = isPersonal ? targetAttainment(value, target, 'goal') : null;
+  const read = hasFiniteNumber(target) ? `${isPersonal ? 'target' : 'starter guide'} ${formatNumber(target, unit === 'kcal' ? 0 : 1)} ${unit}` : 'no guide';
   const recorded = hasFiniteNumber(value) ? `${formatNumber(value, unit === 'kcal' ? 0 : 1)} ${unit} recorded average` : `No recorded ${label.toLowerCase()} average`;
   return { label, value: hasFiniteNumber(value) ? formatNumber(value, unit === 'kcal' ? 0 : 1) : '—', unit,
-    guide: hasFiniteNumber(target) ? `${personal ? 'Target' : 'Guide'} ${formatNumber(target, unit === 'kcal' ? 0 : 1)}` : 'No guide',
+    guide: hasFiniteNumber(target) ? `${isPersonal ? 'Target' : 'Guide'} ${formatNumber(target, unit === 'kcal' ? 0 : 1)}` : 'No guide',
     aria: `${label}: ${recorded}; ${read};${grade ? ` ${grade.label};` : ''} days may be partial`, percent: Math.min(100, percent), accent, grade };
 }
 export interface NutritionFuelView {
   available: boolean; scope: 'window' | 'meal'; compact: boolean; carb: number; fat: number; meta: string;
-  guidance: string; pattern: { count: number; copy: string } | null; plan: string;
+  guidance: string; guidanceLabel?: string; guidanceDetail?: string; pattern: { count: number; copy: string } | null; plan: string;
 }
 function projectFuelPattern(responses: FuelResponseReader | null | undefined): NutritionFuelView['pattern'] {
   const count = Number(responses?.checkIns || 0), minimum = Number(responses?.minimum || 6);
@@ -120,35 +133,92 @@ export function projectNutritionFuel(mix: FuelMixReader | null | undefined, { sc
   const energy = hasFiniteNumber(mix?.carbFatEnergyKcal) ? Number(mix?.carbFatEnergyKcal) / (scope === 'meal' ? 1 : count) : null;
   const amount = hasFiniteNumber(energy) ? `${scope === 'meal' ? '' : 'Avg '}${formatNumber(energy, 0)} kcal${scope === 'meal' ? '' : '/meal'} from carbs + fat` : '';
   const strategy = scope === 'window' && period ? assessFuelStrategy(period, targets || {}) : null;
+  const topAction = scope === 'window' && period && !compact ? strategy?.actions[0] : null;
   const targetCarb = strategy?.targetMix?.carbEnergyPercent;
-  return { available, scope, compact: Boolean(compact), carb: Math.max(0, Math.min(100, Math.round(Number(mix?.carbEnergyPercent || 0)))), fat: Math.max(0, Math.min(100, Math.round(Number(mix?.fatEnergyPercent || 0)))),
+  const carb = Math.max(0, Math.min(100, Math.round(Number(mix?.carbEnergyPercent || 0))));
+  const fat = Math.max(0, Math.min(100, Math.round(Number(mix?.fatEnergyPercent || 0))));
+  return { available, scope, compact: Boolean(compact), carb, fat,
     meta: [amount, scope === 'meal' ? 'Reviewed meal' : `${complete} of ${total} meals included`].filter(Boolean).join(' · '),
-    guidance: scope === 'window' && period && !compact ? String(strategy?.actions[0]?.title || '') : '', pattern: scope === 'window' && period && !compact ? projectFuelPattern(period.fuelResponses) : null,
+    guidance: topAction ? String(topAction.title || '') : '',
+    ...(topAction ? { guidanceLabel: topAction.kind === 'plan-aligned' ? 'Plan check' : 'Worth reviewing', guidanceDetail: String(topAction.text || '') } : {}),
+    pattern: scope === 'window' && period && !compact ? projectFuelPattern(period.fuelResponses) : null,
     plan: hasFiniteNumber(targetCarb) ? `Saved plan: ${Number(targetCarb)}% carbohydrate / ${100 - Number(targetCarb)}% fat energy. This is an adherence reference, not a metabolic target.` : '' };
 }
-export interface NutritionMealRowView { id: string; origin: string; name: string; detailLabel: string; deleteLabel: string; image: string | null; date: string; detail: string; energy: string; }
+export interface NutritionMealRowView { id: string; origin: string; name: string; detailLabel: string; deleteLabel: string; image: string | null; date: string; detail: string; energy: string; energyUnit?: string; drink?: boolean; mealType?: string; searchText?: string; }
 export function projectNutritionMealRow(meal: NutritionRenderMeal, origin: unknown = 'editor'): NutritionMealRowView {
-  const eaten = new Date(meal.eatenAt as DateInput), components = ((meal.components || []) as MealComponentReader[]).slice(0, 3).map(item => item.name).filter(Boolean).join(' · ');
+  const eaten = new Date(meal.eatenAt as DateInput), componentList = ((meal.components || []) as MealComponentReader[]).map(item => String(item.name || '').trim()).filter(Boolean);
+  const components = componentList.slice(0, 3).join(' · ');
   const type = mealTypeLabel(meal.mealType), image = (mealImages(meal)[0] || null) as MealImageReader | null;
-  const fuel = calculateFuelOverlap(meal.nutrients as Parameters<typeof calculateFuelOverlap>[0]);
+  const nutrients = meal.nutrients as Record<string, unknown> | null | undefined;
+  const fuel = calculateFuelOverlap(nutrients as Parameters<typeof calculateFuelOverlap>[0]);
   const response = meal.responseCheckIn as { satiety2h?: unknown; energy2h?: unknown } | null | undefined;
+  const hasEnergy = hasFiniteNumber(nutrients?.energyKcal);
+  const hasFluid = hasFiniteNumber(nutrients?.fluidMl);
+  const isDrink = meal.mealType === 'drink' || (!hasEnergy && hasFluid);
+  const macroParts = [
+    hasFiniteNumber(nutrients?.proteinG) && `${formatNumber(nutrients!.proteinG, 0)}g P`,
+    hasFiniteNumber(nutrients?.carbohydrateG) && `${formatNumber(nutrients!.carbohydrateG, 0)}g C`,
+    hasFiniteNumber(nutrients?.fatG) && `${formatNumber(nutrients!.fatG, 0)}g F`,
+  ].filter(Boolean).join(' · ');
+  const searchText = [meal.name, meal.note, type, ...componentList].filter(Boolean).join(' ').toLocaleLowerCase();
   return { id: String(meal.id), origin: String(origin), name: String(meal.name || 'Meal'), detailLabel: `Open ${meal.name || 'meal'} details`, deleteLabel: `Delete ${meal.name || 'meal'}`,
     image: image?.thumbnailUrl || image?.dataUrl ? String(image.thumbnailUrl || image.dataUrl) : null,
     date: (type ? `${type} · ` : '') + (Number.isFinite(eaten.getTime()) ? eaten.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''),
-    detail: [components, fuel && `Carb/fat ${fuel.carbEnergyPercent}/${fuel.fatEnergyPercent}`, (hasFiniteNumber(response?.satiety2h) || hasFiniteNumber(response?.energy2h)) && 'Response checked'].filter(Boolean).join(' · '),
-    energy: formatNumber((meal.nutrients as Record<string, unknown> | null | undefined)?.energyKcal, 0) };
+    detail: [macroParts, components, fuel && `Carb/fat ${fuel.carbEnergyPercent}/${fuel.fatEnergyPercent}`, (hasFiniteNumber(response?.satiety2h) || hasFiniteNumber(response?.energy2h)) && 'Response checked'].filter(Boolean).join(' · '),
+    energy: !hasEnergy && hasFluid ? formatNumber(nutrients!.fluidMl, 0) : formatNumber(nutrients?.energyKcal, 0),
+    energyUnit: !hasEnergy && hasFluid ? 'mL' : 'kcal',
+    drink: isDrink,
+    mealType: String(meal.mealType || ''),
+    searchText };
 }
 export const HISTORY_MEAL_PAGE_SIZE = 12;
 export interface NutritionHistoryView {
   tab: 'meals' | 'trends'; ranges: { key: string; label: string; selected: boolean }[]; rangeKey: string; rangeLabel: string; rangeDescription: string;
   returnToEditor: boolean; error: string; hasMeals: boolean; contextEnabled: boolean; all: boolean;
-  groups: { key: string; label: string; count: number; meals: NutritionMealRowView[] }[]; total: string; shown: string; remaining: number; days: string;
+  groups: { key: string; label: string; count: number; summary?: string; meals: NutritionMealRowView[] }[]; total: string; shown: string; remaining: number; days: string;
   stats: { value: string; label: string; detail: string }[]; coverage: { label: string; title: string; values: string; height: number }[];
+  energyTrend?: { label: string; title: string; value: string; height: number }[];
   ring: NutritionRingView; goals: NutritionGoalView[]; timing: { label: string; value: string }[]; fuel: NutritionFuelView | null;
 }
 function historyDayLabel(key: string): string {
   const [year, month, day] = key.split('-').map(Number), date = new Date(year!, month! - 1, day!);
   return Number.isFinite(date.getTime()) ? date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : key;
+}
+function formatDaySummary(meals: NutritionRenderMeal[]): string {
+  let kcal = 0, hasKcal = false, protein = 0, hasProtein = false, carbs = 0, hasCarbs = false, fat = 0, hasFat = false, fluid = 0, hasFluid = false;
+  for (const meal of meals) {
+    const n = meal.nutrients as Record<string, unknown> | null | undefined;
+    if (hasFiniteNumber(n?.energyKcal)) { kcal += Number(n!.energyKcal); hasKcal = true; }
+    if (hasFiniteNumber(n?.proteinG)) { protein += Number(n!.proteinG); hasProtein = true; }
+    if (hasFiniteNumber(n?.carbohydrateG)) { carbs += Number(n!.carbohydrateG); hasCarbs = true; }
+    if (hasFiniteNumber(n?.fatG)) { fat += Number(n!.fatG); hasFat = true; }
+    if (hasFiniteNumber(n?.fluidMl)) { fluid += Number(n!.fluidMl); hasFluid = true; }
+  }
+  return [
+    hasKcal && `${formatNumber(kcal, 0)} kcal`,
+    hasProtein && `${formatNumber(protein, 0)}g P`,
+    hasCarbs && `${formatNumber(carbs, 0)}g C`,
+    hasFat && `${formatNumber(fat, 0)}g F`,
+    hasFluid && `${formatNumber(fluid, 0)} mL`,
+  ].filter(Boolean).join(' · ');
+}
+function buildEnergyTrend(meals: NutritionRenderMeal[], targetEnergy: unknown) {
+  const byDay = new Map<string, number>();
+  for (const meal of meals) {
+    const key = String(meal?.localDate || meal?.eatenAt || '').slice(0, 10);
+    const kcal = (meal.nutrients as Record<string, unknown> | null | undefined)?.energyKcal;
+    if (!key || !hasFiniteNumber(kcal)) continue;
+    byDay.set(key, (byDay.get(key) || 0) + Number(kcal));
+  }
+  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
+  if (days.length < 2) return [];
+  const scaleMax = Math.max(hasFiniteNumber(targetEnergy) ? Number(targetEnergy) : 0, ...days.map(([, v]) => v), 1);
+  return days.map(([key, total]) => ({
+    label: key.slice(5),
+    title: `${key}: ${formatNumber(total, 0)} kcal recorded`,
+    value: formatNumber(total, 0),
+    height: total > 0 ? Math.max(6, Math.min(100, Math.round((total / scaleMax) * 100))) : 0,
+  }));
 }
 export function projectNutritionHistory(history: NutritionRenderHistory | null | undefined, targets: TargetReader, fields: readonly GoalField[], contextEnabled: boolean, { storageError = '', returnTo = '' }: { storageError?: unknown; returnTo?: unknown } = {}): NutritionHistoryView {
   const period = history?.period || {}, meals = Array.isArray(history?.meals) ? history.meals as NutritionRenderMeal[] : [];
@@ -156,21 +226,34 @@ export function projectNutritionHistory(history: NutritionRenderHistory | null |
   let end = Math.min(visibleCount, meals.length);
   const boundaryDay = String(meals[end - 1]?.localDate || meals[end - 1]?.eatenAt || '').slice(0, 10);
   while (end < meals.length && boundaryDay && String(meals[end]?.localDate || meals[end]?.eatenAt || '').slice(0, 10) === boundaryDay) end++;
-  const groups = new Map<string, NutritionMealRowView[]>();
+  const groups = new Map<string, { raw: NutritionRenderMeal[]; rows: NutritionMealRowView[] }>();
   for (const meal of meals.slice(0, end)) {
     const key = String(meal?.localDate || meal?.eatenAt || '').slice(0, 10) || 'unknown';
-    if (!groups.has(key)) groups.set(key, []); groups.get(key)!.push(projectNutritionMealRow(meal, 'history'));
+    if (!groups.has(key)) groups.set(key, { raw: [], rows: [] });
+    const entry = groups.get(key)!;
+    entry.raw.push(meal);
+    entry.rows.push(projectNutritionMealRow(meal, 'history'));
   }
   const foodMeals = Number.isFinite(Number(period.foodMeals)) ? Number(period.foodMeals) : Number(period.meals || 0), drinks = Number(period.drinkEntries || 0);
   const timing = period.timing || {};
+  const sleepRel = timing.sleepRelative as { averageLastMealToSleepMinutes?: unknown; averageWakeToFirstMealMinutes?: unknown; lastMealToSleepCount?: unknown; wakeToFirstMealCount?: unknown } | null | undefined;
+  const timingRows = [
+    { label: 'First logged meal', value: String(timing.averageFirstMealLocalTime || '—') },
+    { label: 'Last logged meal', value: String(timing.averageLastMealLocalTime || '—') },
+    { label: 'Observed eating window', value: hasFiniteNumber(timing.averageEatingWindowMinutes) ? `${formatNumber(Number(timing.averageEatingWindowMinutes) / 60, 1)} h` : '—' },
+    { label: 'Observed fasting window', value: hasFiniteNumber(timing.averageFastingWindowMinutes) ? `${formatNumber(Number(timing.averageFastingWindowMinutes) / 60, 1)} h` : '—' },
+    ...(hasFiniteNumber(sleepRel?.averageLastMealToSleepMinutes) ? [{ label: 'Last meal before sleep', value: `${formatNumber(Number(sleepRel!.averageLastMealToSleepMinutes) / 60, 1)} h${Number(sleepRel?.lastMealToSleepCount || 0) ? ` (${Number(sleepRel!.lastMealToSleepCount)} nights)` : ''}` }] : []),
+    ...(hasFiniteNumber(sleepRel?.averageWakeToFirstMealMinutes) ? [{ label: 'First meal after wake', value: `${formatNumber(Number(sleepRel!.averageWakeToFirstMealMinutes) / 60, 1)} h${Number(sleepRel?.wakeToFirstMealCount || 0) ? ` (${Number(sleepRel!.wakeToFirstMealCount)} mornings)` : ''}` }] : []),
+  ];
   return { tab: history?.view === 'trends' ? 'trends' : 'meals', ranges: NUTRITION_HISTORY_RANGES.map(range => ({ key: range.key, label: range.label, selected: range.key === history?.rangeKey })),
     rangeKey: String(history?.rangeKey || '30d'), rangeLabel: String(history?.rangeLabel || ''), rangeDescription: String(history?.rangeDescription || ''), all: history?.rangeKey === 'all',
     returnToEditor: returnTo === 'editor', error: String(storageError || ''), hasMeals: Number(period.meals || 0) > 0, contextEnabled,
-    groups: [...groups].map(([key, rows]) => ({ key, label: historyDayLabel(key), count: rows.length, meals: rows })), total: meals.length.toLocaleString(), shown: meals.slice(0, end).length.toLocaleString(), remaining: Math.max(0, meals.length - meals.slice(0, end).length), days: Number(period.loggedDays || 0).toLocaleString(),
+    groups: [...groups].map(([key, entry]) => ({ key, label: historyDayLabel(key), count: entry.rows.length, summary: formatDaySummary(entry.raw), meals: entry.rows })), total: meals.length.toLocaleString(), shown: meals.slice(0, end).length.toLocaleString(), remaining: Math.max(0, meals.length - meals.slice(0, end).length), days: Number(period.loggedDays || 0).toLocaleString(),
     stats: [{ value: Number(period.loggedDays || 0).toLocaleString(), label: 'Days with entries', detail: String(history?.rangeDescription || '') }, { value: foodMeals.toLocaleString(), label: 'Meals', detail: drinks ? `${drinks.toLocaleString()} drink log${drinks === 1 ? '' : 's'}` : 'Food entries' }, { value: `${Math.round(Number(period.reviewRatio || 0) * 100)}%`, label: 'Entries reviewed', detail: `${Number(period.reviewedMeals || 0).toLocaleString()} of ${Number(period.meals || 0).toLocaleString()}` }],
     coverage: (history?.coverageBuckets || []).map(bucket => { const percent = Math.round(Number(bucket.coverageRatio || 0) * 100); return { label: bucket.label, title: `${bucket.label}: ${bucket.loggedDays} of ${bucket.days} days logged (${percent}%)`, values: `${Number(bucket.loggedDays || 0)}/${Number(bucket.days || 0)}`, height: bucket.loggedDays ? Math.max(4, percent) : 0 }; }),
-    ring: projectNutritionRing('Energy', period.dailyAverages?.energyKcal, targets.energyKcal, 'kcal', false, targets.configured), goals: fields.map(field => projectNutritionGoal(period, targets, field)),
-    timing: [{ label: 'First logged meal', value: String(timing.averageFirstMealLocalTime || '—') }, { label: 'Last logged meal', value: String(timing.averageLastMealLocalTime || '—') }, { label: 'Observed eating window', value: hasFiniteNumber(timing.averageEatingWindowMinutes) ? `${formatNumber(Number(timing.averageEatingWindowMinutes) / 60, 1)} h` : '—' }, { label: 'Observed fasting window', value: hasFiniteNumber(timing.averageFastingWindowMinutes) ? `${formatNumber(Number(timing.averageFastingWindowMinutes) / 60, 1)} h` : '—' }],
+    energyTrend: buildEnergyTrend(meals, targets.energyKcal),
+    ring: projectNutritionRing('Energy', period.dailyAverages?.energyKcal, targets.energyKcal, 'kcal', false, targets.configured === true), goals: fields.map(field => projectNutritionGoal(period, targets, field)),
+    timing: timingRows,
     fuel: projectNutritionFuel(period.fuelOverlap, { scope: 'window', fallbackTotalMeals: foodMeals, period, targets }) };
 }
 

@@ -198,14 +198,14 @@ export function projectContextHub(snapshot: ContextHubSnapshot): ContextHubModel
     row({
       key: 'body-nutrition',
       title: 'Meals & Nutrition',
-      description: 'Share compact nutrition summaries with chat and Agent Access. Individual meals, names, notes, ingredients, and photos stay out.',
+      description: 'Share compact nutrition summaries automatically with chat and Agent Access. When enabled, chat tools can also read individual logged meals when asked; photos always stay out.',
       status: nutritionOn
         ? (hasNutrition
           ? (nutritionContextDays === 7
             ? 'Automatically includes the latest 7-day aggregate.'
             : `Automatically includes the latest 7 days and a ${nutritionContextDays}-day aggregate.`)
           : `Enabled with a ${nutritionContextDays}-day window, but no meals are logged yet.`)
-        : 'Nutrition summaries are ignored by chat and external Agent Access.',
+        : 'Nutrition summaries and meal reads are ignored by chat and external Agent Access.',
       checked: nutritionOn,
       affects: ['Chat', 'Agent'],
     }),
@@ -215,7 +215,7 @@ export function projectContextHub(snapshot: ContextHubSnapshot): ContextHubModel
     section('genome', 'Genome', 'Inherited context split by sensitivity and token cost.', genomeRows),
     section('labs', 'Labs', 'Blood markers and imported specialty panels.', labRows, { wide: true }),
     section('light-sun', 'Light & Sun', 'Light exposure context, logged sessions, and score modifiers.', lightRows),
-    section('body', 'Body', 'Wearables and recovery signals.', bodyRows),
+    section('body', 'Body', 'Wearables, recovery, and nutrition signals.', bodyRows),
   ] };
 }
 function groundingCards({ lensSet, kbSet, kbEnabled, kbName }: ContextHubSnapshot): ContextGroundingCard[] {

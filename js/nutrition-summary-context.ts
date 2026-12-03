@@ -138,7 +138,6 @@ export function buildNutritionSummaryContext(summary: ContextSummary | null | un
     contextWindow('Last 7 days', summary.windows?.d7, COMPACT_CONTEXT_NUTRIENTS, { includeTiming: true }),
   ];
   if (selectedDays > 7) required.push(contextWindow(`Last ${selectedDays} days`, selectedPeriod));
-  appendDetailedNutrients(required, selectedPeriod, `Last ${selectedDays} days`);
   const optional = [
     contextFuelOverlap(summary.windows?.d7),
     selectedDays > 7 ? contextTrend(summary, selectedDays) : '',
@@ -148,6 +147,7 @@ export function buildNutritionSummaryContext(summary: ContextSummary | null | un
     const candidate = `${[...lines, line, '[/section:nutrition]'].join('\n')}\n\n`;
     if (candidate.length <= NUTRITION_CONTEXT_CHAR_LIMIT) lines.push(line);
   }
+  appendDetailedNutrients(lines, selectedPeriod, `Last ${selectedDays} days`);
   return `${[...lines, '[/section:nutrition]'].join('\n')}\n\n`;
 }
 

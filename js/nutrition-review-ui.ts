@@ -166,16 +166,44 @@ export function componentCorrectionContext() {
   return reviewed.length ? `User-reviewed ingredients and portions: ${reviewed.join('; ')}.` : '';
 }
 
+export function removeComponentPortionBaseline(index: number) {
+  if (index >= 0 && index < componentPortionBaseline.length) componentPortionBaseline.splice(index, 1);
+}
+
+export function findInvalidEditorNumberInput(): { input: HTMLInputElement; label: string } | null {
+  const fields = document.querySelectorAll('[data-nutrition-nutrient], [data-nutrition-component-grams]');
+  for (const field of fields) {
+    if (!(field instanceof HTMLInputElement)) continue;
+    const raw = field.value.trim();
+    if (raw === '') continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
+      const label = field.closest('label')?.querySelector('span')?.textContent?.trim() || field.getAttribute('aria-label') || 'Numeric field';
+      return { input: field, label };
+    }
+  }
+  return null;
+}
+
 export function currentSourceKind() {
   return String((reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined)?.source?.kind || '');
 }
 
+export function isAnalyzedEstimate() {
+  return !reviewDeps.getReusedMealId() && ['ai-photo-estimate', 'ai-label-scan'].includes(currentSourceKind());
+}
+
+export function hasEditorPhotos() {
+  return reviewDeps.selectedPhotoCount() > 0 || reviewDeps.getExistingImages().length > 0;
+}
+
 export function componentPortionNeedsReanalysis() {
-  if (!['ai-photo-estimate', 'ai-label-scan'].includes(currentSourceKind())) return false;
+  if (!isAnalyzedEstimate()) return false;
   return ((reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined)?.analysis?.components || []).some((component, index) => {
-    if (Object.keys(component?.nutrientsPer100g || {}).length) return false;
     const current = hasFiniteNumber(component?.quantityG) ? Number(component!.quantityG) : null;
-    return current !== (componentPortionBaseline[index] ?? null);
+    const baseline = componentPortionBaseline[index] ?? null;
+    if (Object.keys(component?.nutrientsPer100g || {}).length) return current === null && baseline !== null;
+    return current !== baseline;
   });
 }
 
@@ -192,7 +220,7 @@ export function focusMobileNutritionReview() {
 }
 
 export function isPhotoEstimate() {
-  return currentSourceKind() === 'ai-photo-estimate';
+  return !reviewDeps.getReusedMealId() && currentSourceKind() === 'ai-photo-estimate';
 }
 
 export function mealNameCorrectionIsDirty() {
@@ -218,7 +246,8 @@ export function consumptionKey(kind: unknown = reviewDeps.getAnalysisKind()) {
 }
 
 export function analysisInputsDirty() {
-  if (!(reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined)) return false;
+  if (!(reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined) || !isAnalyzedEstimate()) return false;
+  if (reviewDeps.getEditingMealId() && (!hasEditorPhotos() || !getMealAnalysisAvailability().available)) return false;
   return mealNameCorrectionIsDirty()
     || (isPhotoEstimate() && reviewDeps.getComponentIdentityDirty())
     || componentPortionNeedsReanalysis()
@@ -236,21 +265,23 @@ export function updateCorrectionState() {
   const saveRequirement = document.getElementById('nutrition-save-requirement');
   const photo = (document.getElementById('nutrition-photo-input') as HTMLInputElement | null);
   const running = !!analysisProgress?.timer || isNutritionComparisonRunning();
+  const analyzed = isAnalyzedEstimate();
   const dirty = analysisInputsDirty();
   const portionDirty = componentPortionNeedsReanalysis();
   const nameDirty = mealNameCorrectionIsDirty();
-  const kindDirty = !!(reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined) && reviewDeps.getLastAnalyzedKind() !== reviewDeps.getAnalysisKind();
-  const consumptionDirty = !!(reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined) && reviewDeps.getLastAnalyzedConsumption() !== consumptionKey();
+  const kindDirty = analyzed && reviewDeps.getLastAnalyzedKind() !== reviewDeps.getAnalysisKind();
+  const consumptionDirty = analyzed && reviewDeps.getLastAnalyzedConsumption() !== consumptionKey();
   const contextDirty = isPhotoEstimate() && reviewDeps.getLastAnalyzedContext() !== normalizeKnownDetails(currentKnownDetails());
   const name = currentMealName();
   const mealType = (document.getElementById('nutrition-meal-type') as HTMLSelectElement | null)?.value || '';
   const validMealType = MEAL_TYPES.some(([value]) => value === mealType);
-  const hasPhotos = reviewDeps.selectedPhotoCount() > 0 || reviewDeps.getExistingImages().length > 0;
+  const hasPhotos = hasEditorPhotos();
+  const available = getMealAnalysisAvailability().available;
   if (review) {
-    review.hidden = !(reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined);
+    review.hidden = !analyzed;
     review.classList.toggle('is-dirty', dirty);
   }
-  if (copy && (reviewDeps.getPendingAnalysis() as ReviewResultReader | null | undefined)) {
+  if (copy && analyzed) {
     const reasons: string[] = [];
     if (kindDirty) reasons.push('Photo interpretation changed.');
     if (consumptionDirty) reasons.push('Amount eaten changed.');
@@ -261,8 +292,8 @@ export function updateCorrectionState() {
     copy.innerHTML = renderEditorFeedback({ view: { kind: 'correction', dirty, reasons: reasons.join(' ') } });
   }
   if (recalculate) recalculate.textContent = 'Recalculate estimate';
-  if (recalculate) recalculate.disabled = running || !dirty || !name;
-  if (analyze) analyze.disabled = running || dirty || !hasPhotos || !getMealAnalysisAvailability().available;
+  if (recalculate) recalculate.disabled = running || !dirty || !name || !hasPhotos || !available;
+  if (analyze) analyze.disabled = running || dirty || !hasPhotos || !available;
   if (save) save.disabled = running || dirty || !name || !validMealType;
   if (saveRequirement) {
     saveRequirement.classList.toggle('is-ready', !running && !dirty && !!name && validMealType);

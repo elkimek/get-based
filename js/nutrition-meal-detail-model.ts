@@ -73,7 +73,12 @@ export function projectNutritionMealDetail(meal: NutritionRenderMeal, { returnTo
     ['energyKcal', 'Energy', 'kcal', 0], ['proteinG', 'Protein', 'g', 1],
     ['carbohydrateG', 'Carbs', 'g', 1], ['fatG', 'Fat', 'g', 1],
   ] as const;
-  const overview = overviewFields.flatMap(([key, label, unit, digits]) => hasFiniteNumber(nutrients?.[key])
+  const drinkOverviewFields = [
+    ['fluidMl', 'Beverage', 'mL', 0], ['plainWaterMl', 'Plain water', 'mL', 0],
+  ] as const;
+  const primaryOverview = overviewFields.flatMap(([key, label, unit, digits]) => hasFiniteNumber(nutrients?.[key])
+    ? [{ label, unit, value: formatNumber(nutrients![key], digits) }] : []);
+  const overview = primaryOverview.length ? primaryOverview : drinkOverviewFields.flatMap(([key, label, unit, digits]) => hasFiniteNumber(nutrients?.[key])
     ? [{ label, unit, value: formatNumber(nutrients![key], digits) }] : []);
   const response = (meal.responseCheckIn || {}) as { satiety2h?: unknown; energy2h?: unknown };
   return { id: text(meal.id), name: text(meal.name || 'Meal'), date, origin: text(returnTo), backLabel: returnTo === 'history' ? 'Meals' : 'Meal entry',

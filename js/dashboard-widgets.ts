@@ -22,7 +22,7 @@ import { readDashboardPreferenceRaw, writeDashboardPreferenceRaw } from './dashb
 
 const DASHBOARD_WIDGETS_VERSION = 13;
 
-export const DASHBOARD_WIDGET_SOURCE_ORDER = ['Labs', 'Biology Scores', 'Genome', 'Body', 'Light', 'Insight', 'Tools'];
+export const DASHBOARD_WIDGET_SOURCE_ORDER = ['Labs', 'Biology Scores', 'Genome', 'Body', 'Nutrition', 'Light', 'Insight', 'Tools'];
 export const DASHBOARD_WIDGET_DEFAULT_IDS = [
   'biology-score-biologicalCoherence',
   'focus',

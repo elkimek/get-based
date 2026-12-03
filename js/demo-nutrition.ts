@@ -31,7 +31,7 @@ export type DemoNutritionResult<Data> = Data extends readonly unknown[] | ((...a
 const DEMO_NOTE = 'Synthetic demo meal. Illustrative AI estimates, not a real dietary record.';
 const DEMO_HISTORY_DAYS = 30;
 
-function nutrients(energyKcal: number, proteinG: number, carbohydrateG: number, fatG: number, fiberG: number, detailed: { ironMg?: number } = {}) {
+function nutrients(energyKcal: number, proteinG: number, carbohydrateG: number, fatG: number, fiberG: number, detailed: { ironMg?: number; cholesterolMg?: number } = {}) {
   const scale = Math.max(0.35, energyKcal / 650);
   // Keep every current nutrient slot demonstrable. These are
   // deliberately synthetic starting estimates and meal-specific values below
@@ -90,14 +90,19 @@ function mealTemplates(sex: DemoSex) {
       const fatG = round(energyKcal * (snack ? 0.14 : 0.32) / 9);
       const carbohydrateG = round((energyKcal - proteinG * 4 - fatG * 9) / 4);
       const fiberG = snack ? 1 : round(energyKcal / 48);
-      const detailed: { ironMg?: number } = {};
+      const detailed: { ironMg?: number; cholesterolMg?: number } = {};
       if (female && [1, 3, 5, 7, 9, 11, 14, 16].includes(mealIndex)) detailed.ironMg = 8 + (mealIndex % 3) * 0.6;
+      if (/omelet|egg/i.test(name)) detailed.cholesterolMg = 320;
+      else if (/shrimp/i.test(name)) detailed.cholesterolMg = 165;
+      else if (/salmon|chicken|turkey|beef|tuna|cod|sardine/i.test(name)) detailed.cholesterolMg = 85;
+      else if (/yogurt/i.test(name)) detailed.cholesterolMg = 15;
       const label = /yogurt cup|protein berry shake/i.test(name)
         ? { servingSizeText: name.includes('shake') ? '1 bottle (420 mL)' : '1 cup (200 g)', consumedAmount: 1, consumedUnit: 'servings' as const }
         : null;
+      const grams = /yogurt cup/i.test(name) ? 200 : /protein berry shake/i.test(name) ? 420 : round(energyKcal * 0.8, 0);
       mealIndex += 1;
       return {
-        day, time, type, name, grams: round(energyKcal * 0.8, 0), items: [name] as const,
+        day, time, type, name, grams, items: [name] as const,
         nutrients: nutrients(energyKcal, proteinG, carbohydrateG, fatG, fiberG, detailed),
         ...(label ? { kind: 'label' as const, label } : {}),
       };
@@ -136,10 +141,10 @@ function linkedComponents(names: readonly [string], grams: number, totals: Retur
   return [{ name: names[0], quantityG: grams, confidence: 0.82, nutrients: componentNutrients, nutrientsPer100g }];
 }
 
-function buildMeal(template: MealTemplate, index: number, profile: DemoProfile, now: unknown) {
+function buildMeal(template: MealTemplate, index: number, profile: DemoProfile, now: unknown, dayShift = 0) {
   // Seed completed days only. A demo loaded in the morning must not contain a
   // lunch or dinner timestamp from later that same day.
-  const localDate = localDateDaysAgo(now, template.day + 1);
+  const localDate = localDateDaysAgo(now, template.day + 1 + dayShift);
   const timestamp = eatenAt(localDate, template.time, profile.timezoneOffsetMinutes);
   if (template.fluid) {
     return {
@@ -190,7 +195,7 @@ function buildMeal(template: MealTemplate, index: number, profile: DemoProfile, 
     images: [], reviewed: true as const,
     createdAt: timestamp, updatedAt: timestamp,
     source,
-    ...(index % 5 === 0 ? { responseCheckIn: { satiety2h: 3 } } : {}),
+    ...(index % 5 === 0 ? { responseCheckIn: { satiety2h: index % 10 === 0 ? 3 : 2, energy2h: index % 15 === 0 ? 3 : 2 } } : {}),
   };
 }
 
@@ -208,12 +213,17 @@ const profiles: Record<DemoSex, DemoProfile> = {
 export function addDemoNutrition<Data>(data: Data, sex: unknown = 'male', { now = new Date() }: { now?: unknown } = {}): DemoNutritionResult<Data> {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data as DemoNutritionResult<Data>;
   const profile = sex === 'female' ? profiles.female : profiles.male;
-  const generatedAt = new Date(now as string | number).toISOString();
+  const nowMs = new Date(now as string | number).getTime();
+  const generatedAt = new Date(nowMs).toISOString();
+  const templates = mealTemplates(sex === 'female' ? 'female' : 'male');
+  const latestDay0 = templates.filter(item => item.day === 0).reduce((max, item) => Math.max(max, item.time), 0);
+  const day0LatestTs = Date.parse(eatenAt(localDateDaysAgo(now, 1), latestDay0, profile.timezoneOffsetMinutes));
+  const dayShift = Number.isFinite(nowMs) && day0LatestTs > nowMs ? 1 : 0;
   (data as { nutrition?: DemoNutritionFields['nutrition'] }).nutrition = {
     version: 1,
     exportedAt: generatedAt,
     includesPhotos: false,
-    meals: mealTemplates(sex === 'female' ? 'female' : 'male').map((meal, index) => buildMeal(meal, index, profile, now)),
+    meals: templates.map((meal, index) => buildMeal(meal, index, profile, now, dayShift)),
   };
   (data as { nutritionTargets?: DemoNutritionFields['nutritionTargets'] }).nutritionTargets = { ...profile.targets, widgetNutrients: [...profile.targets.widgetNutrients] };
   (data as { nutritionContextDays?: DemoNutritionFields['nutritionContextDays'] }).nutritionContextDays = 30;

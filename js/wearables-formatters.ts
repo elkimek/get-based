@@ -19,7 +19,7 @@ export function hasPairedBloodPressure(row: Record<string, unknown>) {
 }
 
 export function weightToKilograms(value: number, unit = 'kg') {
-  return /^lbs?$/i.test(unit) ? value / LB_PER_KG : value;
+  return /^(?:lbs?\.?|pounds?)$/i.test(String(unit || '').trim()) ? value / LB_PER_KG : value;
 }
 
 export function wearableDisplayUnit(metricId: string, canonicalUnit: string, unitSystem: string) {

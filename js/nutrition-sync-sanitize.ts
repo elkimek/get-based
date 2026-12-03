@@ -102,3 +102,55 @@ export function sanitizeNutritionProfileData(importedData: unknown): unknown {
     nutritionMeals: ((importedData as PersistedFields).nutritionMeals as unknown[]).map(sanitizeNutritionMeal),
   };
 }
+
+const ARCHIVE_IMAGE_PATTERN = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]*={0,2})$/i;
+
+function validateArchiveImageDataUrl(value: unknown, maxBytes: number, label: string) {
+  if (typeof value !== 'string') throw new Error(`A meal ${label} has an invalid image.`);
+  const match = value.match(ARCHIVE_IMAGE_PATTERN);
+  if (!match) throw new Error(`A meal ${label} must be an embedded JPG, PNG, WebP, or GIF image.`);
+  const encoded = match[2];
+  if (!encoded || encoded.length % 4 === 1) throw new Error(`A meal ${label} contains malformed image data.`);
+  const decodedBytes = Math.max(0, Math.floor((encoded.length * 3) / 4) - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0));
+  if (decodedBytes > maxBytes) throw new Error(`A meal ${label} is too large to restore safely.`);
+  return match[1]!.toLowerCase() === 'jpg' ? 'image/jpeg' : `image/${match[1]!.toLowerCase()}`;
+}
+
+function validateArchiveImage(image: Record<string, unknown> | null | undefined) {
+  if (!image || typeof image !== 'object' || Array.isArray(image)) throw new Error('A meal archive contains an invalid photo.');
+  const dataType = image.dataUrl == null ? null : validateArchiveImageDataUrl(image.dataUrl, 8 * 1024 * 1024, 'photo');
+  const thumbnailType = validateArchiveImageDataUrl(image.thumbnailUrl, 1024 * 1024, 'thumbnail');
+  if (image.mediaType && ![dataType, thumbnailType].filter(Boolean).includes(String(image.mediaType).toLowerCase())) {
+    throw new Error('A meal photo has inconsistent media metadata.');
+  }
+  if (image.fileName != null && (typeof image.fileName !== 'string' || image.fileName.length > 160)) {
+    throw new Error('A meal photo has an invalid file name.');
+  }
+  for (const key of ['width', 'height', 'originalWidth', 'originalHeight']) {
+    if (image[key] != null && (!Number.isFinite(Number(image[key])) || Number(image[key]) < 0 || Number(image[key]) > 50000)) {
+      throw new Error('A meal photo has invalid dimensions.');
+    }
+  }
+}
+
+export function validateNutritionArchiveMeals(archive: { version?: unknown; meals?: unknown } | null | undefined): Record<string, unknown>[] {
+  if (archive?.version !== 1 || !Array.isArray(archive?.meals)) {
+    throw new Error('The Meals & Nutrition archive has an unsupported format.');
+  }
+  if (archive.meals.length > 10000) throw new Error('The Meals & Nutrition archive contains too many records.');
+  return archive.meals.map(meal => {
+    if (!meal || typeof meal !== 'object' || Array.isArray(meal)) throw new Error('The Meals & Nutrition archive contains an invalid record.');
+    const record = meal as Record<string, unknown>;
+    const serialized = JSON.stringify(record);
+    if (serialized.length > 12 * 1024 * 1024) throw new Error('A meal record is too large to restore safely.');
+    if (typeof record.name !== 'string' || record.name.length > 120) throw new Error('A meal record has an invalid name.');
+    if (typeof record.id !== 'string' || !/^[A-Za-z0-9._-]{1,160}$/.test(record.id)) throw new Error('A meal record has an invalid identifier.');
+    if (!Number.isFinite(new Date(record.eatenAt as string | number).getTime())) throw new Error('A meal record has an invalid date.');
+    if (record.images != null && !Array.isArray(record.images)) throw new Error('A meal record has an invalid photo collection.');
+    if (Array.isArray(record.images) && record.images.length > 4) throw new Error('A meal record contains too many photos.');
+    for (const image of (record.images as Record<string, unknown>[] | undefined) || []) validateArchiveImage(image);
+    if (record.image != null) validateArchiveImage(record.image as Record<string, unknown>);
+    if (Array.isArray(record.components) && record.components.length > 100) throw new Error('A meal record contains too many ingredients.');
+    return record;
+  });
+}

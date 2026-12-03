@@ -206,7 +206,7 @@ export function projectMealCommand(before: unknown, proposal: AgentDataProposal,
   }
   if (typeof row.name !== 'string' || !row.name.trim()) throw new Error('A meal needs a name.');
   const total = agentDataObject(row.nutrients);
-  if (typeof total.plainWaterMl === 'number' && typeof total.fluidMl === 'number' && total.plainWaterMl > total.fluidMl) throw new Error('Plain water cannot exceed the total beverage volume.');
+  if (typeof total.plainWaterMl === 'number' && (typeof total.fluidMl !== 'number' || total.plainWaterMl > total.fluidMl)) throw new Error('Plain water cannot exceed the total beverage volume.');
   source.review = { ...review, editedNutrients: [...edited], reviewedAt: stamp, lastChatChange: { reason: proposal.reason, evidence: proposal.evidence, fields: Object.keys(patch) } };
   row.source = source; row.reviewed = true;
   row.updatedAt = new Date(Math.max(proposal.recordedAt, Date.parse(String(row.updatedAt || '')) + 1 || 0)).toISOString();

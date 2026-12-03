@@ -67,10 +67,12 @@ export const NUTRITION_HISTORY_RANGES = Object.freeze([
   Object.freeze({ key: 'all', months: null, label: 'All', description: 'all recorded history' }),
 ]);
 
-const INTAKE_EVENT_KEYS = new Set(['fluidMl', 'plainWaterMl']);
+const INTAKE_EVENT_KEYS = new Set(['fluidMl', 'plainWaterMl', 'caffeineMg', 'alcoholG']);
 const PHOTO_CONTEXT_KEYS = new Set(['energyKcal', 'proteinG', 'carbohydrateG', 'fatG', 'fiberG', 'fluidMl', 'plainWaterMl']);
 function isVolumeOnlyDrink(meal: SummaryMeal | null | undefined) {
-  return ['manual-water', 'manual-beverage'].includes(String(meal?.source?.kind || ''));
+  if (!['manual-water', 'manual-beverage'].includes(String(meal?.source?.kind || ''))) return false;
+  const keys = Object.keys((meal?.nutrients || {}) as object).filter(key => finiteNonNegative(meal?.nutrients?.[key]) !== null);
+  return keys.every(key => INTAKE_EVENT_KEYS.has(key));
 }
 
 function isPhotoEstimate(meal: SummaryMeal | null | undefined) {
@@ -81,12 +83,15 @@ function nutrientHasReviewableProvenance(meal: SummaryMeal | null | undefined, n
   if (!isPhotoEstimate(meal) || PHOTO_CONTEXT_KEYS.has(nutrientKey)) return true;
   const estimated = meal?.source?.aiNutritionEstimate?.nutrientKeys;
   if (Array.isArray(estimated) && estimated.includes(nutrientKey)) return true;
+  const legacyDb = (meal?.source as { foodComposition?: { completeNutrientKeys?: unknown } } | null | undefined)?.foodComposition?.completeNutrientKeys;
+  if (Array.isArray(legacyDb) && legacyDb.includes(nutrientKey)) return true;
   const edited = meal?.source?.review?.editedNutrients;
   return Array.isArray(edited) && edited.includes(nutrientKey);
 }
 
 function finiteNonNegative(value: unknown) {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
@@ -233,8 +238,8 @@ export function sleepRelativeMealSummary(meals: unknown, sleepIntervals: unknown
   const overnight: number[] = [];
   const sourceCounts: Record<string, number> = {};
   for (const sleep of validSleepIntervals(sleepIntervals)) {
-    const lastMeal = [...instants].reverse().find(instant => instant <= sleep.start && sleep.start - instant <= 24 * 3600000);
-    const firstMeal = instants.find(instant => instant >= sleep.end && instant - sleep.end <= 24 * 3600000);
+    const lastMeal = [...instants].reverse().find(instant => instant <= sleep.start && sleep.start - instant <= 12 * 3600000);
+    const firstMeal = instants.find(instant => instant >= sleep.end && instant - sleep.end <= 12 * 3600000);
     if (lastMeal !== undefined) preSleep.push(Math.round((sleep.start - lastMeal) / 60000));
     if (firstMeal !== undefined) postWake.push(Math.round((firstMeal - sleep.end) / 60000));
     if (lastMeal !== undefined && firstMeal !== undefined) {
@@ -430,6 +435,15 @@ function windowSummary(meals: SummaryMeal[], days: number, now: Date, sleepInter
   const drinkEntries = included.filter(isVolumeOnlyDrink).length;
   const foodMeals = included.length - drinkEntries;
   const reviewedMeals = included.filter(meal => meal?.reviewed !== false).length;
+  const windowStartMs = start.getTime();
+  const windowEndMs = end.getTime();
+  const windowSleepIntervals = Array.isArray(sleepIntervals)
+    ? (sleepIntervals as Array<SleepInterval | null | undefined>).filter(interval => {
+        const s = new Date(interval?.sleepStart as DateInput).getTime();
+        const e = new Date(interval?.sleepEnd as DateInput).getTime();
+        return Number.isFinite(s) && Number.isFinite(e) && e >= windowStartMs && s < windowEndMs;
+      })
+    : [];
   return {
     days,
     meals: included.length,
@@ -445,7 +459,7 @@ function windowSummary(meals: SummaryMeal[], days: number, now: Date, sleepInter
     nutrientCoverage: nutrients.nutrientCoverage,
     fuelOverlap: summarizeFuelOverlap(included),
     fuelResponses: summarizeFuelResponses(included),
-    timing: timingSummary(included.filter(meal => !isVolumeOnlyDrink(meal)), sleepIntervals),
+    timing: timingSummary(included.filter(meal => !isVolumeOnlyDrink(meal)), windowSleepIntervals),
   };
 }
 

@@ -27,7 +27,12 @@ export function configureNutritionModalController(deps: Partial<NutritionModalCo
 }
 
 function finishClosingNutritionEditor() {
-  document.getElementById('detail-modal')?.classList.remove('nutrition-modal', 'nutrition-targets-modal', 'nutrition-fluid-modal', 'nutrition-history-modal', 'nutrition-benchmark-modal', 'nutrition-manual-mode', 'nutrition-comparison-presentation');
+  const modal = document.getElementById('detail-modal');
+  modal?.classList.remove('nutrition-modal', 'nutrition-targets-modal', 'nutrition-fluid-modal', 'nutrition-history-modal', 'nutrition-benchmark-modal', 'nutrition-manual-mode', 'nutrition-comparison-presentation');
+  if (modal && ['nutrition-editor-heading', 'nutrition-benchmark-heading'].includes(modal.getAttribute('aria-labelledby') || '')) {
+    modal.removeAttribute('aria-labelledby');
+    modal.setAttribute('aria-label', 'Marker Detail');
+  }
   document.getElementById('modal-overlay')?.removeAttribute('data-modal-dismiss-protected');
   closeModalOverlay('modal-overlay');
 }
