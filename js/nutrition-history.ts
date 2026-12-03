@@ -12,7 +12,7 @@ import { buildNutritionHistoryAnalysisPrompt } from './nutrition-summary-context
 import { computeNutritionHistory, NUTRITION_HISTORY_RANGES } from './nutrition-summary.js';
 import { listNutritionMeals, loadLocalSleepIntervals } from './nutrition-store.js';
 import { state } from './state.js';
-import { mountNutritionHistory } from './nutrition-history-view.js';
+import { mountNutritionHistory, updateNutritionHistory } from './nutrition-history-view.js';
 import { showConfirmDialog, showNotification } from './utils.js';
 import { commitHistoryViewPreferences, writeHistoryViewPreferencesNow } from './history-view-preferences.js';
 
@@ -136,8 +136,8 @@ export function showMoreNutritionHistoryMeals() {
   return openNutritionHistory(getNutritionHistoryRange(), { view: 'meals', preserveScroll: true });
 }
 
-export function updateNutritionHistoryFilters({ searchQuery, occasionFilter, focusSelector, selectionStart, selectionEnd }: {
-  searchQuery?: string; occasionFilter?: string; focusSelector?: string; selectionStart?: number | null; selectionEnd?: number | null;
+export function updateNutritionHistoryFilters({ searchQuery, occasionFilter }: {
+  searchQuery?: string; occasionFilter?: string;
 }) {
   if (searchQuery !== undefined) historySearchQuery = searchQuery;
   if (occasionFilter !== undefined) historyOccasionFilter = occasionFilter;
@@ -146,20 +146,13 @@ export function updateNutritionHistoryFilters({ searchQuery, occasionFilter, foc
   const modal = document.getElementById('detail-modal');
   const overlay = document.getElementById('modal-overlay');
   if (!ctx || !modal || !overlay || ctx.profile !== state.currentProfile || ctx.data !== state.importedData || !modal.classList.contains('nutrition-history-modal')) return false;
-  const scrollTop = modal.scrollTop;
-  mountNutritionHistory(modal, overlay, buildNutritionHistoryView({ ...ctx.history, view: 'meals', visibleMealCount }, {
+  const nextView = buildNutritionHistoryView({ ...ctx.history, view: 'meals', visibleMealCount }, {
     storageError: ctx.storageError, returnTo: historyReturnTo, searchQuery: historySearchQuery, occasionFilter: historyOccasionFilter,
-  }));
+  });
+  if (updateNutritionHistory(modal, overlay, nextView)) return true;
+  const scrollTop = modal.scrollTop;
+  mountNutritionHistory(modal, overlay, nextView);
   modal.scrollTop = scrollTop;
-  if (focusSelector) {
-    const target = modal.querySelector<HTMLInputElement | HTMLSelectElement>(focusSelector);
-    if (target) {
-      target.focus({ preventScroll: true });
-      if (target instanceof HTMLInputElement && typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
-        try { target.setSelectionRange(selectionStart, selectionEnd); } catch {}
-      }
-    }
-  }
   return true;
 }
 

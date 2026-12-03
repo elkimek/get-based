@@ -736,14 +736,14 @@ function handleChange(event: Event) {
   else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-model-route')) {
     void changeNativeMealRoute(target, refreshMealModelControl);
   }
-  else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-history-occasion')) updateNutritionHistoryFilters({ occasionFilter: target.value, focusSelector: '[data-nutrition-history-occasion]' });
+  else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-history-occasion')) updateNutritionHistoryFilters({ occasionFilter: target.value });
   else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-component-grams')) updateComponentGrams(Number(target.getAttribute('data-nutrition-component-grams')), target.value);
 }
 
 function handleInput(event: Event) {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-comparison-search')) filterNutritionComparisonModels(target.value);
-  else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-history-search')) updateNutritionHistoryFilters({ searchQuery: target.value, focusSelector: '[data-nutrition-history-search]', selectionStart: target.selectionStart, selectionEnd: target.selectionEnd });
+  else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-history-search')) updateNutritionHistoryFilters({ searchQuery: target.value });
   else if (target instanceof HTMLInputElement && ['nutrition-meal-name', 'nutrition-consumed-amount'].includes(target.id)) updateCorrectionState();
   else if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.hasAttribute('data-nutrition-reference')) {
     useManualComparisonReference();

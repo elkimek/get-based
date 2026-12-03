@@ -7,7 +7,7 @@ import { registerReadonlyHistorySurface } from './readonly-history-surfaces.js';
 import type { NutritionHistoryView } from './nutrition-presentation-model.js';
 interface View {
   root: HTMLElement; modal: HTMLElement; overlay: HTMLElement; profile: string;
-  data: typeof state.importedData; route: number; component: ReturnType<typeof History>; observer: MutationObserver;
+  data: typeof state.importedData; route: number; component: ReturnType<typeof History> & { refresh(next: NutritionHistoryView): void }; observer: MutationObserver;
   previousLabel: string | null; previousLabelledBy: string | null;
   releaseSurface?: () => void;
 }
@@ -61,6 +61,13 @@ export function mountNutritionHistory(modal: HTMLElement, overlay: HTMLElement, 
   owned.releaseSurface = registerReadonlyHistorySurface('nutritionHistory', () => view === owned && current(owned) && !owned.overlay.hasAttribute('data-modal-dismiss-protected'));
   observer.observe(document.documentElement, { childList: true, subtree: true });
   observer.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  return () => current(owned);
+}
+export function updateNutritionHistory(modal: HTMLElement, overlay: HTMLElement, model: NutritionHistoryView): (() => boolean) | null {
+  if (!view || view.modal !== modal || view.overlay !== overlay || !current(view)) return null;
+  const owned = view;
+  owned.component.refresh(model);
+  flushSync();
   return () => current(owned);
 }
 function retireStale(): void {
