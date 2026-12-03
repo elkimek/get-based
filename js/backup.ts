@@ -248,6 +248,26 @@ function withRestoreLock<T>(run: () => Promise<T>) {
 }
 export function recoverPendingBackupRestore() { return withRestoreLock(rollbackPendingRestore); }
 
+async function clearNutritionCachesAfterRestore(profileIds: readonly string[]) {
+  if (typeof indexedDB === 'undefined') return;
+  const names = new Set<string>(profileIds.map(id => `getbased-nutrition-${String(id || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default'}`));
+  try {
+    if (typeof indexedDB.databases === 'function') {
+      for (const db of await indexedDB.databases()) {
+        if (db?.name?.startsWith('getbased-nutrition-')) names.add(db.name);
+      }
+    }
+  } catch {}
+  await Promise.allSettled([...names].map(name => new Promise<void>(resolve => {
+    try {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch { resolve(); }
+  })));
+}
+
 async function applyFullBackup(backup: BackupRestoreView) {
   return withRestoreLock(async () => {
     await rollbackPendingRestore();
@@ -271,6 +291,7 @@ async function applyFullBackup(backup: BackupRestoreView) {
       localStorage.setItem('labcharts-profiles', backup.profileList as string);
       prepareRestoredProfilesForSync(backup);
       localStorage.removeItem(RESTORE_FENCE);
+      await clearNutritionCachesAfterRestore(profileIds);
     } catch (error) {
       try { await rollbackPendingRestore(); }
       catch { throw new Error('Backup recovery is pending. Reopen getbased to retry before editing.'); }

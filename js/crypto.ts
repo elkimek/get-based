@@ -614,15 +614,20 @@ async function transformPayloadRows<Row extends Record<string, unknown>>(rows: R
   return changed;
 }
 
+let _holdingWalletLock = false;
+
 async function migrateLocalIDB(mode: StorageMode) {
   if (!_sessionKey) throw new Error('Encryption key is locked.');
   await createEvolu8IdentityVault().reprotect(mode);
-  const cashuStore = await import('./cashu-wallet-store.js');
-  cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
-  const migrateWallet = () => cashuStore.migrateCashuWalletStorage(mode);
-  let migrated = navigator.locks?.request
-    ? await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, migrateWallet)
-    : await migrateWallet();
+  let migrated = 0;
+  if (!_holdingWalletLock) {
+    const cashuStore = await import('./cashu-wallet-store.js');
+    cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
+    const migrateWallet = () => cashuStore.migrateCashuWalletStorage(mode);
+    migrated = navigator.locks?.request
+      ? await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, migrateWallet)
+      : await migrateWallet();
+  }
   for (const profileId of await migrationProfileIds()) {
     const wearableRows = await transformPayloadRows(await getAllDailyRaw(profileId), ['source', 'date'], mode);
     const cycleRows = await transformPayloadRows(await getAllCycleObservationsRaw(profileId), ['source', 'date', 'importId'], mode);
@@ -679,20 +684,22 @@ async function disableEncryptionStorage() {
       // ENCRYPTION_MANIFEST_KEY + _sessionKey intact so no concurrent tab or
       // funding monitor can write new v1 rows under a DEK about to be removed.
       localStorage.removeItem('labcharts-encryption-enabled');
+      _holdingWalletLock = true;
       try {
+        await migrateLocalIDB('plain');
         await cashuStore.migrateCashuWalletStorage('plain');
         await decryptAllSensitiveKeys();
       } catch (error) {
         if (wasEnabled !== null) localStorage.setItem('labcharts-encryption-enabled', wasEnabled);
         throw error;
+      } finally {
+        _holdingWalletLock = false;
       }
       localStorage.removeItem(ENCRYPTION_MANIFEST_KEY);
       _sessionKey = null;
       clearKeyCache();
       await decryptKeyCache();
     };
-    // Decrypt non-wallet IDB stores first while _sessionKey is still active.
-    await migrateLocalIDB('plain');
     if (globalThis.navigator?.locks) {
       await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, finalizeUnderWalletLock);
     } else {
@@ -767,6 +774,7 @@ export function initBroadcastChannel() {
         state.importedData = adoptProfileData(live, result.data);
         rememberProfileData(state.importedData, result.baseline);
         cryptoProfileDeps.invalidateData?.();
+        if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('labcharts-sync-applied', { detail: { profileId, source: 'broadcast' } }));
         buildCryptoSidebar();
         navigateCryptoView(state.currentView || 'dashboard');
       }).catch(() => { /* retain current data if the remote snapshot cannot be read */ });

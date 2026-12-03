@@ -85,6 +85,7 @@ const VISION_CACHE_KEYS: Readonly<Record<string, readonly string[]>> = Object.fr
 });
 let nutritionLocalCatalogPromise: Promise<NutritionDiscovery | null> | null = null;
 let nutritionLocalCatalogLoading = false;
+let lastProbedLocalAiCatalogKey = '';
 
 function notifyNutritionLocalCatalogChanged() {
   if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent === 'undefined') return;
@@ -109,17 +110,23 @@ export function hydrateNutritionLocalAICatalog({ includeConfigured = false } = {
   if (getAIProvider() !== 'ollama' && !(includeConfigured && hasSavedLocalAIConnection())) {
     return Promise.resolve(null);
   }
-  const cached = getCachedLocalAiModelDetails();
-  if (cached.modelDetails.length) return Promise.resolve(cached);
-  if (nutritionLocalCatalogPromise) return nutritionLocalCatalogPromise;
   const config = getOllamaConfig();
+  const cached = getCachedLocalAiModelDetails();
+  const catalogKey = `${config.url}\n${config.apiKey || ''}\n${cached.modelDetails.map(m => String(m?.name || '')).sort().join('\0')}`;
+  const needsOllamaCapabilityProbe = cached.isOllamaServer && cached.modelDetails.some(m => m?.vision === null) && lastProbedLocalAiCatalogKey !== catalogKey;
+  if (cached.modelDetails.length && !needsOllamaCapabilityProbe) return Promise.resolve(cached);
+  if (nutritionLocalCatalogPromise) return nutritionLocalCatalogPromise;
   nutritionLocalCatalogLoading = true;
-  nutritionLocalCatalogPromise = discoverLocalAI(config.url, config.apiKey, { force: includeConfigured })
+  nutritionLocalCatalogPromise = discoverLocalAI(config.url, config.apiKey, { force: includeConfigured || needsOllamaCapabilityProbe, probeCapabilities: true })
     .then(result => {
       nutritionLocalCatalogLoading = false;
       const current = getOllamaConfig();
       if (current.url === config.url && current.apiKey === config.apiKey) {
-        cacheLocalAiModelDetails(result?.modelDetails || [], result?.provider === 'ollama');
+        const nextDetails = result?.modelDetails || [];
+        cacheLocalAiModelDetails(nextDetails, result?.provider === 'ollama');
+        if (result?.available) {
+          lastProbedLocalAiCatalogKey = `${config.url}\n${config.apiKey || ''}\n${nextDetails.map(m => String(m?.name || '')).sort().join('\0')}`;
+        }
       } else notifyNutritionLocalCatalogChanged();
       return result;
     })
@@ -260,6 +267,7 @@ function modelCatalog(provider: string) {
     byId.set(activeId, { id: activeId, name: getActiveModelDisplay(provider) || activeId });
   }
   const candidates = [...byId.values()].filter(model => ['custom', 'ollama'].includes(provider)
+    || (provider === 'ppq' && isPpqPrivateModel(model.id))
     || model.id === activeId
     || isRecommendedModel(provider, model.id)
     || isNutritionBenchmarkCandidate(model.id));

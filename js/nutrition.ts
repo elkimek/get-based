@@ -12,12 +12,12 @@ import { openModalOverlay } from './modal-lifecycle.js';
 import { showConfirmDialog, showNotification } from './utils.js';
 import { getErrorMessage } from './caught-error.js';
 import { cancelComparisonRun, clearComparisonReference, clearSavedNutritionComparison, configureNutritionComparisonUI, filterNutritionComparisonModels, isNutritionComparisonRunning, refreshComparisonModelPicker, rememberNutritionComparisonWorkspace, removeComparisonRun, replaceComparisonRun, resetNutritionComparison, restoreNutritionComparison, retryComparisonRun, runModelComparison, setComparisonReference, toggleComparisonPresentation, updateComparisonControls, useComparisonEstimate, useManualComparisonReference } from './nutrition-comparison-ui.js';
-import { analysisInputsDirty, applyAnalysis, clearAnalyzedFields, componentCorrectionContext, componentPortionNeedsReanalysis, configureNutritionReviewUI, consumptionKey, currentKnownDetails, currentMealName, finishAnalysisProgress, focusMobileNutritionReview, isAnalysisProgressRunning, isPhotoEstimate, labelConsumption, mealNameCorrectionIsDirty, normalizeKnownDetails, normalizeMealName, renderEditableComponents, renderFuelOverlapPreview, renderNutrientEstimateSummary, renderReviewEvidence, resetAnalysisProgress, setAnalysisKind, setStatus, startAnalysisProgress, updateAnalysisProgress, updateCorrectionState } from './nutrition-review-ui.js';
+import { analysisInputsDirty, applyAnalysis, clearAnalyzedFields, componentCorrectionContext, componentPortionNeedsReanalysis, configureNutritionReviewUI, consumptionKey, currentKnownDetails, currentMealName, findInvalidEditorNumberInput, finishAnalysisProgress, focusMobileNutritionReview, isAnalysisProgressRunning, isPhotoEstimate, labelConsumption, mealNameCorrectionIsDirty, normalizeKnownDetails, normalizeMealName, removeComponentPortionBaseline, renderEditableComponents, renderFuelOverlapPreview, renderNutrientEstimateSummary, renderReviewEvidence, resetAnalysisProgress, setAnalysisKind, setStatus, startAnalysisProgress, updateAnalysisProgress, updateCorrectionState } from './nutrition-review-ui.js';
 import { ALL_REVIEW_FIELDS, MEAL_TYPES, hasFiniteNumber, mealLocalDateTime, mealImages, renderStoredPhotoPreview, renderMealModelControl, renderNutritionEditor, renderNutritionFuelWidget, renderNutritionWidget, refreshNutritionWidgets as refreshWidget, setElementValue } from './nutrition-render.js';
 import { hydrateNutritionLocalAICatalog } from './nutrition-ai-settings.js';
 import { changeNativeMealRoute } from './nutrition-ai-route-commands.js';
 import { discardSuspendedNutritionEditor, enhanceNutritionEditorNavigation, hasSuspendedNutritionEditor, setManualEntryMode, suspendNutritionEditor, suspendedNutritionEditorHasDraft } from './nutrition-editor-navigation.js';
-import { askAIAboutNutritionHistory, getNutritionHistoryRange, getNutritionHistoryView, openNutritionHistory, openNutritionHistoryView, showMoreNutritionHistoryMeals } from './nutrition-history.js';
+import { askAIAboutNutritionHistory, getNutritionHistoryRange, getNutritionHistoryView, openNutritionHistory, openNutritionHistoryView, showMoreNutritionHistoryMeals, updateNutritionHistoryFilters } from './nutrition-history.js';
 import { clearMealResponse, configureNutritionEntryForms, openMealDetail, saveFluidLog, saveMealResponse, saveNutritionTargets, saveNativeNutritionEditorMeal, appendNativeMealReferencePhotos, chooseNativeMealReferencePhotos, updateFluidLogControls } from './nutrition-entry-forms.js';
 import { closeNutritionEditor as closeEditor, configureNutritionModalController, handleNutritionEditorKeydown as handleNutritionKeydown, openNutritionAISettings, requestCloseNutritionEditor as requestCloseEditor, requestNutritionEditorNavigation } from './nutrition-modal-controller.js';
 import { clearNutritionBenchmarkPhotos, configureNutritionBenchmarkWorkspace, handleNutritionBenchmarkPhotoSelection, hasNutritionBenchmarkSource, nutritionBenchmarkAnalysisFiles, nutritionBenchmarkContext, nutritionBenchmarkHasPhotos, openNutritionBenchmark, resetNutritionBenchmarkWorkspace, restoreNutritionMealEntry } from './nutrition-benchmark-workspace.js';
@@ -47,28 +47,12 @@ const userEditedNutrients = new Set<unknown>();
 const userEditedComponentIdentities = new Set<unknown>();
 function clearPreviewUrl() { for (const url of previewUrls) URL.revokeObjectURL(url); previewUrls = []; }
 function resetEditorState() {
-  discardSuspendedNutritionEditor();
-  resetNutritionRequestLifecycle();
-  resetAnalysisProgress();
-  pendingAnalysis = null;
-  lastAnalyzedMealName = '';
-  lastAnalyzedKind = 'meal-photo';
-  lastAnalyzedConsumption = '';
-  lastAnalyzedContext = '';
-  analysisKind = 'meal-photo';
-  resetNutritionComparison();
-  componentIdentityDirty = false; analyzedComponentIdentityBaseline = [];
-  editingMealId = '';
-  editingOriginalMeal = null;
-  editingSaveOwner = null;
-  editingResponseCheckIn = null;
-  reusedMealId = '';
-  editorDetailReturnTo = 'history';
-  existingImages = [];
-  resetNutritionBenchmarkWorkspace();
-  userEditedNutrients.clear();
-  userEditedComponentIdentities.clear();
-  clearPreviewUrl();
+  discardSuspendedNutritionEditor(); resetNutritionRequestLifecycle(); resetAnalysisProgress();
+  pendingAnalysis = null; lastAnalyzedMealName = ''; lastAnalyzedKind = 'meal-photo'; lastAnalyzedConsumption = ''; lastAnalyzedContext = '';
+  analysisKind = 'meal-photo'; resetNutritionComparison(); componentIdentityDirty = false; analyzedComponentIdentityBaseline = [];
+  editingMealId = ''; editingOriginalMeal = null; editingSaveOwner = null; editingResponseCheckIn = null;
+  reusedMealId = ''; editorDetailReturnTo = 'history'; existingImages = [];
+  resetNutritionBenchmarkWorkspace(); userEditedNutrients.clear(); userEditedComponentIdentities.clear(); clearPreviewUrl();
 }
 function populateEditorFromMeal(meal: MealOperations, reuse = false) {
   const sourceKind = meal?.source?.kind || 'manual';
@@ -119,7 +103,10 @@ export async function openNutritionEditor(options: NutritionEditorOptions = {}, 
   const pending = await prepareNutritionEntryOpen(isCurrent);
   if (!pending) return false;
   const { modal, overlay } = pending;
-  if (resumeNutritionBackgroundSession(modal, overlay)) { editingSaveOwner = captureNutritionMealSaveOwner(modal, overlay); return true; }
+  if (resumeNutritionBackgroundSession(modal, overlay)) {
+    if (!modal.classList.contains('nutrition-benchmark-modal')) editingSaveOwner = captureNutritionMealSaveOwner(modal, overlay);
+    return true;
+  }
   void hydrateNutritionLocalAICatalog();
   resetEditorState();
   const seedMeal = (options?.seedMeal || null) as MealOperations | null;
@@ -140,6 +127,7 @@ export async function openNutritionEditor(options: NutritionEditorOptions = {}, 
   modal.scrollTop = 0;
   modal.classList.remove('nutrition-targets-modal', 'nutrition-fluid-modal', 'nutrition-history-modal', 'nutrition-manual-mode');
   modal.classList.add('nutrition-modal');
+  modal.setAttribute('aria-labelledby', 'nutrition-editor-heading'); modal.removeAttribute('aria-label');
   const manualDefault = !seedMeal &&  (document.getElementById('nutrition-analyze-btn') as HTMLButtonElement | null)?.disabled === true;
   enhanceNutritionEditorNavigation(modal, { manualDefault });
   overlay.setAttribute('data-modal-dismiss-protected', '');
@@ -183,6 +171,7 @@ export async function openFluidLog(isCurrent: () => boolean = () => true) {
     showNotification('Return to the background meal request before opening the drink logger.', 'info');
     return false;
   }
+  if (suspendedNutritionEditorHasDraft() && !await showConfirmDialog('Open the drink logger and discard the meal entry you left open?', { confirmLabel: 'Log drink', cancelLabel: 'Keep meal entry', ariaLabel: 'Replace open meal entry' })) return false;
   const pending = await prepareNutritionEntryOpen(isCurrent);
   if (!pending) return false;
   const { modal, overlay } = pending;
@@ -263,6 +252,7 @@ configureNutritionBenchmarkWorkspace({
   isAnalysisRunning: isAnalysisProgressRunning,
   openEditor: openNutritionEditor,
   updateCorrectionState,
+  onRestoreEditor: (modal, overlay) => { editingSaveOwner = captureNutritionMealSaveOwner(modal, overlay); },
 });
 (configureNutritionRequestLifecycle as RequestLifecycleReader)({
   selectedPhotos,
@@ -277,6 +267,7 @@ configureNutritionBenchmarkWorkspace({
   startProgress: startAnalysisProgress,
   updateProgress: updateAnalysisProgress,
   finishProgress: finishAnalysisProgress,
+  resetProgress: resetAnalysisProgress,
   isAnalysisRunning: isAnalysisProgressRunning,
   isComparisonRunning: isNutritionComparisonRunning,
   hasPendingAnalysis: () => !!pendingAnalysis,
@@ -512,6 +503,7 @@ function removeComponent(index: number) {
   userEditedComponentIdentities.delete(component);
   userEditedComponentIdentities.delete(component.name);
   pendingAnalysis!.analysis.components.splice(index, 1);
+  removeComponentPortionBaseline(index);
   refreshComponentIdentityDirty();
   markReviewChange('removed', component.name || 'Unnamed item');
   recalculateReviewedComponents(`${component.name || 'Item'} removed`);
@@ -525,6 +517,8 @@ function numberInput(id: string) {
 }
 
 async function saveMeal() {
+  const invalidNumber = findInvalidEditorNumberInput();
+  if (invalidNumber) { showNotification(`${invalidNumber.label} must be 0 or greater.`, 'error'); invalidNumber.input.focus(); return; }
   syncReviewedComponentGrams();
   if (analysisInputsDirty()) {
     showNotification('Recalculate the estimate after changing the analyzed details.', 'info');
@@ -711,6 +705,7 @@ function handleClick(event: Event) {
   else if (action === 'return-detail') void returnToMealDetail(target.getAttribute('data-nutrition-id') || '', target.getAttribute('data-nutrition-origin') || 'history');
   else if (action === 'back') {
     if (target.getAttribute('data-nutrition-origin') === 'history') void openNutritionHistory(getNutritionHistoryRange(), { view: 'meals' });
+    else if (hasSuspendedNutritionEditor()) void restoreNutritionMealEntry();
     else void openNutritionEditor();
   }
   else if (action === 'delete') void deleteMeal(target.getAttribute('data-nutrition-id') || '', target.getAttribute('data-nutrition-origin') || 'meals');
@@ -741,12 +736,14 @@ function handleChange(event: Event) {
   else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-model-route')) {
     void changeNativeMealRoute(target, refreshMealModelControl);
   }
+  else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-history-occasion')) updateNutritionHistoryFilters({ occasionFilter: target.value });
   else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-component-grams')) updateComponentGrams(Number(target.getAttribute('data-nutrition-component-grams')), target.value);
 }
 
 function handleInput(event: Event) {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-comparison-search')) filterNutritionComparisonModels(target.value);
+  else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-history-search')) updateNutritionHistoryFilters({ searchQuery: target.value });
   else if (target instanceof HTMLInputElement && ['nutrition-meal-name', 'nutrition-consumed-amount'].includes(target.id)) updateCorrectionState();
   else if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.hasAttribute('data-nutrition-reference')) {
     useManualComparisonReference();

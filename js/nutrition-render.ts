@@ -105,7 +105,7 @@ export function renderFuelOverlapCard(mix: FuelMixReader | null | undefined, opt
   return renderFuel({ view: projectNutritionFuel(mix, options) });
 }
 
-export function buildNutritionHistoryView(history: NutritionRenderHistory | null | undefined, options: { storageError?: unknown; returnTo?: unknown } = {}) {
+export function buildNutritionHistoryView(history: NutritionRenderHistory | null | undefined, options: { storageError?: unknown; returnTo?: unknown; searchQuery?: unknown; occasionFilter?: unknown } = {}) {
   const targets = resolveNutritionTargets();
   return projectNutritionHistory(history, targets, nutritionDashboardGoalFields(getNutritionTargets().widgetNutrients || []), isNutritionContextEnabled(), options);
 }

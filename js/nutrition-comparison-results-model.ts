@@ -26,7 +26,9 @@ export interface NutritionComparisonResultsOptions {
   referenceRunIndex?: unknown; isRestored?: unknown;
 }
 export function comparisonTotalWeight(analysis: {components?: readonly (ComparisonComponentView | null | undefined)[] | null} | null | undefined) {
-  const quantities = (analysis?.components || []).map(item => Number(item?.quantityG)).filter(Number.isFinite);
+  const quantities = (analysis?.components || [])
+    .filter(item => hasFiniteNumber(item?.quantityG))
+    .map(item => Number(item!.quantityG));
   return quantities.length ? quantities.reduce((sum, value) => sum + value, 0) : null;
 }
 
@@ -71,10 +73,17 @@ function valueLabel(value: unknown, unit: string, precision: number) {
 function referenceRow(metric: MealComparisonMetric): ComparisonTableRow {
   const delta = metric.predicted == null ? null : relativeDifference(metric.predicted, metric.expected);
   const definition = DEFINITIONS.get(metric.key), precision = definition ? digits(definition.step) : 0;
+  const zeroExpectedPositive = metric.predicted != null && metric.expected === 0 && metric.predicted > 0;
   return { label: metric.label, predicted: metric.predicted == null ? 'Missing' : `${formatNumber(metric.predicted, precision)} ${metric.unit}`,
     expected: `${formatNumber(metric.expected, precision)} ${metric.unit}`, difference: {
-      label: delta === null ? 'Missing estimate' : Math.abs(delta) < 0.05 ? 'Same' : `${delta > 0 ? '+' : '−'}${formatNumber(Math.abs(delta), 1)}%`,
-      tone: delta === null ? 'is-missing' : Math.abs(delta) <= 10 ? 'is-close' : Math.abs(delta) >= 30 ? 'is-far' : '',
+      label: zeroExpectedPositive ? `+${formatNumber(metric.predicted, precision)} ${metric.unit}`
+        : delta === null ? 'Missing estimate'
+        : Math.abs(delta) < 0.05 ? 'Same'
+        : `${delta > 0 ? '+' : '−'}${formatNumber(Math.abs(delta), 1)}%`,
+      tone: zeroExpectedPositive ? 'is-far'
+        : delta === null ? 'is-missing'
+        : Math.abs(delta) <= 10 ? 'is-close'
+        : Math.abs(delta) >= 30 ? 'is-far' : '',
     } };
 }
 export function projectNutritionComparisonResults({ runs = [], reference = {}, referenceRun = null, referenceRunIndex = null, isRestored = false }: NutritionComparisonResultsOptions = {}): NutritionComparisonResultsView {

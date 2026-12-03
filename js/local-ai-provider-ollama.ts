@@ -17,7 +17,7 @@ import {
 
 import type { LocalAiModel } from './local-ai-provider-shared.js';
 
-interface LocalAiDiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number }
+interface LocalAiDiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number; probeCapabilities?: boolean }
 interface OllamaModelView {
   name?: unknown; model?: unknown; capabilities?: unknown; size?: unknown; context_length?: unknown; size_vram?: unknown;
   details?: { parameter_size?: unknown; quantization_level?: unknown; family?: unknown; format?: unknown; context_length?: unknown } | null;
@@ -80,6 +80,23 @@ export const ollamaProviderAdapter = Object.freeze({
   unload: unloadOllamaModel,
 });
 
+const MAX_CACHED_OLLAMA_CAPABILITIES = 200;
+const ollamaCapabilitiesCache = new Map<string, unknown[]>();
+
+function ollamaCapabilityKey(baseUrl: string, name: unknown) {
+  return `${baseUrl}\n${String(name || '')}`;
+}
+
+function rememberOllamaCapabilities(baseUrl: string, name: string, capabilities: unknown[]) {
+  const key = ollamaCapabilityKey(baseUrl, name);
+  ollamaCapabilitiesCache.delete(key);
+  ollamaCapabilitiesCache.set(key, capabilities);
+  if (ollamaCapabilitiesCache.size > MAX_CACHED_OLLAMA_CAPABILITIES) {
+    const oldest = ollamaCapabilitiesCache.keys().next().value;
+    if (oldest !== undefined) ollamaCapabilitiesCache.delete(oldest);
+  }
+}
+
 function indexRunningOllamaModels(rawModels: (OllamaModelView | null | undefined)[]) {
   const index = new Map<unknown, OllamaModelView>();
   for (const model of rawModels) {
@@ -93,6 +110,7 @@ export async function discoverOllamaProvider({
   baseUrl,
   apiKey = '',
   timeoutMs = LOCAL_AI_DISCOVERY_TIMEOUT_MS,
+  probeCapabilities = false,
 }: LocalAiDiscoveryOptions) {
   const headers = createLocalAiHeaders(apiKey);
   const request = (path: string) => fetch(`${baseUrl}${path}`, {
@@ -122,10 +140,37 @@ export async function discoverOllamaProvider({
       runningRaw = Array.isArray(runningData.models) ? runningData.models as (OllamaModelView | null | undefined)[] : [];
     }
     const runningIndex = indexRunningOllamaModels(runningRaw);
+    const missingCaps = probeCapabilities
+      ? raw.filter(model => (model?.name || model?.model) && !isLikelyEmbeddingModel(model?.name || model?.model) && !Array.isArray(model?.capabilities)).slice(0, 24)
+      : [];
+    const showCapabilities = new Map<string, unknown[]>();
+    if (missingCaps.length) {
+      const showHeaders = createLocalAiHeaders(apiKey, { json: true });
+      const showResults = await Promise.allSettled(missingCaps.map(async model => {
+        const name = String(model?.name || model?.model || '');
+        const res = await fetch(`${baseUrl}/api/show`, {
+          method: 'POST',
+          headers: showHeaders,
+          body: JSON.stringify({ model: name }),
+          signal: AbortSignal.timeout(Math.min(timeoutMs, 3000)),
+        });
+        if (!res.ok) return null;
+        const data = await res.json() as { capabilities?: unknown };
+        return Array.isArray(data?.capabilities) ? { name, capabilities: data.capabilities } : null;
+      }));
+      for (const item of showResults) {
+        if (item.status === 'fulfilled' && item.value) {
+          showCapabilities.set(item.value.name, item.value.capabilities);
+          rememberOllamaCapabilities(baseUrl, item.value.name, item.value.capabilities);
+        }
+      }
+    }
     const modelDetails = raw.map(model => {
       const name = model?.name || model?.model;
       const running = runningIndex.get(name);
-      const capabilities = Array.isArray(model?.capabilities) ? model.capabilities as unknown[] : [];
+      const capabilities = Array.isArray(model?.capabilities)
+        ? model.capabilities as unknown[]
+        : (name ? showCapabilities.get(String(name)) || ollamaCapabilitiesCache.get(ollamaCapabilityKey(baseUrl, name)) || [] : []);
       const supportsThinking = capabilities.includes('thinking');
       const gptOss = /(?:^|[/_.:-])gpt[-_.]?oss(?:$|[/_.:-])/i.test(String(name || ''));
       return {

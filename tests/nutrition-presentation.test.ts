@@ -79,6 +79,20 @@ describe('authored nutrition projections and compatibility HTML', () => {
     current = false; target.querySelector<HTMLButtonElement>('[data-nutrition-action="set-history-range"]')!.click(); expect(calls).toBe(1);
     document.removeEventListener('click', delegated); await unmount(instance); target.remove();
   });
+  it('refreshes History filters in place without replacing the search input node', async () => {
+    const target = document.createElement('div'); document.body.append(target);
+    const meals = [{ ...meal(1, '2026-10-07'), name: 'Salmon Bowl' }, { ...meal(2, '2026-10-07'), name: 'Oatmeal' }];
+    const history = computeNutritionHistory(meals, { rangeKey: 'all' });
+    const instance = mount(History, { target, props: { view: projectNutritionHistory(history, {}, [], false) } }); flushSync();
+    const inputBefore = target.querySelector<HTMLInputElement>('[data-nutrition-history-search]');
+    expect(inputBefore).not.toBeNull();
+    expect(target.textContent).toContain('Oatmeal');
+    instance.refresh(projectNutritionHistory(history, {}, [], false, { searchQuery: 'salmon' })); flushSync();
+    expect(target.querySelector('[data-nutrition-history-search]')).toBe(inputBefore);
+    expect(target.textContent).toContain('Salmon Bowl');
+    expect(target.textContent).not.toContain('Oatmeal');
+    await unmount(instance); target.remove();
+  });
 });
 
 const load = createRequire(import.meta.url);

@@ -55,7 +55,7 @@ export interface StoredComparisonSnapshotReader {
   savedAt?: unknown;
 }
 export interface StoredComparisonRunReader {
-  route?: { provider?: unknown; model?: unknown } | null;
+  route?: { provider?: unknown; model?: unknown; agent?: unknown; target?: unknown } | null;
   result?: ComparisonResultReader | null;
   providerLabel?: unknown;
   modelLabel?: unknown;

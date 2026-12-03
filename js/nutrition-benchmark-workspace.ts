@@ -21,6 +21,7 @@ export interface NutritionBenchmarkWorkspaceDependencies {
   isAnalysisRunning: NutritionRequestLifecycleDependencies['isAnalysisRunning'];
   openEditor: () => BenchmarkCallbackResult;
   updateCorrectionState: () => unknown;
+  onRestoreEditor?: (modal: HTMLElement, overlay: HTMLElement) => unknown;
 }
 
 let benchmarkDeps: NutritionBenchmarkWorkspaceDependencies = {
@@ -126,6 +127,8 @@ export async function openNutritionBenchmark() {
   modal.innerHTML = renderNutritionBenchmarkModal();
   modal.scrollTop = 0;
   modal.className = 'modal nutrition-modal nutrition-benchmark-modal';
+  modal.setAttribute('aria-labelledby', 'nutrition-benchmark-heading');
+  modal.removeAttribute('aria-label');
   overlay.setAttribute('data-modal-dismiss-protected', '');
   if (!mountNutritionComparison()) {
     restoreNutritionMealEntry();
@@ -143,6 +146,9 @@ export function restoreNutritionMealEntry(): BenchmarkCallbackResult {
   exitComparisonPresentation();
   clearNutritionBenchmarkPreviewUrls();
   if (!modal || !overlay || !restoreSuspendedNutritionEditor()) return benchmarkDeps.openEditor();
+  modal.setAttribute('aria-labelledby', 'nutrition-editor-heading');
+  modal.removeAttribute('aria-label');
+  benchmarkDeps.onRestoreEditor?.(modal, overlay);
   openModalOverlay(overlay, { initialFocus: '[data-nutrition-action="toggle-comparison"]', focusDelay: 30 });
   benchmarkDeps.updateCorrectionState();
   return true;

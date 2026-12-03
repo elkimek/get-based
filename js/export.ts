@@ -64,9 +64,9 @@ const exportImportModuleLoader = createRetryingModuleLoader<ExportImportModule>(
   retry => retry ? loadExportImportRetryModule() : import('./export-import.js'),
 );
 
-async function buildProfileNutritionArchive(profileId: string) {
+async function buildProfileNutritionArchive(profileId: string, canonicalData?: Record<string, unknown> | null) {
   const { buildNutritionArchive } = await import('./nutrition-store.js');
-  return buildNutritionArchive(profileId);
+  return buildNutritionArchive(profileId, canonicalData);
 }
 
 export function isExportImportModuleLoaded() {
@@ -219,8 +219,9 @@ export async function buildClientExportObject(profileId: string, includeChat = f
   const profile = profiles.find(p => p.id === profileId);
   if (!profile) throw new Error('Profile not found');
   const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
-  const nutrition = includeNutrition ? await buildProfileNutritionArchive(profileId) : null;
-  const data = projectPortableProfileData(readStoredPortableProfile(raw)) as ClientDataReader;
+  const storedProfile = readStoredPortableProfile(raw) as Record<string, unknown> | null;
+  const nutrition = includeNutrition ? await buildProfileNutritionArchive(profileId, storedProfile) : null;
+  const data = projectPortableProfileData(storedProfile) as ClientDataReader;
   (migrateCustomMarkerIdentities as (value:unknown)=>ReturnType<typeof migrateCustomMarkerIdentities>)(data?.customMarkers);
   if (data) (migrateMarkerPlacements as (data: unknown)=>ReturnType<typeof migrateMarkerPlacements>)(data);
   const chat = includeChat ? await _exportChatData(profileId) : null;
@@ -325,11 +326,12 @@ export async function buildAllDataBundle() {
   };
   for (const p of profiles) {
     const raw = await encryptedGetItem(profileStorageKey(p.id, 'imported'), { throwOnDecryptError: true });
-    const data = projectPortableProfileData(readStoredPortableProfile(raw));
+    const storedProfile = readStoredPortableProfile(raw) as Record<string, unknown> | null;
+    const data = projectPortableProfileData(storedProfile);
     (migrateCustomMarkerIdentities as (value:unknown)=>ReturnType<typeof migrateCustomMarkerIdentities>)(data?.customMarkers);
     (migrateMarkerPlacements as (data: unknown)=>ReturnType<typeof migrateMarkerPlacements>)(data);
     const chat = await _exportChatData(p.id);
-    const nutrition = await buildProfileNutritionArchive(p.id);
+    const nutrition = await buildProfileNutritionArchive(p.id, storedProfile);
     const entry: BundleProfile = {
       id: p.id, name: p.name, sex: p.sex || null, dob: p.dob || null,
       location: p.location || null, tags: p.tags || [], notes: p.notes || '',
@@ -396,6 +398,7 @@ export async function clearAllData() {
       const freshProfile = createClearedProfileRecord(profiles[0]?.name || 'Profile 1');
       await saveProfiles([freshProfile]);
       state.importedData = createDefaultProfileData();
+      state.nutritionSummary = null;
       state.currentProfile = freshProfile.id;
       localStorage.setItem('labcharts-active-profile', freshProfile.id);
       const saved = await saveImportedData({ immediate: true, reason: 'clear-all' });
@@ -481,10 +484,11 @@ async function runLoadDemoData(sex: string) {
       // lives in IndexedDB. encryptedGetItem migrates from localStorage on
       // first read, so this works whether the value is in either place.
       const defaultRaw = await encryptedGetItem('labcharts-default-imported');
-      const defaultData = (defaultRaw ? JSON.parse(defaultRaw) : {}) as { entries?: { length?: unknown } };
-      if (!defaultData.entries || defaultData.entries.length === 0) {
+      const defaultData = (defaultRaw ? JSON.parse(defaultRaw) : {}) as Record<string, unknown>;
+      const hasDefaultMeals = Array.isArray(defaultData.nutritionMeals) && defaultData.nutritionMeals.length > 0;
+      if (!hasDefaultMeals && !hasPortableProfileContent(defaultData)) {
         await saveProfiles(allProfiles.filter(p => p.id !== 'default'));
-        await encryptedRemoveItem('labcharts-default-imported');
+        await clearProfileStorage('default').catch(() => encryptedRemoveItem('labcharts-default-imported'));
       }
     }
     // Mark the loading window so the dashboard renderer shows a

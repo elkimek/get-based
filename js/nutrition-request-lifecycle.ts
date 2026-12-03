@@ -21,6 +21,7 @@ export interface NutritionRequestLifecycleDependencies {
   startProgress: (button: HTMLButtonElement | null, label: string) => unknown;
   updateProgress: (id: unknown, phase: number, label: string) => unknown;
   finishProgress: (id: unknown, completed: boolean, button: HTMLButtonElement | null) => unknown;
+  resetProgress?: () => unknown;
   isAnalysisRunning: () => unknown;
   isComparisonRunning: () => unknown;
   hasPendingAnalysis: () => unknown;
@@ -127,6 +128,11 @@ export function beginNutritionBackgroundSession() {
 }
 
 export function isNutritionBackgroundSession() {
+  if (backgroundNutritionSession && (backgroundNutritionProfileId !== state.currentProfile || backgroundNutritionProfileData !== state.importedData)) {
+    requestDeps.resetProgress?.();
+    resetNutritionRequestLifecycle();
+    return false;
+  }
   return backgroundNutritionSession;
 }
 
@@ -211,8 +217,21 @@ export async function runNutritionMealAnalysis({ correctedMealName = '', previou
       activeAnalysisController = null;
       updateBackgroundDismissalState();
       if (progressId && currentProfile) requestDeps.finishProgress(progressId, completed, button);
+      else if (progressId) requestDeps.resetProgress?.();
+      if (!currentProfile && backgroundNutritionSession && (backgroundNutritionProfileId !== state.currentProfile || backgroundNutritionProfileData !== state.importedData)) {
+        resetNutritionRequestLifecycle();
+      }
     }
   }
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    if (backgroundNutritionSession && (backgroundNutritionProfileId !== state.currentProfile || backgroundNutritionProfileData !== state.importedData)) {
+      requestDeps.resetProgress?.();
+      resetNutritionRequestLifecycle();
+    }
+  });
 }
 
 export function cancelNutritionMealAnalysis() {

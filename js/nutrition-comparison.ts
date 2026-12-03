@@ -58,7 +58,8 @@ const IDENTITY_STOP_WORDS = new Set([
 ]);
 
 function finiteNonNegative(value: unknown) {
-  if (value === '' || value === null || value === undefined) return null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
@@ -71,7 +72,7 @@ function identityTokens(value: unknown) {
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
     .split(/\s+/)
-    .filter(token => token.length > 1 && !IDENTITY_STOP_WORDS.has(token)));
+    .filter(token => (token.length > 1 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(token)) && !IDENTITY_STOP_WORDS.has(token)));
 }
 
 function diceSimilarity(first: unknown, second: unknown) {

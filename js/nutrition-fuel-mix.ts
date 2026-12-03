@@ -22,7 +22,8 @@ export const FAT_KCAL_PER_GRAM = 9;
 export const FUEL_RESPONSE_MINIMUM = 6;
 
 function finiteNonNegative(value: unknown) {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
@@ -65,18 +66,20 @@ export function calculateFuelOverlap(nutrients: FuelNutrients | null | undefined
   const carbEnergyKcal = carbohydrateG * CARBOHYDRATE_KCAL_PER_GRAM;
   const fatEnergyKcal = fatG * FAT_KCAL_PER_GRAM;
   const carbFatEnergyKcal = carbEnergyKcal + fatEnergyKcal;
-  if (carbFatEnergyKcal <= 0) return null;
+  const roundedCarbFatKcal = rounded(carbFatEnergyKcal);
+  if (carbFatEnergyKcal <= 0 || roundedCarbFatKcal <= 0) return null;
 
   const carbEnergyFraction = carbEnergyKcal / carbFatEnergyKcal;
   const overlapFraction = (2 * Math.min(carbEnergyKcal, fatEnergyKcal)) / carbFatEnergyKcal;
+  const carbEnergyPercent = Math.round(carbEnergyFraction * 100);
   return {
     carbohydrateG: rounded(carbohydrateG),
     fatG: rounded(fatG),
     carbEnergyKcal: rounded(carbEnergyKcal),
     fatEnergyKcal: rounded(fatEnergyKcal),
-    carbFatEnergyKcal: rounded(carbFatEnergyKcal),
-    carbEnergyPercent: Math.round(carbEnergyFraction * 100),
-    fatEnergyPercent: Math.round((1 - carbEnergyFraction) * 100),
+    carbFatEnergyKcal: roundedCarbFatKcal,
+    carbEnergyPercent,
+    fatEnergyPercent: 100 - carbEnergyPercent,
     overlapFraction,
     overlapScore: Math.round(overlapFraction * 100),
     direction: fuelDirection(carbEnergyFraction),
@@ -113,10 +116,20 @@ export function summarizeFuelOverlap(meals: unknown = []) {
   const carbEnergyKcal = mixes.reduce((sum, mix) => sum + Number(mix?.carbEnergyKcal || 0), 0);
   const fatEnergyKcal = mixes.reduce((sum, mix) => sum + Number(mix?.fatEnergyKcal || 0), 0);
   const carbFatEnergyKcal = mixes.reduce((sum, mix) => sum + Number(mix?.carbFatEnergyKcal || 0), 0);
+  if (carbFatEnergyKcal <= 0) {
+    return {
+      available: false,
+      totalMeals: foodMeals.length,
+      completeMeals: knownMeals.length,
+      contributingMeals: 0,
+      coverageRatio,
+    };
+  }
   const weightedOverlap = mixes.reduce((sum, mix) => (
     sum + Number(mix?.overlapFraction || 0) * Number(mix?.carbFatEnergyKcal || 0)
   ), 0) / carbFatEnergyKcal;
   const carbEnergyFraction = carbEnergyKcal / carbFatEnergyKcal;
+  const carbEnergyPercent = Math.round(carbEnergyFraction * 100);
 
   return {
     available: true,
@@ -127,8 +140,8 @@ export function summarizeFuelOverlap(meals: unknown = []) {
     carbEnergyKcal: rounded(carbEnergyKcal),
     fatEnergyKcal: rounded(fatEnergyKcal),
     carbFatEnergyKcal: rounded(carbFatEnergyKcal),
-    carbEnergyPercent: Math.round(carbEnergyFraction * 100),
-    fatEnergyPercent: Math.round((1 - carbEnergyFraction) * 100),
+    carbEnergyPercent,
+    fatEnergyPercent: 100 - carbEnergyPercent,
     overlapFraction: weightedOverlap,
     overlapScore: Math.round(weightedOverlap * 100),
     direction: fuelDirection(carbEnergyFraction),
@@ -182,13 +195,15 @@ export function summarizeFuelResponses(meals: unknown = []) {
     if (!mix || (satiety2h === null && energy2h === null)) return [];
     return [{ overlapScore: mix.overlapScore, satiety2h, energy2h }];
   });
+  const satiety = responseComparison(observations, 'satiety2h');
+  const energy = responseComparison(observations, 'energy2h');
   return {
     checkIns: observations.length,
     minimum: FUEL_RESPONSE_MINIMUM,
     remaining: Math.max(0, FUEL_RESPONSE_MINIMUM - observations.length),
-    ready: observations.length >= FUEL_RESPONSE_MINIMUM,
-    satiety: responseComparison(observations, 'satiety2h'),
-    energy: responseComparison(observations, 'energy2h'),
+    ready: satiety !== null || energy !== null,
+    satiety,
+    energy,
   };
 }
 
@@ -206,8 +221,9 @@ export function assessFuelStrategy(period: FuelPeriod | null | undefined = {}, t
     carbohydrateG: targets?.carbohydrateG,
     fatG: targets?.fatG,
   }) : null;
-  const planDelta = mix?.available && targetMix
-    ? Math.round(Number(mix.carbEnergyPercent) - Number(targetMix.carbEnergyPercent))
+  const mixCarbPercent = Number(mix?.carbEnergyPercent);
+  const planDelta = mix?.available && targetMix && Number.isFinite(mixCarbPercent)
+    ? Math.round(mixCarbPercent - Number(targetMix.carbEnergyPercent))
     : null;
   const actions: Array<{ kind: string; title: string; text: string }> = [];
   const completeMeals = Number(mix?.completeMeals || 0);

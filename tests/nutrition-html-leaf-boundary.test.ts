@@ -108,6 +108,10 @@ const reviewedLeafEdits: Readonly<Record<string, readonly (readonly [string, str
     [
       "nutrition-fuel-meta gb:nutrition:text-[10px] gb:nutrition:text-secondary",
       "nutrition-fuel-meta gb:nutrition:text-[10px] gb:nutrition:text-muted"
+    ],
+    [
+      "{#if view.guidance}<div class=\"nutrition-fuel-guidance gb:nutrition:grid gb:nutrition:gap-0.5\"><div class={goalHead}><span class={copy}>{view.guidanceLabel || 'Worth reviewing'}</span><strong class=\"gb:nutrition:text-xs\">{view.guidance}</strong></div>{#if view.guidanceDetail}<p class=\"{copy} gb:nutrition:m-0\">{view.guidanceDetail}</p>{/if}</div>{/if}",
+      "{#if view.guidance}<div class=\"nutrition-fuel-guidance {goalHead}\"><span class={copy}>Worth reviewing</span><strong class=\"gb:nutrition:text-xs\">{view.guidance}</strong></div>{/if}"
     ]
   ],
   "js/components/NutritionMealEditor.svelte": [
@@ -115,6 +119,20 @@ const reviewedLeafEdits: Readonly<Record<string, readonly (readonly [string, str
     [
       "  import { button, readableCopy as copy, field, input, editorSummary as summary, focus , textAction } from '../nutrition-view-classes.js';",
       "  import { button, copy, field, input, editorSummary as summary, focus , textAction } from '../nutrition-view-classes.js';"
+    ],
+    [
+      "<h3 id=\"nutrition-editor-heading\" class=\"gb:nutrition:mb-0.5\">{view.title}</h3>",
+      "<h3 class=\"gb:nutrition:mb-0.5\">{view.title}</h3>"
+    ],
+    [
+      "<input id=\"nutrition-photo-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\" multiple data-nutrition-action=\"photo\"",
+      "<input id=\"nutrition-photo-input\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\" capture=\"environment\" multiple data-nutrition-action=\"photo\""
+    ]
+  ],
+  "js/components/NutritionBenchmark.svelte": [
+    [
+      "<h3 id=\"nutrition-benchmark-heading\" class=\"gb:nutrition:mb-0.5\">Meal benchmark</h3>",
+      "<h3 class=\"gb:nutrition:mb-0.5\">Meal benchmark</h3>"
     ]
   ],
   "js/components/NutritionComparisonResults.svelte": [

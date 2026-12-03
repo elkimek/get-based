@@ -47,6 +47,8 @@ const PROTEIN_FACTORS: Readonly<Record<string, unknown>> = Object.freeze({
 });
 
 function boundedNumber(value: unknown, fallback: number, min: number, max: number) {
+  if (value === null || value === undefined || typeof value === 'boolean') return fallback;
+  if (typeof value === 'string' && !value.trim()) return fallback;
   const number = Number(value);
   return Number.isFinite(number) && number >= min && number <= max ? number : fallback;
 }
@@ -91,25 +93,28 @@ function readableSource(value: unknown) {
 export function resolveNutritionWeight(profileData: NutritionTargetProfile | null | undefined = state.importedData) {
   const metric = (profileData?.wearableSummary as {metrics?: {weight?: NutritionWeightMetricReader | null} | null} | null | undefined)?.metrics?.weight;
   const wearableValue = Number(metric?.latest);
-  if (Number.isFinite(wearableValue) && wearableValue > 0) {
-    return {
-      kg: wearableValue,
-      source: readableSource(metric?.primarySource),
-      date: String(metric?.latestDate || ''),
-      kind: 'wearable-summary',
-    };
-  }
+  const wearableWeight = Number.isFinite(wearableValue) && wearableValue > 0 ? {
+    kg: wearableValue,
+    source: readableSource(metric?.primarySource),
+    date: String(metric?.latestDate || ''),
+    kind: 'wearable-summary',
+  } : null;
 
   const rows = Array.isArray((profileData?.biometrics as {weight?: unknown} | null | undefined)?.weight) ? (profileData!.biometrics as {weight: Array<NutritionWeightRowReader | null | undefined>}).weight : [];
   const latest = [...rows].filter(row => Number.isFinite(Number(row?.value)) && Number(row!.value) > 0)
     .sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')))[0];
-  if (!latest) return null;
-  return {
+  const manualWeight = latest ? {
     kg: (weightToKilograms as (value: number, unit: unknown) => ReturnType<typeof weightToKilograms>)(Number(latest.value), latest.unit || 'kg'),
     source: readableSource(latest.source || 'manual'),
     date: String(latest.date || ''),
     kind: 'legacy-biometric',
-  };
+  } : null;
+
+  if (wearableWeight && manualWeight) {
+    if (manualWeight.date && (!wearableWeight.date || manualWeight.date > wearableWeight.date)) return manualWeight;
+    return wearableWeight;
+  }
+  return wearableWeight || manualWeight;
 }
 
 export function resolveNutritionTargets(profileData: NutritionTargetProfile | null | undefined = state.importedData) {

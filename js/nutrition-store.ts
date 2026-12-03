@@ -17,7 +17,6 @@ type NutritionProfile = Omit<NutritionSurface, 'nutritionMeals'> & Partial<Pick<
 };
 type SummaryReader = Record<string, unknown> & { windows?: { d7?: unknown } | null; totalMeals?: unknown };
 type ListMealOptions = { since?: unknown; limit?: unknown };
-type ArchiveImageReader = Record<string, unknown>;
 type ArchiveReader = { version?: unknown; meals?: unknown };
 
 // nutrition-store.js — encrypted local cache for cross-device meal records.
@@ -32,7 +31,7 @@ import { state } from './state.js';
 import { computeNutritionSummary, mergeNutritionOperationSurface, NUTRITION_SUMMARY_VERSION } from './nutrition-summary.js';
 import { getDailyRange } from './wearables-store.js';
 import { clearTombstone, recordTombstone } from './data-merge.js';
-import { sanitizeNutritionMeal } from './nutrition-sync-sanitize.js';
+import { sanitizeNutritionMeal, validateNutritionArchiveMeals } from './nutrition-sync-sanitize.js';
 import { requestPersistentNutritionStorage } from './nutrition-storage-permission.js';
 export { requestPersistentNutritionStorage } from './nutrition-storage-permission.js';
 
@@ -68,7 +67,7 @@ function sleepCandidateSources(importedData: NutritionProfile = state.importedDa
   return [...new Set([preferred, ...connected, 'oura'].filter(Boolean))];
 }
 
-async function loadLocalSleepIntervals(profileId: string, {
+export async function loadLocalSleepIntervals(profileId: string, {
   days = 100,
   now = new Date(),
   importedData = state.importedData,
@@ -263,14 +262,17 @@ function createMealId() {
 }
 
 function normalizeMeal(meal: unknown, { preserveUpdatedAt = false } = {}): NormalizedMeal {
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
   const sanitized = (sanitizeNutritionMeal(meal) as MealReader | null | undefined);
   const eatenAt = new Date((sanitized?.eatenAt || now) as string | number);
   if (!Number.isFinite(eatenAt.getTime())) throw new Error('A valid meal date is required.');
   const suppliedUpdatedAt = new Date((sanitized?.updatedAt || '') as string | number);
-  const updatedAt = preserveUpdatedAt && Number.isFinite(suppliedUpdatedAt.getTime())
+  const suppliedMs = suppliedUpdatedAt.getTime();
+  const validSuppliedMs = Number.isFinite(suppliedMs) && suppliedMs >= 0 && suppliedMs < Date.UTC(2100, 0, 1);
+  const updatedAt = preserveUpdatedAt && validSuppliedMs
     ? suppliedUpdatedAt.toISOString()
-    : now;
+    : new Date(validSuppliedMs ? Math.max(nowMs, suppliedMs + 1) : nowMs).toISOString();
   return {
     ...sanitized,
     id: String(sanitized?.id || createMealId()),
@@ -362,24 +364,32 @@ export async function getLocalNutritionComparison(profileId: unknown) {
 }
 
 export async function deleteNutritionDB(profileId: unknown): Promise<void> {
-  const name = databaseName(profileId);
-  const cached = dbPromises.get(name);
-  if (cached) {
-    try { (await cached)?.close?.(); } catch {}
-  }
-  resetNutritionDB(profileId);
-  if (typeof indexedDB === 'undefined') return;
-  return new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(name);
-    request.onsuccess = () => resolve(undefined);
-    request.onerror = () => reject(request.error || new Error('Meal data could not be deleted.'));
-    request.onblocked = () => reject(new Error('Meal data deletion is blocked by another open tab.'));
+  return queueNutritionOperation(String(profileId || ''), async () => {
+    const name = databaseName(profileId);
+    const cached = dbPromises.get(name);
+    if (cached) {
+      try { (await cached)?.close?.(); } catch {}
+    }
+    resetNutritionDB(profileId);
+    if (typeof indexedDB === 'undefined') return;
+    return new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve(undefined);
+      request.onerror = () => reject(request.error || new Error('Meal data could not be deleted.'));
+      request.onblocked = () => reject(new Error('Meal data deletion is blocked by another open tab.'));
+    });
   });
 }
 
-export async function buildNutritionArchive(profileId: unknown) {
-  const meals = ((await listNutritionMeals(profileId, { limit: 10000 }))
-    .map(sanitizeNutritionMeal) as MealReader[]);
+export async function buildNutritionArchive(profileId: unknown, canonicalData?: NutritionProfile | null) {
+  let rawMeals: unknown[];
+  if (Array.isArray(canonicalData?.nutritionMeals)) {
+    const tombstones = new Set(Array.isArray(canonicalData._deleted?.nutritionMeals) ? canonicalData._deleted.nutritionMeals : []);
+    rawMeals = canonicalNutritionMeals(canonicalData.nutritionMeals).filter(meal => !tombstones.has(meal.id));
+  } else {
+    rawMeals = await listNutritionMeals(profileId, { limit: 10000 });
+  }
+  const meals = (rawMeals.map(sanitizeNutritionMeal) as MealReader[]);
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -388,85 +398,35 @@ export async function buildNutritionArchive(profileId: unknown) {
   };
 }
 
-const ARCHIVE_IMAGE_PATTERN = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]*={0,2})$/i;
-
-function validateArchiveImageDataUrl(value: unknown, maxBytes: number, label: string) {
-  if (typeof value !== 'string') throw new Error(`A meal ${label} has an invalid image.`);
-  const match = value.match(ARCHIVE_IMAGE_PATTERN);
-  if (!match) throw new Error(`A meal ${label} must be an embedded JPG, PNG, WebP, or GIF image.`);
-  const encoded = match[2];
-  if (!encoded || encoded.length % 4 === 1) throw new Error(`A meal ${label} contains malformed image data.`);
-  const decodedBytes = Math.max(0, Math.floor((encoded.length * 3) / 4) - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0));
-  if (decodedBytes > maxBytes) throw new Error(`A meal ${label} is too large to restore safely.`);
-  return match[1]!.toLowerCase() === 'jpg' ? 'image/jpeg' : `image/${match[1]!.toLowerCase()}`;
+export async function restoreNutritionArchive(profileId: string, archive: ArchiveReader | null | undefined, options: { profileData?: NutritionProfile | null } = {}) {
+  return queueNutritionOperation(profileId, () => restoreNutritionArchiveOperation(profileId, archive, options));
 }
-
-function validateArchiveImage(image: ArchiveImageReader | null | undefined) {
-  if (!image || typeof image !== 'object' || Array.isArray(image)) throw new Error('A meal archive contains an invalid photo.');
-  // Accept an embedded full image from a legacy portable archive only so the
-  // archive can be recovered. putNutritionMeal strips it before any write.
-  const dataType = image.dataUrl == null
-    ? null
-    : validateArchiveImageDataUrl(image.dataUrl, 8 * 1024 * 1024, 'photo');
-  const thumbnailType = validateArchiveImageDataUrl(image.thumbnailUrl, 1024 * 1024, 'thumbnail');
-  if (image.mediaType && ![dataType, thumbnailType].filter(Boolean).includes(String(image.mediaType).toLowerCase())) {
-    throw new Error('A meal photo has inconsistent media metadata.');
-  }
-  if (image.fileName != null && (typeof image.fileName !== 'string' || image.fileName.length > 160)) {
-    throw new Error('A meal photo has an invalid file name.');
-  }
-  for (const key of ['width', 'height', 'originalWidth', 'originalHeight']) {
-    if (image[key] != null && (!Number.isFinite(Number(image[key])) || Number(image[key]) < 0 || Number(image[key]) > 50000)) {
-      throw new Error('A meal photo has invalid dimensions.');
-    }
-  }
-}
-
-export async function restoreNutritionArchive(profileId: string, archive: ArchiveReader | null | undefined) {
-  return queueNutritionOperation(profileId, () => restoreNutritionArchiveOperation(profileId, archive));
-}
-async function restoreNutritionArchiveOperation(profileId: string, archive: ArchiveReader | null | undefined) {
+async function restoreNutritionArchiveOperation(profileId: string, archive: ArchiveReader | null | undefined, options: { profileData?: NutritionProfile | null } = {}) {
   if (!archive) return 0;
-  if (archive?.version !== 1 || !Array.isArray(archive?.meals)) {
-    throw new Error('The Meals & Nutrition archive has an unsupported format.');
-  }
-  if (archive.meals.length > 10000) throw new Error('The Meals & Nutrition archive contains too many records.');
-  const validatedMeals = archive.meals.map(meal => {
-    if (!meal || typeof meal !== 'object' || Array.isArray(meal)) throw new Error('The Meals & Nutrition archive contains an invalid record.');
-    const serialized = JSON.stringify(meal);
-    if (serialized.length > 12 * 1024 * 1024) throw new Error('A meal record is too large to restore safely.');
-    if (typeof meal.name !== 'string' || meal.name.length > 120) throw new Error('A meal record has an invalid name.');
-    if (typeof meal.id !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(meal.id)) throw new Error('A meal record has an invalid identifier.');
-    if (!Number.isFinite(new Date(meal.eatenAt).getTime())) throw new Error('A meal record has an invalid date.');
-    if (meal.images != null && !Array.isArray(meal.images)) throw new Error('A meal record has an invalid photo collection.');
-    if (Array.isArray(meal.images) && meal.images.length > 4) throw new Error('A meal record contains too many photos.');
-    for (const image of meal.images || []) validateArchiveImage(image);
-    if (meal.image != null) validateArchiveImage(meal.image);
-    if (Array.isArray(meal.components) && meal.components.length > 100) throw new Error('A meal record contains too many ingredients.');
-    return meal;
-  });
-  // An active profile may already have completed its one-time IDB/sync
-  // reconciliation while it was still empty (demo loading is one example).
-  // Seed the canonical cross-device surface before reconciling; otherwise an
-  // initialized empty nutritionMeals array is authoritative and immediately
-  // deletes every archive row we just wrote to IDB.
-  if (state.currentProfile === profileId) {
-    const importedData = (state.importedData || ((state as { importedData: NutritionProfile }).importedData = ({}))) as NutritionProfile;
-    const baseData = structuredClone(importedData);
-    const byId = new Map(canonicalNutritionMeals(importedData.nutritionMeals)
+  const validatedMeals = validateNutritionArchiveMeals(archive);
+  // An active profile (or a non-active profile whose canonical data is supplied
+  // during multi-profile bundle import) must seed the canonical cross-device
+  // surface before reconciling; otherwise an initialized empty nutritionMeals
+  // array is authoritative and immediately deletes every archive row in IDB.
+  const targetData = state.currentProfile === profileId
+    ? (state.importedData || ((state as { importedData: NutritionProfile }).importedData = ({}))) as NutritionProfile
+    : (options.profileData || null);
+  if (targetData) {
+    const baseData = structuredClone(targetData);
+    const byId = new Map(canonicalNutritionMeals(targetData.nutritionMeals)
       .map(meal => [meal.id, meal]));
     for (const meal of canonicalNutritionMeals(validatedMeals)) {
       const existing = byId.get(meal.id);
       if (!existing || mealFreshness(meal) >= mealFreshness(existing)) byId.set(meal.id, meal);
       // A deliberate archive restore revives a row that was previously
       // deleted, while retaining the clear clock for later sync merges.
-      clearTombstone(importedData, 'nutritionMeals', meal.id);
+      clearTombstone(targetData, 'nutritionMeals', meal.id);
     }
-    importedData.nutritionMeals = canonicalNutritionMeals([...byId.values()]);
-    const persistedData = await persistAlignedNutritionProfileData(profileId, importedData, baseData);
+    targetData.nutritionMeals = canonicalNutritionMeals([...byId.values()]);
+    const persistedData = await persistAlignedNutritionProfileData(profileId, targetData, baseData);
     if (!persistedData) throw new Error('The Meals & Nutrition archive could not be prepared for cross-device sync.');
     await writeMeta(profileId, PROFILE_SYNC_INITIALIZED_META, true);
-    await reconcileNutritionMealsFromProfileData(profileId);
+    await reconcileNutritionMealsFromProfileData(profileId, persistedData);
     await recomputeActiveSummary(profileId, persistedData);
     return validatedMeals.length;
   }
@@ -478,7 +438,7 @@ async function restoreNutritionArchiveOperation(profileId: string, archive: Arch
   if (restored && state.currentProfile === profileId) {
     await reconcileNutritionMealsFromProfileData(profileId);
   }
-  if (restored) await recomputeActiveSummary(profileId);
+  if (restored) await recomputeActiveSummary(profileId, {});
   return restored;
 }
 
@@ -535,8 +495,27 @@ async function persistAlignedNutritionProfileData(profileId: string, source: Nut
 export async function reconcileNutritionMealsFromProfileData(profileId = state.currentProfile, snapshot?: NutritionProfile) {
   if (!profileId || !snapshot && state.currentProfile !== profileId) return { meals: [], cacheChanged: false };
   const importedData = snapshot || (state.importedData || ((state as { importedData: NutritionProfile }).importedData = ({}))) as NutritionProfile;
-  const localMeals = await listNutritionMeals(profileId, { limit: 10000 });
-  const initialized = await readMeta(profileId, PROFILE_SYNC_INITIALIZED_META) === true;
+  const alreadyInitialized = await readMeta(profileId, PROFILE_SYNC_INITIALIZED_META) === true;
+  let localMeals: MealReader[];
+  let healedCorruptCache = false;
+  try {
+    localMeals = await listNutritionMeals(profileId, { limit: 10000 });
+  } catch (error) {
+    const canonicalCanRebuild = Array.isArray(importedData.nutritionMeals)
+      && (alreadyInitialized || importedData.nutritionMeals.length > 0);
+    if (error instanceof NutritionStorageIntegrityError && canonicalCanRebuild) {
+      // Canonical profile meals are intact; rebuild the local encrypted cache
+      // rather than permanently wedging Nutrition after a backup/DEK change or
+      // single damaged cache row.
+      await clearNutritionMeals(profileId);
+      await deleteMeta(profileId, SUMMARY_META).catch(() => {});
+      localMeals = [];
+      healedCorruptCache = true;
+    } else {
+      throw error;
+    }
+  }
+  const initialized = healedCorruptCache || alreadyInitialized;
   const syncedMeals = canonicalNutritionMeals(importedData.nutritionMeals);
   const tombstones = new Set(Array.isArray(importedData?._deleted?.nutritionMeals)
     ? importedData._deleted.nutritionMeals
@@ -565,7 +544,7 @@ export async function reconcileNutritionMealsFromProfileData(profileId = state.c
 
   const localById = new Map(localMeals.map(meal => [meal.id, meal]));
   const desiredIds = new Set<unknown>(desiredMeals.map(meal => meal.id));
-  let cacheChanged = false;
+  let cacheChanged = healedCorruptCache;
   for (const localMeal of localMeals) {
     if (!desiredIds.has(localMeal.id)) { cacheChanged = true; await deleteNutritionMeal(profileId, localMeal.id); }
   }
@@ -631,7 +610,11 @@ async function hydrateNutritionSummaryOperation(profileId: string) {
       if (cached?.version === NUTRITION_SUMMARY_VERSION && isUsableNutritionSummary(cached)) fallback = cached;
       const reconciliation = await reconcileNutritionMealsFromProfileData(profileId);
       if (state.currentProfile !== profileId) return null;
-      if (!reconciliation.cacheChanged && cached?.version === NUTRITION_SUMMARY_VERSION && Number(cached?.wearableRevision || 0) === wearableRevision) {
+      const todayKey = localDay(new Date());
+      const sameDay = !cached?.updatedAt
+        ? Number(cached?.totalMeals || 0) === 0
+        : localDay(new Date(String(cached.updatedAt))) === todayKey;
+      if (!reconciliation.cacheChanged && cached?.version === NUTRITION_SUMMARY_VERSION && Number(cached?.wearableRevision || 0) === wearableRevision && sameDay) {
         state.nutritionSummary = cached;
         notifyNutritionSummaryChanged(profileId, cached);
         return cached;
@@ -700,7 +683,7 @@ export function saveActiveProfileMeal(meal: MealReader | null | undefined) {
 
 async function saveProfileMeal(profileId: string, importedData: NutritionProfile, meal: MealReader | null | undefined) {
   const previousLocalMeal = meal?.id
-    ? await getNutritionMeal(profileId, String(meal.id))
+    ? await getNutritionMeal(profileId, String(meal.id)).catch(() => null)
     : null;
   const saved = await putNutritionMeal(profileId, meal);
 
@@ -739,14 +722,18 @@ async function saveProfileMeal(profileId: string, importedData: NutritionProfile
   }
   // A newer synchronized edit or tombstone can win while persistence is in
   // flight. Mirror the timestamp-resolved record, not the captured draft.
+  // Canonical persistence already succeeded; cache refresh errors must not
+  // fail the save and invite duplicate submissions.
   const committedMeal = canonicalNutritionMeals(persistedData.nutritionMeals).find(meal => meal.id === saved.id);
-  if (committedMeal) await putNutritionMeal(profileId, committedMeal, { preserveUpdatedAt: true });
-  else await deleteNutritionMeal(profileId, saved.id);
-  await writeMeta(profileId, PROFILE_SYNC_INITIALIZED_META, true);
-  // Canonical and encrypted IndexedDB commits above determine save success.
-  // Optional eviction protection must not hold the save queue or summary open.
-  void requestPersistentNutritionStorage();
-  await recomputeActiveSummary(profileId, persistedData);
+  try {
+    if (committedMeal) await putNutritionMeal(profileId, committedMeal, { preserveUpdatedAt: true });
+    else await deleteNutritionMeal(profileId, saved.id);
+    await writeMeta(profileId, PROFILE_SYNC_INITIALIZED_META, true);
+    void requestPersistentNutritionStorage();
+    await recomputeActiveSummary(profileId, persistedData);
+  } catch (cacheError) {
+    console.warn('[nutrition] Canonical meal saved, but local cache refresh failed:', cacheError);
+  }
   return committedMeal || saved;
 }
 
@@ -780,10 +767,14 @@ export function deleteActiveProfileMeal(id: unknown) {
       rollback();
       throw new Error('Meal could not be deleted because its cross-device deletion could not be saved.');
     }
-    await writeMeta(profileId, PROFILE_SYNC_INITIALIZED_META, true);
-    const retainedMeal = canonicalNutritionMeals(persistedData.nutritionMeals).find(meal => meal.id === id);
-    if (retainedMeal) await putNutritionMeal(profileId, retainedMeal, { preserveUpdatedAt: true });
-    else await deleteNutritionMeal(profileId, id);
-    await recomputeActiveSummary(profileId, persistedData);
+    try {
+      await writeMeta(profileId, PROFILE_SYNC_INITIALIZED_META, true);
+      const retainedMeal = canonicalNutritionMeals(persistedData.nutritionMeals).find(meal => meal.id === id);
+      if (retainedMeal) await putNutritionMeal(profileId, retainedMeal, { preserveUpdatedAt: true });
+      else await deleteNutritionMeal(profileId, id);
+      await recomputeActiveSummary(profileId, persistedData);
+    } catch (cacheError) {
+      console.warn('[nutrition] Canonical meal deletion saved, but local cache refresh failed:', cacheError);
+    }
   });
 }

@@ -11,6 +11,7 @@ import { updateKeyCache } from '../js/crypto-key-cache.js';
 import { AGENT_HOST_TOKEN_KEY, setChatBackend } from '../js/agent-chat-settings.js';
 import { cacheAgentModelCatalog } from '../js/agent-model-catalog.js';
 import { discoverLocalAI } from '../js/local-ai-discovery.js';
+import { cacheLocalAiModelDetails } from '../js/provider-local-ai-runtime.js';
 import {
   getDefaultNutritionComparisonModelValues,
   getMealAISelection,
@@ -457,4 +458,32 @@ it('hides non-private vision models when PPQ Private Mode is active', () => {
   localStorage.setItem('labcharts-ppq-private-vision-models', JSON.stringify(['private/qwen-vl-private']));
   const models = listNutritionVisionModels().filter(m => m.provider === 'ppq');
   expect(models.map(m => m.model)).toEqual(['private/qwen-vl-private']);
+});
+it('upgrades unprobed Ollama catalogs via /api/show and preserves vision metadata across later refreshes', async () => {
+  localStorage.clear();
+  setAIProvider('ollama');
+  updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'http://ollama-show.test', model: 'qwen2.5vl:7b', apiKey: '' }));
+  setOllamaMainModel('qwen2.5vl:7b');
+  vi.stubGlobal('fetch', vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/api/v1/models') || url.endsWith('/v1/models')) return new Response('', { status: 404 });
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: 'qwen2.5vl:7b', size: 1000 }] });
+    if (url.endsWith('/api/ps')) return Response.json({ models: [] });
+    if (url.endsWith('/api/show') && init?.method === 'POST') return Response.json({ capabilities: ['completion', 'vision'] });
+    throw new Error(`Unexpected Ollama request: ${url}`);
+  }));
+
+  // 1. Settings/Chat refreshes first without probeCapabilities -> vision is initially unknown (null).
+  const initial = await discoverLocalAI('http://ollama-show.test', '', { force: true });
+  cacheLocalAiModelDetails(initial.modelDetails || [], initial.provider === 'ollama');
+  expect(isConfirmedMealVisionModel('ollama', 'qwen2.5vl:7b')).toBe(false);
+
+  // 2. Opening Nutrition upgrades the unprobed Ollama list via /api/show.
+  await hydrateNutritionLocalAICatalog();
+  expect(isConfirmedMealVisionModel('ollama', 'qwen2.5vl:7b')).toBe(true);
+
+  // 3. A later Settings/Chat refresh without probeCapabilities preserves the probed vision capability.
+  const refreshed = await discoverLocalAI('http://ollama-show.test', '', { force: true });
+  cacheLocalAiModelDetails(refreshed.modelDetails || [], refreshed.provider === 'ollama');
+  expect(isConfirmedMealVisionModel('ollama', 'qwen2.5vl:7b')).toBe(true);
 });
