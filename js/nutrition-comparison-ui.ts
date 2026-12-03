@@ -571,7 +571,7 @@ export async function runModelComparison() {
   if (!isDebugMode() || comparisonRunning) return;
   const selectedModels = selectedComparisonModels();
   const existing = existingComparisonRouteKeys();
-  const pendingModels = selectedModels.filter(model => !existing.has(comparisonRouteKey(model.provider, model.model)));
+  const pendingModels = selectedModels.filter(model => !existing.has(comparisonRouteKey(model.provider, model.model, (model as { agent?: unknown }).agent, (model as { target?: unknown }).target)));
   const append = comparisonRuns.length > 0 && !comparisonIsRestored && comparisonPreparedPhotos.length > 0 && !!comparisonRunContext && pendingModels.length > 0;
   const models = append ? pendingModels : selectedModels;
   const profileId = state.currentProfile;

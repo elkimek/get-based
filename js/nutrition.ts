@@ -17,7 +17,7 @@ import { ALL_REVIEW_FIELDS, MEAL_TYPES, hasFiniteNumber, mealLocalDateTime, meal
 import { hydrateNutritionLocalAICatalog } from './nutrition-ai-settings.js';
 import { changeNativeMealRoute } from './nutrition-ai-route-commands.js';
 import { discardSuspendedNutritionEditor, enhanceNutritionEditorNavigation, hasSuspendedNutritionEditor, setManualEntryMode, suspendNutritionEditor, suspendedNutritionEditorHasDraft } from './nutrition-editor-navigation.js';
-import { askAIAboutNutritionHistory, getNutritionHistoryRange, getNutritionHistoryView, openNutritionHistory, openNutritionHistoryView, showMoreNutritionHistoryMeals } from './nutrition-history.js';
+import { askAIAboutNutritionHistory, getNutritionHistoryRange, getNutritionHistoryView, openNutritionHistory, openNutritionHistoryView, showMoreNutritionHistoryMeals, updateNutritionHistoryFilters } from './nutrition-history.js';
 import { clearMealResponse, configureNutritionEntryForms, openMealDetail, saveFluidLog, saveMealResponse, saveNutritionTargets, saveNativeNutritionEditorMeal, appendNativeMealReferencePhotos, chooseNativeMealReferencePhotos, updateFluidLogControls } from './nutrition-entry-forms.js';
 import { closeNutritionEditor as closeEditor, configureNutritionModalController, handleNutritionEditorKeydown as handleNutritionKeydown, openNutritionAISettings, requestCloseNutritionEditor as requestCloseEditor, requestNutritionEditorNavigation } from './nutrition-modal-controller.js';
 import { clearNutritionBenchmarkPhotos, configureNutritionBenchmarkWorkspace, handleNutritionBenchmarkPhotoSelection, hasNutritionBenchmarkSource, nutritionBenchmarkAnalysisFiles, nutritionBenchmarkContext, nutritionBenchmarkHasPhotos, openNutritionBenchmark, resetNutritionBenchmarkWorkspace, restoreNutritionMealEntry } from './nutrition-benchmark-workspace.js';
@@ -171,6 +171,7 @@ export async function openFluidLog(isCurrent: () => boolean = () => true) {
     showNotification('Return to the background meal request before opening the drink logger.', 'info');
     return false;
   }
+  if (suspendedNutritionEditorHasDraft() && !await showConfirmDialog('Open the drink logger and discard the meal entry you left open?', { confirmLabel: 'Log drink', cancelLabel: 'Keep meal entry', ariaLabel: 'Replace open meal entry' })) return false;
   const pending = await prepareNutritionEntryOpen(isCurrent);
   if (!pending) return false;
   const { modal, overlay } = pending;
@@ -735,12 +736,14 @@ function handleChange(event: Event) {
   else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-model-route')) {
     void changeNativeMealRoute(target, refreshMealModelControl);
   }
+  else if (target instanceof HTMLSelectElement && target.hasAttribute('data-nutrition-history-occasion')) updateNutritionHistoryFilters({ occasionFilter: target.value, focusSelector: '[data-nutrition-history-occasion]' });
   else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-component-grams')) updateComponentGrams(Number(target.getAttribute('data-nutrition-component-grams')), target.value);
 }
 
 function handleInput(event: Event) {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-comparison-search')) filterNutritionComparisonModels(target.value);
+  else if (target instanceof HTMLInputElement && target.hasAttribute('data-nutrition-history-search')) updateNutritionHistoryFilters({ searchQuery: target.value, focusSelector: '[data-nutrition-history-search]', selectionStart: target.selectionStart, selectionEnd: target.selectionEnd });
   else if (target instanceof HTMLInputElement && ['nutrition-meal-name', 'nutrition-consumed-amount'].includes(target.id)) updateCorrectionState();
   else if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.hasAttribute('data-nutrition-reference')) {
     useManualComparisonReference();

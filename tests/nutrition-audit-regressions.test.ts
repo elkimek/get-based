@@ -274,4 +274,47 @@ describe('storage, export, report, demo, and presentation regressions', () => {
     expect(fuel?.guidanceLabel).toBe('Plan check');
     expect(fuel?.guidanceDetail).toContain('within 5 percentage points');
   });
+
+  it('filters nutrition history across the full loaded range before pagination and preserves filter state', () => {
+    const meals = Array.from({ length: 16 }, (_, index) => {
+      const day = String(26 - index).padStart(2, '0');
+      return {
+        id: `m-${index}`,
+        name: index === 15 ? 'Wild Salmon Bowl' : `Routine Lunch ${index}`,
+        mealType: index === 15 ? 'dinner' : 'lunch',
+        localDate: `2026-08-${day}`,
+        eatenAt: `2026-08-${day}T12:00:00.000Z`,
+        components: index === 15 ? [{ name: 'Avocado', grams: 80 }] : [],
+        nutrients: { energyKcal: 600, proteinG: 40, carbohydrateG: 60, fatG: 20 },
+      };
+    });
+    const history = computeNutritionHistory(meals, { rangeKey: '30d', now: new Date('2026-08-26T22:00:00.000Z') });
+    const filtered = projectNutritionHistory(
+      { ...history, visibleMealCount: 12 },
+      { configured: true, energyKcal: 2000 },
+      [],
+      true,
+      { searchQuery: 'avocado', occasionFilter: 'dinner' },
+    );
+    expect(filtered.total).toBe('1');
+    expect(filtered.shown).toBe('1');
+    expect(filtered.remaining).toBe(0);
+    expect(filtered.days).toBe('1');
+    expect(filtered.searchQuery).toBe('avocado');
+    expect(filtered.occasionFilter).toBe('dinner');
+    expect(filtered.groups.flatMap(g => g.meals).map(m => m.name)).toEqual(['Wild Salmon Bowl']);
+    expect(filtered.energyTrend?.length).toBeGreaterThan(1);
+
+    const pagedLunch = projectNutritionHistory(
+      { ...history, visibleMealCount: 24 },
+      { configured: true, energyKcal: 2000 },
+      [],
+      true,
+      { searchQuery: 'Routine', occasionFilter: 'lunch' },
+    );
+    expect(pagedLunch.total).toBe('15');
+    expect(pagedLunch.shown).toBe('15');
+    expect(pagedLunch.searchQuery).toBe('Routine');
+    expect(pagedLunch.occasionFilter).toBe('lunch');
+  });
 });

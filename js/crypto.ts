@@ -614,15 +614,18 @@ async function transformPayloadRows<Row extends Record<string, unknown>>(rows: R
   return changed;
 }
 
-async function migrateLocalIDB(mode: StorageMode) {
+async function migrateLocalIDB(mode: StorageMode, { includeWallet = true } = {}) {
   if (!_sessionKey) throw new Error('Encryption key is locked.');
   await createEvolu8IdentityVault().reprotect(mode);
-  const cashuStore = await import('./cashu-wallet-store.js');
-  cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
-  const migrateWallet = () => cashuStore.migrateCashuWalletStorage(mode);
-  let migrated = navigator.locks?.request
-    ? await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, migrateWallet)
-    : await migrateWallet();
+  let migrated = 0;
+  if (includeWallet) {
+    const cashuStore = await import('./cashu-wallet-store.js');
+    cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
+    const migrateWallet = () => cashuStore.migrateCashuWalletStorage(mode);
+    migrated = navigator.locks?.request
+      ? await navigator.locks.request(cashuStore.WALLET_LOCK_NAME, migrateWallet)
+      : await migrateWallet();
+  }
   for (const profileId of await migrationProfileIds()) {
     const wearableRows = await transformPayloadRows(await getAllDailyRaw(profileId), ['source', 'date'], mode);
     const cycleRows = await transformPayloadRows(await getAllCycleObservationsRaw(profileId), ['source', 'date', 'importId'], mode);
@@ -680,7 +683,7 @@ async function disableEncryptionStorage() {
       // funding monitor can write new v1 rows under a DEK about to be removed.
       localStorage.removeItem('labcharts-encryption-enabled');
       try {
-        await migrateLocalIDB('plain');
+        await migrateLocalIDB('plain', { includeWallet: false });
         await cashuStore.migrateCashuWalletStorage('plain');
         await decryptAllSensitiveKeys();
       } catch (error) {

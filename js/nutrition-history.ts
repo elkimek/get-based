@@ -24,6 +24,9 @@ const NUTRITION_HISTORY_VIEW_KEY = 'nutrition-history-view';
 let historyRequestGeneration = 0;
 let visibleMealCount = HISTORY_MEAL_PAGE_SIZE;
 let historyReturnTo = '';
+let historySearchQuery = '';
+let historyOccasionFilter = '';
+let cachedHistoryContext: { profile: string; data: typeof state.importedData; rangeKey: '30d' | '3m' | '6m' | '1y' | 'all'; storageError: string; history: ReturnType<typeof computeNutritionHistory> } | null = null;
 
 export function getNutritionHistoryRange() {
   let stored = '';
@@ -74,6 +77,7 @@ export async function openNutritionHistory(rangeKey: unknown = getNutritionHisto
   if (!pending()) return false;
   if (stylesheet?.type === 'error') { showNotification('Nutrition styles could not be loaded. Try opening History again.', 'error'); return false; }
   const replacingOpenNutrition = overlay.classList.contains('show') && modal.classList.contains('nutrition-modal');
+  if (!replacingOpenNutrition) { historySearchQuery = ''; historyOccasionFilter = ''; }
   if (Object.hasOwn(options, 'returnTo')) historyReturnTo = options.returnTo === 'editor' ? 'editor' : '';
   else if (!replacingOpenNutrition) historyReturnTo = '';
   let meals: Awaited<ReturnType<typeof listNutritionMeals>> = [];
@@ -92,12 +96,14 @@ export async function openNutritionHistory(rangeKey: unknown = getNutritionHisto
   const sleepDays = selectedRange === '30d' ? 35 : selectedRange === '3m' ? 100 : selectedRange === '6m' ? 190 : 370;
   const sleepIntervals = await loadLocalSleepIntervals(profile, { days: sleepDays }).catch(() => []);
   if (!pending()) return false;
+  const computed = computeNutritionHistory(meals, { rangeKey: selectedRange, sleepIntervals });
+  cachedHistoryContext = { profile, data, rangeKey: selectedRange, storageError, history: computed };
   const history = {
-    ...computeNutritionHistory(meals, { rangeKey: selectedRange, sleepIntervals }),
+    ...computed,
     view: selectedView,
     visibleMealCount,
   };
-  const current = mountNutritionHistory(modal, overlay, buildNutritionHistoryView(history, { storageError, returnTo: historyReturnTo }));
+  const current = mountNutritionHistory(modal, overlay, buildNutritionHistoryView(history, { storageError, returnTo: historyReturnTo, searchQuery: historySearchQuery, occasionFilter: historyOccasionFilter }));
   modal.scrollTop = preserveScroll ? previousScrollTop : 0;
   modal.classList.remove('nutrition-targets-modal', 'nutrition-fluid-modal', 'nutrition-manual-mode');
   modal.classList.add('nutrition-modal', 'nutrition-history-modal');
@@ -128,6 +134,33 @@ export function openNutritionHistoryView(view: unknown, { focus = '' }: Pick<Nut
 export function showMoreNutritionHistoryMeals() {
   visibleMealCount += HISTORY_MEAL_PAGE_SIZE;
   return openNutritionHistory(getNutritionHistoryRange(), { view: 'meals', preserveScroll: true });
+}
+
+export function updateNutritionHistoryFilters({ searchQuery, occasionFilter, focusSelector, selectionStart, selectionEnd }: {
+  searchQuery?: string; occasionFilter?: string; focusSelector?: string; selectionStart?: number | null; selectionEnd?: number | null;
+}) {
+  if (searchQuery !== undefined) historySearchQuery = searchQuery;
+  if (occasionFilter !== undefined) historyOccasionFilter = occasionFilter;
+  visibleMealCount = HISTORY_MEAL_PAGE_SIZE;
+  const ctx = cachedHistoryContext;
+  const modal = document.getElementById('detail-modal');
+  const overlay = document.getElementById('modal-overlay');
+  if (!ctx || !modal || !overlay || ctx.profile !== state.currentProfile || ctx.data !== state.importedData || !modal.classList.contains('nutrition-history-modal')) return false;
+  const scrollTop = modal.scrollTop;
+  mountNutritionHistory(modal, overlay, buildNutritionHistoryView({ ...ctx.history, view: 'meals', visibleMealCount }, {
+    storageError: ctx.storageError, returnTo: historyReturnTo, searchQuery: historySearchQuery, occasionFilter: historyOccasionFilter,
+  }));
+  modal.scrollTop = scrollTop;
+  if (focusSelector) {
+    const target = modal.querySelector<HTMLInputElement | HTMLSelectElement>(focusSelector);
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (target instanceof HTMLInputElement && typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
+        try { target.setSelectionRange(selectionStart, selectionEnd); } catch {}
+      }
+    }
+  }
+  return true;
 }
 
 export async function askAIAboutNutritionHistory(rangeKey: unknown) {
@@ -165,4 +198,4 @@ export async function askAIAboutNutritionHistory(rangeKey: unknown) {
   }
 }
 
-if (typeof globalThis.addEventListener === 'function') globalThis.addEventListener('labcharts-profile-switched', () => { ++historyRequestGeneration; });
+if (typeof globalThis.addEventListener === 'function') globalThis.addEventListener('labcharts-profile-switched', () => { ++historyRequestGeneration; historySearchQuery = ''; historyOccasionFilter = ''; cachedHistoryContext = null; });

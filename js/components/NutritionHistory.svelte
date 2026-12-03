@@ -8,21 +8,6 @@
   import { closeButton, rings, goalGrid, button, dashboardButton, dashboardPrimary, historyTab, historyRange, readableCopy as copy, panel, timingPanel, heading, card, input as control } from '../nutrition-view-classes.js';
   let { view, current = () => true }: { view: NutritionHistoryView; current?: () => boolean } = $props();
   let root: HTMLDivElement;
-  let searchQuery = $state('');
-  let occasionFilter = $state('');
-  let filteredGroups = $derived.by(() => {
-    const q = searchQuery.trim().toLocaleLowerCase();
-    if (!q && !occasionFilter) return view.groups;
-    return view.groups.flatMap(group => {
-      const meals = group.meals.filter(meal => {
-        if (occasionFilter && meal.mealType !== occasionFilter) return false;
-        if (!q) return true;
-        const haystack = meal.searchText || `${meal.name} ${meal.date} ${meal.detail}`.toLocaleLowerCase();
-        return haystack.includes(q);
-      });
-      return meals.length ? [{ ...group, count: meals.length, meals }] : [];
-    });
-  });
   function guard(event: MouseEvent) {
     if (event.target instanceof Node && root?.contains(event.target) && !current()) { event.preventDefault(); event.stopImmediatePropagation(); }
   }
@@ -52,11 +37,11 @@
   {:else if view.tab === 'meals'}
     <div class="nutrition-history-meals-head gb:nutrition:flex gb:nutrition:items-end gb:nutrition:justify-between gb:nutrition:gap-[18px] gb:nutrition:mt-4 gb:nutrition:rounded-[10px] gb:nutrition:border gb:nutrition:border-line gb:nutrition:bg-[color-mix(in_srgb,var(--accent)_2.5%,var(--bg-card))] gb:nutrition:px-[13px] gb:nutrition:py-3 gb:nutrition:max-[720px]:flex-col gb:nutrition:max-[720px]:items-start gb:nutrition:max-[720px]:gap-[5px]"><div class="gb:nutrition:grid gb:nutrition:gap-1"><strong class="gb:nutrition:text-sm">{view.total} entries</strong><span class={copy}>{view.days} days with entries · {view.rangeDescription}</span></div><small class={copy}>{view.remaining ? `Showing newest ${view.shown} of ${view.total}.` : `Showing all ${view.total}.`} Select a meal to review, edit, log it again, or delete it.</small></div>
     <div class="nutrition-history-filters gb:nutrition:mt-3 gb:nutrition:grid gb:nutrition:grid-cols-[minmax(0,1fr)_160px] gb:nutrition:gap-2 gb:nutrition:max-[520px]:grid-cols-1">
-      <input type="search" bind:value={searchQuery} aria-label="Search meals, ingredients, or notes" placeholder="Search meals, ingredients, or notes…" class={control}/>
-      <select bind:value={occasionFilter} aria-label="Filter by meal occasion" class={control}><option value="">All occasions</option>{#each MEAL_TYPES as [val, label]}<option value={val}>{label}</option>{/each}</select>
+      <input type="search" value={view.searchQuery || ''} data-nutrition-history-search="" aria-label="Search meals, ingredients, or notes" placeholder="Search meals, ingredients, or notes…" class={control}/>
+      <select value={view.occasionFilter || ''} data-nutrition-history-occasion="" aria-label="Filter by meal occasion" class={control}><option value="">All occasions</option>{#each MEAL_TYPES as [val, label]}<option value={val}>{label}</option>{/each}</select>
     </div>
-    {#if filteredGroups.length}
-      <div class="nutrition-meal-timeline gb:nutrition:grid gb:nutrition:gap-5 gb:nutrition:mt-4">{#each filteredGroups as group}<section class="nutrition-timeline-day gb:nutrition:grid gb:nutrition:gap-1"><div class="nutrition-timeline-day-head gb:nutrition:flex gb:nutrition:flex-wrap gb:nutrition:justify-between gb:nutrition:gap-2 gb:nutrition:border-b gb:nutrition:border-line gb:nutrition:pb-2"><strong class="gb:nutrition:text-xs">{group.label}</strong><span class={copy}>{group.summary ? `${group.summary} · ` : ''}{group.count} {group.count === 1 ? 'entry' : 'entries'}</span></div>{#each group.meals as meal}<Meal view={meal}/>{/each}</section>{/each}</div>
+    {#if view.groups.length}
+      <div class="nutrition-meal-timeline gb:nutrition:grid gb:nutrition:gap-5 gb:nutrition:mt-4">{#each view.groups as group}<section class="nutrition-timeline-day gb:nutrition:grid gb:nutrition:gap-1"><div class="nutrition-timeline-day-head gb:nutrition:flex gb:nutrition:flex-wrap gb:nutrition:justify-between gb:nutrition:gap-2 gb:nutrition:border-b gb:nutrition:border-line gb:nutrition:pb-2"><strong class="gb:nutrition:text-xs">{group.label}</strong><span class={copy}>{group.summary ? `${group.summary} · ` : ''}{group.count} {group.count === 1 ? 'entry' : 'entries'}</span></div>{#each group.meals as meal}<Meal view={meal}/>{/each}</section>{/each}</div>
     {:else}
       <div class="nutrition-history-empty {panel} gb:nutrition:mt-4"><strong class="gb:nutrition:text-sm">No matching entries</strong><p class={copy}>Try clearing the search or occasion filter.</p></div>
     {/if}

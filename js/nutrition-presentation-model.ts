@@ -175,6 +175,7 @@ export const HISTORY_MEAL_PAGE_SIZE = 12;
 export interface NutritionHistoryView {
   tab: 'meals' | 'trends'; ranges: { key: string; label: string; selected: boolean }[]; rangeKey: string; rangeLabel: string; rangeDescription: string;
   returnToEditor: boolean; error: string; hasMeals: boolean; contextEnabled: boolean; all: boolean;
+  searchQuery?: string; occasionFilter?: string;
   groups: { key: string; label: string; count: number; summary?: string; meals: NutritionMealRowView[] }[]; total: string; shown: string; remaining: number; days: string;
   stats: { value: string; label: string; detail: string }[]; coverage: { label: string; title: string; values: string; height: number }[];
   energyTrend?: { label: string; title: string; value: string; height: number }[];
@@ -220,8 +221,19 @@ function buildEnergyTrend(meals: NutritionRenderMeal[], targetEnergy: unknown) {
     height: total > 0 ? Math.max(6, Math.min(100, Math.round((total / scaleMax) * 100))) : 0,
   }));
 }
-export function projectNutritionHistory(history: NutritionRenderHistory | null | undefined, targets: TargetReader, fields: readonly GoalField[], contextEnabled: boolean, { storageError = '', returnTo = '' }: { storageError?: unknown; returnTo?: unknown } = {}): NutritionHistoryView {
-  const period = history?.period || {}, meals = Array.isArray(history?.meals) ? history.meals as NutritionRenderMeal[] : [];
+function mealMatchesHistoryFilters(meal: NutritionRenderMeal, query: string, occasion: string): boolean {
+  if (occasion && String(meal.mealType || '') !== occasion) return false;
+  if (!query) return true;
+  const componentNames = ((meal.components || []) as MealComponentReader[]).map(item => String(item?.name || '').trim()).filter(Boolean);
+  const haystack = [meal.name, meal.note, mealTypeLabel(meal.mealType), ...componentNames].filter(Boolean).join(' ').toLocaleLowerCase();
+  return haystack.includes(query);
+}
+export function projectNutritionHistory(history: NutritionRenderHistory | null | undefined, targets: TargetReader, fields: readonly GoalField[], contextEnabled: boolean, { storageError = '', returnTo = '', searchQuery = '', occasionFilter = '' }: { storageError?: unknown; returnTo?: unknown; searchQuery?: unknown; occasionFilter?: unknown } = {}): NutritionHistoryView {
+  const period = history?.period || {}, allMeals = Array.isArray(history?.meals) ? history.meals as NutritionRenderMeal[] : [];
+  const rawQuery = String(searchQuery || ''), normalizedQuery = rawQuery.trim().toLocaleLowerCase(), rawOccasion = String(occasionFilter || '');
+  const isFiltered = Boolean(normalizedQuery || rawOccasion);
+  const meals = isFiltered ? allMeals.filter(meal => mealMatchesHistoryFilters(meal, normalizedQuery, rawOccasion)) : allMeals;
+  const matchedDays = isFiltered ? new Set(meals.map(meal => String(meal.localDate || meal.eatenAt || '').slice(0, 10)).filter(Boolean)).size : Number(period.loggedDays || 0);
   const visibleCount = Math.max(1, Number(history?.visibleMealCount || HISTORY_MEAL_PAGE_SIZE));
   let end = Math.min(visibleCount, meals.length);
   const boundaryDay = String(meals[end - 1]?.localDate || meals[end - 1]?.eatenAt || '').slice(0, 10);
@@ -248,10 +260,11 @@ export function projectNutritionHistory(history: NutritionRenderHistory | null |
   return { tab: history?.view === 'trends' ? 'trends' : 'meals', ranges: NUTRITION_HISTORY_RANGES.map(range => ({ key: range.key, label: range.label, selected: range.key === history?.rangeKey })),
     rangeKey: String(history?.rangeKey || '30d'), rangeLabel: String(history?.rangeLabel || ''), rangeDescription: String(history?.rangeDescription || ''), all: history?.rangeKey === 'all',
     returnToEditor: returnTo === 'editor', error: String(storageError || ''), hasMeals: Number(period.meals || 0) > 0, contextEnabled,
-    groups: [...groups].map(([key, entry]) => ({ key, label: historyDayLabel(key), count: entry.rows.length, summary: formatDaySummary(entry.raw), meals: entry.rows })), total: meals.length.toLocaleString(), shown: meals.slice(0, end).length.toLocaleString(), remaining: Math.max(0, meals.length - meals.slice(0, end).length), days: Number(period.loggedDays || 0).toLocaleString(),
+    searchQuery: rawQuery, occasionFilter: rawOccasion,
+    groups: [...groups].map(([key, entry]) => ({ key, label: historyDayLabel(key), count: entry.rows.length, summary: formatDaySummary(entry.raw), meals: entry.rows })), total: meals.length.toLocaleString(), shown: meals.slice(0, end).length.toLocaleString(), remaining: Math.max(0, meals.length - meals.slice(0, end).length), days: matchedDays.toLocaleString(),
     stats: [{ value: Number(period.loggedDays || 0).toLocaleString(), label: 'Days with entries', detail: String(history?.rangeDescription || '') }, { value: foodMeals.toLocaleString(), label: 'Meals', detail: drinks ? `${drinks.toLocaleString()} drink log${drinks === 1 ? '' : 's'}` : 'Food entries' }, { value: `${Math.round(Number(period.reviewRatio || 0) * 100)}%`, label: 'Entries reviewed', detail: `${Number(period.reviewedMeals || 0).toLocaleString()} of ${Number(period.meals || 0).toLocaleString()}` }],
     coverage: (history?.coverageBuckets || []).map(bucket => { const percent = Math.round(Number(bucket.coverageRatio || 0) * 100); return { label: bucket.label, title: `${bucket.label}: ${bucket.loggedDays} of ${bucket.days} days logged (${percent}%)`, values: `${Number(bucket.loggedDays || 0)}/${Number(bucket.days || 0)}`, height: bucket.loggedDays ? Math.max(4, percent) : 0 }; }),
-    energyTrend: buildEnergyTrend(meals, targets.energyKcal),
+    energyTrend: buildEnergyTrend(allMeals, targets.energyKcal),
     ring: projectNutritionRing('Energy', period.dailyAverages?.energyKcal, targets.energyKcal, 'kcal', false, targets.configured === true), goals: fields.map(field => projectNutritionGoal(period, targets, field)),
     timing: timingRows,
     fuel: projectNutritionFuel(period.fuelOverlap, { scope: 'window', fallbackTotalMeals: foodMeals, period, targets }) };
