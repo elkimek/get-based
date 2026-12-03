@@ -614,11 +614,13 @@ async function transformPayloadRows<Row extends Record<string, unknown>>(rows: R
   return changed;
 }
 
-async function migrateLocalIDB(mode: StorageMode, { includeWallet = true } = {}) {
+let _holdingWalletLock = false;
+
+async function migrateLocalIDB(mode: StorageMode) {
   if (!_sessionKey) throw new Error('Encryption key is locked.');
   await createEvolu8IdentityVault().reprotect(mode);
   let migrated = 0;
-  if (includeWallet) {
+  if (!_holdingWalletLock) {
     const cashuStore = await import('./cashu-wallet-store.js');
     cashuStore.configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
     const migrateWallet = () => cashuStore.migrateCashuWalletStorage(mode);
@@ -682,13 +684,16 @@ async function disableEncryptionStorage() {
       // ENCRYPTION_MANIFEST_KEY + _sessionKey intact so no concurrent tab or
       // funding monitor can write new v1 rows under a DEK about to be removed.
       localStorage.removeItem('labcharts-encryption-enabled');
+      _holdingWalletLock = true;
       try {
-        await migrateLocalIDB('plain', { includeWallet: false });
+        await migrateLocalIDB('plain');
         await cashuStore.migrateCashuWalletStorage('plain');
         await decryptAllSensitiveKeys();
       } catch (error) {
         if (wasEnabled !== null) localStorage.setItem('labcharts-encryption-enabled', wasEnabled);
         throw error;
+      } finally {
+        _holdingWalletLock = false;
       }
       localStorage.removeItem(ENCRYPTION_MANIFEST_KEY);
       _sessionKey = null;
