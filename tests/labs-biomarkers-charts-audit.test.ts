@@ -759,12 +759,14 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     const data = getActiveData();
     expect(data.categories.diabetes!.markers.glucose).toBeDefined();
 
-    // Workspace selection keeps canonical native storageDotKey across repeated category moves
+    // Workspace selection remaps legacy display keys in selected markers, hidden series, and pairKey
     document.body.innerHTML = '<div id="main-content"></div>';
-    state.selectedCorrelationMarkers = ['biochemistry.glucose', 'diabetes.hba1c'];
+    state.selectedCorrelationMarkers = ['diabetes.glucose', 'diabetes.hba1c'];
+    state.correlationView = { hidden: ['diabetes.glucose'], pairKey: JSON.stringify(['diabetes.glucose', 'diabetes.hba1c']) };
     showCorrelations(data as never);
-    expect(state.selectedCorrelationMarkers).toContain('biochemistry.glucose');
-    expect(state.selectedCorrelationMarkers).toContain('diabetes.hba1c');
+    expect(state.selectedCorrelationMarkers).toEqual(['biochemistry.glucose', 'diabetes.hba1c']);
+    expect(state.correlationView.hidden).toEqual(['biochemistry.glucose']);
+    expect(state.correlationView.pairKey).toBe(JSON.stringify(['biochemistry.glucose', 'diabetes.hba1c']));
 
     // Moving glucose a second time still resolves the saved canonical selection
     (state.importedData as unknown as { markerPlacements: Record<string, { categoryKey: string }> }).markerPlacements['gb:marker:glucose'] = { categoryKey: 'lipids' };
