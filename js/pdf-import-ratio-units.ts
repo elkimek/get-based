@@ -67,35 +67,19 @@ export function annotateImportedRatioUnitConventions(markers: Array<ImportedRati
     }
   }
 
-  const aip = markers.find(marker => marker?.mappedKey === 'calculatedRatios.atherogenicIndexPlasma');
-  if (aip) {
-    const tgUnit = markerUnitByKey(markers, 'lipids.triglycerides');
-    const hdlUnit = markerUnitByKey(markers, 'lipids.hdl');
-    if (tgUnit && hdlUnit) {
-      delete aip.ratioUnitConvention;
-      const massUnits = new Set(['mg/dl', 'mg/l', 'g/l']);
-      if (massUnits.has(tgUnit) && massUnits.has(hdlUnit)) aip.ratioUnitConvention = 'conventional';
-      else if (tgUnit === 'mmol/l' && hdlUnit === 'mmol/l') aip.ratioUnitConvention = 'si';
-    }
-  }
-
+  // AIP is defined in molar mmol/mmol even on reports whose TG/HDL rows are printed in mg/dL.
+  // Never overwrite an explicit convention or guess 'conventional' from component units alone;
+  // leave ambiguous reported AIP unverified so components recompute canonically when present.
   const bunCreat = markers.find(marker => marker?.mappedKey === 'calculatedRatios.bunCreatRatio');
-  if (bunCreat) {
+  if (bunCreat && !bunCreat.ratioUnitConvention) {
     const unit = normalizedUnit(bunCreat.unit);
-    const ureaUnit = markerUnitByKey(markers, 'biochemistry.urea');
-    const creatUnit = markerUnitByKey(markers, 'biochemistry.creatinine');
     const name = String(bunCreat.rawName || '');
     const isBun = /\bbun\b|urea[ -]+nitrogen|močovinový dusík/i.test(name);
     const isWholeUrea = /urea|urée|močovina|harnstoff/i.test(name) && !isBun;
     if (unit === 'mmol/mmol' || unit === 'mol/mol') {
       bunCreat.ratioUnitConvention = 'molar';
-    } else if (ureaUnit && creatUnit) {
-      delete bunCreat.ratioUnitConvention;
-      if (ureaUnit === 'mmol/l' && (creatUnit === 'umol/l' || creatUnit === 'mmol/l')) {
-        bunCreat.ratioUnitConvention = 'molar';
-      } else if (ureaUnit === 'mg/dl' && creatUnit === 'mg/dl') {
-        bunCreat.ratioUnitConvention = isWholeUrea ? 'whole-urea' : 'conventional';
-      }
+    } else if (isWholeUrea && (unit === 'mg/mg' || unit === 'g/g' || unit === 'mg/dl')) {
+      bunCreat.ratioUnitConvention = 'whole-urea';
     }
   }
 }

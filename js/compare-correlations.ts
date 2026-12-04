@@ -17,7 +17,7 @@ import { CORRELATION_PRESETS, CHIP_COLORS, MARKER_SCHEMA } from './schema.js';
 import { escapeHTML, escapeAttr, getStatus } from './utils.js';
 import { getActiveData } from './data.js';
 import { getEffectiveRangeForDate, resolveMarkerRangeContext } from './marker-analysis.js';
-import { resolveActiveMarkerPath } from './marker-placement.js';
+import { getMarkerStorageDotKey, resolveActiveMarkerPath } from './marker-placement.js';
 import { ensureChartJs } from './health-data-loader.js';
 import { hasChartRuntime } from './charts-runtime.js';
 import { prepareCorrelationSelection } from './therapy-correlations.js';
@@ -399,6 +399,10 @@ function renderLegacyCompareTable(data: CompareData, idx1: number, idx2: number)
 
 // Correlations
 
+function canonicalCorrelationKey(marker: CompareMarker, categoryKey: string, markerKey: string): string {
+  return getMarkerStorageDotKey(marker as unknown as Parameters<typeof getMarkerStorageDotKey>[0], `${categoryKey}_${markerKey}`, `${categoryKey}.${markerKey}`) || `${categoryKey}.${markerKey}`;
+}
+
 export function showCorrelations(data?: CompareData | null) {
   const main = document.getElementById("main-content");
   if (!main) return;
@@ -409,8 +413,8 @@ export function showCorrelations(data?: CompareData | null) {
     const [category, marker] = key.split('.') as [string, string];
     const resolved = resolveActiveMarkerPath(data.categories, category, marker);
     if (!resolved) continue;
-    const resolvedKey = `${resolved.categoryKey}.${marker}`;
-    if (!resolvedSelected.includes(resolvedKey)) resolvedSelected.push(resolvedKey);
+    const canonicalKey = canonicalCorrelationKey(resolved.marker, resolved.categoryKey, marker);
+    if (!resolvedSelected.includes(canonicalKey)) resolvedSelected.push(canonicalKey);
   }
   state.selectedCorrelationMarkers = resolvedSelected;
   state.selectedCorrelationSupplements = state.selectedCorrelationSupplements.filter(id => (state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id));
@@ -439,7 +443,7 @@ export function populateCorrelationOptions(data?: CompareData | null) {
       if (marker.singlePoint) continue;
       const count = marker.values.filter(v => typeof v === 'number' && Number.isFinite(v)).length;
       if (!count) continue;
-      const fullKey = `${catKey}.${markerKey}`;
+      const fullKey = canonicalCorrelationKey(marker, catKey, markerKey);
       const selected = state.selectedCorrelationMarkers.includes(fullKey);
       options.push(projectCorrelationMarkerOption(selected,fullKey,marker,cat,count));
     }
@@ -505,8 +509,8 @@ function availablePresetMarkers(preset: (typeof CORRELATION_PRESETS)[number], da
     const resolved = resolveActiveMarkerPath(data.categories, cat, name);
     const marker = resolved?.marker;
     if (!resolved || marker?.singlePoint || !marker?.values.some(v => typeof v === 'number' && Number.isFinite(v))) continue;
-    const resolvedKey = `${resolved.categoryKey}.${name}`;
-    if (!resolvedKeys.includes(resolvedKey)) resolvedKeys.push(resolvedKey);
+    const canonicalKey = canonicalCorrelationKey(marker, resolved.categoryKey, name);
+    if (!resolvedKeys.includes(canonicalKey)) resolvedKeys.push(canonicalKey);
   }
   return resolvedKeys;
 }

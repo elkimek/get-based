@@ -411,7 +411,8 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     // P1-8: female TyG optimalMax restored to 8.3 (not male 8.5)
     expect(cr.tygIndex!.optimalMax).toBe(8.3);
 
-    // Explicit ratio unit convention annotation & normalizeToSI
+    // Explicit ratio unit convention annotation & normalizeToSI:
+    // preserve explicit conventions and avoid guessing AIP/BUN conventions from component units alone
     const importMarkers: Array<{ mappedKey: string; rawName?: string; unit: string; ratioUnitConvention?: 'conventional' | 'molar' | 'si' | 'whole-urea' }> = [
       { mappedKey: 'biochemistry.urea', unit: 'mmol/L' },
       { mappedKey: 'biochemistry.creatinine', unit: 'µmol/L' },
@@ -422,7 +423,14 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     ];
     annotateImportedRatioUnitConventions(importMarkers);
     expect(importMarkers[2]!.ratioUnitConvention).toBe('molar');
-    expect(importMarkers[5]!.ratioUnitConvention).toBe('conventional');
+    expect(importMarkers[5]!.ratioUnitConvention).toBeUndefined();
+    const explicitAip: Array<{ mappedKey: string; unit: string; ratioUnitConvention?: 'conventional' | 'molar' | 'si' | 'whole-urea' }> = [
+      { mappedKey: 'lipids.triglycerides', unit: 'mg/dL' },
+      { mappedKey: 'lipids.hdl', unit: 'mg/dL' },
+      { mappedKey: 'calculatedRatios.atherogenicIndexPlasma', unit: '', ratioUnitConvention: 'si' },
+    ];
+    annotateImportedRatioUnitConventions(explicitAip);
+    expect(explicitAip[2]!.ratioUnitConvention).toBe('si');
     expect(normalizeToSI('calculatedRatios.bunCreatRatio', 55.6, 'mmol/mmol', { unitConversionVersion: 2, ratioUnitConvention: 'molar' })).toBeCloseTo(13.77, 1);
     expect(normalizeToSI('calculatedRatios.bunCreatRatio', 30, '', { unitConversionVersion: 2, ratioUnitConvention: 'whole-urea' })).toBeCloseTo(13.99, 1);
     expect(normalizeToSI('calculatedRatios.atherogenicIndexPlasma', 0.4569, '', { unitConversionVersion: 2, ratioUnitConvention: 'conventional' })).toBeCloseTo(0.097, 3);
@@ -705,6 +713,20 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     const peer = { date: '2026-01-10', markers: {}, deletedMarkers: { 'canonical.newKey': 2000 } };
     const merged = mergeLabEntry(peer, entry);
     expect(merged.markers!['canonical.newKey']).toBe(42);
+
+    // Production migration callers pass stamp:false — entry.updatedAt stays unchanged,
+    // but markerSources[toKey].at still advances past toTombstoneAt so merge keeps the value.
+    const migrationEntry: Record<string, unknown> = {
+      date: '2026-01-10',
+      updatedAt: 500,
+      markers: { 'legacy.oldKey': 77 },
+      markerSources: { 'legacy.oldKey': { file: 'lab.pdf', at: 500 } },
+    };
+    markLabEntryMarkerDeleted(migrationEntry, 'canonical.newKey', 2000);
+    expect(renameLabEntryMarker(migrationEntry, 'legacy.oldKey', 'canonical.newKey', { stamp: false })).toBe(true);
+    expect(migrationEntry.updatedAt).toBe(500);
+    const mergedMigration = mergeLabEntry(peer, migrationEntry);
+    expect(mergedMigration.markers!['canonical.newKey']).toBe(77);
   });
 
   // ── P2 #19 ──
@@ -737,20 +759,28 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     const data = getActiveData();
     expect(data.categories.diabetes!.markers.glucose).toBeDefined();
 
-    // Workspace selection saved under native key resolves to moved category
+    // Workspace selection keeps canonical native storageDotKey across repeated category moves
     document.body.innerHTML = '<div id="main-content"></div>';
     state.selectedCorrelationMarkers = ['biochemistry.glucose', 'diabetes.hba1c'];
     showCorrelations(data as never);
-    expect(state.selectedCorrelationMarkers).toContain('diabetes.glucose');
+    expect(state.selectedCorrelationMarkers).toContain('biochemistry.glucose');
     expect(state.selectedCorrelationMarkers).toContain('diabetes.hba1c');
 
-    // Preset 2 ("Blood Sugar": glucose, hba1c, insulin, fructosamine) finds moved glucose
+    // Moving glucose a second time still resolves the saved canonical selection
+    (state.importedData as unknown as { markerPlacements: Record<string, { categoryKey: string }> }).markerPlacements['gb:marker:glucose'] = { categoryKey: 'lipids' };
+    invalidateActiveDataCache();
+    const movedAgain = getActiveData();
+    showCorrelations(movedAgain as never);
+    expect(state.selectedCorrelationMarkers).toContain('biochemistry.glucose');
+    expect(state.selectedCorrelationMarkers).toContain('diabetes.hba1c');
+
+    // Preset 2 ("Blood Sugar": glucose, hba1c, insulin, fructosamine) finds moved glucose and stores canonical key
     state.selectedCorrelationMarkers = [];
     applyCorrelationPreset(2);
-    expect(state.selectedCorrelationMarkers).toContain('diabetes.glucose');
+    expect(state.selectedCorrelationMarkers).toContain('biochemistry.glucose');
 
     // prepareCorrelationSelection resolves native key even if passed directly
-    const sel = prepareCorrelationSelection(data as never, state.importedData as never, ['biochemistry.glucose', 'diabetes.hba1c'], []);
+    const sel = prepareCorrelationSelection(movedAgain as never, state.importedData as never, ['biochemistry.glucose', 'diabetes.hba1c'], []);
     expect(sel.markers).toHaveLength(2);
   });
 

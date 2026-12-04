@@ -394,6 +394,14 @@ export function renameLabEntryMarker(entry: OptionalLabEntry, fromKey: string, t
           sources[toKey] = { ...sources[toKey], at: stamped };
         }
       }
+    } else if (toTombstoneAt > 0 && getLabEntryMarkerValueTimestamp(entry, toKey) <= toTombstoneAt) {
+      // Migration callers pass stamp:false to keep entry.updatedAt untouched,
+      // but the renamed marker's source timestamp must still beat any older target
+      // tombstone so cross-device mergeLabEntry does not drop it again.
+      const targetSources = (entry.markerSources && typeof entry.markerSources === 'object')
+        ? entry.markerSources
+        : (entry.markerSources = {});
+      targetSources[toKey] = { ...(targetSources[toKey] || {}), at: toTombstoneAt + 1 };
     }
   }
   return changed;
