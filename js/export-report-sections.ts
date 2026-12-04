@@ -5,7 +5,7 @@ export { reportDay };
 import { NUTRIENT_DEFINITIONS } from './nutrition-nutrient-registry.js';
 import { CANONICAL_METRICS, adapterById, isMetricValueMeaningful } from './wearable-adapters.js';
 import { formatWearableMetricValue, wearableDisplayUnit } from './wearables-formatters.js';
-import { bodyMeasurementRecords, measurementNumber } from './body-measurement-model.js';
+import { bodyMeasurementRecords, bodyPositionLabel, measurementNumber, WAIST_SITES } from './body-measurement-model.js';
 import { pbmJoulesPerCm2, circadianMelanopicLux, vitaminDIUPerSession } from './sun-spectrum.js';
 import { formatReportEMFAssessment, sanitizeEMFForReport } from './emf-model.js';
 import { formatValue } from './utils.js';
@@ -130,12 +130,12 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
   if (sections.includes('wearables')) {
     const rows: Array<[string, string, ...unknown[]]> = [];
     const records: ReportWearableRecord[] = [];
-    const append = (id: string, value: unknown, date: unknown, source: unknown, kind: string) => {
+    const append = (id: string, value: unknown, date: unknown, source: unknown, kind: string, metricLabel?: string) => {
       const metric = CANONICAL_METRICS[id as CanonicalWearableMetricId];
       if (!metric || !isMetricValueMeaningful(id, value) || !within(date)) return;
-      records.push({ id, value, date, source, kind } as ReportWearableRecord);
+      records.push({ id, ...(metricLabel ? { metricLabel } : {}), value, date, source, kind } as ReportWearableRecord);
       const sourceLabel = adapterById(source)?.displayName || adapterById(source)?.label || source || 'Not specified';
-      rows.push([date as string || 'Undated', `${metric.label} ${metric.sub || ''}`.trim(), formatWearableMetricValue(id, value as number, metric.unit, scope.unitSystem), wearableDisplayUnit(id, metric.unit, scope.unitSystem), sourceLabel, kind]);
+      rows.push([date as string || 'Undated', metricLabel || `${metric.label} ${metric.sub || ''}`.trim(), formatWearableMetricValue(id, value as number, metric.unit, scope.unitSystem), wearableDisplayUnit(id, metric.unit, scope.unitSystem), sourceLabel, kind]);
     };
     for (const [id, metric] of Object.entries(sources.wearableSummary?.metrics || {})) append(id, metric.latest, metric.latestDate, metric.primarySource, 'Synced latest reading');
     for (const row of sources.wearableDaily || []) for (const id of Object.keys(CANONICAL_METRICS)) append(id, row[id], row.date, row.source, 'Local daily history');
@@ -154,10 +154,15 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
     };
     const bodyUnit = scope.unitSystem === 'US' ? 'in' : 'cm';
     const manualLabel = adapterById('manual')?.displayName || 'Manual';
+    const waistMethodLabel = (position: Parameters<typeof bodyPositionLabel>[0], site: string) => {
+      const siteLabel = WAIST_SITES.find(item => item.id === site)?.label.toLowerCase() || site;
+      return `${bodyPositionLabel(position)}, ${siteLabel}`;
+    };
     for (const w of bodyMeasurementRecords(bodyInput, 'waist')) {
-      append('waist', w.valueCm, w.date, 'manual', 'Body measurement');
+      const method = waistMethodLabel(w.position, w.site);
+      append('waist', w.valueCm, w.date, 'manual', 'Body measurement', `Waist (${method})`);
       if (w.hipCm !== null && within(w.date)) {
-        rows.push([w.date, 'Hips', measurementNumber(w.hipCm, bodyUnit), bodyUnit, manualLabel, 'Body measurement']);
+        rows.push([w.date, `Hips (${method})`, measurementNumber(w.hipCm, bodyUnit), bodyUnit, manualLabel, 'Body measurement']);
       }
     }
     for (const s of bodyMeasurementRecords(bodyInput, 'abdominal_depth')) {

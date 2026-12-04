@@ -15,6 +15,7 @@ export type ReportNutritionMeal = Pick<ReturnType<typeof computeNutritionHistory
   'localDate' | 'reviewed' | 'source' | 'nutrients'> & { eatenAt?: unknown };
 export interface ReportWearableRecord {
   id: string;
+  metricLabel?: string | null | undefined;
   source?: string | null | undefined;
   kind: string;
   date: string;
@@ -91,14 +92,14 @@ export function summarizeWearables(records: ReportWearableRecord[], scope: { uni
   const groups = new Map<string, ReportWearableRecord[]>();
   // Prefer local daily history over its duplicated synced latest reading.
   for (const record of records) {
-    if (record.kind === 'Synced latest reading' && records.some(other => other.kind !== record.kind && other.id === record.id && other.source === record.source && other.date === record.date)) continue;
-    const key = JSON.stringify([record.id, record.source]);
+    if (record.kind === 'Synced latest reading' && records.some(other => other.kind !== record.kind && other.id === record.id && (other.metricLabel || '') === (record.metricLabel || '') && other.source === record.source && other.date === record.date)) continue;
+    const key = JSON.stringify([record.id, record.metricLabel || '', record.source]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(record);
   }
   const rows: unknown[][] = [];
   for (const records of groups.values()) {
-    const { id, source } = records[0]!;
+    const { id, metricLabel, source } = records[0]!;
     const metric = CANONICAL_METRICS[id as CanonicalWearableMetricId];
     const dated = records.filter(row => reportDay(row.date)).sort((a, b) => a.date.localeCompare(b.date));
     const days = dayKeys(dated);
@@ -108,7 +109,7 @@ export function summarizeWearables(records: ReportWearableRecord[], scope: { uni
     const fmt = (value: number) => formatWearableMetricValue(id, value, metric.unit, scope.unitSystem);
     const latest = dated[dated.length - 1];
     const first = dated[0];
-    rows.push([`${metric.label} ${metric.sub || ''}`.trim(), adapterById(source)?.displayName || adapterById(source)?.label || source || 'Not specified',
+    rows.push([metricLabel || `${metric.label} ${metric.sub || ''}`.trim(), adapterById(source)?.displayName || adapterById(source)?.label || source || 'Not specified',
       latest ? `${fmt(latest.value)} (${latest.date})` : 'No dated reading',
       first && days.length > 1 ? `${fmt(first.value)} (${first.date})` : 'No earlier day',
       values.length ? `${fmt(mean(values))}; ${fmt(Math.min(...values))}–${fmt(Math.max(...values))}` : 'Not available',

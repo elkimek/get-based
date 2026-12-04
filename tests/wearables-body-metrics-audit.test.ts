@@ -499,6 +499,7 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
     state.importedData.manualBodyReadings = {
       'waist_standing_midpoint.2026-04-20': { value: 84, updatedAt: 1000 },
       'hip_standing_midpoint.2026-04-20': { value: 100, updatedAt: 1000 },
+      'waist_seated_navel.2026-04-20': { value: 92, updatedAt: 900 },
       'sad_supine_iliac.2026-04-20': { value: 20, updatedAt: 1000 },
     };
 
@@ -509,6 +510,12 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
     expect(ctx).toContain('WHR 0.84');
     expect(ctx).toContain('WHtR 0.46');
     expect(ctx).toContain('Abdominal Depth / SAD');
+
+    // Editing manualBodyReadings invalidates cached AI context via getLabContextFingerprint (without manual cache clear)
+    state.importedData.manualBodyReadings['sad_supine_iliac.2026-04-20'] = { value: 25.4, updatedAt: 2000 };
+    const ctxAfterEdit = buildLabContext({ ignoreContextToggles: true });
+    expect(ctxAfterEdit).toContain('10.0 in');
+    expect(ctxAfterEdit).not.toBe(ctx);
 
     const [section] = buildExtraReportSections(
       {
@@ -521,12 +528,18 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
       { startDate: '2026-04-01', endDate: '2026-04-30', unitSystem: 'EU' },
     );
     // Zero sentinel rhr: 0 filtered out; zero-legitimate steps: 0 retained; displayName "Oura"/"Manual" used.
+    // Distinct waist methods (standing midpoint vs seated navel) stay separate in both rows and summary.
     expect(section!.rows.some(r => r[1] === 'Resting HR')).toBe(false);
     expect(section!.rows.some(r => r[1] === 'Steps' && r[2] === '0')).toBe(true);
     expect(section!.rows.some(r => r[4] === 'Oura')).toBe(true);
-    expect(section!.rows.some(r => r[1] === 'Waist' && r[4] === 'Manual')).toBe(true);
-    expect(section!.rows.some(r => r[1] === 'Hips' && r[4] === 'Manual')).toBe(true);
+    expect(section!.rows.some(r => r[1] === 'Waist (Standing, between lowest rib and hip bone)' && Number(r[2]) === 84 && r[4] === 'Manual')).toBe(true);
+    expect(section!.rows.some(r => r[1] === 'Waist (Seated, at the navel)' && Number(r[2]) === 92 && r[4] === 'Manual')).toBe(true);
+    expect(section!.rows.some(r => r[1] === 'Hips (Standing, between lowest rib and hip bone)' && r[4] === 'Manual')).toBe(true);
     expect(section!.rows.some(r => r[1] === 'Abdominal depth SAD' && r[4] === 'Manual')).toBe(true);
+    const waistSummaryRows = (section!.summary?.rows || []).filter(r => String(r[0]).startsWith('Waist ('));
+    expect(waistSummaryRows).toHaveLength(2);
+    expect(waistSummaryRows.some(r => r[0] === 'Waist (Standing, between lowest rib and hip bone)' && String(r[4]).startsWith('84'))).toBe(true);
+    expect(waistSummaryRows.some(r => r[0] === 'Waist (Seated, at the navel)' && String(r[4]).startsWith('92'))).toBe(true);
 
     const agg = summarizeWearables(
       [{ id: 'hrv_rmssd', value: 48, date: '2026-04-20', source: 'oura', kind: 'Local daily history' }],
@@ -667,6 +680,7 @@ describe('P3: Validation and polish fixes', () => {
       },
       manualMetricTombstones: {
         'rhr.2026-04-20': 5000,
+        'waist_seated_navel.2026-04-18': 1000,
       },
     };
     mergePortableManualReadings(
@@ -675,13 +689,16 @@ describe('P3: Validation and polish fixes', () => {
         'weight.2026-04-20': { value: 79.2, updatedAt: 2000 }, // newer wins
         'waist_standing_midpoint.2026-04-20': { value: 88, updatedAt: 2000 }, // older ignored
         'rhr.2026-04-20': { value: 60, updatedAt: 4000 }, // tombstoned at 5000 -> blocked
+        'waist_seated_navel.2026-04-18': { value: 91, updatedAt: 2000 }, // re-added after deletion at 1000 -> restores zero marker
       },
-      { 'bp_systolic.2026-04-19': 6000 },
+      { 'bp_systolic.2026-04-19': 6000, 'waist_seated_navel.2026-04-18': 0 },
     );
     expect(target.manualBodyReadings?.['weight.2026-04-20']).toEqual({ value: 79.2, updatedAt: 2000 });
     expect(target.manualBodyReadings?.['waist_standing_midpoint.2026-04-20']).toEqual({ value: 85, updatedAt: 3000 });
     expect(target.manualBodyReadings?.['rhr.2026-04-20']).toBeUndefined();
     expect(target.manualMetricTombstones?.['bp_systolic.2026-04-19']).toBe(6000);
+    expect(target.manualBodyReadings?.['waist_seated_navel.2026-04-18']).toEqual({ value: 91, updatedAt: 2000 });
+    expect(target.manualMetricTombstones?.['waist_seated_navel.2026-04-18']).toBe(0);
   });
 
   it('guards BodyMeasurement.svelte hip hint and ratio against null/non-positive values', () => {

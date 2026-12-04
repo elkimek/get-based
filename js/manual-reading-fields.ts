@@ -60,6 +60,10 @@ export function mergePortableManualReadings(
       const deletedAt = manualReadingDeletionClock(entry.field, entry.date, tombstones);
       if (entry.value !== null && deletedAt > entry.updatedAt) continue;
       mirror[key] = { value: entry.value, updatedAt: entry.updatedAt };
+      if (entry.value !== null && (deletedAt > 0 || Object.hasOwn(tombstones, key))) {
+        const targetTombstones = target.manualMetricTombstones || (target.manualMetricTombstones = {});
+        targetTombstones[key] = 0;
+      }
     }
   }
 }
