@@ -178,7 +178,7 @@ export async function saveManualEntry(id: string, opts: {keepOpen?: unknown} = {
       || (marker.optimalMin != null && marker.optimalMin < 0)
       || dotKey === 'calculatedRatios.atherogenicIndexPlasma'
       || dotKey === 'calculatedRatios.freeWaterDeficit';
-    if (value < 0 && !allowsNegative) warn = `${value} is negative — values are usually 0 or positive.`;
+    if (!allowsNegative && value < 0) warn = `${value} is negative — values are usually 0 or positive.`;
     else if (checkRefMax != null && checkRefMax > 0 && value > checkRefMax * 10) warn = `${value} is much higher than the reference range (${checkRefMin ?? '?'}–${checkRefMax} ${checkUnit}). Did you enter the right unit?`;
     else if (checkRefMin != null && checkRefMin > 0 && value < checkRefMin / 10) warn = `${value} is much lower than the reference range (${checkRefMin}–${checkRefMax ?? '?'} ${checkUnit}). Did you enter the right unit?`;
     if (warn && !await showConfirmDialog(`${warn}\n\nSave anyway?`)) return;

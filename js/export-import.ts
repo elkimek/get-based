@@ -102,15 +102,15 @@ async function _importChatDataLocked(profileId: string, chat: unknown) {
   }
 }
 
-function restorePortableLabEntry(data: ImportedDataOperations, entry: ImportRowOperations, at: number) {
-  const validDate = normalizePortableLabDate(entry.date);
+function restorePortableLabEntry(data: ImportedDataOperations, rawEntry: ImportRowOperations, at: number) {
+  const validDate = normalizePortableLabDate(rawEntry.date);
   if (!validDate) return false;
-  const normalized = validDate === entry.date ? entry : { ...entry, date: validDate };
+  const entry = validDate === rawEntry.date ? rawEntry : { ...rawEntry, date: validDate };
   const entries = ensureImportedArray(data, 'entries');
-  const index = labPanelPeerIndex(entries as LabEntryDraft[], normalized as LabEntryDraft);
+  const index = labPanelPeerIndex(entries as LabEntryDraft[], entry as LabEntryDraft);
   (clearTombstone as RawClear)(data, 'entries', validDate);
-  const restored = index < 0 ? normalized : (mergeRestoredLabEntry as RawRestoreLab)(entries[index], normalized, at);
-  if (index < 0) appendImportedArrayItem(data, 'entries', normalized);
+  const restored = index < 0 ? entry : (mergeRestoredLabEntry as RawRestoreLab)(entries[index], entry, at);
+  if (index < 0) appendImportedArrayItem(data, 'entries', entry);
   else (replaceImportedArrayItem as RawReplace)(data, 'entries', index, restored);
   recordRestoredLabPanelState(data as { labPanelTombstones?: import('./lab-panel-deletions.js').LabPanelTombstones }, restored as LabEntryDraft, at);
   return true;
