@@ -126,6 +126,21 @@ it('parses English thousands separators and rejects negative amounts in collectI
   document.body.innerHTML = '';
 });
 
+it('preserves saved 3-decimal amountValue when editing another field and retains selected unit if parsing fails', () => {
+  (state as {importedData:unknown}).importedData = {
+    supplements: [{ ingredients: [{ name: 'Trace mineral', amount: '1.234 mg', amountValue: 1.234, amountUnit: 'mg' }] }],
+  };
+  document.body.innerHTML = `<div id="supp-form-panel" data-edit-index="0"></div><div id="supp-ingredients">
+    <div class="supp-ingredient-row" data-original-index="0"><input class="supp-ing-name" value="Trace mineral renamed"><input class="supp-ing-amount" value="1.234"><input class="supp-ing-unit" value="mg"><input class="supp-ing-times" value="2"></div>
+    <div class="supp-ingredient-row" data-original-index="-1"><input class="supp-ing-name" value="Ambiguous new"><input class="supp-ing-amount" value="1.234"><input class="supp-ing-unit" value="mcg"><input class="supp-ing-times" value=""></div>
+  </div>`;
+  const collected = collectIngredients() as Array<{ name: string; amountValue?: number; amountUnit?: string; amount: string; timesPerDay?: number }>;
+  expect(collected[0]).toMatchObject({ name: 'Trace mineral renamed', amountValue: 1.234, amountUnit: 'mg', amount: '1.234 mg', timesPerDay: 2 });
+  expect(collected[1]).toMatchObject({ name: 'Ambiguous new', amountUnit: 'mcg', amount: '1.234 mcg' });
+  expect(collected[1]!.amountValue).toBeUndefined();
+  document.body.innerHTML = '';
+});
+
 it('captures current form schedule when applying ingredient doses to a new period', () => {
   (state as {importedData:unknown}).importedData = { supplements: [] };
   document.body.innerHTML = `<div id="supp-form-panel" data-edit-index="-1">

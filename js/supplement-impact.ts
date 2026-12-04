@@ -318,7 +318,7 @@ green=beneficial, yellow=mixed, red=concerning, gray=insufficient data. Mention 
       const parsed = JSON.parse(jsonMatch[0] as string) as Record<PropertyKey, unknown>;
 
       for (const { supplement: s, editIdx, promptKey } of keyedEntries) {
-        const entry = (parsed[promptKey] ?? parsed[s.name as string]) as { dot?: unknown; summary?: unknown } | null | undefined;
+        const entry = parsed[promptKey] as { dot?: unknown; summary?: unknown } | null | undefined;
         if (!entry || typeof entry !== 'object') continue;
         const record = {
           fp: getSuppFingerprint(s, data),

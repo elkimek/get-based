@@ -346,16 +346,27 @@ export function collectIngredients(pendingImport: FormPendingImportReader | null
       ? pendingImport.draft.ingredients!.find(candidate => supplementImportIngredientKey(candidate.name) === supplementImportIngredientKey(name))
       : null;
     const ingredient: FormIngredientReader = { ...(imported && typeof imported === 'object' ? imported : {}), ...(previous && typeof previous === 'object' ? previous : {}), name };
-    const parsedAmount = parseSupplementQuantity(amountValueRaw);
-    if (parsedAmount && parsedAmount.value >= 0) {
+    const preservedAmount = previous
+      && typeof previous.amountValue === 'number'
+      && Number.isFinite(previous.amountValue) && previous.amountValue >= 0
+      && amountValueRaw === String(previous.amountValue)
+      ? previous.amountValue
+      : null;
+    const parsedAmount = preservedAmount !== null ? null : parseSupplementQuantity(amountValueRaw);
+    if (preservedAmount !== null) {
+      ingredient.amountValue = preservedAmount;
+      ingredient.amountUnit = amountUnit;
+      ingredient.amount = formatSupplementAmount(preservedAmount, amountUnit);
+    } else if (parsedAmount && parsedAmount.value >= 0) {
       const effectiveUnit = amountUnit || parsedAmount.unit;
       ingredient.amountValue = parsedAmount.value;
       ingredient.amountUnit = effectiveUnit;
       ingredient.amount = formatSupplementAmount(parsedAmount.value, effectiveUnit);
     } else {
-      ingredient.amount = amountValueRaw;
+      ingredient.amount = formatSupplementAmount(amountValueRaw, amountUnit);
       delete ingredient.amountValue;
-      delete ingredient.amountUnit;
+      if (amountUnit) ingredient.amountUnit = amountUnit;
+      else delete ingredient.amountUnit;
     }
     const times = timesRaw ? parseFloat(timesRaw) : NaN;
     if (isFinite(times) && times > 0) ingredient.timesPerDay = times;
