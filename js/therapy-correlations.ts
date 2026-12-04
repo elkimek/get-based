@@ -182,7 +182,7 @@ export function therapySegments(history: TherapyHistory, startDate: string, endD
       const to = Math.min(end, periodEnd);
       if (from <= to) {
         intermittentDays += to - from + 1;
-        if (intermittentDays > MAX_INTERMITTENT_CUTS) return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule' }];
+        if (intermittentDays > MAX_INTERMITTENT_CUTS) return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule', truncated: true }];
         for (let d = from; d <= to; d++) cuts.add(d);
       }
     }
@@ -211,7 +211,7 @@ export function therapySegments(history: TherapyHistory, startDate: string, endD
     }
   }
   if (coalesced.length > MAX_THERAPY_SEGMENTS) {
-    return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule' }];
+    return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule', truncated: true }];
   }
   return coalesced;
 }

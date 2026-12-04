@@ -638,6 +638,30 @@ describe('Tier 2.3 Compare Dates & Correlations audit fixes', () => {
       const twoYears = therapySegments(eod, '2024-01-01', '2026-01-01');
       expect(twoYears).toHaveLength(1);
       expect(twoYears[0]!.label).toContain('shorter date range');
+      expect((twoYears[0] as { truncated?: boolean }).truncated).toBe(true);
+
+      // Timeline notice shows the shorter-range message instead of claiming doses are missing or asking to review dates
+      const eodRecord = {
+        id: 'eod-1',
+        name: 'Every Other Day Mag',
+        periods: [{ start: '2024-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } }],
+      };
+      const selection = prepareCorrelationSelection(
+        {
+          dates: ['2024-01-01', '2026-01-01'],
+          categories: { test: { markers: { m: { name: 'M', unit: 'u', values: [1, 2] } } } },
+        },
+        { supplements: [eodRecord], entries: [] },
+        ['test.m'],
+        ['eod-1'],
+      );
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      renderCorrelationWorkspace(selection as never, container, () => {});
+      const noticeText = container.querySelector('.corr-dose-notice')?.textContent || '';
+      expect(noticeText).toContain('Select a shorter date range to inspect this schedule.');
+      expect(noticeText).not.toContain('no matching dose in range');
+      expect(noticeText).not.toContain('Review dose dates');
 
       // Multiple intermittent periods whose combined cuts exceed MAX_INTERMITTENT_CUTS fall back cleanly
       const manyPeriods = prepareTherapyHistory(
@@ -654,6 +678,7 @@ describe('Tier 2.3 Compare Dates & Correlations audit fixes', () => {
       const capped = therapySegments(manyPeriods, '2000-01-01', '2025-12-31');
       expect(capped).toHaveLength(1);
       expect(capped[0]!.label).toContain('shorter date range');
+      expect((capped[0] as { truncated?: boolean }).truncated).toBe(true);
     });
   });
 
