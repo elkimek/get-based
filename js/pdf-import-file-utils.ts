@@ -71,24 +71,102 @@ export function assessTextQuality(text: string | null | undefined) {
   return 'good';
 }
 
-export async function extractPDFImages(file: File, maxPages = 8) {
+export interface ExtractPDFImagesOptions {
+  onPagesTruncated?: (renderedPages: number, totalPages: number) => void;
+}
+
+const MAX_RENDER_CANVAS_DIM = 2048;
+
+export async function extractPDFImages(file: File, maxPages = 8, options: ExtractPDFImagesOptions = {}) {
   const arrayBuffer = await readFileArrayBuffer(file);
   const pdf = await getPdfDocument({ data: arrayBuffer });
-  const pages = Math.min(pdf.numPages, maxPages);
   const images: ImportedPDFImage[] = [];
-  for (let i = 1; i <= pages; i++) {
-    const page = await pdf.getPage(i);
-    const viewport = page.getViewport({ scale: 2.0 }); // 2x for fine print
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.min(viewport.width, 2048);
-    canvas.height = Math.min(viewport.height, 2048 * (viewport.height / viewport.width));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-    const scale = canvas.width / viewport.width;
-    await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: 2.0 * scale }) }).promise;
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    const base64 = dataUrl.split(',')[1]!;
-    images.push({ base64, mediaType: 'image/jpeg', page: i });
+  try {
+    const totalPages = pdf.numPages;
+    const pages = Math.min(totalPages, maxPages);
+    if (totalPages > maxPages) options.onPagesTruncated?.(pages, totalPages);
+    for (let i = 1; i <= pages; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 2.0 }); // 2x for fine print
+      const maxSide = Math.max(viewport.width || 1, viewport.height || 1);
+      const scaleFactor = Math.min(1, MAX_RENDER_CANVAS_DIM / maxSide);
+      const canvas = document.createElement('canvas');
+      try {
+        canvas.width = Math.max(1, Math.round(viewport.width * scaleFactor));
+        canvas.height = Math.max(1, Math.round(viewport.height * scaleFactor));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: 2.0 * scaleFactor }) }).promise;
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const base64 = dataUrl.split(',')[1]!;
+        images.push({ base64, mediaType: 'image/jpeg', page: i });
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+  } finally {
+    await pdf.destroy?.();
   }
   return images;
+}
+
+function outputMediaTypeForImageFile(file: Pick<File, 'name' | 'type'>) {
+  if (file.type === 'image/png' || /\.png$/i.test(file.name)) return 'image/png';
+  if (file.type === 'image/webp' || /\.webp$/i.test(file.name)) return 'image/webp';
+  return 'image/jpeg';
+}
+
+/**
+ * Re-encodes an uploaded image through a canvas so EXIF, GPS, XMP, IPTC, and
+ * embedded thumbnails are stripped before the image is sent to a vision model.
+ */
+export async function reencodeImageFileWithoutMetadata(file: File): Promise<{ base64: string; mediaType: string }> {
+  const targetMediaType = outputMediaTypeForImageFile(file);
+  let bitmap: ImageBitmap | null = null;
+  let objectUrl: string | null = null;
+  let drawSource: CanvasImageSource;
+  let sourceWidth = 0;
+  let sourceHeight = 0;
+  const canvas = document.createElement('canvas');
+  try {
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file);
+      drawSource = bitmap;
+      sourceWidth = bitmap.width;
+      sourceHeight = bitmap.height;
+    } else {
+      objectUrl = URL.createObjectURL(file);
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Could not decode image file'));
+        img.src = objectUrl!;
+      });
+      drawSource = image;
+      sourceWidth = image.naturalWidth || image.width;
+      sourceHeight = image.naturalHeight || image.height;
+    }
+    if (!(sourceWidth > 0 && sourceHeight > 0)) {
+      throw new Error('Image has invalid dimensions');
+    }
+    const maxSide = Math.max(sourceWidth, sourceHeight);
+    const scaleFactor = Math.min(1, MAX_RENDER_CANVAS_DIM / maxSide);
+    canvas.width = Math.max(1, Math.round(sourceWidth * scaleFactor));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scaleFactor));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable to strip image metadata');
+    ctx.drawImage(drawSource, 0, 0, canvas.width, canvas.height);
+    const dataUrl = targetMediaType === 'image/png'
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL(targetMediaType, 0.9);
+    const match = dataUrl.match(/^data:([^;]+);base64,(.*)$/);
+    if (!match?.[2]) throw new Error('Could not re-encode image without metadata');
+    return { base64: match[2], mediaType: match[1] || targetMediaType };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+    bitmap?.close?.();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
 }

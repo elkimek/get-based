@@ -505,7 +505,8 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
         { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
       );
       const extractedXlsxText = await pdfImport.extractXLSXText(xlsxFile);
-      outcomes.xlsxExtractorReadsWorkbookCells = extractedXlsxText.includes('Workbook: lab-results.xlsx')
+      outcomes.xlsxExtractorReadsWorkbookCells = !extractedXlsxText.includes('Workbook:')
+        && !extractedXlsxText.includes('lab-results.xlsx')
         && extractedXlsxText.includes('Sheet: Results')
         && extractedXlsxText.includes('Glucose')
         && extractedXlsxText.includes('\t7')
@@ -517,7 +518,9 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
         && xlsxFilePending.privacyMethod === 'regex';
       review.closeImportModal();
 
-      const imageHandlePromise = pdfImport.handleImageFile(new File(['image bytes'], 'scan.png', { type: 'image/png' }));
+      // Genuine 1x1 PNG so canvas EXIF-stripping re-encoding runs in Chromium.
+      const tinyPngBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII='), ch => ch.charCodeAt(0));
+      const imageHandlePromise = pdfImport.handleImageFile(new File([tinyPngBytes], 'scan.png', { type: 'image/png' }));
       for (let i = 0; i < 80 && !document.getElementById('confirm-ok'); i += 1) await new Promise(resolve => setTimeout(resolve, 25));
       document.getElementById('confirm-ok')?.click();
       await imageHandlePromise;

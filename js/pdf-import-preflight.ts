@@ -86,10 +86,20 @@ function showPreflightConfirm(dateLabel: string, confirmLabel = 'Import Anyway')
   });
 }
 
-function checkDuplicateHash(pdfText: string) {
+export function checkDuplicateHash(pdfText: string) {
   const hash = hashString(pdfText);
-  for (const e of (state.importedData?.entries || [])) {
+  const data = state.importedData;
+  for (const e of (data?.entries || [])) {
     if (e.importHash === hash) return e.date;
+  }
+  const deletedMap = (data as { _deleted?: Record<string, unknown>; _deletedAt?: Record<string, Record<string, unknown>> } | null | undefined);
+  const deletedList = deletedMap?._deleted?.importSnapshots;
+  const deletedIds = new Set(Array.isArray(deletedList) ? deletedList : []);
+  const deletedAt = deletedMap?._deletedAt?.importSnapshots;
+  for (const snap of (data?.importSnapshots || [])) {
+    if (!snap || snap.importHash !== hash) continue;
+    if (snap.id && (deletedIds.has(snap.id) || (deletedAt && Object.hasOwn(deletedAt, snap.id)))) continue;
+    if (snap.date) return snap.date;
   }
   return null;
 }
@@ -201,22 +211,39 @@ function showUnsupportedLabDialog(testType: string) {
   });
 }
 
-export async function runPreflightChecks(pdfText: string, fileName?: string | null) {
-  const dupDate = checkDuplicateHash(pdfText);
-  if (dupDate) {
-    const dateLabel = new Date(dupDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const proceed = await showPreflightConfirm(dateLabel);
-    if (!proceed) return false;
-  }
+export interface PreflightCheckOptions {
+  /**
+   * - `'local'`: duplicate hash + model mismatch only (zero cloud AI calls).
+   * - `'classify'`: cloud test-type classification only (must receive redacted text).
+   * - `'duplicate-only'`: duplicate hash check only (used before vision AI calls).
+   * - `'all'` (default): runs local checks followed by classification.
+   */
+  phase?: 'all' | 'local' | 'classify' | 'duplicate-only';
+  /** Optional raw text used exclusively for local-only `detectProduct` matching (never transmitted). */
+  localDetectText?: string | null;
+}
 
-  const mismatch = checkModelMismatch();
-  if (mismatch) {
-    const result = await showModelMismatchDialog(mismatch);
-    if (result === 'cancel') return false;
+export async function runPreflightChecks(pdfText: string, fileName?: string | null, options: PreflightCheckOptions = {}) {
+  const phase = options.phase || 'all';
+  if (phase === 'all' || phase === 'local' || phase === 'duplicate-only') {
+    const dupDate = checkDuplicateHash(pdfText);
+    if (dupDate) {
+      const dateLabel = new Date(dupDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const proceed = await showPreflightConfirm(dateLabel);
+      if (!proceed) return false;
+    }
+    if (phase === 'duplicate-only') return true;
+
+    const mismatch = checkModelMismatch();
+    if (mismatch) {
+      const result = await showModelMismatchDialog(mismatch);
+      if (result === 'cancel') return false;
+    }
+    if (phase === 'local') return true;
   }
 
   if (hasAssistantFeatureProvider()) {
-    const detected = detectProduct(fileName || '', pdfText);
+    const detected = detectProduct(fileName || '', options.localDetectText ?? pdfText);
     if (!detected) {
       const classified = await classifyTestType(pdfText);
       if (classified && classified.testType !== 'blood') {

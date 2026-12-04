@@ -9,6 +9,17 @@ import { MARKER_SCHEMA, normalizeClinicalUnit } from './schema.js';
 import { LEGACY_INSULIN_MARKER_KEYS } from './lab-entry.js';
 import { convertGenericImportValueUnit, isRecognizedUnitForMarker } from './pdf-import-unit-conversions.js';
 
+const FORBIDDEN_KEY_PARTS = new Set([
+  'constructor', 'prototype', '__proto__', 'toString', 'valueOf',
+  'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString',
+]);
+
+function isValidCommitMarkerKey(key: unknown): key is string {
+  if (typeof key !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*\.[a-zA-Z][a-zA-Z0-9_]*$/.test(key)) return false;
+  const [catKey, markerKey] = key.split('.');
+  return !!(catKey && markerKey && !FORBIDDEN_KEY_PARTS.has(catKey) && !FORBIDDEN_KEY_PARTS.has(markerKey));
+}
+
 export function prepareImportCommit(result: CommitInput, excluded: ReadonlySet<number>, customMarkers: Record<string, Pick<CustomMarkerDefinition, 'unit'>> = {}) {
   const date = result.date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date as string))
@@ -20,11 +31,20 @@ export function prepareImportCommit(result: CommitInput, excluded: ReadonlySet<n
   for (const [index, row] of (result.markers || []).entries()) {
     if (excluded.has(index) || !(row.matched || row.suggestedKey)) continue;
     const key = row.matched ? row.mappedKey : row.suggestedKey;
-    if (typeof key !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]*\.[a-zA-Z][a-zA-Z0-9_]*$/.test(key)) {
+    if (!isValidCommitMarkerKey(key)) {
       return { error: `Row ${index + 1}: choose a valid marker mapping.`, errorRows: [index], markers: [] };
     }
-    if (!Number.isFinite(row.value)) {
+    if (typeof row.value !== 'number' || !Number.isFinite(row.value)) {
       return { error: `Row ${index + 1}: enter a numeric value or exclude the row using its action button.`, errorRows: [index], markers: [] };
+    }
+    if (row.refMin != null && (typeof row.refMin !== 'number' || !Number.isFinite(row.refMin))) {
+      return { error: `Row ${index + 1}: reference range minimum must be a finite number.`, errorRows: [index], markers: [] };
+    }
+    if (row.refMax != null && (typeof row.refMax !== 'number' || !Number.isFinite(row.refMax))) {
+      return { error: `Row ${index + 1}: reference range maximum must be a finite number.`, errorRows: [index], markers: [] };
+    }
+    if (row.refMin != null && row.refMax != null && row.refMin > row.refMax) {
+      return { error: `Row ${index + 1}: reference range minimum cannot exceed maximum.`, errorRows: [index], markers: [] };
     }
     const canonicalKey = LEGACY_INSULIN_MARKER_KEYS.includes(key) ? 'diabetes.insulin' : key;
     if (seen.has(canonicalKey)) {
@@ -33,7 +53,9 @@ export function prepareImportCommit(result: CommitInput, excluded: ReadonlySet<n
     seen.set(canonicalKey, index + 1);
     const marker = { ...row } as ImportReviewMarker;
     const [category, name] = key.split('.') as [string, string];
-    const schema = MARKER_SCHEMA[category]?.markers?.[name];
+    const schema = Object.hasOwn(MARKER_SCHEMA, category) && MARKER_SCHEMA[category]?.markers && Object.hasOwn(MARKER_SCHEMA[category]!.markers, name)
+      ? MARKER_SCHEMA[category]!.markers[name]
+      : undefined;
     if (schema && !isRecognizedUnitForMarker(canonicalKey, row.unit)) {
       return { error: `Row ${index + 1}: verify the reported unit for ${schema.name} or keep it as a separate marker. The reported unit cannot be converted to ${schema.unit || 'the canonical ratio'}.`, errorRows: [index], markers: [] };
     }
@@ -42,8 +64,8 @@ export function prepareImportCommit(result: CommitInput, excluded: ReadonlySet<n
       return { error: `Row ${index + 1}: choose mg/dl BUN or mg/dl urea to identify the reported measurand.`, errorRows: [index], markers: [] };
     }
     marker.unitConversionVersion = 2;
-    const unit = customMarkers[key]?.unit;
-    if (!MARKER_SCHEMA[category]?.markers?.[name] && unit != null && normalizeClinicalUnit(unit) !== ''
+    const unit = Object.hasOwn(customMarkers, key) ? customMarkers[key]?.unit : undefined;
+    if (!schema && unit != null && normalizeClinicalUnit(unit) !== ''
         && normalizeClinicalUnit(unit) !== normalizeClinicalUnit(row.unit || '')) {
       for (const field of ['value', 'refMin', 'refMax'] as const) {
         if (row[field] == null) continue;

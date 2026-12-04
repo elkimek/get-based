@@ -356,8 +356,8 @@ export function setupDropZone() {
 // ═══════════════════════════════════════════════
 export const assessTextQuality = assessImportedTextQuality;
 
-export async function extractPDFImages(file: File, maxPages = 8) {
-  return extractPdfImagesFromFile(file, maxPages);
+export async function extractPDFImages(file: File, maxPages = 8, options?: Parameters<typeof extractPdfImagesFromFile>[2]) {
+  return extractPdfImagesFromFile(file, maxPages, options);
 }
 
 export async function parseLabPDFWithAIImages(images: Parameters<NonNullable<import('./pdf-import-file-handlers.js').PdfImportFileHandlerDependencies['parseLabPDFWithAIImages']>>[0], fileName: string, onProgress?: AIProgressCallback): Promise<ParsedPDFResult> {
@@ -512,10 +512,10 @@ async function _processBatchFile(file: File, ollama: Awaited<ReturnType<typeof c
   }, { persist: false });
   if (!pdfText.trim()) { finishBatchBenchmark('empty'); showNotification(`${file.name}: PDF appears empty`, 'error'); return 'empty'; }
 
-  // Pre-flight checks — before spending tokens
+  // Local pre-flight checks before PII redaction (never sends raw text to cloud AI)
   await showBatchImportProgress(1, file.name, fileNum, totalFiles);
   scope.assertCurrent();
-  const preflight = await runPreflightChecks(pdfText, file.name);
+  const preflight = await runPreflightChecks(pdfText, file.name, { phase: 'local' });
   scope.assertCurrent();
   if (!preflight) { finishBatchBenchmark('cancelled', { stage: 'preflight' }); return 'skipped'; }
 
@@ -602,6 +602,10 @@ async function _processBatchFile(file: File, ollama: Awaited<ReturnType<typeof c
     inputChars: pdfText.length,
     outputChars: textForAI.length,
   });
+
+  const postPreflight = await runPreflightChecks(textForAI, file.name, { phase: 'classify', localDetectText: pdfText });
+  scope.assertCurrent();
+  if (!postPreflight) { finishBatchBenchmark('cancelled', { stage: 'preflight' }); return 'skipped'; }
 
   await showBatchImportProgress(3, file.name, fileNum, totalFiles);
   scope.assertCurrent();

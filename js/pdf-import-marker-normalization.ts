@@ -13,7 +13,7 @@ interface MarkerNormalizationContext { testType: string; detected: ReturnType<ty
 import { MARKER_SCHEMA } from './schema.js';
 import { SPECIALTY_MARKER_DEFS, detectProduct, getAdapterByTestType, normalizeWithAdapter } from './adapters.js';
 import { isDebugMode } from './utils.js';
-import { _sanitizeAIMarker, reconcileImportMarkerMappings } from './pdf-import-marker-mapping.js';
+import { _sanitizeAIMarker, parseClinicalNumber, reconcileImportMarkerMappings } from './pdf-import-marker-mapping.js';
 import { normalizeProductScopedAdapterMarkers } from './pdf-import-organic-acid-normalization.js';
 
 export { normalizeProductScopedAdapterMarkers };
@@ -61,7 +61,7 @@ export function normalizeParsedImportMarkers(parsed: ParsedAIImport, {
 
   const markers = (parsed.markers || [])
     .map(marker => normalizeParsedImportMarker(marker, { testType, detected, mode, emitDebugLogs }))
-    .filter(marker => !isNaN(marker.value));
+    .filter((marker): marker is typeof marker & { value: number } => typeof marker.value === 'number' && Number.isFinite(marker.value));
 
   const reconcileOptions: ReconcileImportMarkerOptions = {
     testType,
@@ -192,7 +192,7 @@ function normalizeParsedImportMarker(m: ParsedAIImportMarker, { testType, detect
   }
 
   return mode === 'image'
-    ? normalizeImageImportMarker(m, mappedKey, matched)
+    ? normalizeImageImportMarker(m, mappedKey, matched, testType)
     : normalizeTextImportMarker(m, mappedKey, matched, testType);
 }
 
@@ -201,34 +201,49 @@ function getDemotedSuggestedName(marker: ParsedAIImportMarker, catKey: string, m
   return marker.suggestedName || MARKER_SCHEMA[catKey]?.markers?.[markerPart]?.name || marker.rawName;
 }
 
+function normalizeParsedRange(rawMin: unknown, rawMax: unknown) {
+  const refMin = rawMin != null ? parseClinicalNumber(rawMin) : null;
+  const refMax = rawMax != null ? parseClinicalNumber(rawMax) : null;
+  if (refMin != null && refMax != null && refMin > refMax) {
+    return { refMin: null, refMax: null };
+  }
+  return { refMin, refMax };
+}
+
 function normalizeTextImportMarker(m: ParsedAIImportMarker, mappedKey: string | null, matched: boolean, testType: string) {
+  const { refMin, refMax } = normalizeParsedRange(m.refMin, m.refMax);
+  const resolvedGroup = m.suggestedGroup || m.group || (testType !== 'blood' ? testType : null) || null;
   return {
     rawName: m.rawName,
-    value: typeof m.value === 'number' ? m.value : parseFloat(String(m.value).replace(',', '.')),
+    value: parseClinicalNumber(m.value),
     mappedKey,
     matched,
     suggestedKey: m.suggestedKey || null,
     suggestedName: m.suggestedName || null,
     suggestedCategoryLabel: m.suggestedCategoryLabel || null,
+    suggestedGroup: resolvedGroup,
     unit: m.unit || null,
-    refMin: m.refMin != null ? m.refMin : null,
-    refMax: m.refMax != null ? m.refMax : null,
-    group: m.suggestedGroup || m.group || (testType !== 'blood' ? testType : null) || null,
+    refMin,
+    refMax,
+    group: resolvedGroup,
   };
 }
 
-function normalizeImageImportMarker(m: ParsedAIImportMarker, mappedKey: string | null, matched: boolean) {
+function normalizeImageImportMarker(m: ParsedAIImportMarker, mappedKey: string | null, matched: boolean, testType: string) {
+  const { refMin, refMax } = normalizeParsedRange(m.refMin, m.refMax);
+  const resolvedGroup = m.suggestedGroup || m.group || (testType !== 'blood' ? testType : null) || null;
   return {
     rawName: m.rawName || '',
-    value: typeof m.value === 'number' ? m.value : parseFloat(m.value as string),
+    value: parseClinicalNumber(m.value),
     mappedKey,
     matched,
     unit: m.unit || '',
-    refMin: m.refMin != null ? m.refMin : null,
-    refMax: m.refMax != null ? m.refMax : null,
+    refMin,
+    refMax,
     suggestedKey: m.suggestedKey || null,
     suggestedName: m.suggestedName || null,
     suggestedCategoryLabel: m.suggestedCategoryLabel || null,
-    suggestedGroup: m.suggestedGroup || null,
+    suggestedGroup: resolvedGroup,
+    group: resolvedGroup,
   };
 }

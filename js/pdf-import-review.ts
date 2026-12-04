@@ -30,6 +30,7 @@ import {
   normalizeToSI,
   convertImportValueUnit,
   convertGenericImportValueUnit,
+  parseClinicalNumber,
 } from './pdf-import-marker-mapping.js';
 import {
   formatImportLabRange,
@@ -198,6 +199,15 @@ function handleImportReviewChange(event: Event) {
     });
     return;
   }
+  const adoptRangesInput = closestImportReviewElement(event.target, '#import-adopt-ranges');
+  if (adoptRangesInput instanceof HTMLInputElement) {
+    const result = getPendingImport();
+    if (result) {
+      result._adoptReferenceRanges = adoptRangesInput.checked;
+      persistCurrentImportReviewDraft();
+    }
+    return;
+  }
   const mapInput = closestImportReviewElement(event.target, '[data-import-review-action="map-marker"]');
   if (mapInput instanceof HTMLInputElement) mapUnmatchedMarkerInput(mapInput);
   const valueInput = closestImportReviewElement(event.target, '[data-import-review-action="edit-value"]');
@@ -215,8 +225,7 @@ function updateImportMarkerValue(inputEl: HTMLInputElement) {
   const idx = parseInt(inputEl.dataset.markerIdx as string, 10);
   const marker = result.markers[idx];
   if (!marker) return;
-  const val = parseFloat(inputEl.value.replace(',', '.'));
-  const nextValue = isNaN(val) ? null : val;
+  const nextValue = parseClinicalNumber(inputEl.value);
   if (!Object.is(marker.value, nextValue)) marker._benchmarkValueEdited = true;
   marker.value = nextValue;
   persistCurrentImportReviewDraft();
@@ -227,9 +236,9 @@ function updateImportMarkerUnit(inputEl: HTMLInputElement) {
 }
 
 function convertImportReviewUnitValue(marker: ImportReviewMarker, value: ImportReviewMarker['value'], previousUnit: string | null, nextUnit: string | null) {
-  if (value == null || isNaN(value as number)) return null;
+  if (value == null || !Number.isFinite(value as number)) return null;
   const key = marker.mappedKey || marker.suggestedKey;
-  const schemaValue = key ? convertImportValueUnit(key, value as number, previousUnit, nextUnit) : null;
+  const schemaValue = key ? convertImportValueUnit(key, value as number, previousUnit, nextUnit, { rawName: marker.rawName }) : null;
   return schemaValue != null ? schemaValue : convertGenericImportValueUnit(value as number, previousUnit, nextUnit);
 }
 
@@ -280,6 +289,7 @@ export function getPendingImport() {
 export function resolveImportPreviewBatch(action: string) {
   const resolve = takeBatchImportResolve();
   if (!resolve) return false;
+  closeImportUnitPicker();
   hideImportOverlay();
   clearPendingImport();
   restoreDropZoneVisibility();
@@ -638,6 +648,8 @@ export function applyManualImportDate(dateStr: string | null | undefined) {
   if (!pendingImport) return;
   const nextDate = (dateStr || '').trim();
   pendingImport._excludedImportIndices = Array.from(getExcludedImportIndices());
+  const adoptRanges = document.getElementById('import-adopt-ranges') as HTMLInputElement | null;
+  if (adoptRanges) pendingImport._adoptReferenceRanges = adoptRanges.checked;
   if (pendingImport.date !== nextDate) pendingImport._benchmarkDateEdited = true;
   pendingImport.date = nextDate;
   if (btn) {
@@ -710,6 +722,7 @@ export function getExcludedImportIndices() {
 }
 
 export function closeImportModal() {
+  closeImportUnitPicker();
   const pending = getPendingImport();
   if (pending?.benchmarkId) finishImportBenchmark(pending.benchmarkId, 'cancelled', { stage: 'review' });
   if (resolveImportPreviewBatch('skip')) return;
