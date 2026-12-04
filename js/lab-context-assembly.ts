@@ -55,6 +55,8 @@ function markerNameForStorageDotKey(data: LabContextData, dotKey: string) {
   return resolveActiveMarkerPath(data.categories, categoryKey!, markerKey!)?.marker?.name || dotKey;
 }
 
+const parseCtxDate = (d: string | null | undefined) => { const p = !d ? null : /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d); return p && !Number.isNaN(p.getTime()) ? p : null; };
+const formatCtxDate = (d: string | undefined) => { const p = parseCtxDate(d); return p ? p.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : (d ? String(d) : 'date unknown'); };
 const MS_PER_DAY = 86_400_000;
 const localDateKey = (now: number) => {
   const date = new Date(now);
@@ -97,8 +99,7 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   const includeInsightCards = ignoreContextToggles || isInsightContextCardsEnabled();
   const includeSupplementsMeds = ignoreContextToggles || isSupplementsMedsContextEnabled();
   const now = Date.now();
-  const parseCtxDate = (d: string | null | undefined) => { const p = !d ? null : /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d); return p && !Number.isNaN(p.getTime()) ? p : null; };
-  const fmtDate = (d: string | undefined) => { const p = parseCtxDate(d); return p ? p.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : (d ? String(d) : 'date unknown'); };
+  const fmtDate = (d: string | undefined) => formatCtxDate(d);
   const daysSinceDate = (d: string) => calendarDaysSince(d, now);
   const relativeAge = (d: string) => formatLabDateAge(d, now);
   const sexLabel = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : 'not specified';
