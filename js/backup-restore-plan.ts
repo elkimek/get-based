@@ -223,13 +223,27 @@ export function collectOrphanedProfileIds(
   return [...found];
 }
 
-export function clearOrphanedProfileLocalKeys(profileId: string) {
+const ORPHAN_PROFILE_EXACT_SUFFIXES = new Set([
+  'imported', 'imported-corrupt', 'agent-draft-claims',
+  'persona-transaction', 'persona-transaction-pending',
+  'chat', 'chat-threads',
+  ...PER_PROFILE_PREF_SUFFIXES,
+]);
+
+function isOrphanProfileLocalKey(profileId: string, key: string): boolean {
   const prefix = `labcharts-${profileId}-`;
+  if (!key.startsWith(prefix)) return false;
+  const suffix = key.slice(prefix.length);
+  if (ORPHAN_PROFILE_EXACT_SUFFIXES.has(suffix)) return true;
+  return /^chat-t_[A-Za-z0-9_-]{1,160}$/.test(suffix) || /^chatDraft_[A-Za-z0-9_-]{1,160}$/.test(suffix);
+}
+
+export function clearOrphanedProfileLocalKeys(profileId: string) {
   const alt = new Set(ORPHAN_ALT_PREFIXES.map(p => `${p}${profileId}`));
   const toRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith(prefix) || alt.has(key))) toRemove.push(key);
+    if (key && (isOrphanProfileLocalKey(profileId, key) || alt.has(key))) toRemove.push(key);
   }
   for (const key of toRemove) localStorage.removeItem(key);
   if (typeof sessionStorage !== 'undefined') {

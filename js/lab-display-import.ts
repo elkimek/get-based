@@ -50,9 +50,11 @@ export function mergeRestoredBiometrics(
   for (const metric of ['weight', 'pulse', 'bp'] as const) {
     if (!Array.isArray(incoming[metric])) continue;
     if (!Array.isArray(current.biometrics[metric])) current.biometrics[metric] = [];
+    const knownDates = new Set(current.biometrics[metric]!.map(existing => existing?.date).filter(Boolean));
     for (const entry of incoming[metric]!) {
       if (!entry || typeof entry !== 'object' || !entry.date) continue;
-      if (!current.biometrics[metric]!.some(existing => existing?.date === entry.date)) {
+      if (!knownDates.has(entry.date)) {
+        knownDates.add(entry.date);
         current.biometrics[metric]!.push(entry);
       }
     }

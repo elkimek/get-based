@@ -848,3 +848,38 @@ describe('P3-11: fail-closed non-finite expiresAt in share service and disconnec
     closeProfileShareModal();
   });
 });
+
+describe('Security follow-ups: orphan key prefix isolation and linear biometrics merge', () => {
+  it('never deletes global encryption keys or sibling-prefix profiles during clearOrphanedProfileLocalKeys', async () => {
+    const { clearOrphanedProfileLocalKeys } = await import('../js/backup-restore-plan.js');
+    localStorage.setItem('labcharts-encryption-enabled', 'true');
+    localStorage.setItem('labcharts-encryption-salt', 'v2:salt:iv:wrapped');
+    localStorage.setItem('labcharts-encryption-imported', 'orphan-data');
+    localStorage.setItem('labcharts-encryption-chat-t_1', 'orphan-thread');
+    localStorage.setItem('labcharts-p1-imported', 'orphan-p1');
+    localStorage.setItem('labcharts-p1-2-imported', 'keep-sibling');
+
+    clearOrphanedProfileLocalKeys('encryption');
+    clearOrphanedProfileLocalKeys('p1');
+
+    expect(localStorage.getItem('labcharts-encryption-enabled')).toBe('true');
+    expect(localStorage.getItem('labcharts-encryption-salt')).toBe('v2:salt:iv:wrapped');
+    expect(localStorage.getItem('labcharts-encryption-imported')).toBeNull();
+    expect(localStorage.getItem('labcharts-encryption-chat-t_1')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-imported')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-2-imported')).toBe('keep-sibling');
+  });
+
+  it('deduplicates large same-date biometrics arrays in linear time via Set', async () => {
+    const { mergeRestoredBiometrics } = await import('../js/lab-display-import.js');
+    const current: { biometrics?: { weight?: Array<{ date: string; value: number }> } } = {
+      biometrics: { weight: [{ date: '2026-01-01', value: 70 }] },
+    };
+    const duplicateBurst = Array.from({ length: 20_000 }, (_, i) => ({ date: i % 2 === 0 ? '2026-01-01' : '2026-01-02', value: 71 }));
+    mergeRestoredBiometrics(current as never, { weight: duplicateBurst } as never);
+    expect(current.biometrics!.weight).toEqual([
+      { date: '2026-01-01', value: 70 },
+      { date: '2026-01-02', value: 71 },
+    ]);
+  });
+});
