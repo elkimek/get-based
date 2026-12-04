@@ -3,6 +3,7 @@ import {renderDashboardLabSummary, summaryAttribute, summaryText, type Dashboard
 // dashboard-lab-widget-renderers.js - dashboard Labs/marker widget renderers
 
 import { state } from './state.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { formatValue, getStatus, getTrend, safeMarkerId } from './utils.js';
 import { filterDatesByRange } from './data.js';
 import { detectTrendAlerts, getAllFlaggedMarkers, getEffectiveRange, getEffectiveRangeForDate, getKeyTrendMarkers, getLatestValueIndex } from './marker-analysis.js';
@@ -168,9 +169,11 @@ export function createDashboardLabWidgetRenderers(deps: unknown, quickMarkers: R
   function getDashboardQuickMarkerGoalMatches() {
     const matches = new Map<string,{score:number;reason:string}>();
     const rawGoals = (state.importedData as LabPersistedReader)?.healthGoals;
-    const goals = typeof rawGoals === 'string'
-      ? [{ text: rawGoals, severity: 'minor' }]
-      : (Array.isArray(rawGoals) ? rawGoals : []);
+    const goals = Array.isArray(rawGoals)
+      ? rawGoals
+      : typeof rawGoals === 'string'
+        ? [{ text: rawGoals, severity: 'minor' }]
+        : healthGoalList(rawGoals);
     for (const goal of goals) {
       const text = String((typeof goal === 'string' ? goal : goal?.text) || '').trim();
       if (!text) continue;

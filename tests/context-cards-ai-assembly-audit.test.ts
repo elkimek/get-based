@@ -762,4 +762,36 @@ describe('P3-16: chat-context-summary matches "- Light audits:" bullet in [secti
     expect(widget.mtdna?.environment?.mismatch).toBe(true);
     expect(widget.mtdna?.environment?.text).toContain('latitude');
   });
+
+  it('matches dashboard quick markers against legacy object healthGoals ({ goals: "..." })', async () => {
+    const { createDashboardLabWidgetRenderers } = await import('../js/dashboard-lab-widget-renderers.js');
+    const data = {
+      dates: ['2026-01-01', '2026-02-01'],
+      categories: {
+        diabetes: {
+          markers: {
+            glucose: { name: 'Glucose', unit: 'mmol/L', refMin: 3.9, refMax: 5.5, values: [4.8, 4.8] },
+          },
+        },
+        lipids: {
+          markers: {
+            ldl: { name: 'LDL', unit: 'mg/dL', refMin: 50, refMax: 130, values: [95, 95] },
+          },
+        },
+      },
+    };
+    const renderers = createDashboardLabWidgetRenderers({ markerHasData: () => true });
+
+    state.importedData.healthGoals = [] as never;
+    const withoutGoal = renderers.projectDashboardQuickMarkersWidget({ data, filteredData: data, keyMarkers: [] });
+    expect(withoutGoal.kind).toBe('quick-markers');
+    if (withoutGoal.kind !== 'quick-markers') throw new Error('expected quick-markers');
+
+    state.importedData.healthGoals = { goals: 'Improve glucose' } as never;
+    const withLegacyGoal = renderers.projectDashboardQuickMarkersWidget({ data, filteredData: data, keyMarkers: [] });
+    expect(withLegacyGoal.kind).toBe('quick-markers');
+    if (withLegacyGoal.kind !== 'quick-markers') throw new Error('expected quick-markers');
+    expect(withoutGoal.rows[0]?.id).toBe('lipids_ldl');
+    expect(withLegacyGoal.rows[0]?.id).toBe('diabetes_glucose');
+  });
 });
