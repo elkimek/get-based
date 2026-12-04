@@ -5,7 +5,7 @@ export { reportDay };
 import { NUTRIENT_DEFINITIONS } from './nutrition-nutrient-registry.js';
 import { CANONICAL_METRICS, adapterById, isMetricValueMeaningful } from './wearable-adapters.js';
 import { formatWearableMetricValue, wearableDisplayUnit } from './wearables-formatters.js';
-import { bodyMeasurementRecords, bodyPositionLabel, measurementNumber, WAIST_SITES } from './body-measurement-model.js';
+import { bodyMeasurementRecords, bodyPositionLabel, WAIST_SITES } from './body-measurement-model.js';
 import { pbmJoulesPerCm2, circadianMelanopicLux, vitaminDIUPerSession } from './sun-spectrum.js';
 import { formatReportEMFAssessment, sanitizeEMFForReport } from './emf-model.js';
 import { formatValue } from './utils.js';
@@ -152,8 +152,6 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
       ...(sources.manualBodyReadings ? { manualBodyReadings: sources.manualBodyReadings as Record<string, ManualBodyReading> } : {}),
       ...(sources.manualMetricTombstones ? { manualMetricTombstones: sources.manualMetricTombstones as Record<string, number> } : {}),
     };
-    const bodyUnit = scope.unitSystem === 'US' ? 'in' : 'cm';
-    const manualLabel = adapterById('manual')?.displayName || 'Manual';
     const waistMethodLabel = (position: Parameters<typeof bodyPositionLabel>[0], site: string) => {
       const siteLabel = WAIST_SITES.find(item => item.id === site)?.label.toLowerCase() || site;
       return `${bodyPositionLabel(position)}, ${siteLabel}`;
@@ -161,8 +159,8 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
     for (const w of bodyMeasurementRecords(bodyInput, 'waist')) {
       const method = waistMethodLabel(w.position, w.site);
       append('waist', w.valueCm, w.date, 'manual', 'Body measurement', `Waist (${method})`);
-      if (w.hipCm !== null && within(w.date)) {
-        rows.push([w.date, `Hips (${method})`, measurementNumber(w.hipCm, bodyUnit), bodyUnit, manualLabel, 'Body measurement']);
+      if (w.hipCm !== null) {
+        append('waist', w.hipCm, w.date, 'manual', 'Body measurement', `Hips (${method})`);
       }
     }
     for (const s of bodyMeasurementRecords(bodyInput, 'abdominal_depth')) {

@@ -540,6 +540,10 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
     expect(waistSummaryRows).toHaveLength(2);
     expect(waistSummaryRows.some(r => r[0] === 'Waist (Standing, between lowest rib and hip bone)' && String(r[4]).startsWith('84'))).toBe(true);
     expect(waistSummaryRows.some(r => r[0] === 'Waist (Seated, at the navel)' && String(r[4]).startsWith('92'))).toBe(true);
+    const hipSummaryRows = (section!.summary?.rows || []).filter(r => String(r[0]).startsWith('Hips ('));
+    expect(hipSummaryRows).toHaveLength(1);
+    expect(hipSummaryRows[0]![0]).toBe('Hips (Standing, between lowest rib and hip bone)');
+    expect(String(hipSummaryRows[0]![4])).toMatch(/^100/);
 
     const agg = summarizeWearables(
       [{ id: 'hrv_rmssd', value: 48, date: '2026-04-20', source: 'oura', kind: 'Local daily history' }],
