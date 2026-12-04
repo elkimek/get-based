@@ -501,8 +501,8 @@ export function getProductRowView(product: RecommendationProduct, region: Region
   return {brand, name, meta, link: isValid ? {href: tipsText(url), event: evtName, label: `View ${ariaTarget}, opens in new tab`} : null};
 }
 
-export function buildProductRow(product: RecommendationProduct, region: Region, slotKey?: string | null) {
-  return renderTipsProductHTML({view: getProductRowView(product, region, slotKey)});
+export function buildProductRow(product: RecommendationProduct, region: Region, slotKey?: string | null, catalog?: CatalogInput) {
+  return renderTipsProductHTML({view: getProductRowView(product, region, slotKey, catalog)});
 }
 
 export function getDisclosureFooterView(): TipsDisclosureView {

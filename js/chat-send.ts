@@ -594,8 +594,13 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     const msgIndex = state.chatHistory.length - 1;
     if (recommendationRuntime && isChatSendProductRecsEnabled()) {
       const messageHistory = state.chatHistory;
+      const messageBelongsToActiveThread = () =>
+        profile === state.currentProfile
+        && threadId === state.currentThreadId
+        && state.chatHistory === messageHistory
+        && messageHistory[msgIndex] === assistantMsg;
       void recommendationRuntime.loadCatalog().then(async () => {
-        if (!scopeIsCurrent() || state.chatHistory !== messageHistory || messageHistory[msgIndex] !== assistantMsg) return;
+        if (!messageBelongsToActiveThread()) return;
         if (!(Array.isArray(assistantMsg.recSlots) && assistantMsg.recSlots.length)) {
           const lateSlots = (detectChatSendSupplementSlots as (...args:Parameters<typeof detectChatSendSupplementSlots>)=>unknown[])(fullText);
           if (!lateSlots.length) return;
@@ -604,9 +609,13 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
           assistantMsg.recOpen = disclosure.open;
           assistantMsg.recNew = disclosure.isNew;
           await saveChatHistory();
-          if (!scopeIsCurrent() || state.chatHistory !== messageHistory || messageHistory[msgIndex] !== assistantMsg) return;
+          if (!messageBelongsToActiveThread()) return;
         }
-        renderChatMessages({ preserveScroll: true, attentionMessage: assistantMsg });
+        // Only re-render immediately if no newer send is actively streaming in the DOM;
+        // otherwise the persisted recSlots render automatically when that turn finishes.
+        if (scopeIsCurrent()) {
+          renderChatMessages({ preserveScroll: true, attentionMessage: assistantMsg });
+        }
       }).catch(() => {});
     }
 

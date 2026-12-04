@@ -154,6 +154,12 @@ describe('recommendations directionality, region, security, and chat detection',
       syntheticCatalog,
     );
     expect(poisonedRow.link).toBeNull();
+    expect(products.buildProductRow(
+      syntheticCatalog.products['poisoned.slot']![0]!,
+      'INTL',
+      'poisoned.slot',
+      syntheticCatalog,
+    )).not.toContain('attacker.invalid');
 
     // Explicitly non-affiliate products (affiliateUrl: null) must not receive utm_medium=affiliate
     const nonAffiliateRow = products.getProductRowView(
