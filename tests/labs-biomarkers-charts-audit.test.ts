@@ -759,12 +759,15 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
     const data = getActiveData();
     expect(data.categories.diabetes!.markers.glucose).toBeDefined();
 
-    // Workspace selection remaps legacy display keys in selected markers, hidden series, and pairKey
+    // Workspace selection remaps legacy display keys in selected markers, hidden series, and pairKey,
+    // and prunes deleted therapies from correlationView.hidden
     document.body.innerHTML = '<div id="main-content"></div>';
     state.selectedCorrelationMarkers = ['diabetes.glucose', 'diabetes.hba1c'];
-    state.correlationView = { hidden: ['diabetes.glucose'], pairKey: JSON.stringify(['diabetes.glucose', 'diabetes.hba1c']) };
+    state.selectedCorrelationSupplements = ['deleted-med'];
+    state.correlationView = { hidden: ['diabetes.glucose', 'deleted-med'], pairKey: JSON.stringify(['diabetes.glucose', 'diabetes.hba1c']) };
     showCorrelations(data as never);
     expect(state.selectedCorrelationMarkers).toEqual(['biochemistry.glucose', 'diabetes.hba1c']);
+    expect(state.selectedCorrelationSupplements).toEqual([]);
     expect(state.correlationView.hidden).toEqual(['biochemistry.glucose']);
     expect(state.correlationView.pairKey).toBe(JSON.stringify(['biochemistry.glucose', 'diabetes.hba1c']));
 

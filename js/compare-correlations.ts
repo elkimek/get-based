@@ -414,27 +414,37 @@ export function showCorrelations(data?: CompareData | null) {
     state.correlationView.pairKey || '',
   ]);
   const changedKeys = new Map<string, string>();
+  const removedKeys = new Set<string>();
   const resolvedSelected: string[] = [];
   for (const key of state.selectedCorrelationMarkers) {
     const [category, marker] = key.split('.') as [string, string];
     const resolved = resolveActiveMarkerPath(data.categories, category, marker);
-    if (!resolved) continue;
+    if (!resolved) { removedKeys.add(key); continue; }
     const canonicalKey = canonicalCorrelationKey(resolved.marker, resolved.categoryKey, marker);
     if (canonicalKey !== key) changedKeys.set(key, canonicalKey);
     if (!resolvedSelected.includes(canonicalKey)) resolvedSelected.push(canonicalKey);
   }
   state.selectedCorrelationMarkers = resolvedSelected;
-  state.selectedCorrelationSupplements = state.selectedCorrelationSupplements.filter(id => (state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id));
-  if (changedKeys.size > 0) {
+  const resolvedSupplements: string[] = [];
+  for (const id of state.selectedCorrelationSupplements) {
+    if ((state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id)) {
+      resolvedSupplements.push(id);
+    } else {
+      removedKeys.add(id);
+    }
+  }
+  state.selectedCorrelationSupplements = resolvedSupplements;
+  if (changedKeys.size > 0 || removedKeys.size > 0) {
     if (Array.isArray(state.correlationView.hidden)) {
       const remappedHidden: string[] = [];
       for (const id of state.correlationView.hidden) {
+        if (removedKeys.has(id)) continue;
         const mapped = changedKeys.get(id) ?? id;
         if (!remappedHidden.includes(mapped)) remappedHidden.push(mapped);
       }
       state.correlationView.hidden = remappedHidden;
     }
-    if (typeof state.correlationView.pairKey === 'string') {
+    if (changedKeys.size > 0 && typeof state.correlationView.pairKey === 'string') {
       try {
         const parsed = JSON.parse(state.correlationView.pairKey);
         if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => typeof item === 'string')) {
