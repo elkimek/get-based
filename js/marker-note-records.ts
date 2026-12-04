@@ -5,7 +5,7 @@ import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import type { MarkerNoteResource, MarkerNoteRecord, MarkerNoteSnapshot } from './marker-note-commands.js';
 import type { ProfileSaveOptions } from './data-core-types.js';
 import { parseAgentDataPatch } from '../shared/agent-data-contract.js';
-import { labToolRegistry as registry, labToolMarker as marker, labToolMarkerGroup } from './lab-tool-markers.js';
+import { assertDerivedMarkerDisclosure as assertEntryDerivedMarkerDisclosure, derivedMarkerInputKeys, labToolRegistry as registry, labToolMarker as marker, labToolMarkerGroup } from './lab-tool-markers.js';
 import { isGroupInAIContext } from './lab-context-settings.js';
 import { filterRemovedLabDates, filterRemovedLabPanels, labDateDeletionState } from './lab-panel-deletions.js';
 import { identifyLabPanels } from './lab-panel-identity.js';
@@ -15,7 +15,6 @@ import { profileDataValuesEqual } from './profile-data-writes.js';
 import { saveImportedDataForProfile, notifyProfileDataContextChanged } from './data.js';
 import { markerNoteAddress, parseMarkerNoteSnapshot, projectMarkerNote, writeMarkerNoteText } from './marker-note-commands.js';
 
-const homaInputKeys = ['biochemistry.glucose', 'diabetes.insulin'] as const;
 const object = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const conflict = (): never => { throw Object.assign(new Error('This marker, reading or note changed since review. Read it again. No change was applied.'), { noChangeApplied: true }); };
 function map(data: ProfileData, resource: MarkerNoteResource) {
@@ -42,16 +41,17 @@ function activeLabEntries(data: ProfileData): LabEntry[] {
 function activeLabDateRecords(data: ProfileData, date: string) {
   return activeLabEntries(data).filter(entry => entry?.date === date);
 }
-function hasUnreportedHoma(entries: readonly LabEntry[], markerKey: string) {
-  return markerKey === 'diabetes.homaIR' && entries.some(entry =>
-    typeof entry.markers?.[markerKey] === 'number' && Number.isFinite(entry.markers[markerKey])
-    && entry.markerSources?.['diabetes.homaIR']?.reported !== true,
-  );
+function derivedInputsForEntries(entries: readonly LabEntry[], markerKey: string): string[] {
+  const inputs = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry.markers?.[markerKey] === 'number' && Number.isFinite(entry.markers[markerKey])) {
+      for (const key of derivedMarkerInputKeys(entry, markerKey)) inputs.add(key);
+    }
+  }
+  return [...inputs];
 }
 function assertDerivedMarkerDisclosure(data: ProfileData, entries: readonly LabEntry[], markerKey: string, categories = registry(data)) {
-  if (hasUnreportedHoma(entries, markerKey)) {
-    for (const key of homaInputKeys) marker(data, key, categories);
-  }
+  for (const key of derivedInputsForEntries(entries, markerKey)) marker(data, key, categories);
 }
 export function canDiscloseMarkerNote(data: ProfileData, resource: MarkerNoteResource, id: string) {
   try {
@@ -97,10 +97,8 @@ export async function listCurrentMarkerNotes(profileId: string, resource: Marker
       const dates = entries.flatMap(entry => {
         const value = entry.markers?.[markerKey];
         if (typeof value !== 'number' || !Number.isFinite(value)) return [];
-        if (markerKey === 'diabetes.homaIR' && entry.markerSources?.['diabetes.homaIR']?.reported !== true) {
-          try { for (const inputKey of homaInputKeys) marker(data, inputKey, categories); }
-          catch { return []; }
-        }
+        try { assertEntryDerivedMarkerDisclosure(data, entry, markerKey, categories); }
+        catch { return []; }
         return [entry.date];
       });
       if (resource === 'markerNotes' && (dates.length || Object.hasOwn(existing, markerKey))) {
@@ -123,7 +121,7 @@ export async function commitReviewedMarkerNote(profileId: string, proposal: Agen
   if (!authorized() || !canDiscloseMarkerNote(base, resource, proposal.recordId)) denied();
   if (!profileDataValuesEqual(before, await snapshot(base, resource, proposal.recordId))) conflict();
   const { markerKey, date, mapKey } = markerNoteAddress(resource, proposal.recordId), categories = registry(base), { categoryKey, category } = marker(base, markerKey, categories);
-  const needsHomaInputs = !!date && hasUnreportedHoma(activeLabDateRecords(base, date), markerKey);
+  const derivedInputs = date ? derivedInputsForEntries(activeLabDateRecords(base, date), markerKey) : [];
   const { after } = projectMarkerNote(proposal, parseAgentDataPatch(proposal.patch)), next = structuredClone(base);
   next[resource] ||= {}; writeMarkerNoteText(next[resource], mapKey, after.text, resource === 'markerValueNotes');
   let changed = false, revoked = false;
@@ -134,8 +132,8 @@ export async function commitReviewedMarkerNote(profileId: string, proposal: Agen
     ...(date ? { expectedLabDateRecords: [{ date, value: rawLabDateRecords(base, date), deletion: labDateDeletionState(base, date) }] } : {}),
     onContextFieldConflict: () => { changed = true; }, canCommit: () => {
       if (!authorized() || !isGroupInAIContext(labToolMarkerGroup(categoryKey, category))) revoked = true;
-      else if (needsHomaInputs) {
-        try { for (const inputKey of homaInputKeys) marker(base, inputKey, categories); }
+      else if (derivedInputs.length) {
+        try { for (const inputKey of derivedInputs) marker(base, inputKey, categories); }
         catch { revoked = true; }
       }
       return !revoked;

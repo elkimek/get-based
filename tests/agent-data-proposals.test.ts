@@ -234,11 +234,25 @@ it('retains excluded quality rows when all visible rows are removed', async () =
   expect(result.success).toBe(true); await applyAgentDraft(draft);
   expect((mocks.save.mock.calls[0]![1] as ProfileData).supplements[0]!.qualityTests).toEqual(original.slice(0, 2));
 });
-it.each([{index: 0}, {category: 'contaminant', analyte: 'Private analyte'}])('rejects targeting an excluded quality row through chat: %j', async identity => {
+it('rejects targeting an excluded quality row by index through chat', async () => {
   const original = privateQualityRows(); state.importedData.supplements[0]!.qualityTests = original;
-  const {result} = await proposal('supplements', 'update', {qualityTests: [{...identity, value: 7, includeInAIContext: true}]}, 'therapy-a');
+  const {result} = await proposal('supplements', 'update', {qualityTests: [{index: 0, value: 7, includeInAIContext: true}]}, 'therapy-a');
   expect(result.success).toBe(false); expect(mocks.save).not.toHaveBeenCalled();
   expect(state.importedData.supplements[0]!.qualityTests).toEqual(original);
+});
+it('matches quality row patches without index against visible rows only without disclosing or mutating excluded rows', async () => {
+  const original = privateQualityRows(); state.importedData.supplements[0]!.qualityTests = original;
+  const {draft, result} = await proposal('supplements', 'update', {qualityTests: [{category: 'contaminant', analyte: 'Private analyte', value: 7, includeInAIContext: true}]}, 'therapy-a');
+  expect(result.success).toBe(true);
+  expect(JSON.stringify(result)).not.toContain('Excluded result secret');
+  expect(JSON.stringify(result)).not.toContain('privateSource');
+  await applyAgentDraft(draft);
+  const saved = (mocks.save.mock.calls[0]![1] as ProfileData).supplements[0]!.qualityTests;
+  expect(saved).toEqual([
+    original[0],
+    original[1],
+    {category: 'contaminant', analyte: 'Private analyte', value: 7, includeInAIContext: true},
+  ]);
 });
 
 it('adds a dated note using its canonical identity and rejects invalid calendar dates', async () => {

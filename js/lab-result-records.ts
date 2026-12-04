@@ -4,7 +4,7 @@ import type { LabEntry } from '../types/lab-data.js';
 import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import type { LabResultRecord, LabResultSnapshot, LabResultValue } from './lab-result-commands.js';
 import { parseAgentDataPatch } from '../shared/agent-data-contract.js';
-import { labToolMarker, labToolRegistry } from './lab-tool-markers.js';
+import { assertDerivedMarkerDisclosure, DERIVED_HOMA_INPUT_KEYS, derivedMarkerInputKeys, labToolMarker, labToolRegistry } from './lab-tool-markers.js';
 import { identifyLabPanels, labPanelId, labPanelJSON } from './lab-panel-identity.js';
 import { labManualOriginal } from './lab-panel-mutations.js';
 import { filterRemovedLabPanels, filterRemovedLabDates, labDateDeletionState } from './lab-panel-deletions.js';
@@ -17,13 +17,7 @@ import type { LabMarkerSource } from './lab-entry.js';
 import { applyLabMarkerCommand } from './lab-marker-mutations.js';
 
 const dependencyKeys = ['biochemistry.glucose', 'diabetes.insulin', 'hormones.insulin', 'diabetes.insulin_d', 'diabetes.homaIR'];
-const homaInputKeys = ['biochemistry.glucose', 'diabetes.insulin'] as const;
 const conflict = (): never => { throw Object.assign(new Error('This sample, marker or its shared context changed since review. Read it again. No change was applied.'), { noChangeApplied: true }); };
-function assertDerivedMarkerDisclosure(data: ProfileData, entry: LabEntry, markerKey: string, categories = labToolRegistry(data)) {
-  if (markerKey === 'diabetes.homaIR' && entry.markerSources?.['diabetes.homaIR']?.reported !== true) {
-    for (const key of homaInputKeys) labToolMarker(data, key, categories);
-  }
-}
 function visibleData(data: ProfileData): ProfileData {
   return { ...data, entries: filterRemovedLabDates(filterRemovedLabPanels(identifyLabPanels(data.entries || []), data.labPanelTombstones), data) as ProfileData['entries'] };
 }
@@ -69,7 +63,7 @@ export function canDiscloseLabResultReview(data: ProfileData, proposal: AgentDat
     const snapshot = parseLabResultSnapshot(JSON.parse(proposal.baseline)), categories = labToolRegistry(data);
     for (const row of [snapshot.record, ...snapshot.related]) labToolMarker(data, row.markerKey, categories);
     if (snapshot.record.markerKey === 'diabetes.homaIR' && snapshot.record.reported !== true) {
-      for (const key of homaInputKeys) labToolMarker(data, key, categories);
+      for (const key of DERIVED_HOMA_INPUT_KEYS) labToolMarker(data, key, categories);
     }
     return true;
   } catch { return false; }
@@ -111,7 +105,9 @@ export async function commitReviewedLabResult(profileId: string, proposal: Agent
   if ((next?.markers?.[command.dotKey] ?? null) !== (projected.after?.value ?? null)
     || expected.related.some(row => (next?.markers?.[row.markerKey] ?? null) !== (effects.has(row.markerKey) ? effects.get(row.markerKey) : row.value))) conflict();
   const categories = labToolRegistry(base);
-  const derivedKeys = expected.record.markerKey === 'diabetes.homaIR' && expected.record.reported !== true ? homaInputKeys : [];
+  const currentEntry = visibleData(base).entries.find(row => labPanelId(row) === expected.record.panelId);
+  const derivedKeys = currentEntry ? derivedMarkerInputKeys(currentEntry, expected.record.markerKey)
+    : (expected.record.markerKey === 'diabetes.homaIR' && expected.record.reported !== true ? [...DERIVED_HOMA_INPUT_KEYS] : []);
   const markerKeys = [...new Set([expected.record.markerKey, ...expected.related.map(row => row.markerKey), ...derivedKeys])];
   const labels = markerKeys.flatMap(markerKey => [{ key: 'markerLabels' as const, id: markerKey, value: base.markerLabels?.[markerKey] ?? null },
     { key: 'categoryLabels' as const, id: markerKey.split('.')[0]!, value: base.categoryLabels?.[markerKey.split('.')[0]!] ?? null }]);

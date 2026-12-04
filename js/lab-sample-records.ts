@@ -4,7 +4,7 @@ import type { LabEntry } from '../types/lab-data.js';
 import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import type { LabSampleRecord, LabSampleSnapshot, LabSamplePlan, LabSampleValue } from './lab-sample-proposals.js';
 import { parseAgentDataPatch, validAgentDate } from '../shared/agent-data-contract.js';
-import { labToolMarker, labToolRegistry } from './lab-tool-markers.js';
+import { assertDerivedMarkerDisclosure, DERIVED_HOMA_INPUT_KEYS, labToolMarker, labToolRegistry } from './lab-tool-markers.js';
 import { labPanelId, labPanelJSON } from './lab-panel-identity.js';
 import { labDateDeletionState } from './lab-panel-deletions.js';
 import { activeLabSampleData, applyLabSampleCommand, labSampleIdentityRows, selectLabSample } from './lab-sample-mutations.js';
@@ -23,7 +23,10 @@ function publicSample(data: ProfileData, entry: LabEntry, enforceDisclosure = tr
     const [category, name] = key.split('.') as [string, string];
     const definition = categories[category]?.markers[name];
     if (!definition || !(value === null || typeof value === 'number' && Number.isFinite(value))) throw new Error('Review this sample’s marker definitions and values in its normal editor.');
-    if (enforceDisclosure) labToolMarker(data, key, categories);
+    if (enforceDisclosure) {
+      labToolMarker(data, key, categories);
+      assertDerivedMarkerDisclosure(data, entry, key, categories);
+    }
     const source = entry.markerSources?.[key], origin = source?.derivedFrom?.length ? 'Calculated from this sample' : source?.file || source?.snapshotId ? `Imported report${source.manuallyEdited ? ' · manually edited' : ''}` : source ? 'Manual entry' : entry.sourceFile || entry.sourceFiles?.length ? 'Imported report' : 'Unspecified';
     return [key, value, String(definition.unit || ''), String(data.markerLabels?.[key] || definition.name || name), origin];
   });
@@ -46,7 +49,11 @@ async function snapshot(data: ProfileData, id: string, requestedDates: string[] 
     manualValues: data.manualValues ?? null, notes: data.markerValueNotes ?? null, panelStates: data.labPanelTombstones ?? null,
     deletions: dates.map(date => labDateDeletionState(data, date)) };
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(labPanelJSON(selected)));
-  keys.forEach(key => labToolMarker(data, key));
+  const categories = labToolRegistry(data);
+  keys.forEach(key => {
+    labToolMarker(data, key, categories);
+    if (entry) assertDerivedMarkerDisclosure(data, entry, key, categories);
+  });
   return { version: 2, id, record, dates, revision: [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') };
 }
 export async function readCurrentLabSample(profileId: string, id: string) {
@@ -122,8 +129,20 @@ export function canDiscloseLabSampleReview(data: ProfileData, proposal: AgentDat
     const snapshot = parseLabSampleSnapshot(JSON.parse(proposal.baseline));
     if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS) && (snapshot.record?.cycle || snapshot.plan?.after?.cycle
       || LAB_SAMPLE_CYCLE_FIELDS.some(field => Object.hasOwn(parseAgentDataPatch(proposal.patch), field)))) return false;
+    const categories = labToolRegistry(data);
+    const entry = selectLabSample(activeLabSampleData(data), proposal.recordId);
     const keys = new Set([...(snapshot.record?.results.map(row => row[0]) || []), ...(snapshot.plan?.results.map(row => row.markerKey) || [])]);
-    keys.forEach(key => labToolMarker(data, key)); return true;
+    for (const key of keys) {
+      labToolMarker(data, key, categories);
+      if (entry && Object.hasOwn(entry.markers || {}, key)) assertDerivedMarkerDisclosure(data, entry, key, categories);
+    }
+    const derivedHomaInSnapshot = (!entry && (snapshot.record?.results.some(row => row[0] === 'diabetes.homaIR') ?? false))
+      || (snapshot.record?.results.some(row => row[0] === 'diabetes.homaIR' && row[4] === 'Calculated from this sample') ?? false)
+      || (snapshot.plan?.results.some(row => row.markerKey === 'diabetes.homaIR' && (row.before?.[4] === 'Calculated from this sample' || row.after?.[4] === 'Calculated from this sample')) ?? false);
+    if (derivedHomaInSnapshot) {
+      for (const inputKey of DERIVED_HOMA_INPUT_KEYS) labToolMarker(data, inputKey, categories);
+    }
+    return true;
   } catch { return false; }
 }
 export async function commitReviewedLabSample(profileId: string, proposal: AgentDataProposal, authorized: () => boolean) {

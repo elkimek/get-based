@@ -15,7 +15,7 @@ import { closeChatModalRuntime } from './chat-runtime.js';
 
 interface MarkerPromptRange {min?:unknown;max?:unknown}
 interface MarkerPromptReader {
- name?:unknown;unit?:unknown;values:unknown[];singlePoint?:unknown;singleDateLabel?:unknown;
+ name?:unknown;unit?:unknown;values:unknown[];singlePoint?:unknown;singleDate?:unknown;singleDateLabel?:unknown;
  storageDotKey?:unknown;markerId?:unknown;nativeCategoryKey?:unknown;displayCategoryKey?:unknown;
  phaseLabels?:unknown[]|null;phaseRefRanges?:Array<MarkerPromptRange|null|undefined>|null;
  phaseDisplayLabels?:unknown[]|null;phaseCycleDays?:unknown[]|null;phaseSources?:unknown[]|null;
@@ -55,6 +55,19 @@ function markerContextGroup(markerId: unknown, marker: MarkerPromptReader, data:
   }
   return null;
 }
+function findProjectedMarker(projected: ReturnType<typeof getActiveData>, markerId: unknown, dotKey: string | null, registered: MarkerPromptReader): MarkerPromptReader | null {
+  const categories = projected?.categories;
+  if (!categories || typeof categories !== 'object') return null;
+  for (const [categoryKey, category] of Object.entries(categories)) {
+    for (const [key, candidate] of Object.entries(category?.markers || {})) {
+      const candidateKey = getMarkerStorageDotKey(candidate as unknown as PlacementViewMarker, `${categoryKey}_${key}`);
+      if (dotKey && candidateKey === dotKey) return candidate as unknown as MarkerPromptReader;
+      if (typeof markerId === 'string' && `${categoryKey}_${key}` === markerId) return candidate as unknown as MarkerPromptReader;
+      if (candidate === registered) return candidate as unknown as MarkerPromptReader;
+    }
+  }
+  return null;
+}
 async function openSourcePrompt(prompt:string, threadName:unknown, { closeModal = false, canOpen = () => true }: {closeModal?:unknown;canOpen?:()=>unknown} = {}) {
   const profile = state.currentProfile;
   if (!canOpen()) return;
@@ -75,16 +88,40 @@ async function openSourcePrompt(prompt:string, threadName:unknown, { closeModal 
   await openChatPanel(prompt, { canOpen: () => Boolean(canOpen()) });
 }
 
-export function askAIAboutMarker(markerId:unknown) {
-  const marker = (state.markerRegistry as Record<PropertyKey,unknown>)[markerId as PropertyKey] as MarkerPromptReader|null|undefined;
-  if (!marker) return;
+async function runAskAIAboutMarker(markerId:unknown) {
+  const registered = (state.markerRegistry as Record<PropertyKey,unknown>)[markerId as PropertyKey] as MarkerPromptReader|null|undefined;
+  if (!registered) return;
   if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS)) { showNotification('Enable Blood marker results in AI Context.', 'info'); return; }
-  const data = getActiveData();
-  const group = markerContextGroup(markerId, marker, data);
-  if (group && !isMarkerGroupInAIContext(group)) { showNotification('Enable this marker group in AI Context.', 'info'); return; }
+  const profile = state.currentProfile;
+  const rawData = getActiveData();
+  const hasCategories = Boolean(rawData?.categories && typeof rawData.categories === 'object');
+  const dotKey = getMarkerStorageDotKey(registered as unknown as PlacementViewMarker, typeof markerId === 'string' ? markerId : undefined);
   const includeCyclePhase = isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
-  const rangeMarker = includeCyclePhase ? marker : { ...marker, phaseLabels: null, phaseRefRanges: null, phaseDisplayLabels: null, phaseCycleDays: null, phaseSources: null };
-  const hasPhaseMetadata = includeCyclePhase && Boolean(marker.phaseLabels);
+  const group = markerContextGroup(markerId, registered, rawData);
+  let data = rawData;
+  let marker: MarkerPromptReader = registered;
+  const disclosedDates: string[] = [];
+  let createDisclosure: (() => ReturnType<typeof import('./lab-context-disclosure.js').createLabContextDisclosure>) | null = null;
+  if (hasCategories) {
+    const mod = await import('./lab-context-disclosure.js');
+    if (state.currentProfile !== profile) return;
+    if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS)) { showNotification('Enable Blood marker results in AI Context.', 'info'); return; }
+    createDisclosure = mod.createLabContextDisclosure;
+    const disclosure = createDisclosure();
+    data = disclosure.project(getActiveData());
+    const projected = findProjectedMarker(data, markerId, dotKey, registered);
+    if (!projected) { showNotification('Enable this marker group in AI Context.', 'info'); return; }
+    const hadRawValues = Array.isArray(registered.values) && registered.values.some(v => v !== null && v !== undefined);
+    const hasProjectedValues = Array.isArray(projected.values) && projected.values.some(v => v !== null && v !== undefined);
+    if (hadRawValues && !hasProjectedValues) { showNotification('Enable the required marker groups in AI Context.', 'info'); return; }
+    marker = includeCyclePhase ? projected : { ...projected, phaseLabels: null, phaseRefRanges: null, phaseDisplayLabels: null, phaseCycleDays: null, phaseSources: null };
+    const valueDates = marker.singlePoint ? [String(marker.singleDate || '')] : (data.dates || []);
+    marker.values.forEach((v, i) => { if (v !== null && v !== undefined && valueDates[i]) disclosedDates.push(valueDates[i]!); });
+  } else {
+    if (group && !isMarkerGroupInAIContext(group)) { showNotification('Enable this marker group in AI Context.', 'info'); return; }
+    marker = includeCyclePhase ? registered : { ...registered, phaseLabels: null, phaseRefRanges: null, phaseDisplayLabels: null, phaseCycleDays: null, phaseSources: null };
+  }
+  const hasPhaseMetadata = includeCyclePhase && Boolean(marker.phaseLabels?.some(Boolean));
   const dates = marker.singlePoint ? [marker.singleDateLabel || 'N/A'] : data.dates;
   const valuesText = marker.values
     .map((v, i) => {
@@ -97,8 +134,8 @@ export function askAIAboutMarker(markerId:unknown) {
         const source = marker.phaseSources?.[i] === 'recorded' ? 'recorded' : 'predicted';
         text += ` (${phaseLabel} phase${cycleDay ? `, cycle day ${cycleDay}` : ''}, ${source}; ref ${(formatValue as PromptValueReader)(pr.min)}\u2013${(formatValue as PromptValueReader)(pr.max)})`;
       } else if (marker.contextRefRanges?.[i] || marker.contextOptimalRanges?.[i]) {
-        const cr = (getEffectiveRangeForDate as PromptRangeReader)(rangeMarker, i);
-        const label = (getEffectiveRangeLabelForDate as PromptRangeLabelReader)(rangeMarker, i);
+        const cr = (getEffectiveRangeForDate as PromptRangeReader)(marker, i);
+        const label = (getEffectiveRangeLabelForDate as PromptRangeLabelReader)(marker, i);
         const rangeText = cr.min != null || cr.max != null
           ? `${cr.min != null ? (formatValue as PromptValueReader)(cr.min) : '–'}\u2013${cr.max != null ? (formatValue as PromptValueReader)(cr.max) : '–'}`
           : 'not set';
@@ -108,8 +145,8 @@ export function askAIAboutMarker(markerId:unknown) {
     })
     .filter(Boolean).join(', ');
   const latestIdx = (getLatestValueIndex as (values:unknown[])=>ReturnType<typeof getLatestValueIndex>)(marker.values);
-  const lr = (getEffectiveRangeForDate as PromptRangeReader)(rangeMarker, latestIdx);
-  const latestRangeLabel = (getEffectiveRangeLabelForDate as PromptRangeLabelReader)(rangeMarker, latestIdx);
+  const lr = (getEffectiveRangeForDate as PromptRangeReader)(marker, latestIdx);
+  const latestRangeLabel = (getEffectiveRangeLabelForDate as PromptRangeLabelReader)(marker, latestIdx);
   const status = latestIdx !== -1
     ? (lr.min != null || lr.max != null ? (getStatus as (value:unknown,min:unknown,max:unknown)=>ReturnType<typeof getStatus>)(marker.values[latestIdx], lr.min, lr.max) : 'unrated')
     : 'no data';
@@ -130,10 +167,27 @@ export function askAIAboutMarker(markerId:unknown) {
     }
   }
   prompt += ' What matters most, what does this mean, and should I be concerned? Lead with the main takeaway and keep range comparisons brief unless a different threshold changes the interpretation.';
-  const canOpen = () => isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS)
-    && (!group || isMarkerGroupInAIContext(group))
-    && (!hasPhaseMetadata || isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS));
-  void openSourcePrompt(prompt, marker.name, { closeModal: true, canOpen });
+  const canOpen = () => {
+    if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS)) return false;
+    if (hasPhaseMetadata && !isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS)) return false;
+    if (hasCategories && createDisclosure) {
+      const latestDisclosure = createDisclosure();
+      const latestProjected = latestDisclosure.project(getActiveData());
+      const latestMarker = findProjectedMarker(latestProjected, markerId, dotKey, registered);
+      if (!latestMarker) return false;
+      const latestDates = latestMarker.singlePoint ? [String(latestMarker.singleDate || '')] : (latestProjected.dates || []);
+      return disclosedDates.every(date => {
+        const idx = latestDates.indexOf(date);
+        return idx !== -1 && latestMarker.values[idx] !== null && latestMarker.values[idx] !== undefined;
+      });
+    }
+    return !group || isMarkerGroupInAIContext(group);
+  };
+  await openSourcePrompt(prompt, marker.name, { closeModal: true, canOpen });
+}
+
+export function askAIAboutMarker(markerId:unknown) {
+  void runAskAIAboutMarker(markerId);
 }
 
 function correlationSourcesAllowed(includeTherapies:unknown) {

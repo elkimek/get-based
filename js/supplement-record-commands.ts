@@ -78,17 +78,25 @@ function listOfObjects(value: unknown, allowed: readonly string[], required: rea
 function projectQualityTests(value: unknown, previous: SupplementRecord | null) {
   const original = previous?.qualityTests ?? [];
   if (!Array.isArray(value) || value.length > 100) throw new Error('Supply a bounded list of quality tests.');
-  for (const raw of value) {
+  const visibleIndexMap = new Map<number, number>();
+  const visibleOriginal: Record<string, unknown>[] = [];
+  original.forEach((test, originalIndex) => {
+    if (isSupplementQualityIncludedInAI(test, previous)) {
+      visibleIndexMap.set(originalIndex, visibleOriginal.length);
+      visibleOriginal.push(test as Record<string, unknown>);
+    }
+  });
+  const remapped = value.map(raw => {
     const row = agentDataObject(raw);
     if (row.index !== undefined) {
       const idx = Number(row.index);
-      const target = Number.isInteger(idx) && idx >= 0 && idx < original.length ? original[idx] : undefined;
-      if (!target || !isSupplementQualityIncludedInAI(target, previous)) throw new Error('Read the original row index first.');
-    } else if (original.some(test => test.category === row.category && test.analyte === row.analyte && !isSupplementQualityIncludedInAI(test, previous))) {
-      throw new Error('Read the current quality tests or edit them in the native editor.');
+      const visibleIndex = Number.isInteger(idx) ? visibleIndexMap.get(idx) : undefined;
+      if (visibleIndex === undefined) throw new Error('Read the original row index first.');
+      return { ...row, index: visibleIndex };
     }
-  }
-  const updates = listOfObjects(value, ['category', 'analyte', 'resultText', 'comparator', 'value', 'unit', 'basis', 'status', 'includeInAIContext'], [], ['value'], original, ['category', 'analyte']);
+    return row;
+  });
+  const updates = listOfObjects(remapped, ['category', 'analyte', 'resultText', 'comparator', 'value', 'unit', 'basis', 'status', 'includeInAIContext'], [], ['value'], visibleOriginal, ['category', 'analyte']);
   let next = 0;
   const result: Record<string, unknown>[] = [];
   for (const test of original) {
@@ -131,23 +139,29 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
       } else { open.end = date; if (patch.reason !== undefined) open.endReason = string(patch.reason, 'end reason'); }
     }
     history.sort((a, b) => a.start.localeCompare(b.start));
+    const coversTurnDate = (period: typeof history[number]) =>
+      period.start <= turnDate && (!period.end || period.end > turnDate || (period.end === turnDate && (operation === 'changeDose' || period !== open)));
     if (operation === 'changeDose') {
-      const latest = history.find(period => !period.end) ?? history.at(-1);
+      const latest = history.find(coversTurnDate) ?? history.find(period => !period.end) ?? history.at(-1);
       if (latest?.dose !== undefined) {
         result.currentDose = latest.dose;
         if (typeof latest.dose === 'string') result.dosage = latest.dose;
       }
     }
-    const hasOngoing = history.some(period => !period.end);
-    const lifecycleState = hasOngoing
-      ? (history.some(period => period.start <= turnDate && !period.end) ? 'active' : 'planned')
-      : operation === 'pause'
-        ? 'paused'
-        : operation === 'stop'
-          ? 'ended'
-          : previous?.lifecycle?.state === 'paused' ? 'paused' : 'ended';
+    const isActive = history.some(coversTurnDate);
+    const isPlanned = !isActive && history.some(period => period.start > turnDate);
+    const hasCurrentOrPlanned = isActive || isPlanned;
+    const lifecycleState = isActive
+      ? 'active'
+      : isPlanned
+        ? 'planned'
+        : operation === 'pause'
+          ? 'paused'
+          : operation === 'stop'
+            ? 'ended'
+            : previous?.lifecycle?.state === 'paused' ? 'paused' : 'ended';
     result.lifecycle = { ...previous?.lifecycle, state: lifecycleState, changedAt: nextUpdatedAt,
-      ...(!hasOngoing && patch.reason !== undefined ? { reason: string(patch.reason, 'reason') } : {}) };
+      ...(!hasCurrentOrPlanned && patch.reason !== undefined ? { reason: string(patch.reason, 'reason') } : {}) };
     if (operation === 'restart' && patch.reason === undefined) delete result.lifecycle.reason;
   } else {
     validateFieldNames(patch, [...textFields, 'startDate', 'periods', 'schedule', 'servingSize', 'ingredients', 'inactiveIngredients', 'qualityTests']);

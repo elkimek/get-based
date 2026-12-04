@@ -16,7 +16,9 @@ import { readCurrentLightDeviceRecord, prepareReviewedLightDeviceRecord, commitR
 import { readCurrentLightEnvironmentRecord, prepareReviewedLightEnvironmentRecord, commitReviewedLightEnvironmentRecord } from '../js/light-env-records.js';
 import { readCurrentLightMeasurementRecord, prepareReviewedLightMeasurementRecord, commitReviewedLightMeasurementRecord } from '../js/light-measurement-records.js';
 import { canDiscloseLabResult, canDiscloseLabResultReview, listCurrentLabResults, readCurrentLabResult } from '../js/lab-result-records.js';
+import { canDiscloseLabSampleReview, listCurrentLabSamples, readCurrentLabSample } from '../js/lab-sample-records.js';
 import { canDiscloseMarkerNote, listCurrentMarkerNotes, readCurrentMarkerNote } from '../js/marker-note-records.js';
+import { getSupplementStatus } from '../js/supplement-medication-domain.js';
 import { readCurrentManualRecord, prepareReviewedManualRecord, commitReviewedManualRecord } from '../js/manual-record-store.js';
 import { projectSupplementCommand } from '../js/supplement-record-commands.js';
 import { editSunSessionInputs } from '../js/sun-session-mutations.js';
@@ -289,8 +291,52 @@ describe('P1 #4: disclosure enforcement in labResults and markerValueNotes', () 
       reason: 'Update homa',
     };
 
+    // Prepare a labSample review snapshot while both groups are enabled
+    const derivedSampleSnap = await readCurrentLabSample(profileId, 'derived-panel');
+    const derivedSampleProposal: AgentDataProposal = {
+      resource: 'labSamples',
+      operation: 'update',
+      recordId: 'derived-panel',
+      baseline: JSON.stringify(derivedSampleSnap),
+      patch: JSON.stringify({ fasting: true }),
+      effectiveDate: '2026-10-10',
+      recordedAt: 1000,
+      evidence: 'Mark fasting',
+      reason: 'Mark fasting',
+    };
+
+    // Also include a legacy/unmigrated stored panel with ONLY unmarked/derived diabetes.homaIR (no glucose marker in entry.markers)
+    state.importedData.entries.push({
+      panelId: 'derived-only-homa',
+      date: '2026-10-12',
+      markers: { 'diabetes.insulin': 10, 'diabetes.homaIR': 2.22 },
+      markerSources: { 'diabetes.homaIR': { derivedFrom: ['biochemistry.glucose', 'diabetes.insulin'], file: null, at: 1 } },
+    });
+    await storage.encryptedSetItem(storageKey, JSON.stringify(state.importedData));
+    const derivedOnlySampleSnap = await readCurrentLabSample(profileId, 'derived-only-homa');
+    const derivedOnlySampleProposal: AgentDataProposal = {
+      resource: 'labSamples',
+      operation: 'update',
+      recordId: 'derived-only-homa',
+      baseline: JSON.stringify(derivedOnlySampleSnap),
+      patch: JSON.stringify({ fasting: true }),
+      effectiveDate: '2026-10-12',
+      recordedAt: 1000,
+      evidence: 'Mark fasting',
+      reason: 'Mark fasting',
+    };
+
     // Disable biochemistry group (which hides biochemistry.glucose)
     setGroupInAIContext(biochemGroup, false);
+
+    // labSamples: samples with derived/unreported homaIR must be blocked; reported homaIR sample remains visible
+    expect(canDiscloseLabSampleReview(state.importedData, derivedSampleProposal)).toBe(false);
+    expect(canDiscloseLabSampleReview(state.importedData, derivedOnlySampleProposal)).toBe(false);
+    await expect(readCurrentLabSample(profileId, 'derived-only-homa')).rejects.toThrow();
+    const samples = await listCurrentLabSamples(profileId);
+    expect(samples.map(s => s.id)).not.toContain('derived-panel');
+    expect(samples.map(s => s.id)).not.toContain('derived-only-homa');
+    expect(samples.map(s => s.id)).toContain('reported-panel');
 
     // labResults: derived homaIR must be blocked; reported homaIR remains visible
     expect(canDiscloseLabResult(state.importedData, 'derived-panel.diabetes.homaIR')).toBe(false);
@@ -482,6 +528,23 @@ describe('P2 #7: supplements changeDose / pause / stop on historical period', ()
     }, { date: '2026-02-01', dosage: '2500 IU' });
     expect(endedDose!.lifecycle!.state).toBe('ended');
     expect(endedDose!.currentDose).toBe('4000 IU');
+
+    // Bounded active course (ending today or later) must stay active after changeDose (including final day)
+    const boundedCourse = {
+      ...before,
+      periods: [{ start: '2026-10-01', end: '2026-10-20', dose: '2000 IU' }],
+      currentDose: '2000 IU',
+      dosage: '2000 IU',
+      lifecycle: { state: 'active', changedAt: 10 },
+    };
+    const finalDayDose = projectSupplementCommand(boundedCourse, {
+      resource: 'supplements', operation: 'changeDose', recordId: 'supp-1',
+      baseline: JSON.stringify(boundedCourse), patch: '{"date":"2026-10-10","dosage":"3000 IU"}',
+      effectiveDate: '2026-10-20', recordedAt: 20, evidence: 'Increased to 3000 IU on Oct 10.', reason: 'Dose change.',
+    }, { date: '2026-10-10', dosage: '3000 IU' });
+    expect(finalDayDose!.lifecycle!.state).toBe('active');
+    expect(finalDayDose!.currentDose).toBe('3000 IU');
+    expect(getSupplementStatus(finalDayDose, '2026-10-20')).toBe('active');
   });
 });
 
@@ -573,69 +636,113 @@ describe('P2 #9: disclosure gates and oracle prevention', () => {
     expect(disabledGroup.reason).toBe(missingCat.reason);
   });
 
-  it('prevents projectQualityTests from leaking excluded row existence in error messages', () => {
-    const before = {
+  it('prevents projectQualityTests from leaking excluded row existence by index or analyte', () => {
+    const withHidden = {
       id: 's1', name: 'Test Supp', type: 'supplement', startDate: '2026-01-01',
       periods: [{ start: '2026-01-01', end: null }],
       qualityTests: [
-        { category: 'contaminant', analyte: 'HiddenMetal', resultText: 'ND', includeInAIContext: false },
+        { category: 'contaminant', analyte: 'HiddenMetal', resultText: 'ND', includeInAIContext: false, privateSource: 'keep' },
         { category: 'contaminant', analyte: 'Lead', resultText: 'ND', includeInAIContext: true },
       ],
     };
-    const mkProposal = (patch: object): AgentDataProposal => ({
+    const withoutHidden = {
+      ...withHidden,
+      qualityTests: [{ category: 'contaminant', analyte: 'Lead', resultText: 'ND', includeInAIContext: true }],
+    };
+    const mkProposal = (base: object, patch: object): AgentDataProposal => ({
       resource: 'supplements', operation: 'update', recordId: 's1',
-      baseline: JSON.stringify(before), patch: JSON.stringify(patch),
+      baseline: JSON.stringify(base), patch: JSON.stringify(patch),
       effectiveDate: '2026-10-20', recordedAt: 100, evidence: 'Update', reason: 'Update',
     });
 
     let errExcludedIdx = '';
     let errMissingIdx = '';
-    let errAnalyte = '';
-    try { projectSupplementCommand(before, mkProposal({ qualityTests: [{ index: 0, value: 1 }] }), { qualityTests: [{ index: 0, value: 1 }] }); } catch (e) { errExcludedIdx = (e as Error).message; }
-    try { projectSupplementCommand(before, mkProposal({ qualityTests: [{ index: 99, value: 1 }] }), { qualityTests: [{ index: 99, value: 1 }] }); } catch (e) { errMissingIdx = (e as Error).message; }
-    try { projectSupplementCommand(before, mkProposal({ qualityTests: [{ category: 'contaminant', analyte: 'HiddenMetal', value: 1 }] }), { qualityTests: [{ category: 'contaminant', analyte: 'HiddenMetal', value: 1 }] }); } catch (e) { errAnalyte = (e as Error).message; }
+    try { projectSupplementCommand(withHidden, mkProposal(withHidden, { qualityTests: [{ index: 0, value: 1 }] }), { qualityTests: [{ index: 0, value: 1 }] }); } catch (e) { errExcludedIdx = (e as Error).message; }
+    try { projectSupplementCommand(withHidden, mkProposal(withHidden, { qualityTests: [{ index: 99, value: 1 }] }), { qualityTests: [{ index: 99, value: 1 }] }); } catch (e) { errMissingIdx = (e as Error).message; }
 
     expect(errExcludedIdx).toBe(errMissingIdx);
     expect(errExcludedIdx).not.toMatch(/excluded|hidden/i);
-    expect(errAnalyte).toBeTruthy();
-    expect(errAnalyte).not.toMatch(/excluded|hidden/i);
+
+    // Submitting a patch by (category, analyte) without index must behave identically whether a hidden row matches or not,
+    // while retaining the hidden row untouched.
+    const patch = { qualityTests: [{ category: 'contaminant', analyte: 'HiddenMetal', value: 1, includeInAIContext: true }] };
+    const afterWithHidden = projectSupplementCommand(withHidden, mkProposal(withHidden, patch), patch)!;
+    const afterWithoutHidden = projectSupplementCommand(withoutHidden, mkProposal(withoutHidden, patch), patch)!;
+    expect(afterWithHidden.qualityTests![0]).toEqual(withHidden.qualityTests[0]);
+    expect(afterWithHidden.qualityTests!.slice(1)).toEqual(afterWithoutHidden.qualityTests);
   });
 
-  it('enforces LAB_MARKERS, group disclosure, INSIGHT_CARDS cycle-phase redaction, and forwards canOpen in askAIAboutMarker', async () => {
+  it('enforces LAB_MARKERS, group disclosure, derived HOMA-IR dependencies, INSIGHT_CARDS cycle-phase redaction, and forwards canOpen in askAIAboutMarker', async () => {
     vi.resetModules();
     const openChatPanel = vi.fn(async () => {});
     const showNotification = vi.fn();
+    const glucoseMarker = {
+      storageDotKey: 'biochemistry.glucose',
+      name: 'Glucose',
+      unit: 'mmol/L',
+      values: [5.1, 5.4],
+      refMin: 3.9,
+      refMax: 5.5,
+      phaseLabels: ['follicular', 'luteal'],
+      phaseRefRanges: [{ min: 3.8, max: 5.4 }, { min: 4.0, max: 5.6 }],
+    };
+    const homaMarker = {
+      storageDotKey: 'diabetes.homaIR',
+      name: 'HOMA-IR',
+      unit: '',
+      values: [2.22, 1.9],
+      refMin: 0.5,
+      refMax: 2.0,
+    };
     const stateObj: Record<string, unknown> = {
       currentProfile: 'p-marker',
-      importedData: { entries: [], supplements: [], contextSourceSettings: {} as Record<string, boolean> },
+      unitSystem: 'EU',
+      importedData: {
+        entries: [
+          { panelId: 'p1', date: '2026-10-01', markers: { 'biochemistry.glucose': 5.1, 'diabetes.insulin': 10, 'diabetes.homaIR': 2.22 } },
+          { panelId: 'p2', date: '2026-10-15', markers: { 'biochemistry.glucose': 5.4, 'diabetes.homaIR': 1.9 }, markerSources: { 'diabetes.homaIR': { reported: true, file: null, at: 1 } } },
+        ],
+        supplements: [],
+        customMarkers: {},
+        contextSourceSettings: {} as Record<string, boolean>,
+      },
       currentThreadId: 't-1',
       chatThreads: [{ id: 't-1' }],
       chatHistory: [],
       markerRegistry: {
-        biochemistry_glucose: {
-          storageDotKey: 'biochemistry.glucose',
-          name: 'Glucose',
-          unit: 'mmol/L',
-          values: [5.1, 5.4],
-          refMin: 3.9,
-          refMax: 5.5,
-          phaseLabels: ['follicular', 'luteal'],
-          phaseRefRanges: [{ min: 3.8, max: 5.4 }, { min: 4.0, max: 5.6 }],
-        },
+        biochemistry_glucose: glucoseMarker,
+        diabetes_homaIR: homaMarker,
       },
       selectedCorrelationMarkers: [],
       selectedCorrelationSupplements: [],
       correlationView: {},
     };
     vi.doMock('../js/state.js', () => ({ state: stateObj }));
-    vi.doMock('../js/utils.js', () => ({ formatValue: (v: unknown) => String(v), getStatus: () => 'normal', showNotification }));
-    vi.doMock('../js/data.js', () => ({ getActiveData: () => ({ dates: ['2026-10-01', '2026-10-15'], categories: { biochemistry: { group: biochemGroup, label: 'Biochemistry', markers: {} } } }) }));
+    vi.doMock('../js/utils.js', async original => ({
+      ...await original<typeof import('../js/utils.js')>(),
+      formatValue: (v: unknown) => String(v),
+      getStatus: () => 'normal',
+      showNotification,
+    }));
+    vi.doMock('../js/data.js', () => ({
+      getActiveData: () => ({
+        dates: ['2026-10-01', '2026-10-15'],
+        dateLabels: ['Oct 1', 'Oct 15'],
+        categories: {
+          biochemistry: { group: biochemGroup, label: 'Biochemistry', markers: { glucose: glucoseMarker } },
+          diabetes: { group: diabetesGroup, label: 'Diabetes', markers: { homaIR: homaMarker } },
+        },
+      }),
+    }));
     vi.doMock('../js/marker-analysis.js', () => ({
       getEffectiveRangeForDate: (m: { phaseRefRanges?: Array<{ min: number; max: number }> | null; refMin: number; refMax: number }, idx: number) =>
         m.phaseRefRanges?.[idx] ? { ...m.phaseRefRanges[idx]!, label: 'Phase' } : { min: m.refMin, max: m.refMax, label: 'Reference' },
       getEffectiveRangeLabelForDate: (m: { phaseRefRanges?: unknown[] | null }, idx: number) =>
         m.phaseRefRanges?.[idx] ? 'Luteal range' : 'Reference range',
-      getLatestValueIndex: (values: unknown[]) => values.length - 1,
+      getLatestValueIndex: (values: unknown[]) => {
+        for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null && values[i] !== undefined) return i;
+        return -1;
+      },
     }));
     vi.doMock('../js/chat-panel.js', () => ({ openChatPanel }));
     vi.doMock('../js/chat-threads.js', () => ({ createNewThread: vi.fn(), ensureActiveThread: vi.fn(), loadChatThreads: vi.fn(async () => true), renameThread: vi.fn() }));
@@ -650,7 +757,7 @@ describe('P2 #9: disclosure gates and oracle prevention', () => {
     await new Promise(r => setTimeout(r, 10));
     expect(openChatPanel).not.toHaveBeenCalled();
 
-    // 2. LAB_MARKERS enabled, biochemistry group disabled -> blocked
+    // 2. LAB_MARKERS enabled, biochemistry group disabled -> glucose blocked, and derived homaIR (2026-10-01) is stripped while reported homaIR (2026-10-15) remains
     settings[CONTEXT_SOURCE_IDS.LAB_MARKERS] = true;
     const { getLabGroupContextSourceSlug } = await import('../js/context-source-registry.js');
     const biochemSlug = getLabGroupContextSourceSlug(biochemGroup)!;
@@ -659,11 +766,36 @@ describe('P2 #9: disclosure gates and oracle prevention', () => {
     await new Promise(r => setTimeout(r, 10));
     expect(openChatPanel).not.toHaveBeenCalled();
 
+    askAIAboutMarker('diabetes_homaIR');
+    await vi.waitFor(() => expect(openChatPanel).toHaveBeenCalledTimes(1));
+    const [homaPrompt] = openChatPanel.mock.calls[0] as unknown as [string];
+    expect(homaPrompt).not.toContain('2.22');
+    expect(homaPrompt).not.toContain('2026-10-01');
+    expect(homaPrompt).toContain('1.9');
+    expect(homaPrompt).toContain('2026-10-15');
+
+    // 2b. When ALL values of diabetes.homaIR are derived/unreported and biochemistry is disabled -> blocked entirely
+    openChatPanel.mockClear();
+    (stateObj.importedData as { entries: Array<Record<string, unknown>> }).entries[1]!.markerSources = {};
+    askAIAboutMarker('diabetes_homaIR');
+    await new Promise(r => setTimeout(r, 10));
+    expect(openChatPanel).not.toHaveBeenCalled();
+
+    // 2c. When both groups are enabled at prompt creation, disabling biochemistry later invalidates canOpen for derived HOMA-IR
+    settings[biochemSlug] = true;
+    askAIAboutMarker('diabetes_homaIR');
+    await vi.waitFor(() => expect(openChatPanel).toHaveBeenCalledTimes(1));
+    const [, homaOpts] = openChatPanel.mock.calls[0] as unknown as [string, { canOpen?: () => boolean }];
+    expect(homaOpts.canOpen!()).toBe(true);
+    settings[biochemSlug] = false;
+    expect(homaOpts.canOpen!()).toBe(false);
+
     // 3. Group enabled, INSIGHT_CARDS disabled -> opens without cycle phase metadata and forwards canOpen
+    openChatPanel.mockClear();
     settings[biochemSlug] = true;
     settings[CONTEXT_SOURCE_IDS.INSIGHT_CARDS] = false;
     askAIAboutMarker('biochemistry_glucose');
-    await vi.waitFor(() => expect(openChatPanel).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(openChatPanel).toHaveBeenCalledTimes(1));
     const [prompt, opts] = openChatPanel.mock.calls[0] as unknown as [string, { canOpen?: () => boolean }];
     expect(prompt).not.toMatch(/follicular|luteal|menstrual cycle|phase-specific/i);
     expect(typeof opts?.canOpen).toBe('function');
