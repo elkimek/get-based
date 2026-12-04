@@ -37,11 +37,11 @@
   },
   {
     "file": "js/lab-context-assembly.ts",
-    "currentSHA256": "610dfa2620445fe9157fe88975ea2b8f02891a440f0a45028251ac29a316efb4",
-    "restoredSHA256": "6c65336ad4f2d2030eb10f715aa448f772d19138cc24c58e4930181087b7c346",
+    "currentSHA256": "2ed5104015d0b2a1a3cc384be33d5f2f0dbeb84607e5850a3ce35825212aedf0",
+    "restoredSHA256": "c9e3e4babbc3608ac9209a8bfd758c59bd2c262769a67ac2c371e6d561257f7f",
     "edits": [
       {
-        "start": 13176,
+        "start": 13304,
         "before": "diff < 0 ? '\\u2193 declining' : '\\u2192 unchanged",
         "after": "'\\u2193 declining"
       }
