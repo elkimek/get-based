@@ -313,7 +313,7 @@ ${exampleJSON}
 
 Summary rules: summarize ONLY the person's explicitly reported information from that profile area. Use natural, readable language in 1-2 short sentences, maximum 24 words and 160 characters. Prioritize the 2-3 most meaningful facts. Do not use lab results, interpretation, advice, markdown, raw field names, or add facts. If that profile area has no user-entered data, use an empty summary.
 Dot colors: green = supports health, yellow = needs attention, red = concerning, gray = not enough info.
-Tips must be concise (8 words max, e.g. "Low D may link to limited sun" not "Consider improving this area"). Reference specific markers. If no data, use gray dot and empty tip.`;
+Tips must be concise and observational (8 words max, e.g. "Low D may link to limited sun" not "Consider improving this area"). Reference specific markers; never diagnose conditions or advise changing medication. If no data, use gray dot and empty tip.`;
 }
 
 function normalizeAIText(value: unknown, maxWords: number, maxChars: number) {

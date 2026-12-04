@@ -44,7 +44,7 @@
     </div>
     {#if !presentation.hasSnps}
       <div class="chat-onboard-affiliate-foot gb:onboarding:mt-3 gb:onboarding:text-xs gb:onboarding:text-muted gb:onboarding:leading-[1.4]">
-        No DNA file? We recommend a <a href="https://www.dpbolvw.net/q2101xdmjdl0212824AA4024989447" target="_blank" rel="noopener sponsored"
+        No DNA file? Compatible option: <a href="https://www.dpbolvw.net/q2101xdmjdl0212824AA4024989447" target="_blank" rel="noopener sponsored"
           class="chat-onboard-affiliate-link gb:onboarding:text-accent gb:onboarding:underline gb:onboarding:underline-offset-2 gb:onboarding:font-semibold gb:onboarding:hover:text-accent {ONBOARDING_FOCUS}">LivingDNA kit</a>.
       </div>
     {/if}

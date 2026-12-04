@@ -37,7 +37,7 @@ describe('authored context tips', () => {
     const host = document.createElement('div'); host.innerHTML = renderHTML({ view });
     expect(host.querySelector('h2')?.textContent).toContain('Diet & Digestion — Tips');
     expect(host.textContent).toContain('Evidence ·');
-    expect(host.textContent).toContain('not individualized medical advice or a care plan');
+    expect(host.textContent).toContain('not a medical device, medical advice, or a care plan');
     expect(host.querySelector('[data-rec-action="close-modal"]')?.tagName).toBe('BUTTON');
     await checkNativeTips(view, root => {
       expect(root.querySelector('h2')?.textContent).toBe(host.querySelector('h2')?.textContent);

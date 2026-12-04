@@ -77,7 +77,7 @@ it('supports direct chat heading and one disclosure banner without rewriting ren
   expect(root.querySelectorAll('.rec-chat-subheading')).toHaveLength(2);
   expect(root.querySelector('.rec-section-header')).toBeNull();
   expect(root.querySelectorAll('.rec-section-gated')).toHaveLength(2);
-  expect(root.querySelector('[data-rec-action="accept-disclosure"]')?.textContent).toBe('Got it');
+  expect(root.querySelector('[data-rec-action="accept-disclosure"]')?.textContent).toBe('I understand');
 });
 
 it.each([

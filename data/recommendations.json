@@ -10,10 +10,10 @@
   "slots": {
     "vitamins.vitaminD": {
       "freeActions": [
-        "Midday sun with maximum skin exposed (UVB peaks 10am-2pm)",
-        "Ground barefoot while sunbathing (electrons + photons together)",
-        "Morning sun without sunscreen builds tolerance gradually — start with 10-15 min based on your skin type",
-        "Cold exposure after sun (CT upregulates vitamin D receptors)"
+        "Midday sun on arms/legs when UV index is ≥3 (UVB peaks 10am–2pm; at Central European latitudes UVB is minimal from October to March — avoid burning)",
+        "Gradual morning outdoor light builds skin photoadaptation — start with 10–15 min based on skin type",
+        "Spend time outdoors barefoot on natural ground alongside daylight exposure",
+        "Regular cold exposure and outdoor movement support general metabolic and circadian health"
       ],
       "productForms": [
         "UVB light panel",
@@ -27,7 +27,7 @@
       "forms": [
         "D3 + K2 combo",
         "D3 liquid drops",
-        "D3 high-dose"
+        "D3 daily maintenance"
       ],
       "label": "Vitamin D3",
       "references": [
@@ -36,8 +36,11 @@
       "formRefs": {
         "D3 + K2 combo": "https://pubmed.ncbi.nlm.nih.gov/32219282/",
         "D3 liquid drops": "https://pubmed.ncbi.nlm.nih.gov/32357579/",
-        "D3 high-dose": "https://pubmed.ncbi.nlm.nih.gov/38257146/"
-      }
+        "D3 daily maintenance": "https://pubmed.ncbi.nlm.nih.gov/32972636/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "vitamins.vitaminA": {
       "foodForms": [
@@ -52,22 +55,25 @@
       ],
       "label": "Vitamin A",
       "freeActions": [
-        "Morning sunlight (vitamin A and D work synergistically with light)"
+        "Pair vitamin A-rich whole foods with dietary fat for absorption, alongside morning sunlight and adequate vitamin D status"
       ],
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/35294044/"
+        "https://pubmed.ncbi.nlm.nih.gov/28282870/"
       ],
       "formRefs": {
         "Retinyl palmitate": "https://pubmed.ncbi.nlm.nih.gov/3907818/",
         "Cod liver oil (supplement)": "https://pubmed.ncbi.nlm.nih.gov/25325252/",
         "Beta-carotene": "https://pubmed.ncbi.nlm.nih.gov/20980645/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "electrolytes.magnesium": {
       "freeActions": [
-        "Ground barefoot on earth (electrons + mineral exchange)",
-        "Epsom salt baths (transdermal magnesium absorption)",
-        "Drink spring water (natural mineral content)"
+        "Drink mineral-rich spring water throughout the day",
+        "Reduce chronic stress and high alcohol/caffeine intake, which increase urinary magnesium loss",
+        "Spend time outdoors and prioritize consistent sleep — circadian disruption increases stress-driven magnesium depletion"
       ],
       "foodForms": [
         "Pumpkin seeds",
@@ -92,7 +98,10 @@
         "Magnesium Taurate": "https://pubmed.ncbi.nlm.nih.gov/8692051/",
         "Magnesium Citrate": "https://pubmed.ncbi.nlm.nih.gov/14596323/",
         "Magnesium Malate": "https://pubmed.ncbi.nlm.nih.gov/8587088/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "electrolytes.potassium": {
       "foodForms": [
@@ -108,8 +117,8 @@
       ],
       "label": "Potassium",
       "freeActions": [
-        "Drink spring water (natural electrolyte balance)",
-        "Ground barefoot (earth connection supports mineral homeostasis)"
+        "Prioritize potassium-rich whole foods and mineral-rich spring water rather than concentrated supplements",
+        "Balance sodium and fluid intake around heavy sweating or heat exposure"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/28024910/"
@@ -118,7 +127,10 @@
         "Potassium citrate — use with medical supervision; excess can cause cardiac events": "https://pubmed.ncbi.nlm.nih.gov/26439475/",
         "Potassium bicarbonate — use with medical supervision; excess can cause cardiac events": "https://pubmed.ncbi.nlm.nih.gov/25990255/",
         "Potassium chloride — use with medical supervision; excess can cause cardiac events": "https://pubmed.ncbi.nlm.nih.gov/28024910/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "electrolytes.zinc": {
       "foodForms": [
@@ -134,8 +146,8 @@
       ],
       "label": "Zinc",
       "freeActions": [
-        "Morning sunlight (supports zinc-dependent enzyme activation)",
-        "Reduce nnEMF (zinc is depleted by oxidative stress from EMF)"
+        "Prioritize bioavailable animal zinc sources (oysters, beef) or soak/sprout seeds and legumes to reduce phytates that block absorption",
+        "Pair with morning sunlight, restorative sleep, and a low-stress evening environment (phone out of bedroom, WiFi off at night)"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/3630857/"
@@ -144,7 +156,10 @@
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/",
         "Zinc carnosine": "https://pubmed.ncbi.nlm.nih.gov/16777920/",
         "Zinc bisglycinate": "https://pubmed.ncbi.nlm.nih.gov/18271278/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "electrolytes.copper": {
       "foodForms": [
@@ -159,20 +174,24 @@
       ],
       "label": "Copper",
       "freeActions": [
-        "Morning sunlight (copper-dependent enzymes like ceruloplasmin are light-activated)"
+        "Review high-dose zinc supplements — chronic excess zinc (>40 mg/day) induces metallothionein and blocks copper absorption",
+        "Include copper-rich whole foods alongside vitamin A/retinol sources and morning outdoor light"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/22444781/"
       ],
       "formRefs": {
-        "Copper bisglycinate": "https://pubmed.ncbi.nlm.nih.gov/22444781/",
-        "Copper sebacate": "https://pubmed.ncbi.nlm.nih.gov/12055353/"
-      }
+        "Copper bisglycinate": "https://pubmed.ncbi.nlm.nih.gov/22444781/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "iron.ferritin": {
       "freeActions": [
-        "Cook in cast iron (leaches bioavailable iron into food)",
-        "Morning sunlight (light supports iron recycling via hepcidin)"
+        "Pair iron-rich meals with vitamin C foods and avoid tea, coffee, or calcium supplements at the same meal",
+        "Cook acidic foods in cast iron cookware to modestly increase dietary iron",
+        "Keep a consistent morning light and sleep schedule — hepcidin follows a circadian rhythm that regulates iron absorption"
       ],
       "foodForms": [
         "Beef liver",
@@ -193,13 +212,16 @@
         "Iron Bisglycinate (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/",
         "Heme iron polypeptide (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/23514036/",
         "Lactoferrin + iron (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/35276902/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "lipids.hdl": {
       "freeActions": [
-        "Cold exposure — CT raises HDL naturally",
-        "Regular movement in sunlight (outdoor exercise > gym)",
-        "Reduce refined carbs and seed oils"
+        "Regular aerobic and outdoor movement (strongest lifestyle lever for raising HDL)",
+        "Cold exposure and reducing refined carbohydrates and ultra-processed seed oils",
+        "Prioritize 7–9h sleep and morning sunlight to support circadian lipid metabolism"
       ],
       "foodForms": [
         "Wild salmon",
@@ -220,15 +242,18 @@
       "formRefs": {
         "Triglyceride-form fish oil": "https://pubmed.ncbi.nlm.nih.gov/21063431/",
         "High-EPA concentrate": "https://pubmed.ncbi.nlm.nih.gov/31422671/",
-        "High-DHA concentrate": "https://pubmed.ncbi.nlm.nih.gov/32060571/",
+        "High-DHA concentrate": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
         "Algal DHA/EPA": "https://pubmed.ncbi.nlm.nih.gov/28417511/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "lipids.triglycerides": {
       "freeActions": [
-        "Cut sugar and refined carbs (biggest dietary driver of high TG)",
-        "Cold exposure (activates fat burning pathways)",
-        "Eat within daylight hours — no late-night eating"
+        "Cut added sugar, refined carbs, and alcohol (the biggest dietary drivers of elevated triglycerides)",
+        "Eat within daylight hours — avoid late-night meals",
+        "Regular outdoor exercise and cold exposure to support brown-fat triglyceride clearance"
       ],
       "foodForms": [
         "Fatty fish (salmon, sardines, mackerel)"
@@ -244,13 +269,16 @@
       "formRefs": {
         "High-EPA fish oil": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
         "Algal EPA": "https://pubmed.ncbi.nlm.nih.gov/25123060/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "lipids.ldl": {
       "freeActions": [
-        "Morning sunlight + daily outdoor movement",
-        "Reduce oxidative stress — seed oils, nnEMF, blue light at night all oxidize LDL",
-        "Cold exposure (improves lipid metabolism)"
+        "Increase soluble fiber and reduce ultra-processed foods and refined fats",
+        "Morning sunlight + daily outdoor movement to support circadian lipid clearance",
+        "Prioritize restorative sleep in darkness and limit late-night artificial light"
       ],
       "foodForms": [
         "Oats/soluble fiber",
@@ -269,7 +297,10 @@
         "Plant sterols/stanols": "https://pubmed.ncbi.nlm.nih.gov/24780090/",
         "Citrus bergamot": "https://pubmed.ncbi.nlm.nih.gov/31670973/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/23512497/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "thyroid.tsh": {
       "foodForms": [
@@ -283,9 +314,9 @@
       ],
       "label": "Selenium (Thyroid)",
       "freeActions": [
-        "Morning sunlight within 30 min of waking",
-        "Cold exposure (stimulates thyroid activity)",
-        "Reduce nnEMF — WiFi off at night, phone away from thyroid"
+        "Morning outdoor sunlight within 30 min of waking — TSH has a strong circadian rhythm entrained by light",
+        "Sleep 7–9h in complete darkness (sleep loss disrupts overnight TSH pulsatility)",
+        "Ensure adequate iodine and selenium from whole foods and avoid extreme caloric restriction"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/38243784/"
@@ -293,14 +324,16 @@
       "formRefs": {
         "Selenomethionine": "https://pubmed.ncbi.nlm.nih.gov/38243784/",
         "Selenium + Zinc combo": "https://pubmed.ncbi.nlm.nih.gov/25758370/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "thyroid.ft3": {
       "freeActions": [
-        "Morning sunlight (light drives thyroid hormone conversion)",
-        "Cold exposure (CT activates thyroid, increases T3)",
-        "Reduce nnEMF (non-native EMF disrupts thyroid)",
-        "Sleep 7-9h (T4→T3 conversion peaks during sleep)"
+        "Sleep 7–9h in complete darkness and eat adequate protein and carbohydrates (chronic caloric restriction lowers T4→T3 conversion)",
+        "Morning outdoor sunlight to anchor circadian thyroid signaling",
+        "Manage chronic stress and consider gradual cold exposure (supports thermogenic thyroid signaling)"
       ],
       "foodForms": [
         "Brazil nuts + pumpkin seeds",
@@ -315,17 +348,19 @@
         "https://pubmed.ncbi.nlm.nih.gov/25758370/"
       ],
       "formRefs": {
-        "Selenomethionine + Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/30818086/",
-        "Ashwagandha (KSM-66) — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/31517876/"
-      }
+        "Selenomethionine + Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/25758370/",
+        "Ashwagandha (KSM-66) — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/28829155/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "hormones.testosterone": {
       "freeActions": [
-        "Morning sunlight on skin within 30 min of waking (sets circadian T production)",
-        "Cold exposure — cold shower, ice bath, or cold water immersion",
-        "Heavy compound lifts (squat, deadlift, press)",
-        "Sleep 7-9h in a pitch-dark, cold room (below 19°C)",
-        "Reduce nnEMF — phone out of bedroom, WiFi off at night"
+        "Sleep 7–9h in a dark, cool room (below 19°C) — testosterone peaks during overnight sleep and drops rapidly with sleep debt",
+        "Heavy compound resistance training (squat, deadlift, press) with adequate recovery",
+        "Morning outdoor sunlight within 30 min of waking to anchor circadian hormone rhythms",
+        "Keep electronics out of the bedroom and avoid heat/phone exposure directly against the groin"
       ],
       "foodForms": [
         "Oysters",
@@ -346,12 +381,15 @@
         "Tongkat Ali": "https://pubmed.ncbi.nlm.nih.gov/36013514/",
         "Boron": "https://pubmed.ncbi.nlm.nih.gov/21129941/",
         "Ashwagandha (KSM-66) — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/35873404/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "hormones.shbg": {
       "freeActions": [
-        "Morning sunlight (circadian rhythm regulates SHBG)",
-        "Cold exposure (acutely lowers SHBG)"
+        "Ensure adequate energy and protein intake — chronic caloric restriction and low-carb dieting often raise SHBG",
+        "Morning sunlight, resistance training, and consistent sleep to support circadian HPG regulation"
       ],
       "foodForms": [
         "Boron-rich foods — raisins, prunes, avocado",
@@ -369,14 +407,17 @@
       "formRefs": {
         "Boron (calcium fructoborate)": "https://pubmed.ncbi.nlm.nih.gov/30037620/",
         "Stinging nettle root": "https://pubmed.ncbi.nlm.nih.gov/7700987/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hormones.dheaS": {
       "freeActions": [
-        "Morning sunlight (light drives adrenal hormone production)",
-        "Sleep 7-9h in complete darkness (DHEA produced during deep sleep)",
-        "Cold exposure (stimulates adrenal function)",
-        "Reduce chronic stress (cortisol steals the same precursor)"
+        "Prioritize 7–9h of restorative sleep in complete darkness (adrenal hormones follow a strong circadian rhythm)",
+        "Morning outdoor sunlight within 30 min of waking to anchor the HPA axis",
+        "Reduce chronic psychological stress and overtraining, which suppress adrenal and HPG reserve",
+        "Regular resistance training and gradual cold exposure as controlled hormetic stressors"
       ],
       "foodForms": [
         "Healthy fats — egg yolks, avocado, olive oil (cholesterol is DHEA precursor)",
@@ -384,22 +425,20 @@
         "Sweet potato and yams (diosgenin, a phyto-steroid precursor)"
       ],
       "forms": [
-        "7-Keto DHEA"
+        "DHEA — hormone precursor; consult physician and verify deficiency before use"
       ],
       "label": "DHEA (body makes)",
-      "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/36566478/"
-      ],
-      "formRefs": {
-        "7-Keto DHEA": "https://pubmed.ncbi.nlm.nih.gov/36566478/"
-      }
+      "references": [],
+      "formRefs": {},
+      "directions": [
+        "low"
+      ]
     },
     "hormones.estradiol": {
       "freeActions": [
-        "Cold exposure (improves estrogen metabolism)",
-        "Reduce body fat (adipose tissue aromatizes T → estrogen)",
-        "Morning sunlight (circadian rhythm regulates sex hormones)",
-        "Reduce alcohol (impairs estrogen clearance)"
+        "Limit or eliminate alcohol (alcohol impairs hepatic estrogen clearance)",
+        "Maintain healthy body composition and daily fiber intake (supports bowel elimination of conjugated estrogens)",
+        "Morning sunlight, regular outdoor movement, and minimizing BPA/phthalate plastics"
       ],
       "foodForms": [
         "Cruciferous vegetables",
@@ -407,26 +446,26 @@
       ],
       "forms": [
         "DIM",
-        "Calcium D-Glucarate",
-        "DIM + CDG combo"
+        "Calcium D-Glucarate"
       ],
       "label": "Estrogen metabolism",
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/28560655/"
       ],
       "formRefs": {
-        "DIM": "https://pubmed.ncbi.nlm.nih.gov/28560655/",
-        "Calcium D-Glucarate": "https://pubmed.ncbi.nlm.nih.gov/12197785/",
-        "DIM + CDG combo": "https://pubmed.ncbi.nlm.nih.gov/36111381/"
-      }
+        "DIM": "https://pubmed.ncbi.nlm.nih.gov/36111381/",
+        "Calcium D-Glucarate": "https://pubmed.ncbi.nlm.nih.gov/12197785/"
+      },
+      "directions": [
+        "high"
+      ]
     },
     "diabetes.insulin": {
       "freeActions": [
-        "Morning sunlight — sets circadian clock, improves insulin sensitivity",
-        "Walk 15 min after meals (most effective glucose intervention)",
-        "Cold exposure — cold activates GLUT4 transporters without insulin",
-        "Eat within daylight hours only (circadian-aligned eating)",
-        "Eat protein/fat before carbs (blunts glucose spike)"
+        "Walk 15–30 min after meals (one of the most effective levers for lowering post-meal glucose and insulin demand)",
+        "Eat within daylight hours and pair protein/fat/fiber before refined carbohydrates",
+        "Morning outdoor sunlight within 30 min of waking to align circadian insulin sensitivity",
+        "Resistance training and gradual cold exposure (both increase insulin-independent glucose uptake)"
       ],
       "foodForms": [
         "Fatty fish (omega-3 improves insulin receptor sensitivity)",
@@ -449,7 +488,10 @@
         "Ceylon cinnamon extract": "https://pubmed.ncbi.nlm.nih.gov/31425768/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/33981233/",
         "Dihydroberberine — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/35010998/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hormones.igf1": {
       "freeActions": [
@@ -469,15 +511,17 @@
       ],
       "formRefs": {
         "Colostrum": "https://pubmed.ncbi.nlm.nih.gov/9338422/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "biochemistry.glucose": {
       "freeActions": [
-        "Morning sunlight — sets circadian clock, improves insulin sensitivity",
-        "Post-meal walks (blunts glucose spike)",
-        "Cold exposure — activates GLUT4 without insulin",
-        "Eat within daylight hours only",
-        "Resistance training"
+        "Walk 15–30 min after meals to blunt postprandial glucose spikes",
+        "Eat within daylight hours and pair fiber/protein/fat before carbohydrates",
+        "Morning outdoor sunlight to align circadian glucose tolerance (highest in the morning)",
+        "Regular resistance training and gradual cold exposure"
       ],
       "foodForms": [
         "Apple cider vinegar",
@@ -497,17 +541,19 @@
       ],
       "formRefs": {
         "Chromium picolinate": "https://pubmed.ncbi.nlm.nih.gov/32730903/",
-        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/37630823/",
+        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/29990473/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/33981233/",
         "Dihydroberberine — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/35010998/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.ast": {
       "freeActions": [
-        "Reduce/eliminate alcohol",
-        "Morning sunlight + grounding (supports liver detox pathways)",
-        "Cold exposure (reduces liver inflammation)",
-        "Avoid unnecessary medications (esp. NSAIDs, acetaminophen)"
+        "Reduce or eliminate alcohol and avoid unnecessary liver-stressing medications (e.g., excess acetaminophen/NSAIDs — review with physician)",
+        "Note that intense resistance training can transiently elevate AST for 3–7 days — retest after rest if active",
+        "Prioritize 7–9h sleep in darkness, morning outdoor sunlight, and steady daily movement"
       ],
       "foodForms": [
         "Cruciferous vegetables",
@@ -527,13 +573,16 @@
         "NAC (N-Acetyl Cysteine)": "https://pubmed.ncbi.nlm.nih.gov/34912495/",
         "Milk Thistle (Silymarin)": "https://pubmed.ncbi.nlm.nih.gov/38579127/",
         "TUDCA": "https://pubmed.ncbi.nlm.nih.gov/23592128/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.ggt": {
       "freeActions": [
-        "Eliminate alcohol (GGT is the most sensitive alcohol marker)",
-        "Morning sunlight + grounding (glutathione recycling is light-dependent)",
-        "Cold exposure (upregulates glutathione synthesis)"
+        "Eliminate or strictly limit alcohol (GGT is highly sensitive to alcohol and liver oxidative load)",
+        "Reduce added fructose/refined carbs and prioritize 7–9h dark sleep plus morning sunlight for circadian liver recovery",
+        "Maintain regular outdoor movement and healthy visceral body composition"
       ],
       "foodForms": [
         "Cruciferous vegetables (broccoli, cauliflower, kale)",
@@ -550,15 +599,18 @@
         "https://pubmed.ncbi.nlm.nih.gov/32726657/"
       ],
       "formRefs": {
-        "NAC": "https://pubmed.ncbi.nlm.nih.gov/33654365/",
+        "NAC": "https://pubmed.ncbi.nlm.nih.gov/32726657/",
         "Milk Thistle": "https://pubmed.ncbi.nlm.nih.gov/38021897/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.uricAcid": {
       "freeActions": [
-        "Hydrate with spring water (dilutes uric acid, aids excretion)",
-        "Ground barefoot (electrons help neutralize uric acid crystals)",
-        "Reduce fructose (biggest dietary driver of uric acid)"
+        "Reduce added fructose, sugary drinks, and alcohol (especially beer — major drivers of uric acid production)",
+        "Stay well hydrated with mineral-rich water to support renal uric acid excretion",
+        "Prioritize restorative sleep, outdoor movement, and gradual weight management if relevant"
       ],
       "foodForms": [
         "Tart cherries/juice",
@@ -577,21 +629,23 @@
         "Vitamin C": "https://pubmed.ncbi.nlm.nih.gov/21671418/",
         "Tart cherry extract": "https://pubmed.ncbi.nlm.nih.gov/31885677/",
         "Quercetin": "https://pubmed.ncbi.nlm.nih.gov/26785820/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.alt": {
       "freeActions": [
-        "Eliminate or strictly limit alcohol (single biggest modifiable driver of elevated ALT)",
-        "Morning sunlight + grounding (supports hepatic glutathione recycling — light-dependent pathway)",
-        "Lose visceral fat — even 5-7% weight loss significantly reduces ALT in fatty liver (PMID 29683979)",
-        "Sleep 7-9h in complete darkness (sleep deprivation raises ALT up to 58% — PMID 1478242)",
-        "Avoid unnecessary hepatotoxic drugs (acetaminophen, NSAIDs, statins — check with physician)"
+        "Eliminate or strictly limit alcohol (the single biggest modifiable driver of elevated ALT)",
+        "Reduce visceral fat — even 5–7% weight loss significantly lowers ALT in fatty liver",
+        "Sleep 7–9h in darkness and keep meals within daylight hours to support circadian liver metabolism",
+        "Avoid unnecessary hepatotoxic drugs or supplements (review acetaminophen, NSAIDs, and herbs with your physician)"
       ],
       "foodForms": [
-        "Coffee (2-3 cups/day — dose-dependent ALT reduction, PMID 15633120)",
-        "Cruciferous vegetables (sulforaphane upregulates phase II liver detox enzymes)",
-        "Garlic and onions (allicin supports glutathione synthesis)",
-        "Beets (betaine supports liver methylation and fat metabolism)"
+        "Coffee (2–3 cups/day — associated with lower ALT in population studies)",
+        "Cruciferous vegetables (sulforaphane supports phase II liver enzymes)",
+        "Garlic and onions (alliums support glutathione pathways)",
+        "Beets and eggs (betaine and choline support liver fat export)"
       ],
       "forms": [
         "NAC (N-Acetyl Cysteine)",
@@ -607,21 +661,24 @@
         "NAC (N-Acetyl Cysteine)": "https://pubmed.ncbi.nlm.nih.gov/34912495/",
         "Milk Thistle (Silymarin)": "https://pubmed.ncbi.nlm.nih.gov/38579127/",
         "TUDCA": "https://pubmed.ncbi.nlm.nih.gov/23592128/",
-        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/37630823/"
-      }
+        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/41917882/"
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.ldh": {
       "freeActions": [
-        "Adequate recovery between intense training sessions (LDH peaks 24-72h post-exercise, PMID 28804100)",
-        "Sleep 7-9h (tissue repair and LDH clearance happen during deep sleep)",
-        "Cold water immersion post-exercise (reduces exercise-induced muscle damage markers)",
-        "Grounding barefoot after training (anti-inflammatory electron transfer reduces tissue inflammation)"
+        "Allow adequate recovery between intense training sessions — strenuous exercise can transiently elevate LDH for 24–72h",
+        "Prioritize 7–9h of sleep in darkness for tissue repair and recovery",
+        "Cold water immersion after heavy training can reduce subjective soreness and exercise-induced muscle stress",
+        "Spend time outdoors in daylight and include light active-recovery walks"
       ],
       "foodForms": [
-        "Tart cherry juice (260ml/day — reduces muscle damage markers and inflammation, meta-analysis PMC 11918606)",
-        "Fatty fish (omega-3 reduces exercise-induced muscle damage with long-term intake)",
-        "Turmeric with black pepper (curcumin reduces LDH post-exercise, PMID 34584659)",
-        "Berries (anthocyanins reduce oxidative muscle damage)"
+        "Tart cherry juice (polyphenols associated with reduced post-exercise muscle soreness and damage markers)",
+        "Fatty fish (omega-3s help moderate exercise-induced muscle inflammation over time)",
+        "Turmeric with black pepper (curcumin reduces post-exercise muscle damage markers)",
+        "Berries (anthocyanins support antioxidant recovery)"
       ],
       "forms": [
         "Curcumin (liposomal)",
@@ -635,17 +692,19 @@
       ],
       "formRefs": {
         "Curcumin (liposomal)": "https://pubmed.ncbi.nlm.nih.gov/33174301/",
-        "Omega-3 (high-EPA)": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
-        "Tart cherry extract": "https://pubmed.ncbi.nlm.nih.gov/31885677/",
+        "Omega-3 (high-EPA)": "https://pubmed.ncbi.nlm.nih.gov/34760272/",
+        "Tart cherry extract": "https://pubmed.ncbi.nlm.nih.gov/33795919/",
         "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/38479900/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.bilirubinTotal": {
       "freeActions": [
-        "Stay well hydrated (dehydration concentrates bilirubin)",
-        "Don't skip meals — fasting significantly raises unconjugated bilirubin (Gilbert syndrome trigger)",
-        "Morning sunlight (phototherapy breaks down bilirubin — the same mechanism used in neonatal jaundice)",
-        "Moderate exercise (supports healthy RBC turnover and liver conjugation)"
+        "Avoid prolonged fasting or skipping meals before blood draws if you have benign Gilbert syndrome (fasting raises unconjugated bilirubin)",
+        "Stay well hydrated and avoid excessive alcohol",
+        "Keep consistent sleep, circadian meal timing, and moderate outdoor exercise (discuss persistent or conjugated bilirubin elevation with a physician)"
       ],
       "foodForms": [
         "Cruciferous vegetables (support liver glucuronidation — the conjugation pathway for bilirubin clearance)",
@@ -665,22 +724,24 @@
       "formRefs": {
         "Milk Thistle (Silymarin)": "https://pubmed.ncbi.nlm.nih.gov/38021897/",
         "TUDCA": "https://pubmed.ncbi.nlm.nih.gov/8674405/",
-        "NAC": "https://pubmed.ncbi.nlm.nih.gov/33654365/"
-      }
+        "NAC": "https://pubmed.ncbi.nlm.nih.gov/32726657/"
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.creatinine": {
       "freeActions": [
-        "Stay well hydrated with spring water (adequate hydration supports renal filtration — GFR declines with dehydration)",
-        "Sleep 7-9h (circadian disruption directly damages kidney function — short sleep RR 1.63 for CKD, PMC 4868793)",
-        "Moderate protein intake (excess protein increases intraglomerular pressure and BUN/creatinine)",
-        "Regular aerobic exercise (improves renal blood flow — lifestyle interventions improve creatinine, PMC 10205767)",
-        "Reduce nnEMF and environmental toxin exposure (oxidative stress impairs nephron function)"
+        "Stay well hydrated with water (dehydration temporarily lowers filtration and raises creatinine)",
+        "Note that high muscle mass, intense workouts, and creatine supplementation can raise creatinine without kidney injury — discuss cystatin C with a clinician if active",
+        "Sleep 7–9h consistently (short sleep duration is associated with faster kidney function decline)",
+        "Regular moderate aerobic exercise and moderating excess protein/NSAID load"
       ],
       "foodForms": [
-        "Berries and dark leafy greens (antioxidants protect nephrons from oxidative damage)",
-        "Fatty fish (omega-3 reduces renal inflammation and improves BUN/creatinine, PMC 12206260)",
-        "Celery and cucumber (natural diuretics, support hydration)",
-        "Garlic (allicin has renal protective antioxidant effects)"
+        "Berries and dark leafy greens (antioxidant-rich whole foods)",
+        "Fatty fish (omega-3s support renal vascular health)",
+        "Cucumber, celery, and hydrating produce",
+        "Garlic and herbs for flavor without excess sodium"
       ],
       "forms": [
         "Omega-3 (EPA/DHA)",
@@ -693,11 +754,14 @@
         "https://pubmed.ncbi.nlm.nih.gov/28226034/"
       ],
       "formRefs": {
-        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
+        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/28226034/",
         "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/37159264/",
         "Astragalus root": "https://pubmed.ncbi.nlm.nih.gov/35300298/",
-        "NAC": "https://pubmed.ncbi.nlm.nih.gov/33654365/"
-      }
+        "NAC": "https://pubmed.ncbi.nlm.nih.gov/23076940/"
+      },
+      "directions": [
+        "high"
+      ]
     },
     "biochemistry.urea": {
       "freeActions": [
@@ -722,24 +786,26 @@
         "https://pubmed.ncbi.nlm.nih.gov/30905498/"
       ],
       "formRefs": {
-        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
+        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/30905498/",
         "Probiotics": "https://pubmed.ncbi.nlm.nih.gov/20721651/",
         "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/37159264/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "diabetes.hba1c": {
       "freeActions": [
-        "Morning sunlight within 30 min of waking (sets circadian insulin sensitivity — glucose tolerance is highest in the morning)",
-        "Post-meal walks 15-30 min (single most effective acute glucose intervention — blunts postprandial spikes that drive HbA1c)",
-        "Cold exposure (cold activates GLUT4 transporters independent of insulin, activates brown fat glucose uptake)",
-        "Time-restricted eating aligned with daylight (TRE + exercise reduced HbA1c in RCT, PMID 36198292)",
-        "Resistance training 2-3x/week (structured exercise reduces HbA1c by 0.59%, meta-analysis)"
+        "Walk 15–30 min after meals (blunts post-meal glucose spikes that drive hemoglobin glycation)",
+        "Eat within daylight hours (time-restricted eating aligned with morning sunlight improves glycemic control)",
+        "Resistance training 2–3x/week plus regular aerobic movement",
+        "Morning outdoor sunlight and gradual cold exposure to support circadian insulin sensitivity"
       ],
       "foodForms": [
-        "Apple cider vinegar before meals (acetic acid improves postprandial glucose response)",
-        "Fiber-rich meals — eat protein and fat before carbs (blunts glucose spike that glycates hemoglobin)",
-        "Berries (low glycemic, polyphenols improve insulin sensitivity)",
-        "Ceylon cinnamon (modest HbA1c reduction in meta-analysis, SMD -0.26)"
+        "Apple cider vinegar diluted before carb-heavy meals",
+        "Fiber-rich meals — eat protein and healthy fats before carbohydrates",
+        "Berries (low glycemic, polyphenol-rich)",
+        "Ceylon cinnamon"
       ],
       "forms": [
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician",
@@ -753,18 +819,20 @@
       ],
       "formRefs": {
         "Chromium picolinate": "https://pubmed.ncbi.nlm.nih.gov/32730903/",
-        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/37630823/",
+        "Alpha Lipoic Acid": "https://pubmed.ncbi.nlm.nih.gov/29990473/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/33981233/",
         "Dihydroberberine — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/35010998/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hematology.hemoglobin": {
       "freeActions": [
-        "Morning sunlight (light drives hepcidin regulation — the master iron-recycling hormone)",
-        "Cook in cast iron cookware (leaches bioavailable iron — meaningful contribution, especially for plant-based diets)",
-        "Pair iron-rich foods with vitamin C foods at the same meal (ascorbic acid is the strongest enhancer of non-heme iron absorption)",
-        "Avoid tea, coffee, and calcium supplements with iron-rich meals (polyphenols and calcium inhibit both heme and non-heme iron absorption)",
-        "Regular exercise (stimulates erythropoiesis — but avoid overtraining which causes hemolysis)"
+        "Pair iron-rich foods with vitamin C at the same meal (strongest enhancer of non-heme iron absorption)",
+        "Avoid tea, coffee, and calcium supplements with iron-rich meals (polyphenols and calcium inhibit absorption)",
+        "Cook acidic foods in cast iron cookware to modestly add dietary iron",
+        "Keep consistent morning outdoor light and sleep timing (hepcidin follows a circadian rhythm) and avoid excessive endurance overtraining"
       ],
       "foodForms": [
         "Beef/lamb liver (most bioavailable heme iron source)",
@@ -787,15 +855,17 @@
         "Heme iron polypeptide (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/23514036/",
         "Lactoferrin + iron (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/35276902/",
         "B12 + Folate combo": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "hormones.freeTestosterone": {
       "freeActions": [
-        "Morning sunlight on skin within 30 min of waking (UV triggers pregnenolone synthesis, precursor to all sex hormones)",
-        "Heavy compound lifts — squat, deadlift, press (acute T spike + chronic SHBG reduction with resistance training)",
-        "Cold exposure — cold water immersion raises LH and free T; cold also lowers SHBG acutely",
-        "Sleep 7-9h in pitch-dark cold room (free T peaks during deep sleep; sleep debt lowers it within days)",
-        "Reduce body fat to 12-18% (adipose aromatase converts T to estrogen and raises SHBG)"
+        "Sleep 7–9h in a dark, cool room — free testosterone peaks during sleep and drops quickly with sleep debt",
+        "Heavy compound resistance training (squat, deadlift, press) with adequate recovery",
+        "Morning outdoor sunlight within 30 min of waking to anchor circadian HPG signaling",
+        "Maintain healthy body composition and adequate energy/protein intake (both obesity and severe caloric deficit suppress free testosterone)"
       ],
       "foodForms": [
         "Oysters (zinc inhibits aromatase, lowers SHBG)",
@@ -817,16 +887,18 @@
         "Boron": "https://pubmed.ncbi.nlm.nih.gov/21129941/",
         "Tongkat Ali": "https://pubmed.ncbi.nlm.nih.gov/36013514/",
         "Stinging Nettle Root": "https://pubmed.ncbi.nlm.nih.gov/7700987/",
-        "Magnesium": "https://pubmed.ncbi.nlm.nih.gov/34111673/"
-      }
+        "Magnesium": "https://pubmed.ncbi.nlm.nih.gov/20352370/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "thyroid.ft4": {
       "freeActions": [
-        "Morning sunlight (light drives thyroid hormone production; TSH has a strong circadian rhythm set by light)",
-        "Cold exposure (activates thyroid — cold increases TSH and T4 output to drive thermogenesis)",
-        "Reduce nnEMF exposure — phone away from neck/thyroid, WiFi off at night (thyroid is radiation-sensitive; RF-EMF associated with altered TSH/FT4)",
-        "Sleep 7-9h in complete darkness (thyroid hormone production peaks during deep sleep)",
-        "Avoid fluoride and chlorine in water (displace iodine from the thyroid; use filtered water)"
+        "Morning outdoor sunlight to anchor circadian TSH and thyroid hormone rhythms",
+        "Sleep 7–9h in complete darkness and eat adequate protein and energy",
+        "Ensure adequate dietary iodine and selenium from whole foods (avoid megadose iodine unless confirmed deficient)",
+        "Use filtered drinking water and keep phones/electronics away from the bedroom at night"
       ],
       "foodForms": [
         "Seaweed — kelp, dulse, nori (richest natural iodine source; T4 = thyronine + 4 iodine atoms)",
@@ -846,14 +918,17 @@
         "Selenomethionine": "https://pubmed.ncbi.nlm.nih.gov/38243784/",
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/",
         "Iodine — only if deficient AND no autoimmune thyroid disease; excess can cause thyroid crisis": "https://pubmed.ncbi.nlm.nih.gov/24088547/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "proteins.albumin": {
       "freeActions": [
-        "Morning sunlight + outdoor movement (light supports liver protein synthesis; exercise increases albumin production)",
-        "Sleep 7-9h (liver albumin synthesis peaks during rest; sleep deprivation impairs hepatic protein production)",
-        "Reduce chronic inflammation (inflammation diverts liver to acute-phase proteins at albumin's expense — albumin is a negative acute-phase reactant)",
-        "Stay well-hydrated (dehydration concentrates albumin artificially; chronic dehydration stresses kidneys)"
+        "Ensure adequate dietary protein intake (1.2–1.6+ g/kg bodyweight, tailored to activity and kidney health)",
+        "Address underlying chronic inflammation (albumin is a negative acute-phase reactant that drops during inflammation)",
+        "Sleep 7–9h consistently and stay evenly hydrated",
+        "Morning outdoor sunlight and regular movement to support metabolic and liver health"
       ],
       "foodForms": [
         "Pasture-raised eggs (complete amino acid profile, highly bioavailable protein for liver synthesis)",
@@ -863,8 +938,7 @@
       ],
       "forms": [
         "Collagen peptides",
-        "NAC",
-        "Digestive enzymes / Betaine HCl"
+        "Digestive enzymes (if malabsorption suspected)"
       ],
       "label": "Albumin (protein status)",
       "references": [
@@ -872,16 +946,18 @@
       ],
       "formRefs": {
         "Collagen peptides": "https://pubmed.ncbi.nlm.nih.gov/34491424/",
-        "NAC": "https://pubmed.ncbi.nlm.nih.gov/33654365/",
-        "Digestive enzymes / Betaine HCl": "https://pubmed.ncbi.nlm.nih.gov/37976892/"
-      }
+        "Digestive enzymes (if malabsorption suspected)": "https://pubmed.ncbi.nlm.nih.gov/37976892/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "proteins.totalProtein": {
       "freeActions": [
-        "Eat adequate protein — 1.6-2.2g/kg bodyweight (most common cause of low total protein is insufficient intake)",
-        "Morning sunlight (supports circadian liver function; liver produces albumin, the largest protein fraction)",
-        "Resistance training (stimulates muscle protein synthesis, upregulates whole-body protein turnover)",
-        "Address gut health — chew thoroughly, eat slowly, manage stress before meals (malabsorption is a hidden cause)"
+        "Eat adequate high-quality protein distributed across meals",
+        "Include resistance training to support lean mass and protein turnover",
+        "Eat slowly, chew thoroughly, and manage mealtime stress to support digestion",
+        "Morning sunlight and consistent sleep timing to support circadian liver protein synthesis"
       ],
       "foodForms": [
         "Pasture-raised eggs (highest biological value protein — near 100% utilization)",
@@ -902,14 +978,17 @@
         "Digestive enzymes + Betaine HCl": "https://pubmed.ncbi.nlm.nih.gov/37976892/",
         "Collagen peptides": "https://pubmed.ncbi.nlm.nih.gov/34491424/",
         "L-Glutamine": "https://pubmed.ncbi.nlm.nih.gov/39397201/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "lipids.cholesterol": {
       "freeActions": [
-        "Morning sunlight — UVB converts 7-dehydrocholesterol to vitamin D (a primary cholesterol utilization pathway; low sun = less cholesterol consumed = higher serum levels)",
-        "Cold exposure (activates brown fat and bile acid metabolism, both consume cholesterol)",
-        "Regular outdoor movement (exercise raises HDL and shifts LDL to large buoyant pattern)",
-        "Reduce seed oils and ultra-processed food (oxidized LDL, not total cholesterol, drives atherosclerosis)"
+        "Increase soluble fiber (oats, legumes, psyllium) to bind bile acids and increase hepatic LDL clearance",
+        "Replace refined carbohydrates and ultra-processed foods with whole foods and olive oil",
+        "Regular outdoor movement, morning sunlight, and cold exposure to support overall cardiometabolic health",
+        "Evaluate total cholesterol alongside ApoB, LDL-C, HDL-C, triglycerides, and personal/family risk"
       ],
       "foodForms": [
         "Fatty fish — salmon, sardines, mackerel (omega-3s improve the HDL fraction within total cholesterol)",
@@ -929,15 +1008,17 @@
         "Citrus Bergamot": "https://pubmed.ncbi.nlm.nih.gov/31670973/",
         "Plant sterols/stanols": "https://pubmed.ncbi.nlm.nih.gov/24780090/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/23512497/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hormones.progesterone": {
       "freeActions": [
-        "Morning sunlight — light drives the HPG axis; progesterone production requires proper circadian signaling",
-        "Sleep 7-9h in complete darkness (melatonin and progesterone are synergistic; light at night impairs both)",
-        "Reduce chronic stress (cortisol and progesterone share pregnenolone precursor — chronic stress causes 'pregnenolone steal')",
-        "Cold exposure (reduces inflammation and cortisol, freeing up the progesterone pathway)",
-        "Avoid xenoestrogens — plastics, BPA, parabens (environmental estrogens disrupt estrogen-progesterone balance)"
+        "Ensure adequate energy intake and avoid overtraining (low energy availability suppresses ovulation and luteal progesterone)",
+        "Sleep 7–9h in complete darkness and get morning outdoor sunlight to support circadian HPG signaling",
+        "Reduce chronic stress — high cortisol suppresses hypothalamic GnRH signaling needed for ovulation",
+        "Minimize exposure to endocrine-disrupting plastics (BPA, phthalates)"
       ],
       "foodForms": [
         "Zinc-rich foods — oysters, pumpkin seeds (zinc required for corpus luteum to produce progesterone)",
@@ -956,19 +1037,21 @@
         "https://pubmed.ncbi.nlm.nih.gov/23136064/"
       ],
       "formRefs": {
+        "Vitex / Chasteberry — may reduce hormonal contraceptive efficacy": "https://pubmed.ncbi.nlm.nih.gov/23136064/",
         "Vitamin B6 (P5P)": "https://pubmed.ncbi.nlm.nih.gov/6684167/",
-        "Vitamin C": "https://pubmed.ncbi.nlm.nih.gov/15934094/",
-        "Magnesium Glycinate": "https://pubmed.ncbi.nlm.nih.gov/7815675/",
-        "Vitex / Chasteberry — may reduce hormonal contraceptive efficacy": "https://pubmed.ncbi.nlm.nih.gov/23136064/"
-      }
+        "Vitamin C": "https://pubmed.ncbi.nlm.nih.gov/12909517/",
+        "Magnesium Glycinate": "https://pubmed.ncbi.nlm.nih.gov/28445426/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "hematology.wbc": {
       "freeActions": [
-        "Morning sunlight (sets circadian immune rhythm; WBC count has strong diurnal variation driven by cortisol and melatonin)",
-        "Cold exposure — brief cold stress acutely mobilizes WBC, especially neutrophils and lymphocytes",
-        "Ground barefoot on earth (earthing reduces chronic inflammation markers, helping normalize elevated WBC)",
-        "Sleep 7-9h in complete darkness (sleep deprivation raises WBC via inflammatory signaling)",
-        "Regular moderate exercise — walking, swimming, hiking (intense overtraining suppresses WBC; moderate optimizes it)"
+        "Sleep 7–9h in complete darkness (sleep loss disrupts immune cell trafficking and raises inflammatory signaling)",
+        "Morning outdoor sunlight and time in nature (immune cell counts follow circadian rhythms entrained by light)",
+        "Regular moderate exercise — walking, hiking, swimming (chronic overtraining can suppress immunity)",
+        "Brief gradual cold exposure and consistent recovery (discuss persistent or marked WBC abnormalities with a clinician)"
       ],
       "foodForms": [
         "Garlic (allicin stimulates leukocyte activity and modulates WBC production)",
@@ -987,19 +1070,22 @@
         "https://pubmed.ncbi.nlm.nih.gov/29099763/"
       ],
       "formRefs": {
-        "Vitamin C": "https://pubmed.ncbi.nlm.nih.gov/15934094/",
-        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/32972636/",
+        "Vitamin C": "https://pubmed.ncbi.nlm.nih.gov/29099763/",
+        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/21527855/",
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/",
-        "Beta-Glucan": "https://pubmed.ncbi.nlm.nih.gov/25081694/"
-      }
+        "Beta-Glucan": "https://pubmed.ncbi.nlm.nih.gov/30198828/"
+      },
+      "directions": [
+        "low",
+        "high"
+      ]
     },
     "proteins.hsCRP": {
       "freeActions": [
-        "Morning sunlight (sets anti-inflammatory circadian rhythm)",
-        "Cold thermogenesis — cold is a potent anti-inflammatory",
-        "Ground barefoot on earth 15-30 min (electrons neutralize free radicals)",
-        "Sleep 7-9h in complete darkness (sleep deprivation raises CRP)",
-        "Reduce seed oils and ultra-processed food"
+        "Sleep 7–9h in complete darkness (sleep deprivation reliably elevates CRP)",
+        "Morning outdoor sunlight and time outdoors barefoot on natural ground to support circadian anti-inflammatory tone",
+        "Reduce ultra-processed foods, added sugar, excess alcohol, and smoking",
+        "Regular moderate exercise and gradual cold exposure (note: acute illness or dental/gum infection also spikes hs-CRP)"
       ],
       "foodForms": [
         "Fatty fish",
@@ -1018,15 +1104,19 @@
         "https://pubmed.ncbi.nlm.nih.gov/35914448/"
       ],
       "formRefs": {
-        "High-EPA fish oil": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
+        "High-EPA fish oil": "https://pubmed.ncbi.nlm.nih.gov/35914448/",
         "Curcumin (liposomal)": "https://pubmed.ncbi.nlm.nih.gov/36804260/",
-        "NAC": "https://pubmed.ncbi.nlm.nih.gov/33654365/",
+        "NAC": "https://pubmed.ncbi.nlm.nih.gov/32726657/",
         "SPMs": "https://pubmed.ncbi.nlm.nih.gov/28002074/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "vitamins.vitaminB12": {
       "freeActions": [
-        "Morning sunlight (supports methylation and B12 utilization pathways)"
+        "Include B12-rich animal foods regularly (or supplement consistently if following a plant-based diet)",
+        "Review acid-suppressing medications (PPIs) or metformin with a physician, as both reduce B12 absorption over time"
       ],
       "foodForms": [
         "Beef/lamb liver",
@@ -1044,15 +1134,18 @@
         "https://pubmed.ncbi.nlm.nih.gov/33809274/"
       ],
       "formRefs": {
-        "Methylcobalamin (sublingual)": "https://pubmed.ncbi.nlm.nih.gov/34871525/",
+        "Methylcobalamin (sublingual)": "https://pubmed.ncbi.nlm.nih.gov/29499976/",
         "Hydroxocobalamin": "https://pubmed.ncbi.nlm.nih.gov/3604755/",
         "Adenosylcobalamin": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "vitamins.folate": {
       "freeActions": [
-        "Morning sunlight (supports folate-dependent methylation)",
-        "Reduce nnEMF (oxidative stress depletes folate)"
+        "Eat folate-rich dark leafy greens, legumes, or liver daily (cooking lightly preserves natural food folates)",
+        "Limit alcohol, which impairs folate absorption and hepatic folate storage"
       ],
       "foodForms": [
         "Dark leafy greens (spinach, kale)",
@@ -1067,13 +1160,16 @@
       ],
       "label": "Folate",
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/34794190/"
+        "https://pubmed.ncbi.nlm.nih.gov/24494987/"
       ],
       "formRefs": {
-        "5-MTHF (Methylfolate)": "https://pubmed.ncbi.nlm.nih.gov/34794190/",
-        "Folinic acid (leucovorin)": "https://pubmed.ncbi.nlm.nih.gov/34834493/",
-        "5-MTHF + B12 combo": "https://pubmed.ncbi.nlm.nih.gov/29498933/"
-      }
+        "5-MTHF (Methylfolate)": "https://pubmed.ncbi.nlm.nih.gov/20608755/",
+        "Folinic acid (leucovorin)": "https://pubmed.ncbi.nlm.nih.gov/24494987/",
+        "5-MTHF + B12 combo": "https://pubmed.ncbi.nlm.nih.gov/11339443/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "coagulation.homocysteine": {
       "foodForms": [
@@ -1089,8 +1185,8 @@
       ],
       "label": "Homocysteine / methylation",
       "freeActions": [
-        "Morning sunlight (supports methylation pathways)",
-        "Reduce nnEMF (oxidative stress depletes B vitamins)"
+        "Prioritize folate-, B12-, B6-, and choline/betaine-rich whole foods (leafy greens, liver, eggs, beets)",
+        "Limit alcohol and smoking, and keep consistent sleep and outdoor movement habits"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/11339443/"
@@ -1099,7 +1195,10 @@
         "B12 + Folate + B6 (P5P)": "https://pubmed.ncbi.nlm.nih.gov/11339443/",
         "TMG (Betaine)": "https://pubmed.ncbi.nlm.nih.gov/14652361/",
         "Riboflavin (B2)": "https://pubmed.ncbi.nlm.nih.gov/16380544/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hematology.mcv": {
       "foodForms": [
@@ -1113,20 +1212,25 @@
       ],
       "label": "MCV (macrocytic)",
       "freeActions": [
-        "Morning sunlight (supports B12 and folate metabolism)"
+        "Review alcohol intake — regular alcohol use is one of the most common non-deficiency causes of high MCV",
+        "Check B12, folate, and thyroid markers alongside MCV to identify the underlying driver"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/19202968/"
       ],
       "formRefs": {
-        "Methylcobalamin sublingual": "https://pubmed.ncbi.nlm.nih.gov/34871525/",
-        "5-MTHF (Methylfolate)": "https://pubmed.ncbi.nlm.nih.gov/34794190/",
+        "Methylcobalamin sublingual": "https://pubmed.ncbi.nlm.nih.gov/29499976/",
+        "5-MTHF (Methylfolate)": "https://pubmed.ncbi.nlm.nih.gov/20608755/",
         "B12 + Folate combo": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hematology.rdwcv": {
       "freeActions": [
-        "Morning sunlight (supports healthy red blood cell production and iron recycling)"
+        "Evaluate ferritin, B12, folate, and hs-CRP together — elevated RDW reflects mixed red-cell sizes from nutrient gaps or inflammation",
+        "Prioritize nutrient-dense whole foods, consistent sleep, and morning outdoor light"
       ],
       "foodForms": [
         "Beef liver (richest source of B12, folate, and heme iron — all RDW drivers)",
@@ -1140,13 +1244,16 @@
       ],
       "label": "RDW-CV (red cell variation)",
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/23639779/"
+        "https://pubmed.ncbi.nlm.nih.gov/15189115/"
       ],
       "formRefs": {
         "Iron Bisglycinate (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/",
         "B12 + Folate": "https://pubmed.ncbi.nlm.nih.gov/28223907/",
         "Iron + B12 + Folate combo (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "fattyAcids.omega3Index": {
       "foodForms": [
@@ -1163,9 +1270,9 @@
       ],
       "label": "Omega-3 Index",
       "freeActions": [
-        "Eat seafood 3-5x/week — DHA from fish is fundamentally different from fish oil pills",
-        "Morning sunlight (DHA in cell membranes converts photons to DC electric current)",
-        "Cold exposure (cold activates DHA-rich brown fat)"
+        "Eat wild fatty seafood 3–5x/week (salmon, sardines, mackerel, anchovies)",
+        "Reduce high-linoleic refined seed oils to improve your tissue omega-6:omega-3 balance",
+        "Pair whole-food marine omega-3 intake with morning outdoor sunlight and cold exposure"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/36742439/"
@@ -1173,9 +1280,12 @@
       "formRefs": {
         "Triglyceride-form fish oil": "https://pubmed.ncbi.nlm.nih.gov/21063431/",
         "High-EPA concentrate": "https://pubmed.ncbi.nlm.nih.gov/31422671/",
-        "High-DHA concentrate": "https://pubmed.ncbi.nlm.nih.gov/32060571/",
+        "High-DHA concentrate": "https://pubmed.ncbi.nlm.nih.gov/36742439/",
         "Algal DHA/EPA": "https://pubmed.ncbi.nlm.nih.gov/28417511/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "boneMetabolism.osteocalcin": {
       "freeActions": [
@@ -1200,7 +1310,10 @@
         "K2 MK-7": "https://pubmed.ncbi.nlm.nih.gov/26875489/",
         "K2 MK-4 (high-dose)": "https://pubmed.ncbi.nlm.nih.gov/17287908/",
         "D3 + K2 combo": "https://pubmed.ncbi.nlm.nih.gov/32219282/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "calculatedRatios.tgHdlRatio": {
       "freeActions": [
@@ -1224,7 +1337,10 @@
         "High-EPA fish oil + Berberine": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
         "Omega-3 alone": "https://pubmed.ncbi.nlm.nih.gov/18774613/",
         "Berberine alone": "https://pubmed.ncbi.nlm.nih.gov/30466986/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "calculatedRatios.copperZincRatio": {
       "foodForms": [
@@ -1236,23 +1352,24 @@
       ],
       "label": "Cu/Zn ratio",
       "freeActions": [
-        "Morning sunlight (copper enzymes are light-activated)",
-        "Reduce nnEMF (zinc depleted by EMF-driven oxidative stress)"
+        "Prioritize zinc-rich whole foods (oysters, grass-fed beef, pumpkin seeds) and check copper intake from supplements or plumbing",
+        "Manage chronic inflammation (ceruloplasmin is an acute-phase protein that raises serum copper during inflammation)"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/23289009/"
       ],
       "formRefs": {
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "calculatedRatios.nlr": {
       "freeActions": [
-        "Morning sunlight (sets anti-inflammatory circadian rhythm)",
-        "Cold thermogenesis — cold reduces systemic inflammation",
-        "Ground barefoot on earth 15-30 min",
-        "Sleep 7-9h in complete darkness",
-        "Reduce seed oils and ultra-processed food"
+        "Sleep 7–9h in complete darkness and manage chronic psychological stress (cortisol shifts neutrophils up and lymphocytes down)",
+        "Morning outdoor sunlight and daily moderate outdoor movement",
+        "Gradual cold exposure and reducing ultra-processed foods"
       ],
       "foodForms": [
         "Garlic (modulates neutrophil-lymphocyte balance)",
@@ -1270,21 +1387,23 @@
         "https://pubmed.ncbi.nlm.nih.gov/35033882/"
       ],
       "formRefs": {
-        "Omega-3 (high-EPA)": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
+        "Omega-3 (high-EPA)": "https://pubmed.ncbi.nlm.nih.gov/35033882/",
         "Curcumin (liposomal)": "https://pubmed.ncbi.nlm.nih.gov/36804260/",
-        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/32972636/"
-      }
+        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/21527855/"
+      },
+      "directions": [
+        "high"
+      ]
     },
     "light.blueBlockers": {
       "freeActions": [
-        "After sunset: candles, firelight, or dim incandescent bulbs only",
-        "No screens 1-2h before bed — or use blue-blocking glasses as compromise",
-        "Remove/cover all LED standby lights in bedroom"
+        "After sunset: use warm dim incandescent lighting, salt lamps, or candlelight rather than bright overhead LEDs",
+        "Avoid bright screens 1–2h before bed — or use amber/red evening blue-blocking glasses if screen use is unavoidable",
+        "Remove or cover standby LED lights in the bedroom"
       ],
       "card": "Light & Circadian",
       "forms": [
-        "Blue light glasses (evening/red)",
-        "Blue light glasses (daytime/clear)",
+        "Blue light glasses (evening/amber-red)",
         "Red/amber book light"
       ],
       "label": "Blue light blocking",
@@ -1292,8 +1411,7 @@
         "https://pubmed.ncbi.nlm.nih.gov/20030543/"
       ],
       "formRefs": {
-        "Blue light glasses (evening/red)": "https://pubmed.ncbi.nlm.nih.gov/20030543/",
-        "Blue light glasses (daytime/clear)": "https://pubmed.ncbi.nlm.nih.gov/37593770/",
+        "Blue light glasses (evening/amber-red)": "https://pubmed.ncbi.nlm.nih.gov/20030543/",
         "Red/amber book light": "https://pubmed.ncbi.nlm.nih.gov/30311830/"
       }
     },
@@ -1319,10 +1437,10 @@
     },
     "light.coldExposure": {
       "freeActions": [
-        "Cold shower — start with 30s cold at the end, build to full cold",
-        "Face dunking in ice water (triggers mammalian dive reflex)",
-        "Progress to cold baths/lake/ocean swims",
-        "CT after sunlight is the optimal sequence"
+        "Cold shower — start with 30 seconds of cold at the end and build gradually",
+        "Cold face immersion in cool water (triggers the mammalian dive reflex and vagal calming)",
+        "Progress gradually to cold plunges or open-water swims — avoid cold immersion immediately after hypertrophy lifting if muscle growth is the goal",
+        "Pair morning outdoor light with cold exposure early in the day rather than right before bed"
       ],
       "card": "Light & Circadian",
       "forms": [
@@ -1337,7 +1455,7 @@
       "formRefs": {
         "Cold plunge tub": "https://pubmed.ncbi.nlm.nih.gov/39879231/",
         "Portable ice bath barrel": "https://pubmed.ncbi.nlm.nih.gov/35157264/",
-        "Cold face immersion bowl": "https://pubmed.ncbi.nlm.nih.gov/36527593/"
+        "Cold face immersion bowl": "https://pubmed.ncbi.nlm.nih.gov/26795189/"
       }
     },
     "light.grounding": {
@@ -1370,7 +1488,6 @@
       ],
       "card": "Light & Circadian",
       "forms": [
-        "Daytime blue light glasses",
         "Monitor light bar",
         "E-ink monitor/tablet"
       ],
@@ -1379,7 +1496,6 @@
         "https://pubmed.ncbi.nlm.nih.gov/35809192/"
       ],
       "formRefs": {
-        "Daytime blue light glasses": "https://pubmed.ncbi.nlm.nih.gov/37593770/",
         "Monitor light bar": "https://pubmed.ncbi.nlm.nih.gov/30311830/",
         "E-ink monitor/tablet": "https://pubmed.ncbi.nlm.nih.gov/25535358/"
       }
@@ -1423,9 +1539,9 @@
     },
     "sleep.cooling": {
       "freeActions": [
-        "Bedroom below 19°C / 66°F (cold triggers melatonin release)",
-        "Sleep naked or minimal clothing (let body thermoregulate)",
-        "Open window year-round if safe"
+        "Keep the bedroom cool (around 16–19°C / 60–66°F) to support the natural core body temperature drop at sleep onset",
+        "Use breathable bedding and minimal sleepwear so your body can thermoregulate",
+        "Ventilate the bedroom with fresh air before sleep when weather and air quality allow"
       ],
       "card": "Sleep & Rest",
       "forms": [
@@ -1457,13 +1573,13 @@
       ],
       "label": "Water filtration",
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/28596086/"
+        "https://pubmed.ncbi.nlm.nih.gov/39393709/"
       ],
       "formRefs": {
         "Reverse osmosis (under-sink)": "https://pubmed.ncbi.nlm.nih.gov/33908956/",
-        "Gravity-fed filter": "https://pubmed.ncbi.nlm.nih.gov/28596086/",
+        "Gravity-fed filter": "https://pubmed.ncbi.nlm.nih.gov/39393709/",
         "Countertop RO": "https://pubmed.ncbi.nlm.nih.gov/18408264/",
-        "Shower filter": "https://pubmed.ncbi.nlm.nih.gov/34597567/"
+        "Shower filter": "https://pubmed.ncbi.nlm.nih.gov/2287784/"
       }
     },
     "env.cookware": {
@@ -1506,7 +1622,7 @@
       "formRefs": {
         "Glass food storage containers": "https://pubmed.ncbi.nlm.nih.gov/34601394/",
         "Stainless steel containers": "https://pubmed.ncbi.nlm.nih.gov/21400322/",
-        "Glass water bottle": "https://pubmed.ncbi.nlm.nih.gov/24380980/"
+        "Glass water bottle": "https://pubmed.ncbi.nlm.nih.gov/21400322/"
       }
     },
     "env.wifiTimer": {
@@ -1523,10 +1639,10 @@
       ],
       "label": "EMF reduction (WiFi)",
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/35648738/"
+        "https://pubmed.ncbi.nlm.nih.gov/23051584/"
       ],
       "formRefs": {
-        "WiFi outlet timer": "https://pubmed.ncbi.nlm.nih.gov/35648738/",
+        "WiFi outlet timer": "https://pubmed.ncbi.nlm.nih.gov/23051584/",
         "Ethernet adapter + cable": "https://pubmed.ncbi.nlm.nih.gov/23051584/"
       }
     },
@@ -1602,8 +1718,8 @@
     },
     "env.airPurifier": {
       "freeActions": [
-        "Open windows regularly for cross-ventilation",
-        "Keep houseplants (snake plant, pothos, peace lily)"
+        "Open windows regularly for cross-ventilation when outdoor air quality (PM2.5/pollen) is good",
+        "Run kitchen range hoods while cooking and vacuum with a HEPA filter to keep indoor particulates low"
       ],
       "card": "Environment",
       "forms": [
@@ -1682,15 +1798,14 @@
     },
     "diet.digestiveEnzymes": {
       "freeActions": [
-        "Eat in sunlight when possible (light activates digestive enzymes)",
-        "Chew food thoroughly (digestion starts in the mouth)",
-        "Don't drink large amounts of water with meals",
-        "Eat slowly, without screens, seated"
+        "Eat meals during daylight hours to align with circadian gut motility and digestive secretions",
+        "Chew food thoroughly and eat slowly, seated, without screens",
+        "Avoid chugging large volumes of cold water immediately before or during heavy meals"
       ],
       "card": "Diet & Digestion",
       "forms": [
         "Broad-spectrum digestive enzymes",
-        "Betaine HCl + Pepsin",
+        "Betaine HCl + Pepsin — avoid with acid reflux, gastritis, ulcers, or NSAID use",
         "Ox bile supplement"
       ],
       "label": "Digestive enzyme support",
@@ -1699,7 +1814,7 @@
       ],
       "formRefs": {
         "Broad-spectrum digestive enzymes": "https://pubmed.ncbi.nlm.nih.gov/37976892/",
-        "Betaine HCl + Pepsin": "https://pubmed.ncbi.nlm.nih.gov/23980906/",
+        "Betaine HCl + Pepsin — avoid with acid reflux, gastritis, ulcers, or NSAID use": "https://pubmed.ncbi.nlm.nih.gov/23980906/",
         "Ox bile supplement": "https://pubmed.ncbi.nlm.nih.gov/9869597/"
       }
     },
@@ -1747,16 +1862,14 @@
       ],
       "card": "Diet & Digestion",
       "forms": [
-        "Betaine HCl + Pepsin",
         "DGL (Deglycyrrhizinated Licorice)",
         "Zinc Carnosine"
       ],
       "label": "Reflux support",
       "references": [
-        "https://pubmed.ncbi.nlm.nih.gov/23980906/"
+        "https://pubmed.ncbi.nlm.nih.gov/16777920/"
       ],
       "formRefs": {
-        "Betaine HCl + Pepsin": "https://pubmed.ncbi.nlm.nih.gov/23980906/",
         "DGL (Deglycyrrhizinated Licorice)": "https://pubmed.ncbi.nlm.nih.gov/4584640/",
         "Zinc Carnosine": "https://pubmed.ncbi.nlm.nih.gov/16777920/"
       }
@@ -1781,18 +1894,17 @@
       ],
       "formRefs": {
         "L-Theanine": "https://pubmed.ncbi.nlm.nih.gov/31758301/",
-        "Magnesium Glycinate": "https://pubmed.ncbi.nlm.nih.gov/7815675/",
+        "Magnesium Glycinate": "https://pubmed.ncbi.nlm.nih.gov/28445426/",
         "HRV biofeedback device": "https://pubmed.ncbi.nlm.nih.gov/28478782/",
         "Ashwagandha (KSM-66) — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/39348746/"
       }
     },
     "electrolytes.sodium": {
       "freeActions": [
-        "Don't overhydrate — drink to thirst, not a fixed quota (overhydration is the #1 cause of mild low sodium in active people)",
-        "Add unrefined salt to water and meals (Celtic sea salt, Himalayan pink salt — contains sodium + trace minerals)",
-        "Morning sunlight (cortisol rises with light; cortisol drives aldosterone, which retains sodium via the kidney)",
-        "Support adrenal function — sleep 7-9h in complete darkness, reduce chronic stress (cortisol deficiency → low aldosterone → sodium wasting)",
-        "Avoid excessive plain water around exercise — use electrolyte-balanced hydration for sessions >60 min"
+        "Drink to thirst rather than forcing excess plain water (overhydration is a common driver of mild low sodium in active people)",
+        "Salt whole-food meals to taste with unrefined sea salt or mineral salt, especially around heat or exercise",
+        "Use electrolyte-balanced hydration for intense sessions lasting longer than 60 minutes",
+        "Prioritize 7–9h sleep and morning outdoor light to support circadian cortisol/aldosterone balance"
       ],
       "foodForms": [
         "Bone broth (naturally rich in sodium + minerals — 300-500mg sodium per cup)",
@@ -1813,14 +1925,16 @@
         "Electrolyte mix (sodium + potassium + magnesium — balanced ratio)": "https://pubmed.ncbi.nlm.nih.gov/17277604/",
         "Sodium chloride + sodium bicarbonate (for heavy sweaters)": "https://pubmed.ncbi.nlm.nih.gov/10919961/",
         "Celtic sea salt or Redmond Real Salt capsules": "https://pubmed.ncbi.nlm.nih.gov/25683094/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "electrolytes.calciumTotal": {
       "freeActions": [
-        "Morning sunlight — UVB drives vitamin D synthesis, which is required for intestinal calcium absorption (calcitriol upregulates calbindin)",
-        "Weight-bearing exercise — walking, running, lifting (mechanical loading stimulates osteoblast activity and calcium deposition into bone)",
-        "Cold exposure (CT stimulates thyroid and parathyroid function, regulating calcium homeostasis)",
-        "Reduce caffeine and excess sodium (both increase urinary calcium excretion)"
+        "Midday sunlight (when UV index ≥3) to support vitamin D synthesis needed for intestinal calcium absorption",
+        "Weight-bearing exercise — walking, running, resistance training — to stimulate bone remodeling",
+        "Avoid excessive caffeine and very high sodium intake, which increase urinary calcium loss"
       ],
       "foodForms": [
         "Sardines with bones (300mg calcium per can + vitamin D + omega-3)",
@@ -1841,14 +1955,17 @@
         "D3 + K2 combo": "https://pubmed.ncbi.nlm.nih.gov/32219282/",
         "Calcium hydroxyapatite (MCHC)": "https://pubmed.ncbi.nlm.nih.gov/25274192/",
         "Magnesium + calcium combo": "https://pubmed.ncbi.nlm.nih.gov/34111673/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "biochemistry.alp": {
       "freeActions": [
-        "Morning sunlight (supports vitamin D → calcium/phosphate metabolism; ALP is involved in bone mineralization)",
-        "Weight-bearing exercise (stimulates bone-specific ALP isoenzyme via osteoblast activation)",
-        "Reduce alcohol (liver ALP rises with hepatic damage; alcohol is directly hepatotoxic)",
-        "Ensure adequate zinc and magnesium intake — ALP active site contains 2 Zn²⁺ + 1 Mg²⁺ (zinc deficiency directly reduces ALP activity — PMID 20535396)"
+        "Ensure adequate zinc and magnesium intake — both minerals are structural cofactors in the alkaline phosphatase enzyme",
+        "Weight-bearing exercise supports bone remodeling and bone-specific ALP activity",
+        "Morning sunlight and adequate vitamin D support healthy calcium/phosphate bone mineralization",
+        "Note: elevated ALP has different causes (liver/biliary or high bone turnover) and should be evaluated by a physician"
       ],
       "foodForms": [
         "Oysters (richest zinc food — zinc is the primary ALP cofactor; 6 oysters = ~50mg zinc)",
@@ -1867,23 +1984,25 @@
       ],
       "formRefs": {
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/",
-        "Magnesium glycinate": "https://pubmed.ncbi.nlm.nih.gov/7815675/",
+        "Magnesium glycinate": "https://pubmed.ncbi.nlm.nih.gov/34111673/",
         "D3 + K2": "https://pubmed.ncbi.nlm.nih.gov/32219282/"
-      }
+      },
+      "directions": [
+        "low"
+      ]
     },
     "biochemistry.creatineKinase": {
       "freeActions": [
-        "Adequate recovery between intense sessions — CK peaks 24-72h post-exercise; retest after 7 days rest (70% normalize, PMID 27107876)",
-        "Sleep 7-9h (tissue repair and CK clearance happen during deep sleep — growth hormone peaks in N3 sleep)",
-        "Cold water immersion post-exercise (reduces exercise-induced muscle damage markers)",
-        "Grounding barefoot after training (anti-inflammatory electron transfer — reduces tissue inflammation)",
-        "Ensure vitamin D sufficiency — deficient (<30 ng/mL) subjects had 2x greater CK rise with eccentric exercise (PMC4029611)"
+        "Allow adequate recovery between intense sessions — CK peaks 24–72h after strenuous exercise; retest after 5–7 days of rest to distinguish training load from baseline elevation",
+        "Sleep 7–9h in darkness to support overnight muscle repair and recovery",
+        "Gradual cold water immersion after intense sessions can reduce post-exercise muscle soreness",
+        "Ensure adequate vitamin D status and hydration during heavy training blocks"
       ],
       "foodForms": [
-        "Tart cherry juice (anthocyanins reduce muscle damage markers — same mechanism as LDH, meta-analysis PMC 11918606)",
-        "Fatty fish (omega-3 reduces exercise-induced muscle damage with sustained intake)",
-        "Turmeric with black pepper (curcumin reduces CK post-exercise, PMID 34584659)",
-        "Berries (anthocyanins reduce oxidative muscle damage)"
+        "Tart cherry juice (polyphenols reduce exercise-induced muscle damage markers)",
+        "Fatty fish (omega-3s support muscle recovery with regular intake)",
+        "Turmeric with black pepper (curcumin reduces post-exercise CK elevation)",
+        "Berries (anthocyanins support recovery from oxidative muscle stress)"
       ],
       "forms": [
         "Creatine monohydrate",
@@ -1900,26 +2019,27 @@
         "Taurine": "https://pubmed.ncbi.nlm.nih.gov/25833543/",
         "Magnesium": "https://pubmed.ncbi.nlm.nih.gov/34111673/",
         "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/38479900/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hematology.rbc": {
       "freeActions": [
-        "Morning sunlight (light drives hepcidin regulation — the master iron-recycling hormone that gates erythropoiesis)",
-        "Regular endurance exercise (stimulates EPO production and erythropoiesis — reticulocyte elevation within 1-2 days, PMC3824146)",
-        "Altitude exposure or altitude training (hypoxia triggers EPO → increased RBC production; steady-state hematocrit reached in weeks)",
-        "Cook in cast iron cookware (leaches bioavailable iron — meaningful for plant-based diets)",
-        "Pair iron foods with vitamin C at the same meal (ascorbic acid is the strongest enhancer of non-heme iron absorption)"
+        "Pair iron-rich meals with vitamin C foods and avoid tea/coffee/calcium at the same meal",
+        "Cook acidic foods in cast iron cookware to modestly boost dietary iron",
+        "Regular moderate endurance training supports healthy red blood cell turnover",
+        "Keep consistent morning outdoor light and sleep timing (hepcidin follows a circadian rhythm)"
       ],
       "foodForms": [
-        "Beef/lamb liver (heme iron + B12 + folate — the three pillars of erythropoiesis in one food, PMID 15189115)",
-        "Red meat + organ meats (heme iron absorbed 15-35% vs 2-20% for non-heme)",
+        "Beef/lamb liver (heme iron, B12, and folate in one whole food)",
+        "Red meat and organ meats (highly bioavailable heme iron)",
         "Sardines and dark poultry (heme iron + B12)",
-        "Dark leafy greens + bell pepper (non-heme iron + vitamin C for maximum absorption)"
+        "Dark leafy greens paired with bell pepper or citrus (non-heme iron + vitamin C)"
       ],
       "forms": [
         "Iron Bisglycinate (only if deficient)",
-        "B12 + Folate combo",
-        "Copper + B6"
+        "B12 + Folate combo"
       ],
       "label": "RBC production",
       "references": [
@@ -1927,9 +2047,11 @@
       ],
       "formRefs": {
         "Iron Bisglycinate (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/",
-        "B12 + Folate combo": "https://pubmed.ncbi.nlm.nih.gov/28223907/",
-        "Copper + B6": "https://pubmed.ncbi.nlm.nih.gov/22444781/"
-      }
+        "B12 + Folate combo": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "hematology.hematocrit": {
       "freeActions": [
@@ -1958,7 +2080,11 @@
         "Iron Bisglycinate (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/",
         "B12 + Folate": "https://pubmed.ncbi.nlm.nih.gov/28223907/",
         "Electrolyte mix": "https://pubmed.ncbi.nlm.nih.gov/17277604/"
-      }
+      },
+      "directions": [
+        "low",
+        "high"
+      ]
     },
     "hematology.platelets": {
       "freeActions": [
@@ -1969,10 +2095,10 @@
         "Address underlying infections or inflammation if platelets are persistently elevated (rule out iron deficiency — common cause of reactive thrombocytosis)"
       ],
       "foodForms": [
-        "Fatty fish — salmon, sardines, mackerel (omega-3 modulates platelet function and thromboxane/prostacyclin ratio — PMC6242736)",
-        "Garlic (allicin modulates platelet aggregation and WBC production)",
-        "Dark leafy greens (folate supports megakaryocyte maturation in bone marrow)",
-        "Berries (anthocyanins reduce platelet activation via COX-1 pathway)"
+        "Fatty fish — salmon, sardines, mackerel (omega-3s modulate platelet aggregation)",
+        "Garlic (allicin supports healthy platelet function)",
+        "Dark leafy greens (folate supports healthy bone marrow production)",
+        "Berries (polyphenols help moderate platelet activation)"
       ],
       "forms": [
         "Omega-3 (EPA/DHA)",
@@ -1984,18 +2110,21 @@
         "https://pubmed.ncbi.nlm.nih.gov/23153623/"
       ],
       "formRefs": {
-        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/37264945/",
-        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/32972636/",
-        "Folate + B12": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
-      }
+        "Omega-3 (EPA/DHA)": "https://pubmed.ncbi.nlm.nih.gov/23153623/",
+        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/21527855/",
+        "Folate + B12": "https://pubmed.ncbi.nlm.nih.gov/15189115/"
+      },
+      "directions": [
+        "low",
+        "high"
+      ]
     },
     "iron.iron": {
       "freeActions": [
-        "Test serum iron in the morning — hepcidin has a circadian rhythm, rising during the day; morning values most reliable (PMID 23232066)",
-        "Pair iron-rich meals with vitamin C foods (ascorbic acid overcomes all dietary iron inhibitors — strongest single enhancer, PMID 15743017)",
-        "Avoid tea, coffee, and calcium with iron-rich meals (polyphenols and calcium inhibit both heme and non-heme iron absorption)",
-        "Cook in cast iron cookware (leaches bioavailable iron into food)",
-        "Morning sunlight (light regulates hepcidin — the master hormone that gates iron absorption via ferroportin)"
+        "Test serum iron in the morning after fasting — hepcidin follows a circadian rhythm and rises during the day",
+        "Pair iron-rich meals with vitamin C foods (ascorbic acid significantly enhances non-heme iron absorption)",
+        "Avoid tea, coffee, and calcium supplements with iron-rich meals",
+        "Cook acidic foods in cast iron cookware and keep a consistent circadian light/sleep schedule"
       ],
       "foodForms": [
         "Beef/lamb liver (richest heme iron source — heme iron absorbed 15-35% vs 2-20% for non-heme)",
@@ -2017,22 +2146,24 @@
         "Iron Bisglycinate (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/36728680/",
         "Heme iron polypeptide (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/23514036/",
         "Lactoferrin + iron (only if deficient)": "https://pubmed.ncbi.nlm.nih.gov/35276902/",
-        "Vitamin C (take with iron)": "https://pubmed.ncbi.nlm.nih.gov/21671418/"
-      }
+        "Vitamin C (take with iron)": "https://pubmed.ncbi.nlm.nih.gov/15743017/"
+      },
+      "directions": [
+        "low"
+      ]
     },
     "lipids.apoB": {
       "freeActions": [
-        "Mediterranean diet pattern (RCT: reduced ApoB and ApoB/ApoA-I ratio in high-risk individuals — PMID 21640348)",
-        "Regular aerobic exercise — walking, cycling, swimming (exercise reduced ApoB in overweight men independent of diet — PMID 17645591)",
-        "Reduce refined carbs and sugar (drives hepatic VLDL overproduction → more ApoB particles)",
-        "Reduce seed oils and ultra-processed food (oxidized lipids increase small dense LDL particle count)",
-        "Cold exposure (activates brown fat and bile acid metabolism, both consume cholesterol and reduce particle production)"
+        "Adopt a whole-food Mediterranean-style diet rich in soluble fiber, olive oil, and fatty fish (shown to lower ApoB in clinical trials)",
+        "Regular aerobic exercise — walking, cycling, swimming — helps lower ApoB even independent of weight change",
+        "Reduce added sugars, refined carbohydrates, and ultra-processed fats",
+        "Keep consistent morning outdoor light, sleep, and gradual cold exposure to support overall lipid metabolism"
       ],
       "foodForms": [
-        "Oats and soluble fiber (bind bile acids in gut, forcing liver to clear LDL particles to make more bile — reduces ApoB, PMC4223745)",
-        "Fatty fish — salmon, sardines, mackerel (omega-3 reduces hepatic VLDL secretion, lowering ApoB particle count)",
-        "Extra virgin olive oil (Mediterranean diet cornerstone — polyphenols reduce oxidized LDL and improve ApoA-I)",
-        "Cruciferous vegetables (support bile acid metabolism and estrogen clearance, both linked to ApoB particle clearance)"
+        "Oats, legumes, and soluble fiber (bind bile acids so the liver clears more ApoB particles)",
+        "Fatty fish — salmon, sardines, mackerel (omega-3s reduce hepatic VLDL/ApoB secretion)",
+        "Extra virgin olive oil (polyphenols help protect LDL particles from oxidation)",
+        "Cruciferous vegetables and whole-food greens"
       ],
       "forms": [
         "Citrus Bergamot",
@@ -2047,21 +2178,23 @@
         "Citrus Bergamot": "https://pubmed.ncbi.nlm.nih.gov/31670973/",
         "Plant sterols/stanols": "https://pubmed.ncbi.nlm.nih.gov/24780090/",
         "Berberine HCl — interacts with metformin, statins, and cyclosporine; consult physician": "https://pubmed.ncbi.nlm.nih.gov/36941490/"
-      }
+      },
+      "directions": [
+        "high"
+      ]
     },
     "hormones.lh": {
       "freeActions": [
-        "Morning sunlight on skin (UV triggers pregnenolone synthesis in the skin; light sets the circadian HPG axis that pulses GnRH → LH)",
-        "Sleep 7-9h in pitch-dark, cold room (LH pulsatility peaks during sleep; sleep debt disrupts GnRH pulse generator within days)",
-        "Heavy compound lifts — squat, deadlift, press (resistance training acutely stimulates LH release)",
-        "Reduce chronic stress (cortisol suppresses GnRH pulse generator at the hypothalamic level, reducing LH output — pregnenolone steal)",
-        "Reduce nnEMF — phone away from gonads, WiFi off at night (RF-EMF associated with altered gonadotropin levels)"
+        "Sleep 7–9h in a dark, cool room — LH pulsatility is strongly sleep-dependent",
+        "Morning outdoor sunlight to anchor circadian hypothalamic-pituitary-gonadal (HPG) signaling",
+        "Regular resistance training with adequate recovery and energy intake (overtraining and caloric deficits suppress GnRH/LH)",
+        "Manage chronic psychological stress, which suppresses hypothalamic GnRH pulses"
       ],
       "foodForms": [
-        "Zinc-rich foods — oysters, beef, pumpkin seeds (zinc deficiency impairs Leydig cell response to LH and suppresses gonadotropin secretion — PMID 779495)",
-        "Healthy fats — egg yolks, avocado, olive oil (cholesterol is the precursor to all steroid hormones downstream of LH)",
-        "Cruciferous vegetables (DIM supports estrogen metabolism, preventing negative feedback suppression of LH)",
-        "Pomegranate (reduces cortisol ~12%, relieving HPA-mediated GnRH suppression)"
+        "Zinc-rich foods — oysters, grass-fed beef, pumpkin seeds (zinc supports pituitary-gonadal hormone signaling)",
+        "Healthy fats — egg yolks, avocado, olive oil (provide dietary lipids for steroidogenesis)",
+        "Cruciferous vegetables (support healthy estrogen metabolism and HPG feedback)",
+        "Pomegranate and polyphenol-rich whole foods"
       ],
       "forms": [
         "Tongkat Ali",
@@ -2075,10 +2208,14 @@
       ],
       "formRefs": {
         "Tongkat Ali": "https://pubmed.ncbi.nlm.nih.gov/33559971/",
+        "Ashwagandha KSM-66 — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/30466985/",
         "Zinc picolinate": "https://pubmed.ncbi.nlm.nih.gov/3630857/",
-        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/32972636/",
-        "Ashwagandha KSM-66 — may stimulate thyroid; avoid with hyperthyroidism or thyroid medication": "https://pubmed.ncbi.nlm.nih.gov/39348746/"
-      }
+        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/42451097/"
+      },
+      "directions": [
+        "low",
+        "high"
+      ]
     },
     "hormones.fsh": {
       "freeActions": [
@@ -2106,10 +2243,14 @@
       ],
       "formRefs": {
         "Myo-inositol": "https://pubmed.ncbi.nlm.nih.gov/38163998/",
-        "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/38479900/",
-        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/32972636/",
-        "Folate + B12": "https://pubmed.ncbi.nlm.nih.gov/28223907/"
-      }
+        "CoQ10": "https://pubmed.ncbi.nlm.nih.gov/41185971/",
+        "Vitamin D3": "https://pubmed.ncbi.nlm.nih.gov/36099162/",
+        "Folate + B12": "https://pubmed.ncbi.nlm.nih.gov/11339443/"
+      },
+      "directions": [
+        "low",
+        "high"
+      ]
     },
     "hormones.prolactin": {
       "freeActions": [
@@ -2120,27 +2261,27 @@
         "Review medications with physician — many drugs cause hyperprolactinemia (antipsychotics, SSRIs, metoclopramide block D2 receptors)"
       ],
       "foodForms": [
-        "Vitamin B6-rich foods — poultry, pistachios, sunflower seeds, banana (B6/PLP is the cofactor for L-DOPA decarboxylase, the enzyme that produces dopamine)",
-        "Mucuna pruriens seeds or extract-containing foods (natural L-DOPA source — increases dopamine, reduces prolactin, PMID 18973898)",
-        "Zinc-rich foods — oysters, beef, pumpkin seeds (zinc inhibits prolactin release from pituitary cells in vitro)",
-        "Dark chocolate (contains phenylethylamine, a dopamine precursor; also magnesium for HPA axis calming)"
+        "Vitamin B6-rich foods — poultry, pistachios, sunflower seeds, banana (B6 is a cofactor for dopamine synthesis)",
+        "Zinc-rich foods — oysters, beef, pumpkin seeds",
+        "Dark chocolate and tyrosine-rich protein foods"
       ],
       "forms": [
         "Vitamin B6 (P5P) — low dose only; high doses cause nerve damage",
         "Vitex / Chasteberry — may reduce hormonal contraceptive efficacy",
-        "Mucuna pruriens — interacts with psychiatric medications; consult physician",
-        "Vitamin E"
+        "Mucuna pruriens — interacts with psychiatric medications; consult physician"
       ],
       "label": "Prolactin (dopamine link)",
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/31464546/"
       ],
       "formRefs": {
-        "Vitamin B6 (P5P) — low dose only; high doses cause nerve damage": "https://pubmed.ncbi.nlm.nih.gov/28716455/",
-        "Mucuna pruriens — interacts with psychiatric medications; consult physician": "https://pubmed.ncbi.nlm.nih.gov/18973898/",
-        "Vitamin E": "https://pubmed.ncbi.nlm.nih.gov/1490755/",
-        "Vitex / Chasteberry — may reduce hormonal contraceptive efficacy": "https://pubmed.ncbi.nlm.nih.gov/23136064/"
-      }
+        "Vitamin B6 (P5P) — low dose only; high doses cause nerve damage": "https://pubmed.ncbi.nlm.nih.gov/358720/",
+        "Vitex / Chasteberry — may reduce hormonal contraceptive efficacy": "https://pubmed.ncbi.nlm.nih.gov/23136064/",
+        "Mucuna pruriens — interacts with psychiatric medications; consult physician": "https://pubmed.ncbi.nlm.nih.gov/18973898/"
+      },
+      "directions": [
+        "high"
+      ]
     }
   },
   "shops": [],
@@ -2161,7 +2302,7 @@
       "name": "Mitochondriak",
       "homepage": {
         "CZ": "https://easylight.sk?a_box=z3fuqwwr",
-        "INTL": "http://www.mitochondriak.com?a_box=z3fuqwwr",
+        "INTL": "https://www.mitochondriak.com?a_box=z3fuqwwr",
         "SK": "https://easylight.sk?a_box=z3fuqwwr"
       },
       "coupon": {
@@ -2187,8 +2328,13 @@
     "chroma": {
       "name": "Chroma",
       "homepage": "https://getchroma.co?ref=getbased",
-      "coupon": null,
-      "regions": ["INTL"]
+      "coupon": {
+        "code": "GETBASED",
+        "userDiscount": "10%"
+      },
+      "regions": [
+        "INTL"
+      ]
     },
     "pwl": {
       "name": "Powerlogy",
@@ -2211,16 +2357,14 @@
         }
       }
     },
-    "gch": {
-      "name": "Getchroma",
+    "emr-tek": {
+      "name": "EMR-Tek",
+      "homepage": "https://emr-tek.com",
+      "coupon": null,
       "regions": [
+        "US",
         "INTL"
-      ],
-      "homepage": "https://getchroma.co/GETBASED",
-      "coupon": {
-        "code": "GETBASED",
-        "userDiscount": "10%"
-      }
+      ]
     }
   },
   "products": {
@@ -2233,12 +2377,12 @@
         "shop": "easylight",
         "url": {
           "CZ": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/",
-          "SK": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/",
+          "SK": "https://www.easylight.sk/sk/infrapanel-mitochondriak-maxi-uvb/",
           "INTL": "https://www.mitochondriak.com/mitochondriak-maxi-uvb/"
         },
         "affiliateUrl": {
           "CZ": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
-          "SK": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
+          "SK": "https://www.easylight.sk/sk/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
           "INTL": "https://www.mitochondriak.com/mitochondriak-maxi-uvb/?a_box=z3fuqwwr"
         },
         "priceCZK": null,
@@ -2266,7 +2410,7 @@
         "name": "Trinity",
         "shop": "",
         "url": "https://getchroma.co/products/trinity?variant=50611172704534",
-        "affiliateUrl": null,
+        "affiliateUrl": "https://getchroma.co/products/trinity?variant=50611172704534&ref=getbased",
         "priceCZK": null,
         "priceEUR": null,
         "dosage": null,
@@ -2277,7 +2421,7 @@
           "INTL"
         ],
         "lastChecked": "2026-04-27T16:23:45.941Z",
-        "vendorKey": "gch"
+        "vendorKey": "chroma"
       }
     ],
     "_internal.emfMeters": [
@@ -2465,7 +2609,11 @@
         "blurb": "5-wavelength laser/torch — red 630/670 + NIR 850/900 + blue 460. Targeted PBM in a 12.5 cm wand.",
         "url": "https://www.mitochondriak.com/laser-torch-mitochondriak-pulse/",
         "affiliateUrl": "https://www.mitochondriak.com/laser-torch-mitochondriak-pulse/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2477,7 +2625,11 @@
         "blurb": "12×12 cm screw-in bulb with holder. 6 wavelengths red + NIR. 56 W targeted PBM.",
         "url": "https://www.mitochondriak.com/led-bulb-mitochondriak/",
         "affiliateUrl": "https://www.mitochondriak.com/led-bulb-mitochondriak/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2489,7 +2641,11 @@
         "blurb": "32×22 cm portable panel. 7 wavelengths incl. long-NIR 940. 210 W. Quarter-body coverage.",
         "url": "https://www.mitochondriak.com/infrapanel-mitochondriak-mini/",
         "affiliateUrl": "https://www.mitochondriak.com/infrapanel-mitochondriak-mini/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2501,7 +2657,11 @@
         "blurb": "Stationary desk panel. 7 wavelengths red + NIR + 940. 310 W.",
         "url": "https://www.mitochondriak.com/mitochondriak-office/",
         "affiliateUrl": "https://www.mitochondriak.com/mitochondriak-office/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2513,7 +2673,11 @@
         "blurb": "15×23 cm portable panel adding UVA 360/366 nm on top of red + NIR. No UVB. 36 W.",
         "url": "https://www.mitochondriak.com/mitochondriak-uv-portable/",
         "affiliateUrl": "https://www.mitochondriak.com/mitochondriak-uv-portable/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2525,7 +2689,11 @@
         "blurb": "90×30 cm half-body panel. 7 wavelengths red + NIR + 940. 900 W. No UV.",
         "url": "https://www.mitochondriak.com/mitochondriak-maxi/",
         "affiliateUrl": "https://www.mitochondriak.com/mitochondriak-maxi/?a_box=z3fuqwwr",
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2537,15 +2705,19 @@
         "blurb": "90×30 cm broad-spectrum panel. UVB 295 + UVA 380 + blue 480 + red + NIR. 900 W. Independent UV+blue toggle.",
         "url": {
           "CZ": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/",
-          "SK": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/",
+          "SK": "https://www.easylight.sk/sk/infrapanel-mitochondriak-maxi-uvb/",
           "INTL": "https://www.mitochondriak.com/mitochondriak-maxi-uvb/"
         },
         "affiliateUrl": {
           "CZ": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
-          "SK": "https://www.easylight.sk/cs/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
+          "SK": "https://www.easylight.sk/sk/infrapanel-mitochondriak-maxi-uvb/?a_box=z3fuqwwr",
           "INTL": "https://www.mitochondriak.com/mitochondriak-maxi-uvb/?a_box=z3fuqwwr"
         },
-        "regions": ["CZ", "SK", "INTL"]
+        "regions": [
+          "CZ",
+          "SK",
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2557,7 +2729,9 @@
         "blurb": "11-wavelength handheld with three modular modes — Ironforge (red+NIR), Lux Vital (cyan/violet/UVA + extended NIR), D-Light (UVB 297 nm). ~310 W combined.",
         "url": "https://getchroma.co/products/trinity",
         "affiliateUrl": "https://getchroma.co/products/trinity?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2569,7 +2743,9 @@
         "blurb": "5-wavelength PBM handheld — 630/670 red + 760/810/850 NIR (850-dominant for deep tissue). 200 W.",
         "url": "https://getchroma.co/products/ironforge",
         "affiliateUrl": "https://getchroma.co/products/ironforge?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2581,7 +2757,9 @@
         "blurb": "Yoga-block-sized handheld with the same 5-wavelength split as Ironforge. 200 W.",
         "url": "https://getchroma.co/products/ironforge-mini",
         "affiliateUrl": "https://getchroma.co/products/ironforge-mini?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2593,7 +2771,9 @@
         "blurb": "405 nm violet + 630/660 red + 810 NIR. Adds eye/skin OPN5 effects beyond pure PBM. 50 W.",
         "url": "https://getchroma.co/products/radiance",
         "affiliateUrl": "https://getchroma.co/products/radiance?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2605,7 +2785,9 @@
         "blurb": "Workspace ambient red light. 670 + 810 nm. 40 W. Lower irradiance, all-day exposure model.",
         "url": "https://getchroma.co/products/red-portal",
         "affiliateUrl": "https://getchroma.co/products/red-portal?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2617,7 +2799,9 @@
         "blurb": "Day mode: violet 415 + cyan 480 + balanced NIR (>10,000 melanopic lux @ 10 inches). Night mode: deep red 660 + 1300 K warm glow.",
         "url": "https://getchroma.co/products/sky-portal",
         "affiliateUrl": "https://getchroma.co/products/sky-portal?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2629,7 +2813,9 @@
         "blurb": "226 g torch. Three-band split (~33% each at 670/810/850 nm). 800+ hr battery.",
         "url": "https://getchroma.co/products/chromatorch",
         "affiliateUrl": "https://getchroma.co/products/chromatorch?ref=getbased",
-        "regions": ["INTL"]
+        "regions": [
+          "INTL"
+        ]
       },
       {
         "type": "product",
@@ -2640,7 +2826,11 @@
         "blurb": "1400 W full-body panel. 630/670 red + 830 NIR. 132 LEDs + 5 COB modules.",
         "url": "https://emr-tek.com/products/inferno",
         "affiliateUrl": null,
-        "regions": ["US", "INTL"]
+        "regions": [
+          "US",
+          "INTL"
+        ],
+        "vendorKey": "emr-tek"
       },
       {
         "type": "product",
@@ -2651,7 +2841,11 @@
         "blurb": "Mid-size 504 W panel. 6 wavelengths (630/660/670 + 810/830/850). COB architecture with adjustable stand.",
         "url": "https://emr-tek.com/products/firedragon",
         "affiliateUrl": null,
-        "regions": ["US", "INTL"]
+        "regions": [
+          "US",
+          "INTL"
+        ],
+        "vendorKey": "emr-tek"
       },
       {
         "type": "product",
@@ -2662,7 +2856,11 @@
         "blurb": "200 W chip-on-board device. 1400 mW/cm² at the panel face — effective output at 20 inches matches a standard panel at 6 inches.",
         "url": "https://emr-tek.com/products/firewave",
         "affiliateUrl": null,
-        "regions": ["US", "INTL"]
+        "regions": [
+          "US",
+          "INTL"
+        ],
+        "vendorKey": "emr-tek"
       },
       {
         "type": "product",
@@ -2673,7 +2871,11 @@
         "blurb": "350 W desktop panel. 630/670 red + 830 NIR.",
         "url": "https://emr-tek.com/products/firewave-pro-300-watts-red-and-near-infrared-light",
         "affiliateUrl": null,
-        "regions": ["US", "INTL"]
+        "regions": [
+          "US",
+          "INTL"
+        ],
+        "vendorKey": "emr-tek"
       },
       {
         "type": "product",
@@ -2684,7 +2886,11 @@
         "blurb": "Battery-powered portable. 1.5 hr runtime per charge. 630/670 red + 830 NIR.",
         "url": "https://emr-tek.com/products/firefly-1",
         "affiliateUrl": null,
-        "regions": ["US", "INTL"]
+        "regions": [
+          "US",
+          "INTL"
+        ],
+        "vendorKey": "emr-tek"
       }
     ]
   },

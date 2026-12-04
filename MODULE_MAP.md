@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2133 |
-| Internal import edges | 7211 |
+| Internal import edges | 7212 |
 | Dynamic internal edges | 228 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -961,7 +961,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-recommendation-disclosure.ts`](js/chat-recommendation-disclosure.ts) → no in-scope imports
 - [`js/chat-render-range.ts`](js/chat-render-range.ts) → no in-scope imports
 - [`js/chat-render-runtime.ts`](js/chat-render-runtime.ts) → [`js/recommendations-runtime.ts`](js/recommendations-runtime.ts)
-- [`js/chat-render.ts`](js/chat-render.ts) → [`js/chat-discussion.ts`](js/chat-discussion.ts), [`js/chat-empty-state.ts`](js/chat-empty-state.ts), [`js/chat-message-content.ts`](js/chat-message-content.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-panel.ts`](js/chat-panel.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/chat-render-range.ts`](js/chat-render-range.ts), [`js/chat-scroll.ts`](js/chat-scroll.ts), [`js/chat-transcript-component.ts`](js/chat-transcript-component.ts), [`js/chat-transcript-presentation.ts`](js/chat-transcript-presentation.ts), [`js/state.ts`](js/state.ts)
+- [`js/chat-render.ts`](js/chat-render.ts) → [`js/chat-discussion.ts`](js/chat-discussion.ts), [`js/chat-empty-state.ts`](js/chat-empty-state.ts), [`js/chat-message-content.ts`](js/chat-message-content.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-panel.ts`](js/chat-panel.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/chat-render-range.ts`](js/chat-render-range.ts), [`js/chat-render-runtime.ts`](js/chat-render-runtime.ts), [`js/chat-scroll.ts`](js/chat-scroll.ts), [`js/chat-transcript-component.ts`](js/chat-transcript-component.ts), [`js/chat-transcript-presentation.ts`](js/chat-transcript-presentation.ts), [`js/state.ts`](js/state.ts)
 - [`js/chat-runtime.ts`](js/chat-runtime.ts) → [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts)
 - [`js/chat-scroll.ts`](js/chat-scroll.ts) → no in-scope imports
 - [`js/chat-send-runtime.ts`](js/chat-send-runtime.ts) → [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/recommendations-runtime.ts`](js/recommendations-runtime.ts)

@@ -249,7 +249,7 @@ test('dashboard recommendation widget browser coverage exercises candidates rend
         && calls.some(call => call.join('|') === 'saveRecommendation|rec"<id|true')
         && calls.some(call => call.join('|') === 'dismissRecommendation|rec"<id|true')
         && calls.some(call => call.join('|') === 'navigate|labs')
-        && calls.some(call => call.join('|') === 'openSettingsModal|privacy');
+        && calls.some(call => call.join('|') === 'openSettingsModal|display');
 
       recommendationRuntime.setRecommendationsCatalogCache({ slots: {} });
       const emptyHtml = widget.renderDashboardRecommendationsWidget(activeCtx);

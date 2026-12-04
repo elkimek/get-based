@@ -120,7 +120,7 @@ function handleLensPageShellClick(event: MouseEvent) {
   } else if (action === 'open-recommendations') {
     callLensPageRuntime('navigate', 'recommendations');
   } else if (action === 'open-privacy-settings') {
-    callLensPageRuntime('openSettingsModal', 'privacy');
+    callLensPageRuntime('openSettingsModal', 'display');
   }
 }
 

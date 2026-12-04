@@ -1413,14 +1413,14 @@ try {
   const lowSleep = { metrics: { sleep_score: { rolling: { d7: 65 }, baseline: 75 }}};
   const noData = { metrics: { hrv_rmssd: { rolling: { d7: 38 }, baselineP25: 32 }}}; // ABOVE P25 — no fire
   const lowHRVSlots = recsMod.detectWearableTrendSlots(lowHRV);
-  assert('Trend hook fires `magnesium` slot when 7d HRV is below user P25',
-    lowHRVSlots.some(s => s.slotKey === 'magnesium'));
+  assert('Trend hook fires `electrolytes.magnesium` slot when 7d HRV is below user P25',
+    lowHRVSlots.some(s => s.slotKey === 'electrolytes.magnesium'));
   const highRHRSlots = recsMod.detectWearableTrendSlots(highRHR);
-  assert('Trend hook fires `magnesium` slot when 7d RHR is above user P75',
-    highRHRSlots.some(s => s.slotKey === 'magnesium'));
+  assert('Trend hook fires `electrolytes.magnesium` slot when 7d RHR is above user P75',
+    highRHRSlots.some(s => s.slotKey === 'electrolytes.magnesium'));
   const lowSleepSlots = recsMod.detectWearableTrendSlots(lowSleep);
-  assert('Trend hook fires `melatonin` slot when 7d sleep score < 70 AND below baseline',
-    lowSleepSlots.some(s => s.slotKey === 'melatonin'));
+  assert('Trend hook fires `sleep.blackout` slot when 7d sleep score < 70 AND below baseline',
+    lowSleepSlots.some(s => s.slotKey === 'sleep.blackout'));
   const noFireSlots = recsMod.detectWearableTrendSlots(noData);
   assert('Trend hook returns empty when conditions not met',
     noFireSlots.length === 0);

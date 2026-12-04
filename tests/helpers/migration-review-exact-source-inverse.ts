@@ -520,6 +520,14 @@ export function restoreReviewedMigrationSource(file: string, source: string): st
     }
     assert.equal(sha(source), markerRange.restoredSHA256, 'Native range ownership and validation inverses retain prior controller bytes: ' + file);
   }
+  if (file === 'js/lab-context-assembly.ts') {
+    // Invert the reviewed non-prescriptive missing-demographics copy update before restoring the prior oracle.
+    assert.equal(sha(source), '6e7b87ebe7a924b2e6f85e6e67f110848de986cfd29ba6019bec73cc3b42c723', 'Complete reviewed lab-context-assembly source');
+    const updated = "      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — ask the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects reference intervals and how to contextualize results.`";
+    const prior = "      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — urge the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects which tests to recommend and how to interpret results.`";
+    assert.equal(source.split(updated).length - 1, 1, 'Exactly one reviewed lab-context-assembly copy replacement');
+    source = source.replace(updated, prior);
+  }
   const labPanel = labPanelEdits.find(row => row.file === file);
   if (labPanel) {
     assert.equal(sha(source), labPanel.currentSHA256, 'All exact-sample controller source bytes qualified: ' + file);

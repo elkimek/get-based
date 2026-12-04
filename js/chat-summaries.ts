@@ -47,20 +47,21 @@ interface SummaryThreadReader extends Record<string, unknown> {
 interface SummaryUsageReader { provider?: unknown; modelId?: unknown; modelDisplay?: unknown; inputTokens?: unknown; outputTokens?: unknown }
 interface ActiveSummaryReader { content: unknown; name: unknown; date: unknown; model: unknown; attribution: string }
 
-const SUMMARY_PROMPT = `You are a concise medical note-taker. Summarize this health consultation into a structured note.
+const SUMMARY_PROMPT = `You are a concise health note-taker. Summarize this biomarker chat into a clear, structured personal reference note.
 
 FORMAT (use these exact headings):
 ## Key Findings
 Bullet list of the most important lab results, patterns, and insights discussed.
 
 ## Action Items
-Numbered list of concrete next steps \u2014 tests to order, supplements to try, lifestyle changes, things to discuss with a doctor.
+Numbered list of concrete next steps discussed \u2014 markers to recheck, lifestyle habits to explore, topics or options to discuss with a doctor.
 
 ## Open Questions
 Bullet list of unresolved questions or areas that need follow-up.
 
 RULES:
 - Be specific: include actual marker names, values, and ranges when discussed
+- Record only what was actually discussed; do not add new diagnoses, prescriptions, or boilerplate disclaimers
 - Keep it short \u2014 this is a reference note, not a transcript
 - Skip pleasantries and meta-discussion, extract only substance
 - If the conversation is too short or trivial, say so in one line`;

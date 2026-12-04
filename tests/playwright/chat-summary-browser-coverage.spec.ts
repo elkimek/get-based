@@ -124,7 +124,7 @@ test('chat summary browser coverage streams saves refreshes and closes summaries
         && modalBody?.textContent.includes('Retest vitamin D') === true;
       outcomes.generateSummaryUsedPromptAndRenderedSideEffects =
         (window as unknown as {__summaryApiCalls?: {system: string;messages: {content: string}[];signalPresent: boolean}[]}).__summaryApiCalls?.length === 1
-        && (window as unknown as {__summaryApiCalls?: {system: string;messages: {content: string}[];signalPresent: boolean}[]}).__summaryApiCalls![0]!.system.includes('concise medical note-taker')
+        && (window as unknown as {__summaryApiCalls?: {system: string;messages: {content: string}[];signalPresent: boolean}[]}).__summaryApiCalls![0]!.system.includes('concise health note-taker')
         && (window as unknown as {__summaryApiCalls?: {system: string;messages: {content: string}[];signalPresent: boolean}[]}).__summaryApiCalls![0]!.messages[0]!.content.includes('Summarize this conversation transcript')
         && (window as unknown as {__summaryApiCalls?: {system: string;messages: {content: string}[];signalPresent: boolean}[]}).__summaryApiCalls![0]!.signalPresent === true
         && (window as unknown as {__summaryThreadIndexSaves?: number}).__summaryThreadIndexSaves === 1

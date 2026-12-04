@@ -115,7 +115,7 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     if (includeInsightCards && sexLabel === 'not specified') missingDemo.push('sex');
     if (includeInsightCards && age === null) missingDemo.push('date of birth');
     const demoWarning = missingDemo.length > 0
-      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — urge the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects which tests to recommend and how to interpret results.`
+      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — ask the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects reference intervals and how to contextualize results.`
       : '';
     ctx = includeInsightCards ? `[section:profile]\nProfile context (sex: ${sexLabel}${age !== null ? ', age: ' + age : ''}, today: ${today}):\n` : '';
     if (!includeLabMarkers) {

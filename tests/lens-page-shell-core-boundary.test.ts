@@ -23,6 +23,7 @@ function expectedCore():string{
     ...[header,grid,toggle,privateWidget,widget].map(value=>[value+'\n',''] as const),
     ['function orderLensPageWidgets<','export function orderLensPageWidgets<'],
     ['function lensWidgetChromeFacts(','export function lensWidgetChromeFacts('],
+    ["callLensPageRuntime('openSettingsModal', 'privacy');","callLensPageRuntime('openSettingsModal', 'display');"],
   ] as const;
   for(const [before,after]of replacements){expect(expected.split(before)).toHaveLength(2);expected=expected.replace(before,after);}
   return expected;

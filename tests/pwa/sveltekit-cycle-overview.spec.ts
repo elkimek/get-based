@@ -214,7 +214,7 @@ test('static Cycle overview full and compact controls preserve complete records 
     await full(page).getByRole('button',{name:'Take the cycle feature tour',exact:true}).click();
     const tooltip=page.locator('#tour-tooltip');await expect(tooltip.locator('h4')).toHaveText('Cycle-Aware Lab Interpretation');
     await tooltip.getByRole('button',{name:'Next',exact:true}).click();await expect(tooltip.locator('h4')).toHaveText('Your Cycle at a Glance');
-    await tooltip.getByRole('button',{name:'Next',exact:true}).click();await expect(tooltip.locator('h4')).toHaveText('Optimal Blood Draw Timing');
+    await tooltip.getByRole('button',{name:'Next',exact:true}).click();await expect(tooltip.locator('h4')).toHaveText('Cycle-Aware Blood Draw Timing');
     await tooltip.getByRole('button',{name:'Back',exact:true}).click();await tooltip.getByRole('button',{name:'Back',exact:true}).click();
     await tooltip.getByRole('button',{name:'Skip',exact:true}).click();await expect(tooltip).toHaveCount(0);
     expect(await localSnapshot(page)).toEqual({...beforeTour,[TOUR_KEY]:'completed'});await expectRecords(page,expected,RAW,directory);

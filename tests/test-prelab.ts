@@ -63,7 +63,7 @@ const reportBuilderAISrc = read('js/components/ReportBuilderAI.svelte');
       labCtxSrc.includes('The more Insight Context Cards') &&
       labCtxSrc.includes('Insight Context Cards are turned off by the user'),
     'NOTE should recommend panels, gently nudge enabled cards, and respect disabled cards');
-  assert('No-data path flags missing demographics', labCtxSrc.includes('missingDemo') && labCtxSrc.includes("urge the user to set"),
+  assert('No-data path flags missing demographics', labCtxSrc.includes('missingDemo') && labCtxSrc.includes("ask the user to set"),
     'Should add IMPORTANT warning when sex/DOB missing');
   assert('Lab values section gated by hasLabData', labCtxSrc.includes('if (hasLabData) {') && labCtxSrc.includes('formatMarkerValuesForChat'),
     'Lab values should be wrapped in if (hasLabData)');
@@ -133,7 +133,7 @@ const reportBuilderAISrc = read('js/components/ReportBuilderAI.svelte');
 
   assert('Has a no-lab-results section', chatSystemPromptSrc.includes('## When No Lab Results Exist'),
     'CHAT_SYSTEM_PROMPT should have no-data section');
-  assert('Advises a focused pre-lab role', chatSystemPromptSrc.includes('Help the user choose a focused set of tests'),
+  assert('Advises a focused pre-lab role', chatSystemPromptSrc.includes('Help the user explore a focused set of lab markers worth discussing'),
     'Should make the no-data conversation immediately useful');
   assert('Recommends tailored panels', chatSystemPromptSrc.includes('based on the provided goals, age, sex, conditions, lifestyle, and environment'),
     'Should instruct personalized recommendations');
@@ -156,7 +156,7 @@ const reportBuilderAISrc = read('js/components/ReportBuilderAI.svelte');
     'Should not apologize');
   assert('Never imply absent results', chatSystemPromptSrc.includes('Never imply results or trends that are not present'),
     'Should not hallucinate results');
-  assert('Keeps no-data recommendations focused', chatSystemPromptSrc.includes('choose a focused set of tests'),
+  assert('Keeps no-data recommendations focused', chatSystemPromptSrc.includes('explore a focused set of lab markers'),
     'Should avoid turning a concise answer into a universal panel inventory');
 
   // ═══════════════════════════════════════

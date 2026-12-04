@@ -34,8 +34,10 @@ import {
   openRecommendationsEmfAssessment,
   openRecommendationsLocationEditor,
   openRecommendationsPrivacySettings,
+  resolveCatalogSlotKey,
   scheduleRecommendationsTask,
   setRecommendationsCatalogCache,
+  slotMatchesMarkerStatus,
 } from './recommendations-runtime.js';
 import {
   _addUTMParams,
@@ -214,6 +216,7 @@ export function renderCardTipsModal(cardKey: string) {
 // ═══════════════════════════════════════════════
 
 export function buildDNAHints(slotKey: string) {
+  const resolvedSlotKey = resolveCatalogSlotKey(_catalog, slotKey);
   const genetics = state.importedData?.genetics as GeneticsData | null | undefined;
   if (!genetics || !genetics.snps) return [];
   const snpTable = getRecommendationsSnpTable();
@@ -226,18 +229,18 @@ export function buildDNAHints(slotKey: string) {
     const hap = genetics.apoe;
     const apoeEntry = snpTable.rs429358 || snpTable.rs7412 || {};
     const evidenceProfile = resolveSnpEvidenceProfile(apoeEntry);
-    if (hap.includes('\u03B54') && (slotKey === 'lipids.ldl' || slotKey === 'lipids.apoB' || slotKey === 'lipids.cholesterol')) {
+    if (hap.includes('\u03B54') && (resolvedSlotKey === 'lipids.ldl' || resolvedSlotKey === 'lipids.apoB' || resolvedSlotKey === 'lipids.cholesterol')) {
       hints.push({
         rsid: 'rs429358', gene: 'APOE', variant: hap, genotype: hap, direction: 'form',
         text: `Your APOE ${hap} is health context, not a genotype-specific diet prescription. Use measured LDL, ApoB, and personal or family context to evaluate your response to dietary changes.`,
-        ref: 'https://pubmed.ncbi.nlm.nih.gov/8346443/',
+        ref: 'https://pubmed.ncbi.nlm.nih.gov/17878422/',
         evidenceProfile,
       });
-    } else if (hap === '\u03B52/\u03B52' && (slotKey === 'lipids.triglycerides' || slotKey === 'lipids.cholesterol')) {
+    } else if (hap === '\u03B52/\u03B52' && (resolvedSlotKey === 'lipids.triglycerides' || resolvedSlotKey === 'lipids.cholesterol')) {
       hints.push({
         rsid: 'rs429358', gene: 'APOE', variant: hap, genotype: hap, direction: 'form',
         text: `Your APOE ${hap} genotype is associated with lower LDL in most people, but in a subset (especially with metabolic stressors) can predispose to elevated triglycerides and remnant lipoproteins; track measured triglycerides, non-HDL, and ApoB.`,
-        ref: 'https://pubmed.ncbi.nlm.nih.gov/8346443/',
+        ref: 'https://pubmed.ncbi.nlm.nih.gov/17878422/',
         evidenceProfile,
       });
     }
@@ -252,7 +255,7 @@ export function buildDNAHints(slotKey: string) {
     const g = stored.genotype;
     if (!g) continue;
     const hint = findSnpHint(entry, g);
-    if (!hint || hint.slotKey !== slotKey) continue;
+    if (!hint || hint.slotKey !== resolvedSlotKey) continue;
 
     // Skip if genotype effect is "none"
     const info = findGenotypeInfo(entry, g);
@@ -273,14 +276,16 @@ export function buildDNAHints(slotKey: string) {
 // ═══════════════════════════════════════════════
 // Sync core — builds HTML from cached catalog, no promises
 function getRecommendationSectionViewCore(slotKey: string, opts: RecommendationSectionOptions = {}): TipsSectionView | null {
-  const slot = _catalog?.slots?.[slotKey];
+  const resolvedSlotKey = resolveCatalogSlotKey(_catalog, slotKey);
+  const slot = _catalog?.slots?.[resolvedSlotKey];
   const hasInlineSNPs = opts.inlineSNPs?.length! > 0;
   if (!slot && !hasInlineSNPs) return null;
 
   const label = opts.label || 'What can help';
   const maxProducts = opts.maxProducts || 3;
   const region = getUserRegion();
-  const products = slot ? getProductsForSlot(_catalog, slotKey, region) : [];
+  const directionMatches = slotMatchesMarkerStatus(slot, opts.markerStatus);
+  const products = slot && directionMatches ? getProductsForSlot(_catalog, resolvedSlotKey, region) : [];
 
   const isNormal = opts.markerStatus === 'normal';
   const knownTypes = ['food', 'supplement', 'product', 'drug'];
@@ -292,7 +297,7 @@ function getRecommendationSectionViewCore(slotKey: string, opts: RecommendationS
 
   const genetics: TipsGeneticsView[] = [];
   const tiers: TipsTierView[] = [];
-  let dnaHints = buildDNAHints(slotKey);
+  let dnaHints = buildDNAHints(resolvedSlotKey);
   const inlineSNPs = opts.inlineSNPs || [];
   if (inlineSNPs.length > 0 && dnaHints.length > 0) {
     const inlineRsids = new Set(inlineSNPs.map(s => s.rsid).filter(Boolean));
@@ -319,52 +324,54 @@ function getRecommendationSectionViewCore(slotKey: string, opts: RecommendationS
     }
   }
 
-  if (slot?.freeActions?.length) {
-    const items: TipsTierItem[] = [];
-    for (const action of slot.freeActions) items.push({kind: 'free', text: tipsText(action)});
-    tiers.push({label: 'LIFESTYLE IDEAS', hint: 'general information', items});
-  }
-  if (foodProducts.length) {
-    tiers.push({label: 'FOOD EXAMPLES', hint: 'options to review',
-      items: foodProducts.map(fp => ({kind: 'product', product: getProductRowView(fp, region, slotKey)}))});
-  } else if (slot?.foodForms?.length) {
-    tiers.push({label: 'FOOD EXAMPLES', hint: 'options to review',
-      items: [{kind: 'food', text: slot.foodForms.map(tipsText).join(' · ')}]});
-  }
-  if (toolProducts.length) {
-    tiers.push({label: 'TOOLS', hint: 'product options',
-      items: toolProducts.map(tp => ({kind: 'product', product: getProductRowView(tp, region, slotKey)}))});
-  } else if (slot?.productForms?.length) {
-    tiers.push({label: 'TOOLS', hint: 'product options',
-      items: [{kind: 'form', text: slot.productForms.map(tipsText).join(' · ')}]});
-  }
-  if (suppProducts.length) {
-    tiers.push({label: 'SUPPLEMENTS', hint: 'review safety first',
-      items: suppProducts.map(sp => ({kind: 'product', product: getProductRowView(sp, region, slotKey)}))});
-  } else if (slot?.forms?.length) {
-    const formRefs = slot.formRefs || {};
-    const forms = slot.forms.map(f => {
-      const ref = formRefs[f];
-      const studyLink = ref && /^https?:\/\//.test(ref) ? ref : null;
-      return {text: tipsText(f), href: studyLink};
-    });
-    tiers.push({label: 'SUPPLEMENTS', hint: 'review safety first', items: [{kind: 'forms', forms}]});
-  }
-  if (drugProducts.length) {
-    const items: TipsTierItem[] = drugProducts.map(dp => ({kind: 'product', product: getProductRowView(dp, region, slotKey)}));
-    items.push({kind: 'drug-warning'});
-    tiers.push({label: 'PHARMACEUTICALS', hint: null, items});
-  }
-  if (otherProducts.length) {
-    tiers.push({label: 'OTHER', hint: null,
-      items: otherProducts.map(op => ({kind: 'product', product: getProductRowView(op, region, slotKey)}))});
+  if (directionMatches) {
+    if (slot?.freeActions?.length) {
+      const items: TipsTierItem[] = [];
+      for (const action of slot.freeActions) items.push({kind: 'free', text: tipsText(action)});
+      tiers.push({label: 'LIFESTYLE IDEAS', hint: 'general information', items});
+    }
+    if (foodProducts.length) {
+      tiers.push({label: 'FOOD EXAMPLES', hint: 'options to review',
+        items: foodProducts.map(fp => ({kind: 'product', product: getProductRowView(fp, region, resolvedSlotKey, _catalog)}))});
+    } else if (slot?.foodForms?.length) {
+      tiers.push({label: 'FOOD EXAMPLES', hint: 'options to review',
+        items: [{kind: 'food', text: slot.foodForms.map(tipsText).join(' · ')}]});
+    }
+    if (toolProducts.length) {
+      tiers.push({label: 'TOOLS', hint: 'product options',
+        items: toolProducts.map(tp => ({kind: 'product', product: getProductRowView(tp, region, resolvedSlotKey, _catalog)}))});
+    } else if (slot?.productForms?.length) {
+      tiers.push({label: 'TOOLS', hint: 'product options',
+        items: [{kind: 'form', text: slot.productForms.map(tipsText).join(' · ')}]});
+    }
+    if (suppProducts.length) {
+      tiers.push({label: 'SUPPLEMENTS', hint: 'review safety first',
+        items: suppProducts.map(sp => ({kind: 'product', product: getProductRowView(sp, region, resolvedSlotKey, _catalog)}))});
+    } else if (slot?.forms?.length) {
+      const formRefs = slot.formRefs || {};
+      const forms = slot.forms.map(f => {
+        const ref = formRefs[f];
+        const studyLink = ref && /^https?:\/\//.test(ref) ? ref : null;
+        return {text: tipsText(f), href: studyLink};
+      });
+      tiers.push({label: 'SUPPLEMENTS', hint: 'review safety first', items: [{kind: 'forms', forms}]});
+    }
+    if (drugProducts.length) {
+      const items: TipsTierItem[] = drugProducts.map(dp => ({kind: 'product', product: getProductRowView(dp, region, resolvedSlotKey, _catalog)}));
+      items.push({kind: 'drug-warning'});
+      tiers.push({label: 'PHARMACEUTICALS', hint: null, items});
+    }
+    if (otherProducts.length) {
+      tiers.push({label: 'OTHER', hint: null,
+        items: otherProducts.map(op => ({kind: 'product', product: getProductRowView(op, region, resolvedSlotKey, _catalog)}))});
+    }
   }
 
   if (!genetics.length && !tiers.length) return null;
   const hasProducts = products.length > 0;
   const gated = !hasSeenDisclosure();
-  const issueTitle = encodeURIComponent(`[Rec] ${slot?.label || slotKey}: better study / correction`);
-  const issueBody = encodeURIComponent(`**Slot:** \`${slotKey}\`\n**Current forms:** ${(slot?.forms || []).join(', ')}\n\n**What's wrong or what's better:**\n\n`);
+  const issueTitle = encodeURIComponent(`[Rec] ${slot?.label || resolvedSlotKey}: better study / correction`);
+  const issueBody = encodeURIComponent(`**Slot:** \`${resolvedSlotKey}\`\n**Current forms:** ${(slot?.forms || []).join(', ')}\n\n**What's wrong or what's better:**\n\n`);
   const suggestionHref = `https://github.com/elkimek/get-based/issues/new?title=${issueTitle}&body=${issueBody}&labels=enhancement`;
   const vendor = _resolveVendorForCoupon(_catalog, products);
   const coupon = vendor && hasProducts ? getCouponLineView(vendor, region) : null;
@@ -410,76 +417,223 @@ export async function renderRecommendationSection(slotKey: string, opts: Recomme
 
 // Extra keywords beyond what the catalog label provides (keyed by label fragment)
 const EXTRA_TERMS: Readonly<Record<string, Array<string | RegExp>>> = {
-  'vitamin d': ['vitd', 'd3', 'cholecalciferol', '25-oh'],
-  'vitamin b12': ['b12', 'cobalamin', 'methylcobalamin'],
+  'vitamin d': ['vitd', /\bd3\b/, 'cholecalciferol', '25-oh', '25(oh)d'],
+  'vitamin b12': [/\bb12\b/, 'cobalamin', 'methylcobalamin', 'hydroxocobalamin'],
   'vitamin a': ['retinol', 'retinyl'],
-  'vitamin k': ['mk-7', 'menaquinone'],
+  'vitamin k': ['mk-7', 'mk-4', 'menaquinone', 'osteocalcin'],
   'magnesium': ['mag glycinate', 'mag citrate'],
   'iron': ['ferritin', 'ferrous', 'iron bisglycinate'],
   'omega-3': ['omega 3', 'fish oil', /\bepa\b/, /\bdha\b/],
-  'selenium': ['selenomethionine'],
-  'zinc': ['zinc picolinate', 'zinc carnosine'],
-  'nac': ['n-acetyl cysteine'],
-  'glutathione': [/\bggt\b/],
-  'homocysteine': ['methylation', 'b12 + folate'],
-  'berberine': ['dihydroberberine'],
-  'ashwagandha': ['ksm-66'],
-  'testosterone': ['tongkat ali'],
-  'insulin': ['blood sugar', 'glucose spike'],
-  'inflammation': ['hs-crp', 'hsCRP'],
-  'liver support': [/\balt\b/, 'alanine aminotransferase', 'fatty liver', /\bnafld\b/, /\bmasld\b/],
-  'recovery': [/\bldh\b/, 'lactate dehydrogenase', 'muscle damage', 'muscle recovery'],
+  'selenium': ['selenomethionine', /\btsh\b/, 'hashimoto'],
+  'zinc': ['zinc picolinate', 'zinc carnosine', 'zinc bisglycinate'],
+  'copper': ['ceruloplasmin'],
+  'potassium': ['hypokalemia'],
+  'folate': ['methylfolate', '5-mthf', 'folinic acid', 'folic acid'],
+  'glutathione': [/\bggt\b/, 'gamma-glutamyl', 'n-acetyl cysteine', /\bnac\b/],
+  'homocysteine': ['methylation', 'b12 + folate', 'mthfr'],
+  'testosterone': ['tongkat ali', 'ksm-66', 'ashwagandha'],
+  'shbg': [/\bshbg\b/, 'sex hormone binding globulin'],
+  'dhea': [/\bdhea\b/, 'dhea-s'],
+  'estrogen': ['estradiol', /\be2\b/, /\bdim\b/, 'diindolylmethane', 'calcium d-glucarate'],
+  'igf-1': ['igf-1', 'igf1', 'insulin-like growth factor'],
+  'insulin': ['insulin resistance', 'fasting insulin', 'homa-ir', 'berberine', 'dihydroberberine'],
+  'glucose': ['blood sugar', 'fasting glucose', 'glucose spike', 'berberine', 'dihydroberberine'],
+  'inflammation': ['hs-crp', 'hscrp', /\bcrp\b/, 'c-reactive protein'],
+  'liver support': [/\balt\b/, /\bast\b/, 'alanine aminotransferase', 'aspartate aminotransferase', 'fatty liver', /\bnafld\b/, /\bmasld\b/, 'n-acetyl cysteine', /\bnac\b/],
+  'recovery / ldh': [/\bldh\b/, 'lactate dehydrogenase'],
+  'recovery / ck': [/\bck\b/, 'creatine kinase', 'rhabdomyolysis', 'overtraining'],
   'bilirubin': ['gilbert', 'jaundice', 'unconjugated bilirubin', 'conjugation'],
   'kidney': ['creatinine', /\bgfr\b/, /\begfr\b/, 'renal function', 'nephron'],
   'hydration': [/\bbun\b/, 'blood urea nitrogen', /\burea\b/],
-  'hba1c': ['glycated hemoglobin', 'a1c', 'long-term glucose', 'glucose control'],
+  'hba1c': ['glycated hemoglobin', /\ba1c\b/, 'long-term glucose', 'glucose control'],
   'hemoglobin': ['anemia', 'iron deficiency', 'erythropoiesis', 'heme iron'],
-  'free testosterone': [/\bshbg\b/, 'bioavailable testosterone', 'free testo'],
+  'free testosterone': ['bioavailable testosterone', 'free testo', 'free t'],
+  't4→t3': ['free t3', /\bft3\b/, 'triiodothyronine', 'thyroid conversion', 't4 to t3'],
   'free t4': ['thyroxine', /\bft4\b/, 'thyroid hormone'],
   'albumin': ['hypoalbuminemia', 'protein status'],
   'total protein': ['protein status', 'protein intake'],
+  'ldl': [/\bldl\b/, 'ldl-c', 'low-density lipoprotein', 'citrus bergamot', 'plant sterols'],
+  'hdl': [/\bhdl\b/, 'hdl-c'],
+  'triglycerides': ['triglyceride', 'hypertriglyceridemia'],
   'cholesterol': ['total cholesterol', 'ldl particle', 'statin'],
-  'progesterone': ['luteal phase', 'pregnenolone steal', 'corpus luteum'],
-  'wbc': ['white blood cell', 'leukocyte', 'immune function', 'neutrophil'],
+  'uric acid': ['hyperuricemia', /\bgout\b/, 'urate'],
+  'progesterone': ['luteal phase', 'corpus luteum'],
+  'wbc': ['white blood cell', 'leukocyte', 'neutrophil'],
+  'mcv': [/\bmcv\b/, 'macrocytic', 'macrocytosis'],
+  'rdw': [/\brdw\b/, 'red cell distribution'],
   'sodium': ['hyponatremia', 'electrolyte balance', 'aldosterone'],
   'calcium': ['hypocalcemia', 'parathyroid', 'bone density', 'osteopor'],
-  'alp': ['alkaline phosphatase', 'bone turnover'],
-  'creatine kinase': [/\bck\b/, 'muscle damage', 'rhabdomyolysis', 'overtraining'],
+  'alp': [/\balp\b/, 'alkaline phosphatase', 'bone turnover'],
   'rbc': ['red blood cell', 'erythropoiesis', 'red cell count'],
   'hematocrit': ['hemoconcentration', 'polycythemia', /\bhct\b/],
   'platelet': ['thrombocyt', 'platelet count', 'clotting'],
   'serum iron': ['iron absorption', 'hepcidin', 'transferrin sat'],
-  'apob': ['apolipoprotein b', 'particle count', 'atherogenic'],
+  'apob': [/\bapob\b/, 'apolipoprotein b', 'particle count', 'atherogenic'],
   'lh': ['luteinizing hormone', 'gonadotropin', /\blh\b/],
   'fsh': ['follicle stimulating', /\bfsh\b/, 'perimenopause', 'ovarian reserve'],
-  'prolactin': ['hyperprolactinemia', 'dopamine', 'pituitary', 'galactorrhea'],
+  'vitamin d3': ['vitamin d', '25-oh', '25(oh)d', 'cholecalciferol'],
+  'prolactin': ['hyperprolactinemia', 'pituitary', 'galactorrhea'],
 };
+
+// High-confidence phrases for lifestyle / circadian card slots in chat.
+const LIFESTYLE_SLOT_TERMS: Readonly<Record<string, Array<string | RegExp>>> = {
+  'light.blueBlockers': ['blue light glasses', 'blue-blocking glasses', 'blue blockers', 'blue light before bed', 'blue light at night'],
+  'light.morningLight': ['morning sunlight', 'morning light', 'circadian rhythm', 'circadian alignment', '10,000 lux', 'dawn simulator'],
+  'light.coldExposure': ['cold plunge', 'cold exposure', 'cold shower', 'ice bath', 'cold thermogenesis', 'cold water immersion'],
+  'light.grounding': ['earthing', 'grounding mat', 'grounding sheet', 'barefoot grounding', 'walk barefoot'],
+  'sleep.blackout': ['blackout curtains', 'sleep mask', 'pitch dark', 'complete darkness'],
+  'sleep.mouthTape': ['mouth tape', 'mouth taping', 'mouth-taping', 'nasal breathing during sleep'],
+  'sleep.cooling': ['cooling mattress', 'bedroom temperature', 'sleep cooling'],
+  'env.waterFilter': ['water filter', 'reverse osmosis', 'water filtration'],
+  'env.airPurifier': ['air purifier', 'hepa filter', 'air quality monitor'],
+  'env.moldTest': ['mold test', 'ermi', 'hertsmi', 'mycotoxin', 'water damage'],
+  'diet.digestiveEnzymes': ['digestive enzymes', 'betaine hcl', 'ox bile'],
+  'diet.lactase': ['lactose intolerance', 'lactase'],
+  'diet.dao': ['histamine intolerance', 'dao enzyme', 'low-histamine'],
+  'diet.reflux': ['acid reflux', /\bgerd\b/, 'heartburn'],
+  'stress.adaptogens': ['hpa axis', 'adaptogen', 'ksm-66', 'ashwagandha', 'l-theanine', 'hrv biofeedback'],
+};
+
+function stripFormQualifiers(form: string): string {
+  return form
+    .split(/\s+[—–-]\s+/)[0]!
+    .replace(/\([^)]*\)/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function matchTerm(lower: string, term: string | RegExp): boolean {
+  return term instanceof RegExp ? term.test(lower) : lower.includes(term);
+}
+
+const _LOW_RESULT_CUES = /\b(?:low|(?:below|under)(?:\s+(?:the|lab|normal|reference|optimal))?\s+(?:range|normal|reference|optimal|limit|cutoff|floor|target)|too\s+low|decreased|deficient|deficiency|depleted|depletion|insufficient|insufficiency|hypo[a-z]+)\b/i;
+const _HIGH_RESULT_CUES = /\b(?:high|elevated|(?:above|over)(?:\s+(?:the|lab|normal|reference|optimal))?\s+(?:range|normal|reference|optimal|limit|cutoff|ceiling|target)|too\s+high|increased|excess|excessive|overload|spiked|hyper[a-z]+)\b/i;
+const _LOWERING_ACTION_CUES = /\b(?:lower|lowering|reduce|reducing|bring\s+down|cut|drop)\b/i;
+const _RAISING_ACTION_CUES = /\b(?:raise|raising|boost|boosting|increase|increasing|replete|replenish|build\s+up)\b/i;
+
+function pushTermIndices(lower: string, term: string | RegExp, out: number[]): boolean {
+  let matched = false;
+  if (term instanceof RegExp) {
+    const flags = term.flags.includes('g') ? term.flags : term.flags + 'g';
+    const re = new RegExp(term.source, flags);
+    for (let m = re.exec(lower); m && out.length < 12; m = re.exec(lower)) {
+      out.push(m.index);
+      matched = true;
+      if (m[0].length === 0) break;
+    }
+    return matched;
+  }
+  for (let from = 0; out.length < 12; ) {
+    const idx = lower.indexOf(term, from);
+    if (idx < 0) break;
+    out.push(idx);
+    matched = true;
+    from = idx + term.length;
+  }
+  return matched;
+}
+
+function extractLocalClause(lower: string, index: number): string {
+  const before = lower.slice(Math.max(0, index - 80), index);
+  const after = lower.slice(index, Math.min(lower.length, index + 80));
+  const startMatch = before.match(/.*(?:[.!?\n;,]|\b(?:and|but|while|whereas)\b)/s);
+  const startOffset = startMatch ? startMatch[0].length : 0;
+  const endMatch = after.match(/(?:[.!?\n;,]|\b(?:and|but|while|whereas)\b)/);
+  const endOffset = endMatch ? endMatch.index! : after.length;
+  return before.slice(startOffset) + after.slice(0, endOffset);
+}
+
+function textDirectionContradictsSlot(
+  lower: string,
+  matchIndices: number[],
+  directions: Array<'low' | 'high'> | null | undefined,
+): boolean {
+  if (!Array.isArray(directions) || directions.length !== 1 || !matchIndices.length) return false;
+  const dir = directions[0];
+  let sawOpposite = false;
+  let sawMatching = false;
+  for (const idx of matchIndices) {
+    const clause = extractLocalClause(lower, idx);
+    if (dir === 'high') {
+      const matchesHigh = _HIGH_RESULT_CUES.test(clause) || _LOWERING_ACTION_CUES.test(clause);
+      const matchesLow = _LOW_RESULT_CUES.test(clause);
+      if (matchesHigh) sawMatching = true;
+      else if (matchesLow) sawOpposite = true;
+    } else if (dir === 'low') {
+      const matchesLow = _LOW_RESULT_CUES.test(clause) || _RAISING_ACTION_CUES.test(clause);
+      const matchesHigh = _HIGH_RESULT_CUES.test(clause);
+      if (matchesLow) sawMatching = true;
+      else if (matchesHigh) sawOpposite = true;
+    }
+  }
+  return sawOpposite && !sawMatching;
+}
 
 export function detectSupplementSlots(text: string | null | undefined) {
   if (!text || !_catalog || !_catalog.slots) return [];
   const lower = text.toLowerCase();
-  const found: string[] = [];
+  const scored: Array<{ slotKey: string; score: number; order: number }> = [];
+  let order = 0;
 
   for (const [slotKey, slot] of Object.entries(_catalog.slots)) {
-    // Skip lifestyle slots (those have a card property)
-    if (slot.card) continue;
-    const label = (slot.label || '').toLowerCase();
-    // Match against slot label
-    let matched = label.length > 3 && lower.includes(label);
-    // Match against forms
-    if (!matched && slot.forms) {
-      matched = slot.forms.some(f => f.length > 3 && lower.includes(f.toLowerCase()));
+    if (slot._internal) continue;
+    order += 1;
+    let score = 0;
+    const matchIndices: number[] = [];
+
+    if (slot.card) {
+      const lifestyleTerms = LIFESTYLE_SLOT_TERMS[slotKey];
+      if (lifestyleTerms) {
+        const hits = lifestyleTerms.filter(t => matchTerm(lower, t)).length;
+        if (hits > 0) score += 20 + hits * 10;
+      }
+      if (score > 0) scored.push({ slotKey, score, order });
+      continue;
     }
+
+    const label = (slot.label || '').toLowerCase();
+    const baseLabel = label.replace(/\([^)]*\)/g, '').trim();
+    const rawMarkerKey = slotKey.includes('.') ? slotKey.split('.').pop()!.toLowerCase() : '';
+
+    // Primary match: full label or stripped primary label
+    if (label.length > 3 && pushTermIndices(lower, label, matchIndices)) {
+      score += 50;
+    } else if (baseLabel.length > 3 && pushTermIndices(lower, baseLabel, matchIndices)) {
+      score += 40;
+    } else if (rawMarkerKey.length > 3 && pushTermIndices(lower, new RegExp('\\b' + rawMarkerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'), matchIndices)) {
+      score += 45;
+    }
+
     // Match against extra keywords for this label
-    if (!matched) {
-      for (const [fragment, terms] of Object.entries(EXTRA_TERMS)) {
-        if (label.includes(fragment)) {
-          if (terms.some(t => t instanceof RegExp ? t.test(lower) : lower.includes(t))) { matched = true; break; }
+    for (const [fragment, terms] of Object.entries(EXTRA_TERMS)) {
+      if (label.includes(fragment)) {
+        let hits = 0;
+        for (const t of terms) {
+          if (pushTermIndices(lower, t, matchIndices)) hits += 1;
+        }
+        if (hits > 0) score += 30 + hits * 5;
+      }
+    }
+
+    // Match against forms (strip safety warnings & parenthetical notes so forms like
+    // "Berberine HCl — interacts with..." still match "berberine hcl")
+    if (slot.forms) {
+      for (const f of slot.forms) {
+        const clean = stripFormQualifiers(f);
+        if (clean.length > 3 && pushTermIndices(lower, clean, matchIndices)) {
+          score += 15;
+          break;
         }
       }
     }
-    if (matched && !found.includes(slotKey)) found.push(slotKey);
+
+    if (score > 0 && !textDirectionContradictsSlot(lower, matchIndices, slot.directions)) {
+      scored.push({ slotKey, score, order });
+    }
   }
+
+  scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+  const found = scored.map(entry => entry.slotKey);
 
   // Second pass: gene name matching for DNA-aware detection
   const genetics = state.importedData?.genetics as GeneticsData | null | undefined;
@@ -566,13 +720,12 @@ export function detectWearableTrendSlots(summary: WearableTrendInput | null | un
   const m = summary.metrics;
 
   // HRV (overnight) ≪ baseline AND below P25 → low recovery / stress signal.
-  // Magnesium glycinate is the most-evidenced sleep + autonomic-recovery
-  // supplement; map to the catalog's 'magnesium' slot.
+  // Map to the catalog's 'electrolytes.magnesium' slot.
   if (m.hrv_rmssd && typeof m.hrv_rmssd.rolling?.d7 === 'number' &&
       typeof m.hrv_rmssd.baselineP25 === 'number' &&
       m.hrv_rmssd.rolling.d7 < m.hrv_rmssd.baselineP25) {
     out.push({
-      slotKey: 'magnesium',
+      slotKey: 'electrolytes.magnesium',
       reason: `7-day overnight HRV (${m.hrv_rmssd.rolling.d7} ms) is below your own P25 (${m.hrv_rmssd.baselineP25} ms) — autonomic recovery is suppressed.`,
     });
   }
@@ -583,20 +736,18 @@ export function detectWearableTrendSlots(summary: WearableTrendInput | null | un
       typeof m.rhr.baselineP75 === 'number' &&
       m.rhr.rolling.d7 > m.rhr.baselineP75) {
     out.push({
-      slotKey: 'magnesium',
+      slotKey: 'electrolytes.magnesium',
       reason: `7-day resting HR (${m.rhr.rolling.d7} bpm) is above your own P75 (${m.rhr.baselineP75} bpm) — possible overtraining or coming illness.`,
     });
   }
 
-  // Sleep score chronically below 70 → sleep-quality intervention worth
-  // considering. Catalog has 'melatonin' for circadian, plus 'magnesium'
-  // for muscle relaxation.
+  // Sleep score chronically below 70 → circadian / bedroom darkness slot.
   if (m.sleep_score && typeof m.sleep_score.rolling?.d7 === 'number' &&
       m.sleep_score.rolling.d7 < 70 &&
       typeof m.sleep_score.baseline === 'number' &&
       m.sleep_score.rolling.d7 < m.sleep_score.baseline) {
     out.push({
-      slotKey: 'melatonin',
+      slotKey: 'sleep.blackout',
       reason: `7-day sleep score (${m.sleep_score.rolling.d7}) is below 70 and below your own baseline (${m.sleep_score.baseline}).`,
     });
   }

@@ -48,5 +48,5 @@
       </div>
     {/if}
   </div>
-  <div class="rec-mini-disclaimer gb:context-tips:text-[9px] gb:context-tips:text-secondary gb:context-tips:mt-3">General information only — not individualized medical advice or a care plan. Do not start, stop, or change medication or supplements based only on these tips. Discuss relevant options with a qualified healthcare professional.</div>
+  <div class="rec-mini-disclaimer gb:context-tips:text-[9px] gb:context-tips:text-secondary gb:context-tips:mt-3">General educational information only — not a medical device, medical advice, or a care plan. Do not start, stop, or change any medication or supplement based on these tips. Consult a qualified healthcare professional.</div>
 </section>

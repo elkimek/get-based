@@ -3,7 +3,10 @@
 import {
   getRecommendationModuleFunction,
   getRecommendationsCatalogCache,
+  resolveCatalogSlotKey,
 } from './recommendations-runtime.js';
+
+let pendingChatCatalogHydration: Promise<unknown> | null = null;
 
 export function isChatRenderProductRecsEnabled() {
   try {
@@ -11,6 +14,20 @@ export function isChatRenderProductRecsEnabled() {
   } catch {
     return false;
   }
+}
+
+export function hydrateChatRecommendationCatalog(onReady: () => void) {
+  if (!isChatRenderProductRecsEnabled() || getRecommendationsCatalogCache()?.slots) return;
+  const loadCatalog = getRecommendationModuleFunction('loadCatalog');
+  if (!loadCatalog) return;
+  if (!pendingChatCatalogHydration) {
+    pendingChatCatalogHydration = Promise.resolve(loadCatalog())
+      .catch(() => null)
+      .finally(() => { pendingChatCatalogHydration = null; });
+  }
+  void pendingChatCatalogHydration.then(catalog => {
+    if (catalog && getRecommendationsCatalogCache()?.slots) onReady();
+  });
 }
 
 type SectionRenderer<View> = (slotKey: string, options: {label: unknown; maxProducts: number}) => View;
@@ -22,8 +39,9 @@ function recommendationSections<View>(slots: unknown, rendererName: string): Non
   const catalogSlots = catalog?.slots as Readonly<Record<string, {label?: unknown} | null | undefined>> | null | undefined;
   if (!render || !catalogSlots) return [];
   return (slots as unknown[]).map(slot => {
-    const slotKey = String(slot || '');
-    if (!slotKey) return null;
+    const rawSlotKey = String(slot || '');
+    if (!rawSlotKey) return null;
+    const slotKey = resolveCatalogSlotKey(catalog, rawSlotKey);
     const slotLabel = catalogSlots[slotKey]?.label || slotKey.split('.').pop();
     return render(slotKey, {label: slotLabel, maxProducts: 2});
   }).filter(Boolean) as NonNullable<View>[];

@@ -20,7 +20,7 @@ async function openCachedTips(page: Page) {
   const modal = page.locator('#detail-modal');
   await expect(modal.locator('[data-context-tips-view] h2')).toHaveText(/Diet & Digestion — Tips/);
   await expect(modal).toContainText('Digestive enzyme support');
-  await expect(modal).toContainText('not individualized medical advice or a care plan');
+  await expect(modal).toContainText('not a medical device, medical advice, or a care plan');
   await expect(modal.locator('.ctx-tip-slot-label').first()).toHaveCSS('font-size', '13px');
   await modal.getByRole('button', { name: 'Close', exact: true }).focus();
   await page.keyboard.press('Enter');

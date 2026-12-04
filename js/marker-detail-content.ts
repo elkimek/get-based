@@ -95,7 +95,7 @@ export async function fetchCustomMarkerDescription(markerId: string, markerName?
   if (!hasAssistantFeatureProvider()) return null;
   try {
     const result = await callAssistantFeatureAI({
-      system: 'You are a concise medical reference. Reply with exactly one sentence (max 30 words) explaining what this blood biomarker measures and why it matters clinically. No preamble.',
+      system: 'You are a concise biomarker reference. Reply with exactly one sentence (max 30 words) explaining what this blood biomarker measures and why it is commonly tracked. No preamble.',
       messages: [{ role: 'user', content: `${markerName} (${unit})` }],
       maxTokens: 100,
     }) as MarkerDescriptionResponse | null | undefined;

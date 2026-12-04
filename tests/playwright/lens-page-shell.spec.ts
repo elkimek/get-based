@@ -158,7 +158,7 @@ test('lens page shell delegates move and dashboard toggle actions', async ({ pag
           ['chat'],
           ['emf'],
           ['navigate', 'recommendations'],
-          ['settings', 'privacy'],
+          ['settings', 'display'],
         ].every(expected => calls.some(call => call[0] === expected[0] && (expected.length < 2 || call[1] === expected[1]))),
       };
     } finally {

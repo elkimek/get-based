@@ -3,6 +3,7 @@
 import { state } from './state.js';
 import { renderChatTranscript, disposeChatTranscript } from './chat-transcript-component.js';
 import { projectChatTranscript } from './chat-transcript-presentation.js';
+import { hydrateChatRecommendationCatalog } from './chat-render-runtime.js';
 import { updateChatHeaderTitle } from './chat-personalities.js';
 import { updateChatInputState } from './chat-panel.js';
 import { updateDiscussButton } from './chat-discussion.js';
@@ -69,6 +70,16 @@ export function renderChatMessages({ preserveScroll, attentionMessage, disposeLi
     position && !position.followingLatest ? previous?.start : undefined);
   current.start = renderStart;
   renderChatTranscript(container, projectChatTranscript(renderStart, attentionMessage));
+  if (state.chatHistory.some(m => m.role === 'assistant' && Array.isArray(m.recSlots) && m.recSlots.length > 0)) {
+    const profile = state.currentProfile;
+    const thread = state.currentThreadId;
+    const history = state.chatHistory;
+    hydrateChatRecommendationCatalog(() => {
+      if (state.currentProfile === profile && state.currentThreadId === thread && state.chatHistory === history) {
+        renderChatMessages({ preserveScroll: true });
+      }
+    });
+  }
   renderedConversations.set(container, current);
   if (position) restoreChatScrollPosition(container, position, hasNewContent);
   else followChatLatest(container, { behavior: 'auto' });

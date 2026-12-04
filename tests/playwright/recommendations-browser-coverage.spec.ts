@@ -296,9 +296,9 @@ test('recommendations browser coverage exercises catalog renderers detectors and
       host.querySelector<HTMLElement>('[data-rec-action="open-privacy-settings"]')?.click();
       outcomes.recommendationHostActionsUseInjectedRuntimeDeps =
         runtimeCalls.some(call => call[0] === 'close')
-        && runtimeCalls.some(call => call[0] === 'settings' && call[1] === 'privacy')
+        && runtimeCalls.some(call => call[0] === 'settings' && call[1] === 'display')
         && runtimeCalls.every(call => call[0] === 'close'
-          || (call[0] === 'settings' && call[1] === 'privacy'));
+          || (call[0] === 'settings' && call[1] === 'display'));
       host.replaceChildren();
 
       localStorage.setItem('labcharts-show-product-recs', 'false');
@@ -469,8 +469,8 @@ test('recommendations browser coverage exercises catalog renderers detectors and
         },
       }).map(slot => slot.slotKey);
       const trendSlotSet = new Set(trendSlots);
-      outcomes.wearableTrendSlotsDedup = trendSlotSet.has('magnesium')
-        && trendSlotSet.has('melatonin')
+      outcomes.wearableTrendSlotsDedup = trendSlotSet.has('electrolytes.magnesium')
+        && trendSlotSet.has('sleep.blackout')
         && trendSlots.length === 2;
 
       const presets = { presets: [{ catalogSlug: 'red-panel', channels: ['pbm_red', 'pbm_nir'] }] };
