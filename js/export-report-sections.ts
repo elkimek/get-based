@@ -6,6 +6,7 @@ import { NUTRIENT_DEFINITIONS } from './nutrition-nutrient-registry.js';
 import { CANONICAL_METRICS, adapterById } from './wearable-adapters.js';
 import { formatWearableMetricValue, wearableDisplayUnit } from './wearables-formatters.js';
 import { pbmJoulesPerCm2, circadianMelanopicLux, vitaminDIUPerSession } from './sun-spectrum.js';
+import { formatReportEMFAssessment, sanitizeEMFForReport } from './emf-model.js';
 import { formatValue } from './utils.js';
 import type { ReportNutritionMeal, ReportWearableRecord, ReportLightRecord, ReportLightSession, ReportEnvironmentSources, ReportEnvironmentMeasurement } from './export-report-aggregates.js';
 import type { NutritionMeal } from '../types/nutrition-data.js';
@@ -77,8 +78,13 @@ export function captureReportSources(importedData: ReportSources, sections: stri
   const sources: JSONDetached<ReportSources> = {};
   for (const section of sections) for (const field of (SOURCE_FIELDS as Record<string, string[]>)[section] || []) {
     if ((importedData as Record<string, unknown>)[field] != null) {
-      const value = field === 'nutritionMeals' ? ((importedData as Record<string, unknown>)[field] as ReportMeal[]).map(({ images, image, dataUrl, photoDataUrl, fullSizePhoto, ...meal }) => meal) : (importedData as Record<string, unknown>)[field];
-      (sources as Record<string, unknown>)[field] = JSON.parse(JSON.stringify(value));
+      const raw = (importedData as Record<string, unknown>)[field];
+      const value = field === 'nutritionMeals'
+        ? (raw as ReportMeal[]).map(({ images, image, dataUrl, photoDataUrl, fullSizePhoto, ...meal }) => meal)
+        : field === 'emfAssessment'
+          ? sanitizeEMFForReport(raw)
+          : raw;
+      if (value != null) (sources as Record<string, unknown>)[field] = JSON.parse(JSON.stringify(value));
     }
   }
   if (sections.includes('nutrition')) sources.deletedMeals = [...(importedData._deleted?.nutritionMeals || [])];
@@ -159,9 +165,9 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
     for (const screen of sources.lightEnvironment?.screens || []) rows.push(['Current screen', humanize(screen.device), facts(screen, ['hoursPerDay', 'eveningUseAfterSunset', 'blueBlockerEnabled', 'flickerScore'])]);
     for (const item of sources.lightMeasurements || []) if (within(item.capturedAt)) rows.push([reportDay(item.capturedAt) || 'Undated', item.label || humanize(item.tool), [sources.measurementFacts?.[item.id as string] || facts(item, ['value', 'confidence', 'notes', 'extra']), item.notes].filter(Boolean).join('\n')]);
     for (const item of sources.lightAudits || []) if (within(item.createdAt || item.date)) rows.push([reportDay(item.createdAt || item.date) || 'Undated', 'Light audit', describe(item)]);
-    for (const item of sources.emfAssessment?.assessments || (sources.emfAssessment ? [sources.emfAssessment] : [])) if (within(item.date)) rows.push([item.date || 'Undated', item.label || 'EMF assessment', facts(item, ['consultant', 'rooms', 'note'])]);
-    add('environment', 'Light environment and assessments', ['Date / scope', 'Record', 'Recorded context'], rows, 'Current room and screen settings are a present-day snapshot; dated measurements, light audits and EMF assessments follow the selected date range. Screening and estimated values are not clinical measurements.');
-    result[result.length - 1]!.summary = summarizeEnvironment(sources, within, facts, describe);
+    for (const item of sources.emfAssessment?.assessments || (sources.emfAssessment ? [sources.emfAssessment] : [])) if (within(item.date)) rows.push([item.date || 'Undated', item.label || 'EMF assessment', formatReportEMFAssessment(item)]);
+    add('environment', 'Light environment and assessments', ['Date / scope', 'Record', 'Recorded context'], rows, 'Current room and screen settings are a present-day snapshot; dated measurements, light audits and EMF assessments follow the selected date range. Screening and estimated values are not clinical measurements. Photos are excluded.');
+    result[result.length - 1]!.summary = summarizeEnvironment(sources, within, facts, describe, formatReportEMFAssessment);
   }
   return result;
 }

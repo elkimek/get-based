@@ -661,6 +661,8 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
 
   // ── 15. Environment ──
   const env = state.importedData.environment;
+  const emf = state.importedData.emfAssessment;
+  const hasSavedEMFAssessments = !!(emf && Array.isArray(emf.assessments) && emf.assessments.length > 0);
   if (includeInsightCards && hasCardContent(env)) {
     ctx += `[section:environment]\n## Environment\n`;
     const parts: string[] = [];
@@ -671,8 +673,8 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     if (env.occupationalExposures && env.occupationalExposures.length) parts.push(`Work / hobby exposures: ${env.occupationalExposures.join(', ')}`);
     if (env.water) parts.push(`Water: ${env.water}`);
     if (env.waterConcerns && env.waterConcerns.length) parts.push(`Water concerns: ${env.waterConcerns.join(', ')}`);
-    if (env.emf && env.emf.length) parts.push(`EMF exposure: ${env.emf.join(', ')}`);
-    if (env.emfMitigation && env.emfMitigation.length) parts.push(`EMF mitigation: ${env.emfMitigation.join(', ')}`);
+    if (!hasSavedEMFAssessments && env.emf && env.emf.length) parts.push(`EMF exposure: ${env.emf.join(', ')}`);
+    if (!hasSavedEMFAssessments && env.emfMitigation && env.emfMitigation.length) parts.push(`EMF mitigation: ${env.emfMitigation.join(', ')}`);
     if (env.homeLight) parts.push(`Home lighting: ${env.homeLight}`);
     if (env.air && env.air.length) parts.push(`Air quality: ${env.air.join(', ')}`);
     if (env.toxins && env.toxins.length) parts.push(`Toxin exposure: ${env.toxins.join(', ')}`);
@@ -683,25 +685,27 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   }
 
   // ── 16. EMF Assessment (sub-section of Environment) ──
-  const emf = state.importedData.emfAssessment;
-  if (includeInsightCards && emf && emf.assessments && emf.assessments.length > 0) {
+  if (includeInsightCards && hasSavedEMFAssessments) {
     ctx += `[section:emfAssessment]\n### EMF Assessment (Baubiologie SBM-2015)\n`;
-    const sorted = [...emf.assessments].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const sorted = [...emf!.assessments].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     const latest = sorted[0]!;
     ctx += `Assessment: ${fmtDate(latest.date)}${latest.label ? ' (' + latest.label + ')' : ''}${latest.consultant ? ' by ' + latest.consultant : ''}\n`;
-    for (const room of latest.rooms) {
+    for (const room of Array.isArray(latest.rooms) ? latest.rooms : []) {
       const sleeping = room.sleeping !== false;
-      ctx += `  ${room.name}${room.location ? ' (' + room.location + ')' : ''}${sleeping ? ' [sleeping area]' : ''}:\n`;
+      ctx += `  ${room.name}${room.location ? ' (' + room.location + ')' : ''}${sleeping ? ' [sleeping area]' : ' [daytime area]'}:\n`;
       for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown } | null>)) {
-        if (m && m.value != null) {
-          const sev = getEMFSeverity(type, m.value, sleeping);
-          const def = SBM_2015_THRESHOLDS[type]!;
-          ctx += `    ${def.name}: ${m.value} ${m.unit}${sev ? ' — ' + sev.label : ''}\n`;
-        }
+        const def = SBM_2015_THRESHOLDS[type];
+        if (!def || !m || m.value == null) continue;
+        const canonicalUnit = m.unit == null || m.unit === def.unit;
+        const sev = canonicalUnit ? getEMFSeverity(type, m.value, sleeping) : null;
+        const displayUnit = typeof m.unit === 'string' && m.unit.trim() ? m.unit : def.unit;
+        ctx += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' — ' + sev.label : ''}\n`;
       }
       if (room.sources && room.sources.length) ctx += `    Sources: ${room.sources.join(', ')}\n`;
       if (room.mitigations && room.mitigations.length) ctx += `    Mitigations: ${room.mitigations.join(', ')}\n`;
+      if (room.note) ctx += `    Room notes: ${room.note}\n`;
     }
+    if (latest.note) ctx += `Notes: ${latest.note}\n`;
     if (sorted.length > 1) ctx += `(${sorted.length - 1} earlier assessment${sorted.length > 2 ? 's' : ''} also on file)\n`;
     if (latest.interpretation && latest.interpretation.text) {
       ctx += `\nAI Interpretation (${latest.interpretation.date ? new Date(latest.interpretation.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\n${latest.interpretation.text}\n`;

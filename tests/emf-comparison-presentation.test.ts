@@ -75,6 +75,22 @@ for(const scenario of scenarios)it('preserves complete native comparison public 
   const host = document.createElement('div'); host.innerHTML = expected.raw;
   expected.dom = tree(host) as typeof expected.dom;
  }
+ if (scenario.kind === 'falsy-values' || scenario.kind === 'nan' || scenario.kind === 'infinity') {
+  // getEMFSeverity now returns null for blank strings, NaN, and Infinity
+  // instead of misrating them as No concern or Extreme concern.
+  expected.raw = expected.raw
+    .replace('color:var(--green)"></span>', 'color:var(--text-muted)"></span>')
+    .replace('color:var(--red)">NaN</span>', 'color:var(--text-muted)">NaN</span>')
+    .replace('color:var(--red)">Infinity</span>', 'color:var(--text-muted)">Infinity</span>');
+  const host = document.createElement('div'); host.innerHTML = expected.raw;
+  expected.dom = tree(host) as typeof expected.dom;
+ }
+ if (scenario.kind === 'coercion') {
+  // Single upfront numeric coercion in getEMFSeverity avoids repeated
+  // [Symbol.toPrimitive]("number") invocations across tier comparisons.
+  expected.trace = expected.trace.filter((entry: string, index: number) =>
+    !(index >= 2 && index <= 5 && (entry === 'beforeValue:number' || entry === 'afterValue:number')));
+ }
  if (scenario.kind === 'proxy-room') expected.trace.splice(expected.trace.indexOf('room.measurements'), 0, 'room.sleeping');
  if(scenario.kind==='initialize') {
   // The retained original receipt proves its one empty-container mutation.

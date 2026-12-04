@@ -6,6 +6,7 @@ import { mergeLabOrdering } from './lab-ordering-core.js';
 import { mergeRestoredDisplayMetadata } from './lab-display-import.js';
 import { mergeBiologyScoreAIRecords } from './biology-score-persistence.js';
 import { getErrorMessage } from './caught-error.js';
+import { mergeImportedEMFAssessment } from './emf-model.js';
 import { state } from './state.js';
 import { onProfileSaved } from './sync-save-hooks.js';
 import { adoptProfileData } from './profile-data-writes.js';
@@ -347,14 +348,7 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
         }
         // Import EMF assessment
         if (json.emfAssessment && json.emfAssessment.assessments) {
-          if (!(state.importedData as ImportedDataOperations).emfAssessment) {
-            (state.importedData as ImportedDataOperations).emfAssessment = json.emfAssessment;
-          } else {
-            const existing = (state.importedData as ImportedDataOperations).emfAssessment!.assessments!;
-            for (const a of json.emfAssessment.assessments) {
-              if (!existing.some(x => x.id === a.id)) existing.push(a);
-            }
-          }
+          mergeImportedEMFAssessment(state.importedData as ImportedDataOperations, json.emfAssessment);
         }
         // Import genetics
         if (json.genetics && (json.genetics.snps || json.genetics.mtdna)) {

@@ -1,9 +1,9 @@
 // Shared, DOM-free projection for the Environment launcher and card summary.
-import { getEMFSeverity } from './schema.js';
+import { SBM_2015_THRESHOLDS, getEMFSeverity } from './schema.js';
 
 export interface SummaryEMFAssessment {
   date?: string;
-  rooms?: Array<{ sleeping?: boolean; measurements?: Record<string, {value?: number | null} | null> }>;
+  rooms?: Array<{ sleeping?: boolean; measurements?: Record<string, { value?: number | null; unit?: unknown } | null> }>;
 }
 
 export function emfAssessmentSummary(assessments: readonly SummaryEMFAssessment[]) {
@@ -12,15 +12,16 @@ export function emfAssessmentSummary(assessments: readonly SummaryEMFAssessment[
   const latest = sorted[0]!;
   let worst: ReturnType<typeof getEMFSeverity> = null, worstIdx = -1;
   const tierOrder = ['green', 'yellow', 'orange', 'red'];
-  for (const room of latest.rooms || []) {
+  for (const room of Array.isArray(latest.rooms) ? latest.rooms : []) {
     const sleeping = room.sleeping !== false;
     for (const [type, m] of Object.entries(room.measurements || {})) {
-      if (m && m.value != null) {
-        const sev = getEMFSeverity(type, m.value, sleeping);
-        if (sev) {
-          const idx = tierOrder.indexOf(sev.color);
-          if (idx > worstIdx) { worst = sev; worstIdx = idx; }
-        }
+      const def = SBM_2015_THRESHOLDS[type];
+      if (!def || !m || m.value == null) continue;
+      if (m.unit != null && m.unit !== def.unit) continue;
+      const sev = getEMFSeverity(type, m.value, sleeping);
+      if (sev) {
+        const idx = tierOrder.indexOf(sev.color);
+        if (idx > worstIdx) { worst = sev; worstIdx = idx; }
       }
     }
   }
