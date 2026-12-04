@@ -413,37 +413,38 @@ export function showCorrelations(data?: CompareData | null) {
     state.correlationView.hidden || [],
     state.correlationView.pairKey || '',
   ]);
-  const keyRemap = new Map<string, string>();
+  const changedKeys = new Map<string, string>();
   const resolvedSelected: string[] = [];
   for (const key of state.selectedCorrelationMarkers) {
     const [category, marker] = key.split('.') as [string, string];
     const resolved = resolveActiveMarkerPath(data.categories, category, marker);
     if (!resolved) continue;
     const canonicalKey = canonicalCorrelationKey(resolved.marker, resolved.categoryKey, marker);
-    keyRemap.set(key, canonicalKey);
+    if (canonicalKey !== key) changedKeys.set(key, canonicalKey);
     if (!resolvedSelected.includes(canonicalKey)) resolvedSelected.push(canonicalKey);
   }
   state.selectedCorrelationMarkers = resolvedSelected;
   state.selectedCorrelationSupplements = state.selectedCorrelationSupplements.filter(id => (state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id));
-  const allowedHidden = new Set([...state.selectedCorrelationMarkers, ...state.selectedCorrelationSupplements]);
-  if (Array.isArray(state.correlationView.hidden)) {
-    const remappedHidden: string[] = [];
-    for (const id of state.correlationView.hidden) {
-      const mapped = keyRemap.get(id) ?? id;
-      if (allowedHidden.has(mapped) && !remappedHidden.includes(mapped)) remappedHidden.push(mapped);
-    }
-    state.correlationView.hidden = remappedHidden;
-  }
-  if (typeof state.correlationView.pairKey === 'string' && keyRemap.size > 0) {
-    try {
-      const parsed = JSON.parse(state.correlationView.pairKey);
-      if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => typeof item === 'string')) {
-        state.correlationView.pairKey = JSON.stringify([
-          keyRemap.get(parsed[0]!) ?? parsed[0]!,
-          keyRemap.get(parsed[1]!) ?? parsed[1]!,
-        ]);
+  if (changedKeys.size > 0) {
+    if (Array.isArray(state.correlationView.hidden)) {
+      const remappedHidden: string[] = [];
+      for (const id of state.correlationView.hidden) {
+        const mapped = changedKeys.get(id) ?? id;
+        if (!remappedHidden.includes(mapped)) remappedHidden.push(mapped);
       }
-    } catch { /* preserve non-JSON pairKey */ }
+      state.correlationView.hidden = remappedHidden;
+    }
+    if (typeof state.correlationView.pairKey === 'string') {
+      try {
+        const parsed = JSON.parse(state.correlationView.pairKey);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => typeof item === 'string')) {
+          state.correlationView.pairKey = JSON.stringify([
+            changedKeys.get(parsed[0]!) ?? parsed[0]!,
+            changedKeys.get(parsed[1]!) ?? parsed[1]!,
+          ]);
+        }
+      } catch { /* preserve non-JSON pairKey */ }
+    }
   }
   if (JSON.stringify([
     state.selectedCorrelationMarkers,
