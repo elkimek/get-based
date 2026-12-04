@@ -232,6 +232,8 @@ describe('P1-3: chatSummaries stripping on includeChat=false and EMF photo strip
     await encryptedSetItem(profileStorageKey('p_emf', 'imported'), JSON.stringify({
       entries: [{ date: '2026-04-01', markers: { 'biochemistry.glucose': 5.0 } }],
       emfAssessment: {
+        photos: [{ name: 'legacy-top.jpg', base64: 'SECRET_TOP_LEVEL_PHOTO' }],
+        editHistory: [{ at: 0, snapshot: { rooms: [{ photos: [{ base64: 'SECRET_TOP_LEVEL_HISTORY_PHOTO' }] }] } }],
         assessments: [{
           id: 'emf_keep_id',
           date: '2026-04-01',
@@ -263,6 +265,10 @@ describe('P1-3: chatSummaries stripping on includeChat=false and EMF photo strip
     const serialized = JSON.stringify(decrypted);
     expect(serialized).not.toContain('SECRET_BASE64_ROOM_PHOTO');
     expect(serialized).not.toContain('SECRET_HISTORY_PHOTO');
+    expect(serialized).not.toContain('SECRET_TOP_LEVEL_PHOTO');
+    expect(serialized).not.toContain('SECRET_TOP_LEVEL_HISTORY_PHOTO');
+    expect((decrypted.emfAssessment as Record<string, unknown>)?.photos).toBeUndefined();
+    expect((decrypted.emfAssessment as Record<string, unknown>)?.editHistory).toBeUndefined();
     expect(decrypted.emfAssessment?.assessments?.[0]?.id).toBe('emf_keep_id');
     expect(decrypted.emfAssessment?.assessments?.[0]?.editHistory).toBeUndefined();
     expect(decrypted.emfAssessment?.assessments?.[0]?.rooms?.[0]?.photos).toBeUndefined();
@@ -857,7 +863,16 @@ describe('Security follow-ups: orphan key prefix isolation and linear biometrics
     localStorage.setItem('labcharts-encryption-imported', 'orphan-data');
     localStorage.setItem('labcharts-encryption-chat-t_1', 'orphan-thread');
     localStorage.setItem('labcharts-p1-imported', 'orphan-p1');
+    localStorage.setItem('labcharts-p1-suppImpact', '{"summary":"ai"}');
+    localStorage.setItem('labcharts-p1-autoImportFeedV1', '{"url":"https://feed.example"}');
+    localStorage.setItem('labcharts-p1-focusCard', '{"text":"focus"}');
+    localStorage.setItem('labcharts-p1-contextHealth', '{"diet":{}}');
+    localStorage.setItem('labcharts-p1-ai-ctx-sun', 'off');
+    localStorage.setItem('labcharts-p1-dashboardWidgetsV2', '[]');
+    localStorage.setItem('labcharts-p1-delta-entries', '123');
+    localStorage.setItem('labcharts-p1-sync-ts', '999');
     localStorage.setItem('labcharts-p1-2-imported', 'keep-sibling');
+    localStorage.setItem('labcharts-p1-2-suppImpact', 'keep-sibling-impact');
 
     clearOrphanedProfileLocalKeys('encryption');
     clearOrphanedProfileLocalKeys('p1');
@@ -867,7 +882,16 @@ describe('Security follow-ups: orphan key prefix isolation and linear biometrics
     expect(localStorage.getItem('labcharts-encryption-imported')).toBeNull();
     expect(localStorage.getItem('labcharts-encryption-chat-t_1')).toBeNull();
     expect(localStorage.getItem('labcharts-p1-imported')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-suppImpact')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-autoImportFeedV1')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-focusCard')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-contextHealth')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-ai-ctx-sun')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-dashboardWidgetsV2')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-delta-entries')).toBeNull();
+    expect(localStorage.getItem('labcharts-p1-sync-ts')).toBeNull();
     expect(localStorage.getItem('labcharts-p1-2-imported')).toBe('keep-sibling');
+    expect(localStorage.getItem('labcharts-p1-2-suppImpact')).toBe('keep-sibling-impact');
   });
 
   it('deduplicates large same-date biometrics arrays in linear time via Set', async () => {
@@ -958,6 +982,22 @@ describe('Review follow-ups: light/sun tombstone clearing on restore and deferre
     // If orphan-busy is restored/active again, readPendingOrphanCleanupIds filters it out.
     localStorage.setItem('labcharts-profiles', JSON.stringify([{ id: 'orphan-busy', name: 'Restored' }]));
     expect(readPendingOrphanCleanupIds()).toEqual([]);
+
+    // Fail closed when labcharts-profiles is encrypted or unreadable (e.g. locked vault on startup).
+    localStorage.setItem('labcharts-profiles', 'v1:encrypted-ciphertext-payload');
+    expect(readPendingOrphanCleanupIds()).toEqual([]);
+    expect(readPendingOrphanCleanupIds(null)).toEqual([]);
+    expect(readPendingOrphanCleanupIds('v1:still-encrypted')).toEqual([]);
+    expect(readPendingOrphanCleanupIds('not-valid-json')).toEqual([]);
+    // When decrypted profile list IS provided and does not contain orphan-busy, it is eligible again.
+    expect(readPendingOrphanCleanupIds(JSON.stringify([{ id: 'keep-me', name: 'Keep' }]))).toEqual(['orphan-busy']);
+    // When decrypted profile list contains orphan-busy (re-imported), it is skipped!
+    expect(readPendingOrphanCleanupIds(JSON.stringify([{ id: 'orphan-busy', name: 'Re-imported' }]))).toEqual([]);
+    // recoverPendingBackupRestore fails closed while labcharts-profiles is locked and leaves profile data intact.
+    localStorage.setItem('labcharts-orphan-busy-imported', 'active-encrypted-profile-data');
+    await backup.recoverPendingBackupRestore();
+    expect(localStorage.getItem('labcharts-orphan-busy-imported')).toBe('active-encrypted-profile-data');
+    expect(localStorage.getItem(PENDING_ORPHAN_CLEANUP_KEY)).toBe(JSON.stringify(['orphan-busy']));
 
     // Restore path: blocked deleteWearablesDB warns user and leaves pending retry marker;
     // recoverPendingBackupRestore retries and clears marker once unblocked.

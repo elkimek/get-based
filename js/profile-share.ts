@@ -363,7 +363,8 @@ function stripEMFPhotosForShare(emf: unknown) {
     const { photos: _photos, editHistory: _roomHistory, ...rest } = room as Record<string, unknown>;
     return rest;
   };
-  const next: Record<string, unknown> = { ...record };
+  const { photos: _topPhotos, editHistory: _topHistory, ...baseRecord } = record;
+  const next: Record<string, unknown> = { ...baseRecord };
   if (Array.isArray(record.assessments)) {
     next.assessments = record.assessments.map(assessment => {
       if (!assessment || typeof assessment !== 'object' || Array.isArray(assessment)) return assessment;

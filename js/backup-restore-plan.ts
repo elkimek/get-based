@@ -190,7 +190,7 @@ export function prepareBackupRestore(backup: BackupRestoreView, isCredentialKey:
   return { values, profileIds: [...ids] };
 }
 
-const ORPHAN_LOCAL_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction(?:-pending)?|chat|chat-threads|units|showAltUnits|rangeMode|suppOverlay|noteOverlay|phaseOverlay|correlation-workspace|chatPersonality|chatPersonalityCustom|chatPersonalityDeleted|chatRailOpen)$/;
+const ORPHAN_LOCAL_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction(?:-pending)?|chat|chat-threads|suppImpact|autoImportFeedV1|focusCard|contextHealth|units|showAltUnits|rangeMode|suppOverlay|noteOverlay|phaseOverlay|correlation-workspace|chatPersonality|chatPersonalityCustom|chatPersonalityDeleted|chatRailOpen)$/;
 const ORPHAN_BLOB_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
 const ORPHAN_DB_NAME_RE = /^(?:labcharts-(?:wearables|cycle)|getbased-nutrition)-([A-Za-z0-9_-]{1,128})$/;
 const ORPHAN_ALT_PREFIXES = [
@@ -200,22 +200,34 @@ const ORPHAN_ALT_PREFIXES = [
 ];
 export const PENDING_ORPHAN_CLEANUP_KEY = 'labcharts-pending-orphan-cleanup';
 
-export function readPendingOrphanCleanupIds(): string[] {
+function readRawPendingOrphanCleanupIds(): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_ORPHAN_CLEANUP_KEY) || '[]');
-    if (!Array.isArray(parsed)) return [];
-    const active = new Set<string>();
-    const rawProfiles = localStorage.getItem('labcharts-profiles');
-    if (rawProfiles && !isEncryptedValue(rawProfiles)) {
-      try {
-        const list: unknown = JSON.parse(rawProfiles);
-        if (Array.isArray(list)) for (const p of list) if (validProfileId((p as { id?: unknown } | null)?.id)) active.add((p as { id: string }).id);
-      } catch {}
-    }
-    return parsed.filter((id): id is string => validProfileId(id) && !active.has(id));
+    return Array.isArray(parsed) ? parsed.filter(validProfileId) : [];
   } catch {
     return [];
   }
+}
+
+export function readPendingOrphanCleanupIds(resolvedProfileListRaw?: string | null): string[] {
+  const pending = readRawPendingOrphanCleanupIds();
+  if (!pending.length) return [];
+  const storedRaw = localStorage.getItem('labcharts-profiles');
+  const active = new Set<string>();
+  if (storedRaw !== null) {
+    const readableRaw = resolvedProfileListRaw !== undefined ? resolvedProfileListRaw : storedRaw;
+    // Fail closed whenever labcharts-profiles is encrypted or unreadable so startup
+    // orphan cleanup can never delete an active profile.
+    if (!readableRaw || isEncryptedValue(readableRaw)) return [];
+    try {
+      const list: unknown = JSON.parse(readableRaw);
+      if (!Array.isArray(list)) return [];
+      for (const p of list) if (validProfileId((p as { id?: unknown } | null)?.id)) active.add((p as { id: string }).id);
+    } catch {
+      return [];
+    }
+  }
+  return pending.filter(id => !active.has(id));
 }
 
 export function collectOrphanedProfileIds(
@@ -227,7 +239,7 @@ export function collectOrphanedProfileIds(
   const restored = new Set(restoredIds);
   const found = new Set<string>();
   const add = (id: unknown) => { if (validProfileId(id) && !restored.has(id)) found.add(id); };
-  for (const id of readPendingOrphanCleanupIds()) add(id);
+  for (const id of readRawPendingOrphanCleanupIds()) add(id);
   if (existingProfileListRaw && !isEncryptedValue(existingProfileListRaw)) {
     try {
       const parsed: unknown = JSON.parse(existingProfileListRaw);
@@ -246,16 +258,33 @@ export function collectOrphanedProfileIds(
 const ORPHAN_PROFILE_EXACT_SUFFIXES = new Set([
   'imported', 'imported-corrupt', 'agent-draft-claims',
   'persona-transaction', 'persona-transaction-pending',
-  'chat', 'chat-threads',
+  'chat', 'chat-threads', 'chat-deleted-threads',
+  'suppImpact', 'autoImportFeedV1', 'contextHealth', 'focusCard',
+  'dashboardBiometricMetricsV1', 'dashboardQuickMarkerPinsV1',
+  'lastViewV1', 'emptyTour', 'onboarded', 'ai-reminder-dismissed',
+  'agent-wearable-series', 'ai-include-body-regions', 'usage',
+  'sync-ts', 'sync-dirty', 'sync-cutover-v2',
+  'delta-telemetry', 'delta-scalarVersions',
   ...PER_PROFILE_PREF_SUFFIXES,
 ]);
+
+const ORPHAN_PROFILE_DYNAMIC_SUFFIX_RES = [
+  /^chat-t_[A-Za-z0-9_-]{1,160}$/,
+  /^chatDraft_[A-Za-z0-9_-]{1,160}$/,
+  /^ai-ctx-[A-Za-z0-9_-]{1,128}$/,
+  /^app-control-[A-Za-z0-9_.:-]{1,160}$/,
+  /^dashboardWidgetsV\d+$/,
+  /^lensPageOrder-[A-Za-z0-9_-]{1,64}-v\d+$/,
+  /^recommendations-[A-Za-z0-9_-]{1,64}-v\d+$/,
+  /^delta-[A-Za-z0-9_.-]{1,128}$/,
+];
 
 function isOrphanProfileLocalKey(profileId: string, key: string): boolean {
   const prefix = `labcharts-${profileId}-`;
   if (!key.startsWith(prefix)) return false;
   const suffix = key.slice(prefix.length);
   if (ORPHAN_PROFILE_EXACT_SUFFIXES.has(suffix)) return true;
-  return /^chat-t_[A-Za-z0-9_-]{1,160}$/.test(suffix) || /^chatDraft_[A-Za-z0-9_-]{1,160}$/.test(suffix);
+  return ORPHAN_PROFILE_DYNAMIC_SUFFIX_RES.some(re => re.test(suffix));
 }
 
 export function clearOrphanedProfileLocalKeys(profileId: string) {

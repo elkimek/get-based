@@ -246,10 +246,11 @@ function withRestoreLock<T>(run: () => Promise<T>) {
   restoreOperation = task.catch(() => {});
   return task;
 }
+const readDecryptedProfileListRaw = () => { const raw = localStorage.getItem('labcharts-profiles'); return isEncryptedValue(raw) ? getBackupRuntimeDeps().encryptedGetItem('labcharts-profiles').catch(() => null) : Promise.resolve(raw); };
 export function recoverPendingBackupRestore() {
   return withRestoreLock(async () => {
     await rollbackPendingRestore();
-    const pending = readPendingOrphanCleanupIds();
+    const pending = readPendingOrphanCleanupIds(await readDecryptedProfileListRaw());
     if (pending.length) await cleanupOrphanedProfileStorage(pending, { deleteBlob, deleteWearablesDB, deleteCycleDB: async id => (await loadBackupCycleModule()).deleteCycleDB(id) });
   });
 }
@@ -258,10 +259,7 @@ async function applyFullBackup(backup: BackupRestoreView) {
   return withRestoreLock(async () => {
     await rollbackPendingRestore();
     const { values, profileIds } = prepareBackupRestore(backup, getBackupRuntimeDeps().isCredentialKey);
-    const existingListRaw = isEncryptedValue(localStorage.getItem('labcharts-profiles'))
-      ? await getBackupRuntimeDeps().encryptedGetItem('labcharts-profiles').catch(() => null)
-      : localStorage.getItem('labcharts-profiles');
-    const orphanedProfileIds = collectOrphanedProfileIds(profileIds, existingListRaw, await getBlobKeys().catch(() => [] as string[]), await listExistingDatabaseNames());
+    const orphanedProfileIds = collectOrphanedProfileIds(profileIds, await readDecryptedProfileListRaw(), await getBlobKeys().catch(() => [] as string[]), await listExistingDatabaseNames());
     const before: RestoreRollback = { profileIds, values: {}, wearableIDB: null, cycleIDB: null, cycleImportMeta: null };
     for (const key of [...Object.keys(values), 'labcharts-profiles','labcharts-encryption-enabled','labcharts-encryption-salt']) before.values[key] = await readRawStoredItem(key);
     if (backup.wearableIDB) before.wearableIDB = await collectWearableIDB(profileIds);
