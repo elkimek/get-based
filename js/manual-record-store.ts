@@ -148,6 +148,9 @@ export function prepareReviewedManualRecord(profileId: string, proposal: AgentDa
       snapshot.destination = await snapshotFor(view, after.id);
       if (snapshot.destination.record !== null) throw new Error('A reading already exists at that destination. Read it before proposing a correction.');
       for (const field of Object.keys(manualRecordFields(after))) if (snapshot.destination.occupiedFields.includes(field) && !(field === 'rhr' && after.kind === 'bloodPressure' && Object.hasOwn(patch, 'pulse'))) throw new Error('A measurement already exists at that destination and method. Read it before proposing a correction.');
+    } else if (after && after.id === snapshot.recordId && after.kind === 'waist' && after.hip !== undefined && snapshot.record?.hip === undefined) {
+      const hipField = parseManualRecordId(after.id).fields[1];
+      if (hipField && snapshot.occupiedFields.includes(hipField)) throw new Error('A standalone hip measurement already exists on that date and method. Read it before proposing a correction.');
     }
     proposal.baseline = JSON.stringify(snapshot);
     if (proposal.operation === 'add' && after) proposal.recordId = after.id;
@@ -186,6 +189,10 @@ export function commitReviewedManualRecord(profileId: string, proposal: AgentDat
     if (snapshot.recordId && !profileDataValuesEqual({ ...snapshot, destination: undefined }, await snapshotFor(view, snapshot.recordId))) conflict();
     if (snapshot.destination && !profileDataValuesEqual(snapshot.destination, await snapshotFor(view, snapshot.destination.recordId))) conflict();
     if (after && after.id !== snapshot.recordId && (!snapshot.destination || snapshot.destination.recordId !== after.id || snapshot.destination.record !== null)) conflict();
+    if (after && after.id === snapshot.recordId && after.kind === 'waist' && after.hip !== undefined && snapshot.record?.hip === undefined) {
+      const hipField = parseManualRecordId(after.id).fields[1];
+      if (hipField && snapshot.occupiedFields.includes(hipField)) conflict();
+    }
     const next = structuredClone(view.base), expected = new Map<string, { key: 'manualBodyReadings' | 'manualMetricTombstones'; id: string; value: unknown }>();
     const expect = (key: 'manualBodyReadings' | 'manualMetricTombstones', id: string) => expected.set(`${key}/${id}`, { key, id, value: view.base[key]?.[id] ?? null });
     const scope = (id: string, all = false) => {

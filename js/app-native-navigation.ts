@@ -2,6 +2,8 @@
 import { chatNavigationAllowed, CHAT_NATIVE_UI_NOTICE } from '../shared/chat-control-policy.js';
 import type { AppNavigationRequest } from '../shared/app-navigation-contract.js';
 import type { AppNavigationReceipt } from './app-navigation-runtime.js';
+import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
+import { isLightSunContextEnabled } from './lab-context-settings.js';
 import { state } from './state.js';
 const denied = (reason = 'The view or record is no longer available.'): AppNavigationReceipt => ({ changed: false, reason, dataSaved: false });
 const receipt = (view: string, opened: boolean): AppNavigationReceipt => ({ changed: opened, opened: opened ? view : null, dataSaved: false, settingsSaved: false, credentialsEntered: false });
@@ -42,6 +44,7 @@ export async function openAppDestination(request: AppNavigationRequest, current:
     await open(); return receipt(view, detailOpen());
   }
   if (['nutritionHistory', 'nutritionEditor', 'nutritionTargets', 'fluidLog'].includes(view)) {
+    if (view === 'nutritionEditor' && !isContextSourceEnabled(CONTEXT_SOURCE_IDS.NUTRITION)) return denied('Meals and nutrition context is disabled for the active profile.');
     const loader = await import('./nutrition-context.js'), nutrition = await loader.loadNutritionFeature();
     if (!current()) return denied();
     if (view === 'nutritionHistory') {
@@ -51,43 +54,49 @@ export async function openAppDestination(request: AppNavigationRequest, current:
     }
     if (view === 'nutritionTargets') return receipt(view, await nutrition.openNutritionTargets({}, current));
     if (view === 'fluidLog') return receipt(view, await nutrition.openFluidLog(current));
+    if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.NUTRITION)) return denied('Meals and nutrition context is disabled for the active profile.');
     let meal;
     if (recordId) {
       meal = (await (await import('./nutrition-record-store.js')).readCurrentNutritionRecords(state.currentProfile)).find(row => row.id === recordId);
-      if (!current() || !meal) return denied('That exact meal no longer exists. No new meal was created.');
+      if (!current() || !isContextSourceEnabled(CONTEXT_SOURCE_IDS.NUTRITION) || !meal) return denied('That exact meal no longer exists. No new meal was created.');
     }
-    if (!current()) return denied();
+    if (!current() || !isContextSourceEnabled(CONTEXT_SOURCE_IDS.NUTRITION)) return denied();
     return receipt(view, await nutrition.openNutritionEditor(meal ? { mode: 'edit', seedMeal: meal } : {}, isOwnerCurrent));
   }
   if (view === 'emfAssessment') {
-    const runtime = await import('./emf-runtime.js'); if (!current()) return denied();
+    if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS)) return denied('Insight Context Cards are disabled for the active profile.');
+    const runtime = await import('./emf-runtime.js'); if (!current() || !isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS)) return denied();
     const exists = () => !recordId || state.importedData.emfAssessment?.assessments?.some((row: { id: string }) => row.id === recordId) === true;
     if (!exists()) return denied('That exact EMF assessment no longer exists.');
-    await runtime.openEMFAssessmentEditor({ isCurrent: () => current() && exists(), ...(recordId ? { assessmentId: recordId } : {}) });
+    await runtime.openEMFAssessmentEditor({ isCurrent: () => current() && isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS) && exists(), ...(recordId ? { assessmentId: recordId } : {}) });
     return receipt(view, detailOpen());
   }
   if (['lightDevice', 'sunSession', 'deviceSession', 'lightAssessment'].includes(view)) {
+    if (['lightDevice', 'sunSession', 'deviceSession'].includes(view) && !isLightSunContextEnabled()) return denied('Light & Sun context is disabled for the active profile.');
     const loader = await import('./light-sun-loader.js'); await loader.loadLightSunUI();
     if (!current()) return denied();
     if (view === 'lightDevice') {
-      const devices = await import('./light-device-modal-loader.js'); if (!current()) return denied();
+      if (!isLightSunContextEnabled()) return denied('Light & Sun context is disabled for the active profile.');
+      const devices = await import('./light-device-modal-loader.js'); if (!current() || !isLightSunContextEnabled()) return denied();
       if (!state.importedData.lightDevices?.some((row: { id: string }) => row.id === recordId)) return denied('That exact light device no longer exists.');
       if (!/^(I|II|III|IV|V|VI)$/.test(String(state.importedData.sunDefaults?.fitzpatrick || ''))) return denied('Confirm your skin type in native Light setup before opening a device session.');
-      return receipt(view, await devices.openDeviceSessionDialog(recordId, { isCurrent: current, hydrate: false }) !== false);
+      return receipt(view, await devices.openDeviceSessionDialog(recordId, { isCurrent: () => current() && isLightSunContextEnabled(), hydrate: false }) !== false);
     }
     if (view === 'lightAssessment') {
       const environment = await import('./light-env.js'); if (!current()) return denied();
       environment.openLightEnvironmentAssessment(); return receipt(view, !!document.querySelector('.light-env-assessment-overlay.show'));
     }
     if (view === 'sunSession') {
+      if (!isLightSunContextEnabled()) return denied('Light & Sun context is disabled for the active profile.');
       const session = state.importedData.sunSessions?.find((row: { id: string }) => row.id === recordId);
       if (!session) return denied('That exact sunlight session no longer exists.');
-      const ui = await import('./sun-session-ui.js'); if (!current() || !state.importedData.sunSessions?.includes(session)) return denied();
+      const ui = await import('./sun-session-ui.js'); if (!current() || !isLightSunContextEnabled() || !state.importedData.sunSessions?.includes(session)) return denied();
       const opened = ui.openSunSessionDetail(recordId); return receipt(view, !!opened?.isConnected && opened.classList.contains('show'));
     }
+    if (!isLightSunContextEnabled()) return denied('Light & Sun context is disabled for the active profile.');
     const session = state.importedData.deviceSessions?.find((row: { id: string }) => row.id === recordId);
     if (!session) return denied('That exact device session no longer exists.');
-    const ui = await import('./light-devices.js'); if (!current() || !state.importedData.deviceSessions?.includes(session)) return denied();
+    const ui = await import('./light-devices.js'); if (!current() || !isLightSunContextEnabled() || !state.importedData.deviceSessions?.includes(session)) return denied();
     const opened = ui.openDeviceSessionDetail(recordId); return receipt(view, !!opened?.isConnected && opened.classList.contains('show'));
   }
   return denied('This native destination is not supported.');

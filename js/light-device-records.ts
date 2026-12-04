@@ -164,7 +164,8 @@ export function commitReviewedLightDeviceRecord(profileId: string, proposal: Age
     if (!profileDataValuesEqual(read, await snapshot(data, expected.resource, expected.id))) conflict();
     const { next, plan } = compute(data, proposal); if (!profileDataValuesEqual(plan, expected.plan)) conflict();
     const observed = state.importedData; if (!authorized()) denied();
-    if (!LIGHT_DEVICE_FIELDS.every(key => profileDataValuesEqual(observed[key] ?? null, data[key] ?? null))) conflict();
+    const normalizeEmpty = (value: unknown) => Array.isArray(value) && value.length === 0 ? null : value ?? null;
+    if (!LIGHT_DEVICE_FIELDS.every(key => profileDataValuesEqual(normalizeEmpty(observed[key]), normalizeEmpty(data[key])))) conflict();
     const result = await commitLightEnvironmentWrite(profileId, observed, data, structuredClone(observed), next, authorized, LIGHT_DEVICE_FIELDS, LIGHT_DEVICE_PAYLOAD_FIELDS);
     if (!result.saved) { if (!authorized()) denied(); if (result.conflict) conflict(); throw new Error('Could not save the light device/session. Try Apply again.'); }
     return `${expected.resource === 'lightDevices' ? 'Light device' : 'Light device session'} updated (${proposal.operation}).`;

@@ -63,6 +63,11 @@ function recordObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The selected record needs review in its editor.');
   return structuredClone(value) as Record<string, unknown>;
 }
+const MAX_PERIOD_DURATION_DAYS = 90;
+function localTodayDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 function date(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
@@ -117,6 +122,12 @@ export function projectContextRecord(card: AgentContextCard, baseline: unknown, 
   })) throw new Error('This medical-history record is already recorded. Update it instead.');
   if (card === 'menstrualCycle') {
     if (!date(after.startDate) || after.endDate && (!date(after.endDate) || after.endDate < after.startDate)) throw new Error('Period dates must be real YYYY-MM-DD dates in order.');
+    const today = localTodayDate();
+    if (after.startDate > today || (after.endDate && after.endDate > today)) throw new Error('Period observation dates cannot be in the future.');
+    if (after.endDate) {
+      const spanDays = (Date.parse(`${after.endDate}T00:00:00Z`) - Date.parse(`${after.startDate}T00:00:00Z`)) / 86400000;
+      if (spanDays > MAX_PERIOD_DURATION_DAYS) throw new Error(`A single period observation cannot exceed ${MAX_PERIOD_DURATION_DAYS} days.`);
+    }
     // A period start is an observation, not a completed one-day period or a flow estimate.
     after.endDateKnown = !!after.endDate;
     after.flowKnown = !!after.flow;
@@ -129,17 +140,34 @@ export function projectContextRecord(card: AgentContextCard, baseline: unknown, 
   }
   return { field: change.field, label: `${field.label} · ${change.operation}`, before, after };
 }
+export function finalizeMenstrualCycleContext(data: ProfileData, explicitFields: ReadonlySet<string> = new Set()) {
+  const profile = recordObject(data.menstrualCycle), upgraded = upgradeMenstrualCycleProfile(profile)!;
+  // Keep derived summaries, without persisting the editor's default status, lengths or flow as reported facts,
+  // and without overwriting scalar fields explicitly updated in the same proposal.
+  const derived = Object.fromEntries(
+    Object.entries(summarizeCyclePeriods(upgraded.periods))
+      .filter(([key, value]) => value !== null && !explicitFields.has(key)),
+  );
+  data.menstrualCycle = { ...profile, schemaVersion: 2, periods: upgraded.periods, coverage: upgraded.coverage, historySummary: upgraded.historySummary, ...derived };
+}
 /** Preserve extension metadata and use normal array identities/tombstones on accepted edits. */
-export function applyContextRecord(data: ProfileData, card: AgentContextCard, change: AgentContextChange) {
+export function applyContextRecord(data: ProfileData, card: AgentContextCard, change: AgentContextChange, { finalize = true }: { finalize?: boolean } = {}) {
   const row = projectContextRecord(card, data[card] ?? null, change);
   const path = card === 'healthGoals' ? 'healthGoals' : `${card}.${change.field}`;
   if (card === 'healthGoals') data.healthGoals = healthGoalList(data.healthGoals);
   else data[card] ||= {};
   if (change.operation === 'remove') deleteImportedArrayItem(data, path, change.index!);
   else {
-    let entry = { ...row.after, updatedAt: Date.now() } as Record<string, unknown>;
+    const prevUpdatedAt = (row.before as Record<string, unknown> | null)?.updatedAt;
+    const prevMs = typeof prevUpdatedAt === 'number' && Number.isFinite(prevUpdatedAt)
+      ? prevUpdatedAt
+      : typeof prevUpdatedAt === 'string' && Number.isFinite(Date.parse(prevUpdatedAt))
+        ? Date.parse(prevUpdatedAt)
+        : 0;
+    const nextMs = Math.max(Date.now(), prevMs + 1);
+    let entry = { ...row.after, updatedAt: nextMs } as Record<string, unknown>;
     if (card === 'menstrualCycle') {
-      const period = createCyclePeriod({ ...(entry as { startDate: string }), updatedAt: new Date().toISOString() });
+      const period = createCyclePeriod({ ...(entry as { startDate: string }), updatedAt: new Date(nextMs).toISOString() });
       if (!period) throw new Error('The period observation is invalid.');
       // createCyclePeriod has legacy completed-period defaults. Retain explicit unknowns and ISO updatedAt.
       entry = { ...period, ...entry, id: (row.before as Record<string, unknown> | null)?.id || period.id,
@@ -156,10 +184,5 @@ export function applyContextRecord(data: ProfileData, card: AgentContextCard, ch
       if (id !== getConfiguredArrayItemId(path, row.before)) clearTombstone(data, path, id);
     }
   }
-  if (card === 'menstrualCycle') {
-    const profile = recordObject(data.menstrualCycle), upgraded = upgradeMenstrualCycleProfile(profile)!;
-    // Keep derived summaries, without persisting the editor's default status, lengths or flow as reported facts.
-    data.menstrualCycle = { ...profile, schemaVersion: 2, periods: upgraded.periods, coverage: upgraded.coverage, historySummary: upgraded.historySummary,
-      ...Object.fromEntries(Object.entries(summarizeCyclePeriods(upgraded.periods)).filter(([, value]) => value !== null)) };
-  }
+  if (finalize && card === 'menstrualCycle') finalizeMenstrualCycleContext(data);
 }

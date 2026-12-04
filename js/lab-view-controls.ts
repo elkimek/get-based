@@ -6,6 +6,9 @@ import { state } from './state.js';
 import { getActiveData } from './data.js';
 import { setDateRange, navigateDataViewOutcomeRuntime } from './data-view-controls.js';
 import { setCategoryViewMode, loadCategoryViewsStylesheet } from './category-page-runtime.js';
+import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
+import { isGroupInAIContext } from './lab-context-settings.js';
+import { labToolMarkerGroup } from './lab-tool-markers.js';
 import { safeMarkerId } from './utils.js';
 export async function openLabView(request: AppNavigationRequest, canOpen: () => boolean): Promise<AppNavigationReceipt> {
   const destination = request.view === 'category' ? request.category : 'labs';
@@ -13,11 +16,22 @@ export async function openLabView(request: AppNavigationRequest, canOpen: () => 
   validateAppNavigation(request);
   if (!['labs', 'category'].includes(request.view)) return rejected('Choose Labs or an exact category.');
   if (!canOpen()) return rejected('This view request expired.');
-  if (!destination || request.view === 'category' && (!safeMarkerId(destination) || !Object.hasOwn(getActiveData().categories, destination))) return rejected('Choose an exact existing lab category.');
+  let categoryGroup: string | null = null;
+  if (request.view === 'category') {
+    if (!isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS)) return rejected('Lab marker context is disabled for the active profile.');
+    const categories = getActiveData().categories;
+    const category = destination && safeMarkerId(destination) && Object.hasOwn(categories, destination) ? categories[destination] : null;
+    if (!destination || !category) return rejected('Choose an exact existing lab category.');
+    categoryGroup = labToolMarkerGroup(destination, category);
+    if (!isGroupInAIContext(categoryGroup)) return rejected('Choose an exact existing lab category.');
+  }
+  if (!destination) return rejected('Choose an exact existing lab category.');
   if (request.view === 'category') {
     const loader = await import('./health-data-loader.js');
     await Promise.all([import('./category-page-view.js'), loader.loadChartsModule(), loadCategoryViewsStylesheet()]);
-    if (!canOpen()) return rejected('The view changed while category controls were loading.');
+    if (!canOpen() || !isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS) || (categoryGroup !== null && !isGroupInAIContext(categoryGroup))) {
+      return rejected('The view changed while category controls were loading.');
+    }
   }
   const owner = { profile: state.currentProfile, thread: state.currentThreadId, root: state.importedData, history: state.chatHistory };
   const owns = () => state.currentProfile === owner.profile && state.currentThreadId === owner.thread && state.importedData === owner.root && state.chatHistory === owner.history;

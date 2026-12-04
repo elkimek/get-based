@@ -127,7 +127,8 @@ export function commitReviewedLightMeasurementRecord(profile: string, proposal: 
     if (!profileDataValuesEqual(read, await snapshot(data, expected.resource, expected.id))) conflict();
     const { next, plan } = compute(data, proposal); if (!profileDataValuesEqual(plan, expected.plan)) conflict();
     const observed = state.importedData; if (!authorized()) denied();
-    if (!LIGHT_MEASUREMENT_FIELDS.every(key => profileDataValuesEqual(observed[key] ?? null, data[key] ?? null))) conflict();
+    const normalizeEmpty = (value: unknown) => Array.isArray(value) && value.length === 0 ? null : value ?? null;
+    if (!LIGHT_MEASUREMENT_FIELDS.every(key => profileDataValuesEqual(normalizeEmpty(observed[key]), normalizeEmpty(data[key])))) conflict();
     const result = await commitLightEnvironmentWrite(profile, observed, data, structuredClone(observed), next, authorized, LIGHT_MEASUREMENT_FIELDS, [expected.resource]);
     if (!result.saved) { if (!authorized()) denied(); if (result.conflict) conflict(); throw new Error('Could not save this reading/checkpoint. Try Apply again.'); }
     if (proposal.operation === 'add') {

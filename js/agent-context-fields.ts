@@ -1,7 +1,7 @@
 // The same field identities and choices as the authored lifestyle editors.
 // A proposal patches only its named fields; legacy and unrelated data survive.
 import { lifestyleFields, lifestyleFormModel, lifestyleMeals, toggleLifestyleChoice } from './context-lifestyle-form-model.js';
-import { structuredContextFields, contextFieldValue, projectContextRecord, applyContextRecord } from './agent-context-records.js';
+import { structuredContextFields, contextFieldValue, projectContextRecord, applyContextRecord, finalizeMenstrualCycleContext } from './agent-context-records.js';
 import type { AgentContextField } from './agent-context-records.js';
 import { AGENT_CONTEXT_CARD_LABELS } from '../shared/agent-tool-contract.js';
 import type { AgentContextCard, AgentContextChange, AgentContextProposal } from '../shared/agent-tool-contract.js';
@@ -104,9 +104,13 @@ export function applyAgentContextChanges(data: ProfileData, proposal: AgentConte
   // Indices always refer to the read snapshot: update before removing, remove
   // from highest index first, then append. No operation silently shifts a target.
   const records = proposal.changes.filter(change => change.operation);
-  for (const change of records.filter(change => change.operation === 'update')) applyContextRecord(data, proposal.card, change);
-  for (const change of records.filter(change => change.operation === 'remove').sort((a, b) => b.index! - a.index!)) applyContextRecord(data, proposal.card, change);
-  for (const change of records.filter(change => change.operation === 'add')) applyContextRecord(data, proposal.card, change);
+  for (const change of records.filter(change => change.operation === 'update')) applyContextRecord(data, proposal.card, change, { finalize: false });
+  for (const change of records.filter(change => change.operation === 'remove').sort((a, b) => b.index! - a.index!)) applyContextRecord(data, proposal.card, change, { finalize: false });
+  for (const change of records.filter(change => change.operation === 'add')) applyContextRecord(data, proposal.card, change, { finalize: false });
+  if (proposal.card === 'menstrualCycle' && records.length > 0) {
+    const explicitFields = new Set(proposal.changes.filter(change => !change.operation).map(change => change.field));
+    finalizeMenstrualCycleContext(data, explicitFields);
+  }
 }
 
 export function contextProposalRows(proposal: AgentContextProposal) {

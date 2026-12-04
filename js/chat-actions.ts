@@ -170,7 +170,7 @@ async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
     // Mutators can fail after a partial commit. Keep ambiguous outcomes out of
     // the retry path; the durable applying claim provides the same protection.
     draft.status = error instanceof Error && 'cancelledBeforeSave' in error && error.cancelledBeforeSave === true ? 'discarded' : contextConflict ? 'conflict' : mutationCompleted ? 'applied' : claimAttempted ? 'failed' : 'pending';
-    if (contextConflict && isCurrent()) {
+    if ((contextConflict || claimAttempted || mutationCompleted) && isCurrent()) {
       try { await saveChatHistory(); } catch { /* The durable claim still prevents another apply. */ }
     }
     if (isCurrent()) {
