@@ -65,9 +65,9 @@ async function inspect(page:Page,url:string,toggle:boolean) {
   }
   await expect(options.locator('img,script,[onclick]')).toHaveCount(0);
   const optOut=options.getByRole('button',{name:'turn off',exact:true});await optOut.focus();await page.keyboard.press('Space');
-  await expect(page.locator('#settings-modal-overlay')).toHaveClass(/\bshow\b/);await expect(page.locator('#settings-tab-privacy')).toBeVisible();
+  await expect(page.locator('#settings-modal-overlay')).toHaveClass(/\bshow\b/);await expect(page.locator('#settings-tab-display')).toBeVisible();
   if(toggle) {
-    await page.locator('#settings-nav-display').click();const checkbox=page.locator('#settings-product-recs');await expect(checkbox).toBeChecked();await page.locator('label[for="settings-product-recs"]').click();await expect(checkbox).not.toBeChecked();
+    const checkbox=page.locator('#settings-product-recs');await expect(checkbox).toBeChecked();await page.locator('label[for="settings-product-recs"]').click();await expect(checkbox).not.toBeChecked();
     expect(await renderPublicOptions(page,url,false)).toEqual({enabled:false,html:''});
     await page.locator('label[for="settings-product-recs"]').click();await expect(checkbox).toBeChecked();expect((await renderPublicOptions(page,url,false)).enabled).toBe(true);
   }

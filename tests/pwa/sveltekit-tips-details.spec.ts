@@ -60,7 +60,7 @@ async function inspectDetail(page: Page, id: string, seen: boolean, chromium: bo
   if (!seen) {
     await expect(modal.locator('.rec-disclosure-banner')).toBeVisible();
     await expect(section).toBeHidden();
-    await modal.getByRole('button', {name: 'Got it', exact: true}).click();
+    await modal.getByRole('button', {name: 'I understand', exact: true}).click();
     await expect(modal.locator('.rec-disclosure-banner')).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('labcharts-rec-disclosure'))).toBe('seen');
   } else await expect(modal.locator('.rec-disclosure-banner')).toHaveCount(0);
