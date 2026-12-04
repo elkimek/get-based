@@ -84,6 +84,7 @@ import { configureChatRuntimeCallbacks } from './chat-runtime.js';
 // ABORT CONTROLLER (stop streaming)
 // ═══════════════════════════════════════════════
 let _chatAbortController: AbortController|null = null;
+let _chatAbortProfile: string|null = null;
 let chatSendRevision = 0;
 let chatSavePending = false;
 
@@ -97,6 +98,7 @@ function resetStaleChatGenerationUI() {
     _activeChatGenerationUI.dispose();
     _activeChatGenerationUI = null;
     _chatAbortController = null;
+    _chatAbortProfile = null;
     setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
     setChatStreamStatus('', { busy: false });
   }
@@ -113,6 +115,7 @@ export function getChatAbortController() {
 
 export function setChatAbortController(controller: AbortController|null) {
   _chatAbortController = controller;
+  _chatAbortProfile = controller ? (state.currentProfile || null) : null;
 }
 
 export function stopChatGeneration() {
@@ -122,12 +125,15 @@ export function stopChatGeneration() {
 configureChatRuntimeCallbacks({ stopChatGeneration });
 
 if (typeof globalThis.addEventListener === 'function') {
-  globalThis.addEventListener('labcharts-profile-switched', () => {
-    chatSendRevision++;
+  globalThis.addEventListener('labcharts-profile-switched', event => {
+    const nextProfile = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
+    const targetProfile = typeof nextProfile === 'string' && nextProfile ? nextProfile : (state.currentProfile || null);
     resetStaleChatGenerationUI();
-    if (_chatAbortController) {
+    if (_chatAbortController && _chatAbortProfile !== targetProfile) {
+      chatSendRevision++;
       _chatAbortController.abort();
       _chatAbortController = null;
+      _chatAbortProfile = null;
       setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
       setChatStreamStatus('', { busy: false });
     }
@@ -378,6 +384,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
   // Switch to stop mode
   const controller = new AbortController();
   _chatAbortController = controller;
+  _chatAbortProfile = profile;
   const generationUI: ActiveChatGenerationUI = {
     container,
     typingEl,
@@ -725,6 +732,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     liveMessage?.dispose();
     if (_activeChatGenerationUI === generationUI) {
       _chatAbortController = null;
+      _chatAbortProfile = null;
       _activeChatGenerationUI = null;
       setSendButtonMode(sendBtn, 'idle');
       updateDiscussButton();

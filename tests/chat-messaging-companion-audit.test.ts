@@ -431,22 +431,35 @@ describe('P2-5 & P2-6: profile-switch UI cleanup and clearChatHistory stream abo
     localStorage.clear();
   });
 
-  it('P2-5: labcharts-profile-switched aborts active send controller and resets Stop button to idle', async () => {
+  it('P2-5: labcharts-profile-switched aborts stale profile controller without cancelling a new profile send', async () => {
     const sendBtn = document.createElement('button');
     sendBtn.id = 'chat-send-btn';
     sendBtn.classList.add('streaming');
     document.body.appendChild(sendBtn);
 
+    const { state } = await import('../js/state.js');
     const chatSend = await import('../js/chat-send.js');
-    const controller = new AbortController();
-    chatSend.setChatAbortController(controller);
+    state.currentProfile = 'profile-a';
+    const staleController = new AbortController();
+    chatSend.setChatAbortController(staleController);
     expect(chatSend.isChatStreaming()).toBe(true);
 
+    state.currentProfile = 'profile-b';
     globalThis.dispatchEvent(new CustomEvent('labcharts-profile-switched', { detail: { profileId: 'profile-b' } }));
 
-    expect(controller.signal.aborted).toBe(true);
+    expect(staleController.signal.aborted).toBe(true);
     expect(chatSend.isChatStreaming()).toBe(false);
     expect(sendBtn.classList.contains('streaming')).toBe(false);
+
+    // If a new send already started on profile-b before switchProfile emits labcharts-profile-switched, do not abort it
+    const newProfileController = new AbortController();
+    sendBtn.classList.add('streaming');
+    chatSend.setChatAbortController(newProfileController);
+    globalThis.dispatchEvent(new CustomEvent('labcharts-profile-switched', { detail: { profileId: 'profile-b' } }));
+
+    expect(newProfileController.signal.aborted).toBe(false);
+    expect(chatSend.isChatStreaming()).toBe(true);
+    chatSend.setChatAbortController(null);
   });
 
   it('P2-5: labcharts-profile-switched closes Summary Modal and clears _activeSummary', async () => {
