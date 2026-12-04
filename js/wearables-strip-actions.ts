@@ -18,6 +18,7 @@ import {
   isoDay,
 } from './wearable-adapters.js';
 import { syncNow, listConnectedSources } from './wearables-connect.js';
+import { isWearableStripHidden } from './wearables-settings-panel.js';
 import { syncWearableSummary } from './wearables-summary.js';
 import { getActiveProfileId } from './profile.js';
 import { saveImportedData } from './data.js';
@@ -168,19 +169,42 @@ export async function chooseWearableSource(metricId: string, event: unknown) {
   picker.style.left = `${left}px`;
   picker.style.visibility = '';
 
+  const initiatingProfileId = getActiveProfileId();
+  const initiatingData = state.importedData;
+  const pairedBP = metricId === 'bp_systolic' && sameBloodPressureObservation(
+    state.importedData?.wearableSummary?.metrics?.bp_systolic,
+    state.importedData?.wearableSummary?.metrics?.bp_diastolic,
+  );
   // Wire clicks — pick a source, persist override, re-render strip.
   picker.querySelectorAll('[data-source]').forEach(btn => {
     if (!(btn instanceof HTMLElement)) return;
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (getActiveProfileId() !== initiatingProfileId || state.importedData !== initiatingData) {
+        picker.remove();
+        return;
+      }
       const sid = btn.dataset.source;
       if (!state.importedData.wearablePrimaryOverride) state.importedData.wearablePrimaryOverride = {};
-      if (!sid) delete state.importedData.wearablePrimaryOverride[metricId];
-      else state.importedData.wearablePrimaryOverride[metricId] = sid;
+      if (!sid) {
+        delete state.importedData.wearablePrimaryOverride[metricId];
+        if (pairedBP) delete state.importedData.wearablePrimaryOverride.bp_diastolic;
+      } else {
+        state.importedData.wearablePrimaryOverride[metricId] = sid;
+        if (pairedBP && adapterById(sid)?.metrics?.bp_diastolic) {
+          state.importedData.wearablePrimaryOverride.bp_diastolic = sid;
+        }
+      }
       await saveImportedData();
-      await syncWearableSummary(getActiveProfileId(), listConnectedSources());
+      if (getActiveProfileId() !== initiatingProfileId || state.importedData !== initiatingData) {
+        picker.remove();
+        return;
+      }
+      await syncWearableSummary(initiatingProfileId, listConnectedSources());
       picker.remove();
-      navigateWearables('dashboard');
+      if (getActiveProfileId() === initiatingProfileId && state.importedData === initiatingData) {
+        navigateWearables('dashboard');
+      }
     });
   });
 
@@ -246,26 +270,35 @@ export function toggleWearableReorder() {
 export async function moveWearableCard(metricId: string, delta: number) {
   const summary = state.importedData?.wearableSummary;
   if (!summary) return;
+  const wearablesHidden = isWearableStripHidden();
   // Rebuild the CURRENT display order the same way renderWearableStrip does,
   // so a move reflects exactly what the user sees (populated + empty cards
   // combined, then the saved order applied).
-  const sourceIds = Object.keys(summary.sources || {})
+  let sourceIds = Object.keys(summary.sources || {})
     .sort((a, b) => {
       const ai = ADAPTERS.findIndex(x => x.id === a);
       const bi = ADAPTERS.findIndex(x => x.id === b);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
     });
-  const headerSourceIds = sourceIds.filter(s => (summary.sources[s]!.coverageDays || 0) > 0);
+  if (wearablesHidden) sourceIds = sourceIds.filter(s => s === 'manual');
+  if (wearablesHidden && sourceIds.length === 0) sourceIds = ['manual'];
+  const headerSourceIds = sourceIds.filter(s => (summary.sources?.[s]?.coverageDays || 0) > 0);
   const baseOrder = metricsForSources(headerSourceIds.length ? headerSourceIds : sourceIds);
   const MANUAL_EMPTY_METRICS_LOCAL = ['weight', 'bp_systolic', 'rhr'];
+  const STRIP_HIDDEN_METRICS = new Set(['hrv_day', 'hr_day']);
   // Mirror the strip-render BP merge: dia folds into the sys card and never
   // gets its own reorder slot when both are present.
   const pairedBP = sameBloodPressureObservation(summary.metrics?.bp_systolic, summary.metrics?.bp_diastolic);
   const display: string[] = [];
   const seen = new Set<string>();
   for (const id of baseOrder) {
+    if (STRIP_HIDDEN_METRICS.has(id)) continue;
     if (id === 'bp_diastolic' && pairedBP) continue;
-    if (summary.metrics?.[id]) { display.push(id); seen.add(id); }
+    const m = summary.metrics?.[id];
+    if (!m) continue;
+    if (wearablesHidden && m.primarySource !== 'manual') continue;
+    display.push(id);
+    seen.add(id);
   }
   for (const id of MANUAL_EMPTY_METRICS_LOCAL) {
     if (!seen.has(id)) { display.push(id); seen.add(id); }
@@ -351,6 +384,8 @@ export function openManualLogForm(metricId: string, event?: unknown, opts: Manua
 export async function saveManualLog(kind: unknown, event?: unknown) {
   if (event) (event as Pick<Event, 'stopPropagation'>).stopPropagation();
   const profileId = state.currentProfile;
+  const importedData = state.importedData;
+  const today = isoDay();
   // Pull any active context chips before the DOM is swapped out by re-render.
   const cardForTags =
     kind === 'weight' ? document.querySelector('.wearable-card-empty[data-empty-metric="weight"]') :
@@ -364,6 +399,7 @@ export async function saveManualLog(kind: unknown, event?: unknown) {
       const val = parseFloat(inputValueById('wl-weight-val'));
       const date = inputValueById('wl-weight-date');
       if (!val || val <= 0 || !date) { showNotification?.('Enter a weight and date', 'error'); return; }
+      if (date > today) { showNotification?.('Choose today or an earlier date', 'error'); return; }
       const unit = state.unitSystem === 'US' ? 'lb' : 'kg';
       if (weightToKilograms(val, unit) > 500) {
         showNotification?.(`Weight over ${unit === 'lb' ? '1,100 lb' : '500 kg'} seems unlikely`, 'error');
@@ -374,23 +410,32 @@ export async function saveManualLog(kind: unknown, event?: unknown) {
       const val = parseInt(inputValueById('wl-rhr-val'), 10);
       const date = inputValueById('wl-rhr-date');
       if (!val || val <= 0 || !date) { showNotification?.('Enter a pulse and date', 'error'); return; }
+      if (date > today) { showNotification?.('Choose today or an earlier date', 'error'); return; }
       if (val > 250) { showNotification?.('Pulse over 250 bpm seems unlikely', 'error'); return; }
       await logManualMetric(profileId, 'rhr', { date, value: val, tags, note });
     } else if (kind === 'bp') {
       const sys = parseInt(inputValueById('wl-bp-sys'), 10);
       const dia = parseInt(inputValueById('wl-bp-dia'), 10);
-      const pulse = parseInt(inputValueById('wl-bp-pulse'), 10);
+      const pulseRaw = inputValueById('wl-bp-pulse');
+      const pulse = parseInt(pulseRaw, 10);
       const date = inputValueById('wl-bp-date');
       if (!sys || !dia || sys <= 0 || dia <= 0 || !date) { showNotification?.('Enter systolic, diastolic, and date', 'error'); return; }
+      if (date > today) { showNotification?.('Choose today or an earlier date', 'error'); return; }
       if (sys > 300 || dia > 200) { showNotification?.('BP values seem too high', 'error'); return; }
       if (dia >= sys) { showNotification?.('Diastolic should be lower than systolic', 'error'); return; }
-      await logManualBP(profileId, { date, systolic: sys, diastolic: dia, pulse: isFinite(pulse) && pulse > 0 ? pulse : undefined, tags, note });
+      if (pulseRaw && (!isFinite(pulse) || pulse <= 0 || pulse > 250)) {
+        showNotification?.('Pulse should be between 1 and 250 bpm', 'error'); return;
+      }
+      await logManualBP(profileId, { date, systolic: sys, diastolic: dia, pulse: pulseRaw && isFinite(pulse) && pulse > 0 ? pulse : undefined, tags, note });
     }
     await refreshManualSummary(profileId);
+    if (state.currentProfile !== profileId || state.importedData !== importedData) return;
     rerenderCurrentView();
     showNotification?.('Saved', 'success');
   } catch (e) {
-    showNotification?.('Could not save: ' + getErrorMessage(e), 'error');
+    if (state.currentProfile === profileId && state.importedData === importedData) {
+      showNotification?.('Could not save: ' + getErrorMessage(e), 'error');
+    }
   }
 }
 

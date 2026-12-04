@@ -15,7 +15,7 @@ function capture(factory:typeof candidate,s:Scenario){
  const trace:string[]=[],key=dashboardBiometricSelectionKey();localStorage.clear();
  if(s.selection!==undefined)localStorage.setItem(key,s.selection==='malformed'?'{invalid':JSON.stringify(s.selection));
  const coerce=(kind:string)=>({[Symbol.toPrimitive](hint:string){trace.push(kind+':'+hint);return 'gb-biometric-dashboardbiometrictile-populated-value-end <&> " value';}});
- const metrics:Record<string,unknown>={weight:{latest:72},resting_hr:{latest:58},bp_systolic:{latest:120},bp_diastolic:{latest:80},steps:{latest:2500}};
+ const metrics:Record<string,unknown>={weight:{latest:72},resting_hr:{latest:58},bp_systolic:{latest:120,latestBpPaired:true,latestDate:'2026-07-01',primarySource:'manual'},bp_diastolic:{latest:80,latestBpPaired:true,latestDate:'2026-07-01',primarySource:'manual'},steps:{latest:2500}};
  if(s.mode==='empty')Object.keys(metrics).forEach(k=>{delete metrics[k];});
  if(s.mode==='null-latest')metrics.weight={latest:null};
  if(s.mode==='getter'||s.trace==='throw-metric')metrics.weight=new Proxy({latest:72},{get(t,k,r){trace.push('metric.'+String(k));if(s.trace==='throw-metric'&&k==='latest')throw new RangeError('metric-latest');return Reflect.get(t,k,r);}});

@@ -88,7 +88,8 @@ export function getLabContextFingerprint() {
   const entryPart = hashString(JSON.stringify(data.entries || []));
   const cardPart = ['healthGoals', 'diagnoses', 'supplements', 'biometrics', 'genetics',
     'menstrualCycle', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress',
-    'loveLife', 'environment', 'emfAssessment', 'changeHistory', 'wearableSummary'
+    'loveLife', 'environment', 'emfAssessment', 'changeHistory', 'wearableSummary',
+    'manualBodyReadings', 'manualMetricTombstones'
   ].map(key => hashString(JSON.stringify(data[key] || ''))).join(',');
   return hashString([
     entryPart, cardPart,

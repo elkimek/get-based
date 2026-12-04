@@ -3,12 +3,14 @@ import type { JSONDetached } from './export-report.js';
 import { reportDay, summarizeNutrition, summarizeWearables, summarizeLight, summarizeEnvironment } from './export-report-aggregates.js';
 export { reportDay };
 import { NUTRIENT_DEFINITIONS } from './nutrition-nutrient-registry.js';
-import { CANONICAL_METRICS, adapterById } from './wearable-adapters.js';
+import { CANONICAL_METRICS, adapterById, isMetricValueMeaningful } from './wearable-adapters.js';
 import { formatWearableMetricValue, wearableDisplayUnit } from './wearables-formatters.js';
+import { bodyMeasurementRecords, bodyPositionLabel, WAIST_SITES } from './body-measurement-model.js';
 import { pbmJoulesPerCm2, circadianMelanopicLux, vitaminDIUPerSession } from './sun-spectrum.js';
 import { formatReportEMFAssessment, sanitizeEMFForReport } from './emf-model.js';
 import { formatValue } from './utils.js';
 import type { ReportNutritionMeal, ReportWearableRecord, ReportLightRecord, ReportLightSession, ReportEnvironmentSources, ReportEnvironmentMeasurement } from './export-report-aggregates.js';
+import type { ManualBodyReading } from '../types/app-state.js';
 import type { NutritionMeal } from '../types/nutrition-data.js';
 import type { StoredNutritionMeal } from './nutrition-sync-sanitize.js';
 import type { Biometrics } from '../types/profile-context-data.js';
@@ -39,6 +41,8 @@ export interface ReportSources extends Omit<ReportEnvironmentSources, 'lightMeas
   wearableSummary?: WearableSummarySnapshot | null | undefined;
   wearableDaily?: StoredWearableRow[] | null | undefined;
   biometrics?: Biometrics | null | undefined;
+  manualBodyReadings?: Record<string, ManualBodyReading> | null | undefined;
+  manualMetricTombstones?: Record<string, number> | null | undefined;
   unavailableWearableRows?: unknown;
   sunSessions?: ReportSession[] | null | undefined;
   deviceSessions?: ReportSession[] | null | undefined;
@@ -70,7 +74,7 @@ export const EXTRA_REPORT_SECTIONS = [
 ];
 const SOURCE_FIELDS = {
   nutrition: ['nutritionMeals'],
-  wearables: ['wearableSummary', 'biometrics'],
+  wearables: ['wearableSummary', 'biometrics', 'manualBodyReadings', 'manualMetricTombstones'],
   light: ['sunSessions', 'deviceSessions', 'lightDevices'],
   environment: ['lightEnvironment', 'lightMeasurements', 'lightAudits', 'emfAssessment'],
 };
@@ -126,17 +130,42 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
   if (sections.includes('wearables')) {
     const rows: Array<[string, string, ...unknown[]]> = [];
     const records: ReportWearableRecord[] = [];
-    const append = (id: string, value: unknown, date: unknown, source: unknown, kind: string) => {
+    const append = (id: string, value: unknown, date: unknown, source: unknown, kind: string, metricLabel?: string) => {
       const metric = CANONICAL_METRICS[id as CanonicalWearableMetricId];
-      if (!metric || typeof value !== 'number' || !Number.isFinite(value) || !within(date)) return;
-      records.push({ id, value, date, source, kind } as ReportWearableRecord);
-      rows.push([date as string || 'Undated', `${metric.label} ${metric.sub || ''}`.trim(), formatWearableMetricValue(id, value, metric.unit, scope.unitSystem), wearableDisplayUnit(id, metric.unit, scope.unitSystem), adapterById(source)?.label || source || 'Not specified', kind]);
+      if (!metric || !isMetricValueMeaningful(id, value) || !within(date)) return;
+      records.push({ id, ...(metricLabel ? { metricLabel } : {}), value, date, source, kind } as ReportWearableRecord);
+      const sourceLabel = adapterById(source)?.displayName || adapterById(source)?.label || source || 'Not specified';
+      rows.push([date as string || 'Undated', metricLabel || `${metric.label} ${metric.sub || ''}`.trim(), formatWearableMetricValue(id, value as number, metric.unit, scope.unitSystem), wearableDisplayUnit(id, metric.unit, scope.unitSystem), sourceLabel, kind]);
     };
     for (const [id, metric] of Object.entries(sources.wearableSummary?.metrics || {})) append(id, metric.latest, metric.latestDate, metric.primarySource, 'Synced latest reading');
     for (const row of sources.wearableDaily || []) for (const id of Object.keys(CANONICAL_METRICS)) append(id, row[id], row.date, row.source, 'Local daily history');
     for (const item of sources.biometrics?.weight || []) append('weight', /lb/i.test(item.unit || '') ? item.value! / 2.2046226218 : item.value, item.date, 'manual', 'Profile history');
-    for (const item of sources.biometrics?.bp || []) { append('bp_systolic', item.sys, item.date, 'manual', 'Profile history'); append('bp_diastolic', item.dia, item.date, 'manual', 'Profile history'); }
+    for (const item of sources.biometrics?.bp || []) {
+      const bp = item as { systolic?: unknown; diastolic?: unknown; sys?: unknown; dia?: unknown; date?: unknown };
+      const sys = bp.systolic ?? bp.sys;
+      const dia = bp.diastolic ?? bp.dia;
+      if (typeof sys === 'number' && Number.isFinite(sys) && sys > 0) append('bp_systolic', sys, bp.date, 'manual', 'Profile history');
+      if (typeof dia === 'number' && Number.isFinite(dia) && dia > 0) append('bp_diastolic', dia, bp.date, 'manual', 'Profile history');
+    }
     for (const item of sources.biometrics?.pulse || []) append('rhr', item.value, item.date, 'manual', 'Profile history');
+    const bodyInput: Parameters<typeof bodyMeasurementRecords>[0] = {
+      ...(sources.manualBodyReadings ? { manualBodyReadings: sources.manualBodyReadings as Record<string, ManualBodyReading> } : {}),
+      ...(sources.manualMetricTombstones ? { manualMetricTombstones: sources.manualMetricTombstones as Record<string, number> } : {}),
+    };
+    const waistMethodLabel = (position: Parameters<typeof bodyPositionLabel>[0], site: string) => {
+      const siteLabel = WAIST_SITES.find(item => item.id === site)?.label.toLowerCase() || site;
+      return `${bodyPositionLabel(position)}, ${siteLabel}`;
+    };
+    for (const w of bodyMeasurementRecords(bodyInput, 'waist')) {
+      const method = waistMethodLabel(w.position, w.site);
+      append('waist', w.valueCm, w.date, 'manual', 'Body measurement', `Waist (${method})`);
+      if (w.hipCm !== null) {
+        append('waist', w.hipCm, w.date, 'manual', 'Body measurement', `Hips (${method})`);
+      }
+    }
+    for (const s of bodyMeasurementRecords(bodyInput, 'abdominal_depth')) {
+      append('abdominal_depth', s.valueCm, s.date, 'manual', 'Body measurement');
+    }
     rows.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
     add('wearables', 'Body and wearable measurements', ['Date', 'Metric', 'Value', 'Unit', 'Source', 'Coverage'], rows, `Daily history is available only where stored on this device; synced latest readings are labeled separately.${sources.unavailableWearableRows ? ` ${sources.unavailableWearableRows} local rows could not be decrypted and are omitted.` : ''}`);
     result[result.length - 1]!.summary = summarizeWearables(records, scope);

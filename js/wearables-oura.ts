@@ -35,6 +35,7 @@ interface OuraProfile { email?: unknown; age?: unknown; weight?: unknown; height
 import { getErrorMessage, getErrorStatus } from './caught-error.js';
 import { getProxyApiUrl } from './proxy-runtime.js';
 import { isDebugMode } from './utils.js';
+import { isoDay, daysAgoIso } from './wearable-adapters.js';
 
 const OURA_API = 'https://api.ouraring.com';
 const PROXY_URL = getProxyApiUrl();
@@ -205,8 +206,12 @@ export async function fetchOuraDailyRange(accessToken: string, startDate: string
   // the endpoint at 30 days per request. ouraCollectHeartrate chunks the
   // requested window in 29-day slices and concatenates the awake-tagged
   // samples so a 90-day backfill actually returns data instead of 400-ing.
-  const startDt = `${startDate}T00:00:00Z`;
-  const endDt   = `${endDate}T23:59:59Z`;
+  const shiftIsoDay = (dayStr: string, deltaDays: number) => {
+    const ms = Date.parse(`${dayStr}T00:00:00Z`);
+    return Number.isFinite(ms) ? new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10) : dayStr;
+  };
+  const startDt = `${shiftIsoDay(startDate, -1)}T00:00:00Z`;
+  const endDt   = `${shiftIsoDay(endDate, 1)}T23:59:59Z`;
 
   const [
     sleepSessions, dailySleep, dailyReadiness, dailySpo2,
@@ -331,8 +336,9 @@ export async function fetchOuraDailyRange(accessToken: string, startDate: string
   for (const sample of (heartrateSamples || [])) {
     if (sample?.source !== 'awake') continue;
     if (typeof sample?.bpm !== 'number' || !isFinite(sample.bpm) || sample.bpm <= 0) continue;
-    const day = String(sample?.timestamp || '').slice(0, 10);
-    if (!day) continue;
+    const ts = typeof sample?.timestamp === 'string' ? Date.parse(sample.timestamp) : NaN;
+    const day = Number.isFinite(ts) ? isoDay(new Date(ts)) : String(sample?.timestamp || '').slice(0, 10);
+    if (!day || day < startDate || day > endDate) continue;
     if (!hrDayBuckets.has(day)) hrDayBuckets.set(day, []);
     hrDayBuckets.get(day)!.push(sample.bpm);
   }
@@ -354,7 +360,7 @@ export async function fetchOuraDailyRange(accessToken: string, startDate: string
 // Re-export the canonical date helpers so existing call sites that import
 // from this module keep working. New code should import from
 // wearable-adapters.js directly.
-export { isoDay, daysAgoIso } from './wearable-adapters.js';
+export { isoDay, daysAgoIso };
 
 // ─────────────────────────────────────────────────────────
 // Debug

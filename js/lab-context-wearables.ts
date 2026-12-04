@@ -1,7 +1,7 @@
 // lab-context-wearables.js — Wearable AI-context summary and agent-series helpers.
 
 import { state } from './state.js';
-import { CANONICAL_METRICS, DEFAULT_METRIC_ORDER } from './wearable-adapters.js';
+import { CANONICAL_METRICS, DEFAULT_METRIC_ORDER, isoDay } from './wearable-adapters.js';
 import {
   CONTEXT_SOURCE_IDS,
   isContextSourceEnabled,
@@ -145,13 +145,26 @@ export function buildWearableContext(importedData: WearableContextData | null | 
 
   for (const [mid, m] of Object.entries(summary.metrics)) {
     if (ROLLED_UP.has(mid)) continue; // rolled up below
+    const canon = CANONICAL_METRICS[mid as keyof typeof CANONICAL_METRICS];
     const label = metricLabel(mid);
     const unit = metricUnit(mid);
-    const deltaPct = m.baseline ? ((m.latest - m.baseline) / m.baseline * 100) : 0;
-    const arrow = deltaPct > 0.5 ? '↑' : deltaPct < -0.5 ? '↓' : '→';
-    const deltaLabel = `${arrow}${Math.abs(deltaPct).toFixed(0)}%`;
     const unitStr = unit ? ' ' + unit : '';
-    lines.push(`${label}: ${m.latest}${unitStr} latest · baseline ${m.baseline} · ${deltaLabel} · ${m.trend30d} 30d`);
+    const hasBaseline = typeof m.baseline === 'number' && Number.isFinite(m.baseline);
+    let baselinePart = '';
+    if (hasBaseline) {
+      if (canon?.sub === 'Δ') {
+        const diff = m.latest - (m.baseline as number);
+        const arrow = diff > 0.005 ? '↑' : diff < -0.005 ? '↓' : '→';
+        baselinePart = ` · baseline ${m.baseline} · ${arrow}${Math.abs(diff).toFixed(2)}${unit}`;
+      } else if (m.baseline !== 0) {
+        const deltaPct = ((m.latest - (m.baseline as number)) / (m.baseline as number)) * 100;
+        const arrow = deltaPct > 0.5 ? '↑' : deltaPct < -0.5 ? '↓' : '→';
+        baselinePart = ` · baseline ${m.baseline} · ${arrow}${Math.abs(deltaPct).toFixed(0)}%`;
+      } else {
+        baselinePart = ` · baseline ${m.baseline}`;
+      }
+    }
+    lines.push(`${label}: ${m.latest}${unitStr} latest${baselinePart} · ${m.trend30d} 30d`);
   }
 
   // Body composition roll-up.
@@ -317,18 +330,17 @@ export async function buildWearableSeriesSection(days?: number | null, options: 
   const profileId = getActiveProfileId();
   if (!profileId) return '';
 
-  const today = new Date().toISOString().slice(0, 10);
-  const startD = new Date();
-  startD.setUTCDate(startD.getUTCDate() - (days - 1));
-  const startStr = startD.toISOString().slice(0, 10);
+  const todayDate = new Date();
+  const today = isoDay(todayDate);
+  const startD = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - (days - 1));
+  const startStr = isoDay(startD);
 
-  // Build the date axis once (chronological, oldest → newest).
+  // Build the local calendar date axis once (chronological, oldest → newest).
   const dates: string[] = [];
-  const cursor = new Date(startStr + 'T00:00:00Z');
-  const endDate = new Date(today + 'T00:00:00Z');
-  while (cursor <= endDate) {
-    dates.push(cursor.toISOString().slice(0, 10));
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  const cursor = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate());
+  for (let i = 0; i < days; i++) {
+    dates.push(isoDay(cursor));
+    cursor.setDate(cursor.getDate() + 1);
   }
 
   // Each metric reads from its primary source (per the L2 picker / override).

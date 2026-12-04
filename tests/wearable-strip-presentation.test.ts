@@ -96,11 +96,38 @@ function setup(spec:Spec){localStorage.clear();document.body.innerHTML='';localS
 function receipt(api:typeof candidate.api,fixture:Fixture){const trace:string[]=[];const spec=fixture(trace);setup(spec);const canon=CANONICAL_METRICS[spec.registryId||'hrv_rmssd'];const beforeCanon=Object.getOwnPropertyDescriptors(canon);if(spec.registry)Object.defineProperties(canon,Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(spec.registry)).map(([key,descriptor])=>[key,{...descriptor,configurable:true}])) );const before=snapshot(state.importedData),registry=snapshot(state.markerRegistry);const host=document.createElement('main');const setter=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML')!;const assignments:string[]=[];Object.defineProperty(host,'innerHTML',{get(){return setter.get!.call(host);},set(value:string){assignments.push(value);trace.push('host:assignment');setter.set!.call(host,value);}});let raw:string|null=null,error:unknown=null;try{raw=api.renderWearableStrip();host.innerHTML=raw;}catch(e){const err=e as Error;error={name:err.name,message:err.message};}finally{Object.defineProperties(canon,beforeCanon);}
 return{raw,assignments,dom:dom(host),actions:[...host.querySelectorAll<HTMLElement>('[data-wearable-action]')].map(el=>({tag:el.localName,attributes:[...el.attributes].map(a=>[a.name,a.value]),label:el.textContent})),trace,error,before,after:snapshot(state.importedData),registryBefore:registry,registryAfter:snapshot(state.markerRegistry),exports:Object.keys(api),method:{name:api.renderWearableStrip.name,length:api.renderWearableStrip.length},storage:Array.from({length:localStorage.length},(_,j)=>{const key=localStorage.key(j)!;return[key,localStorage.getItem(key)];})};}
 const originals=JSON.parse(readFileSync(path.join(import.meta.dirname,'fixtures/wearable-strip-original.json'),'utf8')) as {name:string;original:unknown}[];
+const eitherMetrics=new Set(Object.values(CANONICAL_METRICS).filter(m=>m.worseWhen==='either').map(m=>m.id));
+function findMetricAttr(node:unknown):string|undefined{
+ if(!node||typeof node!=='object')return undefined;
+ if(Array.isArray(node)){for(const child of node){const found=findMetricAttr(child);if(found)return found;}return undefined;}
+ const el=node as {attributes?:[unknown,string,string][];children?:unknown[]};
+ const direct=el.attributes?.find(([,k])=>k==='data-wearable-metric')?.[2];
+ return direct??findMetricAttr(el.children);
+}
+function neutralizeEitherTrendDom(node:unknown,inEitherCard=false):unknown{
+ if(!node||typeof node!=='object')return node;
+ if(Array.isArray(node))return node.map(child=>neutralizeEitherTrendDom(child,inEitherCard));
+ const el=node as {name?:string;attributes?:[unknown,string,string][];children?:unknown[]};
+ const cls=el.attributes?.find(([,k])=>k==='class')?.[2]??'';
+ const metricAttr=el.attributes?.find(([,k])=>k==='data-wearable-metric')?.[2]
+  ??(cls.includes('wearable-card-reorder-wrap')?findMetricAttr(el.children):undefined);
+ const nextInEither=metricAttr?eitherMetrics.has(metricAttr):inEitherCard;
+ return {
+  ...el,
+  ...(el.attributes?{attributes:el.attributes.map(([ns,k,v])=>nextInEither&&k==='class'&&v==='wearable-trend-pill wearable-trend-good'?[ns,k,'wearable-trend-pill wearable-trend-flat']:[ns,k,v])}:{}),
+  ...(el.children?{children:el.children.map(child=>neutralizeEitherTrendDom(child,nextInEither))}:{}),
+ };
+}
+function expectedNeutralEitherTrendReceipt(expected:Record<string,unknown>){
+ const transform=(value:unknown):unknown=>neutralizeEitherTrendDom(value);
+ return {...expected,raw:transform(expected.raw),assignments:Array.isArray(expected.assignments)?expected.assignments.map(transform):expected.assignments,dom:transform(expected.dom)};
+}
 it.each(Object.entries(fixtures))('%s preserves genuine original public raw/DOM/action/getter/coercion/throw contracts', async (name, fixture) => {
  projected.view = null;
  const original = originals.find(row => row.name === name)!.original as Record<string,unknown>;
  const next = receipt(candidate.api,fixture);
- expect(normalizeWearableReceipt(next)).toEqual(normalizeWearableReceipt(expectedWearableSparklineReceipt(expectedWearableEmptyReceipt(expectedWearableStubReceipt(original)))));
+ const expected = normalizeWearableReceipt(expectedWearableSparklineReceipt(expectedWearableEmptyReceipt(expectedWearableStubReceipt(original)))) as Record<string,unknown>;
+ expect(normalizeWearableReceipt(next)).toEqual(expectedNeutralEitherTrendReceipt(expected));
  expect(next.after).toEqual(next.before);
  expect(next.registryAfter).toEqual(next.registryBefore);
  const view = projected.view as WearableStripView | null;

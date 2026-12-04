@@ -52,6 +52,12 @@ const _RECORD_RE = /<Record\b([^>]*?)\/?>/g;
 const _ATTR_RE = /(\w+)="([^"]*)"/g;
 const MAX_PENDING_TAG_CHARS = 65_536;
 
+function nextIsoDay(day: string): string {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return day;
+  return new Date(ms + 86_400_000).toISOString().slice(0, 10);
+}
+
 function _processRecordAttrs(attrsRaw: string, typeToCanonical: AppleHealthTypeMap, byDayByMetric: AppleHealthDays) {
   // Fast path: skip records we don't care about before parsing attributes.
   if (!/type="HK/.test(attrsRaw)) return;
@@ -79,9 +85,12 @@ function _processRecordAttrs(attrsRaw: string, typeToCanonical: AppleHealthTypeM
   // to split rhr/hrv_sdnn samples into night (22:00–06:00) vs day windows.
   const hourMatch = startDate.match(/^\d{4}-\d{2}-\d{2}[ T](\d{2}):/);
   const hour = hourMatch ? Number(hourMatch[1]) : null;
+  // Attribute 22:00–23:59 overnight HRV samples to the following wake date
+  // so an evening bedtime + post-midnight sleep session aggregates on one night.
+  const targetDay = (metricId === 'hrv_sdnn' && hour != null && hour >= 22) ? nextIsoDay(day) : day;
 
-  if (!byDayByMetric.has(day)) byDayByMetric.set(day, {});
-  const bucket = byDayByMetric.get(day)!;
+  if (!byDayByMetric.has(targetDay)) byDayByMetric.set(targetDay, {});
+  const bucket = byDayByMetric.get(targetDay)!;
   if (!bucket[metricId]) bucket[metricId] = [];
   const bpTimestamp = (metricId === 'bp_systolic' || metricId === 'bp_diastolic') && hour != null ? attrs.startDate : undefined;
   bucket[metricId]!.push({ v: normalised, h: hour, src: attrs.sourceName || '', ...(bpTimestamp ? {timestamp: bpTimestamp} : {}) });
@@ -247,7 +256,25 @@ function _aggregateByDayByMetric(byDayByMetric: AppleHealthDays) {
       }
     }
     const sys = bucket.bp_systolic, dia = bucket.bp_diastolic;
-    if (sys?.length === 1 && dia?.length === 1 && sys[0]!.src && sys[0]!.src === dia[0]!.src && sys[0]!.timestamp && sys[0]!.timestamp === dia[0]!.timestamp) row.bpPaired = true;
+    if (sys?.length && dia?.length && sys.length === dia.length) {
+      const counts = new Map<string, number>();
+      let allPaired = true;
+      for (const s of sys) {
+        if (!s.src || !s.timestamp) { allPaired = false; break; }
+        const k = `${s.src}\0${s.timestamp}`;
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      if (allPaired) {
+        for (const d of dia) {
+          if (!d.src || !d.timestamp) { allPaired = false; break; }
+          const k = `${d.src}\0${d.timestamp}`;
+          const n = counts.get(k) || 0;
+          if (!n) { allPaired = false; break; }
+          if (n === 1) counts.delete(k); else counts.set(k, n - 1);
+        }
+      }
+      if (allPaired && counts.size === 0) row.bpPaired = true;
+    }
     if (row.weight != null && row.body_fat_pct != null) {
       row.fat_mass_kg = Math.round(row.weight * row.body_fat_pct) / 100;
     }
@@ -274,9 +301,8 @@ function normaliseUnit(metricId: CanonicalWearableMetricId, value: number, unit:
     case 'steps':
       return (!unit || unit === 'count') ? value : null;
     case 'spo2_avg':
-      // Apple: "%" (0–100) OR fraction (0–1). Normalise to percentage.
-      if (unit === '%') return value;
-      if (!unit || unit === '' || unit === '1') return value <= 1 ? value * 100 : value;
+      // Apple exports OxygenSaturation as a 0–1 fraction even with unit="%".
+      if (!unit || unit === '%' || unit === '1') return (value > 0 && value <= 1) ? value * 100 : value;
       return null;
     case 'body_temp_delta':
       // Apple exports absolute temp in degC or degF — until the user sets a

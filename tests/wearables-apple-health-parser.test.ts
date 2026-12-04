@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseAppleHealthBlob, parseAppleHealthXml } from '../js/wearables-apple-health-parser.js';
 
 const xml = `<HealthData>
-<Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" startDate="2026-09-28 23:30:00 +0200" value="48" unit="ms"/>
+<Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" startDate="2026-09-27 23:30:00 +0200" value="48" unit="ms"/>
 <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" startDate="2026-09-28 02:30:00 +0200" value="72" unit="ms"/>
 <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" startDate="2026-09-28 11:30:00 +0200" value="62" unit="ms"/>
 <Record type="HKQuantityTypeIdentifierStepCount" startDate="2026-09-28 10:00:00 +0200" value="200" unit="count" sourceName="Wátch 😀"/>

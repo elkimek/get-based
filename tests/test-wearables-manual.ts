@@ -364,31 +364,31 @@ try {
   _idbProfiles.push(probeProfile);
   state.currentProfile = probeProfile;
   await manual.logManualMetric(probeProfile, 'rhr', {
-    date: '2099-05-12', value: 60, tags: ['resting'], note: 'morning, just woke'
+    date: '2025-05-12', value: 60, tags: ['resting'], note: 'morning, just woke'
   });
-  const rows = await store.getDailyRange(probeProfile, 'manual', '2099-05-12', '2099-05-12');
+  const rows = await store.getDailyRange(probeProfile, 'manual', '2025-05-12', '2025-05-12');
   assert('logManualMetric persists note on the row',
     rows.length === 1 && rows[0]!.note === 'morning, just woke');
   assert('logManualMetric still persists tags alongside note',
     Array.isArray(rows[0]!.tags) && rows[0]!.tags.includes('resting'));
   const longNote = 'x'.repeat(800);
   await manual.logManualMetric(probeProfile, 'weight', {
-    date: '2099-05-13', value: 70, note: longNote
+    date: '2025-05-13', value: 70, note: longNote
   });
-  const rows2 = await store.getDailyRange(probeProfile, 'manual', '2099-05-13', '2099-05-13');
+  const rows2 = await store.getDailyRange(probeProfile, 'manual', '2025-05-13', '2025-05-13');
   assert('Note capped at 500 chars',
     rows2[0]!.note && (rows2[0]!.note as {length: unknown}).length === 500);
   await manual.logManualMetric(probeProfile, 'weight', {
-    date: '2099-05-14', value: 71, note: '   '
+    date: '2025-05-14', value: 71, note: '   '
   });
-  const rows3 = await store.getDailyRange(probeProfile, 'manual', '2099-05-14', '2099-05-14');
+  const rows3 = await store.getDailyRange(probeProfile, 'manual', '2025-05-14', '2025-05-14');
   assert('Whitespace-only note is dropped (no note field on row)',
     rows3[0]!.note === undefined);
 
   await manual.logManualBP(probeProfile, {
-    date: '2099-05-15', systolic: 120, diastolic: 80, tags: ['post-workout'], note: 'after run'
+    date: '2025-05-15', systolic: 120, diastolic: 80, tags: ['post-workout'], note: 'after run'
   });
-  const rows4 = await store.getDailyRange(probeProfile, 'manual', '2099-05-15', '2099-05-15');
+  const rows4 = await store.getDailyRange(probeProfile, 'manual', '2025-05-15', '2025-05-15');
   assert('logManualBP persists note on the row',
     rows4[0]!.note === 'after run' && (rows4[0]!.tags as {includes(value: string): unknown} | undefined)?.includes('post-workout'));
 

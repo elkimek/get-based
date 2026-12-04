@@ -211,6 +211,10 @@ export const DEFAULT_METRIC_ORDER = [
   // Apple Health VO₂max — placed near cardio_fitness conceptually but at the
   // tail so existing wearableCardOrder arrays aren't reshuffled for users.
   'vo2max',
+  // Additional canonical metrics summarized in L2 (Apple Health HRV SDNN,
+  // WHOOP strain, SpO₂, nightly temperature delta, CGM glucose average).
+  // Appended at the tail so existing card orders remain stable.
+  'hrv_sdnn', 'strain', 'spo2_avg', 'body_temp_delta', 'glucose_avg',
 ];
 
 export const ADAPTERS: WearableAdapter[] = [

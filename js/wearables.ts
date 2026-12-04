@@ -324,7 +324,7 @@ function trendClassFor(trend: unknown, worseWhen: unknown) {
   // 'declining' and 'rising' are directional — paint them the semantic colour
   // based on which direction is worse for THIS metric.
   if (trend === 'improving') return 'wearable-trend-improving';
-  if (trend === 'flat')      return 'wearable-trend-flat';
+  if (trend === 'flat' || trend === 'insufficient' || worseWhen === 'either') return 'wearable-trend-flat';
   const isBad = (trend === 'declining' && worseWhen === 'down') || (trend === 'rising' && worseWhen === 'up');
   return isBad ? 'wearable-trend-bad' : 'wearable-trend-good';
 }
@@ -335,17 +335,26 @@ function trendClassFor(trend: unknown, worseWhen: unknown) {
 
 function projectWearableSparkline(series: number[] | null | undefined, baseline: number, worseWhen: unknown):WearableSparklineView|null {
   if (!series || series.length === 0) return null;
+  let hasInvalidValue = false;
+  for (let i = 0; i < series.length; i++) {
+    if (i in series) {
+      const v = series[i];
+      if (v === null || (typeof v === 'number' && !isFinite(v))) { hasInvalidValue = true; break; }
+    }
+  }
+  const plotted = hasInvalidValue ? series.filter(v => typeof v === 'number' && isFinite(v)) : series;
+  if (plotted.length === 0) return null;
   const VW = 100, VH = 30, pad = 2;
-  const all = series.concat([baseline]);
+  const all = plotted.concat([baseline]);
   const min = Math.min(...all), max = Math.max(...all);
   const range = Math.max(max - min, 1e-6);
-  const xStep = (VW - pad * 2) / Math.max(series.length - 1, 1);
+  const xStep = (VW - pad * 2) / Math.max(plotted.length - 1, 1);
   const yFor = (v: number) => VH - pad - ((v - min) / range) * (VH - pad * 2);
-  const pts = series.map((v, i) => `${(pad + i * xStep).toFixed(1)},${yFor(v).toFixed(1)}`).join(' ');
-  const lastX = (pad + (series.length - 1) * xStep).toFixed(1);
-  const lastY = yFor(series[series.length - 1]!).toFixed(1);
+  const pts = plotted.map((v, i) => `${(pad + i * xStep).toFixed(1)},${yFor(v).toFixed(1)}`).join(' ');
+  const lastX = (pad + (plotted.length - 1) * xStep).toFixed(1);
+  const lastY = yFor(plotted[plotted.length - 1]!).toFixed(1);
   const baselineY = yFor(baseline).toFixed(1);
-  const last = series[series.length - 1]!;
+  const last = plotted[plotted.length - 1]!;
   const deltaPct = (baseline && isFinite(baseline)) ? Math.abs((last - baseline) / baseline) : 0;
   let toneClass = 'spark-neutral';
   if (deltaPct >= 0.03 && worseWhen !== 'either') {
@@ -444,7 +453,7 @@ function projectCard(metricId: string, canon: CanonicalMetric, metric: MetricOpe
   const sysRead = formatDisplayValue(metric.latest);
   const diaRead = isBPCard ? formatDisplayValue(pairedMetric.latest) : null;
   const valueRead = isBPCard ? `${sysRead}/${diaRead || '—'}` : sysRead;
-  const formatBaselineValue = (value: number | null | undefined) => metricId === 'weight'
+  const formatBaselineValue = (value: number | null | undefined) => (typeof value === 'number' && isFinite(value))
     ? formatDisplayValue(value)
     : String(value ?? '—');
   const baselineRead = isBPCard

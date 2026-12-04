@@ -31,6 +31,7 @@ import { syncWearableSummary } from './wearables-summary.js';
 import { getActiveProfileId } from './profile.js';
 import { getDailyRange } from './wearables-store.js';
 import { deleteAllManualMetrics, refreshManualSummary } from './wearables-manual.js';
+import { MANUAL_HISTORY_END, MANUAL_HISTORY_START } from './manual-reading-fields.js';
 import {
   closeWearableSettingsModal,
   confirmWearableSettingsAction,
@@ -231,7 +232,7 @@ async function handleManualDisconnect() {
   if (!release) return;
   try {
     if (await confirmWearableSettingsAction(
-      'Delete all manual entries? This removes every weight / BP / pulse entry you\'ve logged manually. Data from connected wearables (Oura, Withings, etc.) is untouched. Can\'t be undone.'
+      'Delete all manual entries? This removes every weight, blood pressure, pulse, waist, hip, and abdominal depth measurement you\'ve logged manually. Data from connected wearables (Oura, Withings, etc.) is untouched. Can\'t be undone.'
     )) {
       if (!operation.profileCurrent()) return;
       try {
@@ -259,17 +260,26 @@ async function _updateManualCounts() {
   if (!operation.viewCurrent()) return;
   const sequence = ++manualCountsSequence;
   try {
-    const rows = await getDailyRange(operation.profileId, 'manual', '2000-01-01', '2099-12-31');
-    let weightN = 0, bpN = 0, rhrN = 0;
+    const rows = await getDailyRange(operation.profileId, 'manual', MANUAL_HISTORY_START, MANUAL_HISTORY_END);
+    let weightN = 0, bpN = 0, rhrN = 0, waistN = 0, hipN = 0, sadN = 0;
     for (const r of rows) {
       if (typeof r.weight === 'number') weightN++;
       if (typeof r.bp_systolic === 'number' || typeof r.bp_diastolic === 'number') bpN++;
       if (typeof r.rhr === 'number') rhrN++;
+      for (const [key, val] of Object.entries(r)) {
+        if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+        if (key.startsWith('waist_')) waistN++;
+        else if (key.startsWith('hip_')) hipN++;
+        else if (key === 'sad_supine_iliac') sadN++;
+      }
     }
     const parts: string[] = [];
     if (weightN) parts.push(`${weightN} weight`);
     if (bpN) parts.push(`${bpN} blood pressure`);
     if (rhrN) parts.push(`${rhrN} pulse`);
+    if (waistN) parts.push(`${waistN} waist`);
+    if (hipN) parts.push(`${hipN} hip`);
+    if (sadN) parts.push(`${sadN} abdominal depth`);
     if (operation.viewCurrent() && sequence === manualCountsSequence) operation.view?.setManualCounts(parts.length ? parts.join(' · ') + ' readings' : 'No manual entries yet');
   } catch {
     if (operation.viewCurrent() && sequence === manualCountsSequence) operation.view?.setManualCounts('Could not count entries. Reopen this section to retry.');
@@ -424,7 +434,7 @@ async function handleWearableBackfill(adapterId: string) {
       showNotification?.(`Importing the last 90 days from ${name}…`, 'info', 2000);
       const bf = await backfillWearable(adapterId);
       if (!operation.profileCurrent()) return;
-      await syncWearableSummary(operation.profileId, listConnectedSources());
+      await syncWearableSummary(operation.profileId, listConnectedSources(), { force: true });
       showNotification?.(`Imported ${bf.rows} days from ${name}.`, 'success');
       if (operation.profileCurrent()) { refreshSettingsWearables(); navigateWearablesDashboard(); }
     } catch (e) {

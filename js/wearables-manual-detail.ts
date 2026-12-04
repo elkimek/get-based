@@ -99,9 +99,14 @@ function bumpManualEntryOp(metricId: string) {
 export async function saveManualEntryFromDetail(metricId: string, kind: unknown) {
   const operation = bumpManualEntryOp(metricId);
   const profileId = getActiveProfileId();
+  const importedData = state.importedData;
   const date = inputValueById('wlad-date');
   if (!date) {
     showNotification('Pick a date', 'error');
+    return;
+  }
+  if (date > isoDay()) {
+    showNotification('Choose today or an earlier date', 'error');
     return;
   }
   const formEl = document.querySelector('.wearable-manual-add-form');
@@ -124,7 +129,8 @@ export async function saveManualEntryFromDetail(metricId: string, kind: unknown)
     } else if (kind === 'bp') {
       const systolic = parseInt(inputValueById('wlad-sys'), 10);
       const diastolic = parseInt(inputValueById('wlad-dia'), 10);
-      const pulse = parseInt(inputValueById('wlad-pulse'), 10);
+      const pulseRaw = inputValueById('wlad-pulse');
+      const pulse = parseInt(pulseRaw, 10);
       if (!systolic || !diastolic || systolic <= 0 || diastolic <= 0) {
         return showNotification('Enter systolic and diastolic', 'error');
       }
@@ -134,39 +140,51 @@ export async function saveManualEntryFromDetail(metricId: string, kind: unknown)
       if (diastolic >= systolic) {
         return showNotification('Diastolic should be lower than systolic', 'error');
       }
+      if (pulseRaw && (!Number.isFinite(pulse) || pulse <= 0 || pulse > 250)) {
+        return showNotification('Pulse should be between 1 and 250 bpm', 'error');
+      }
       await logManualBP(profileId, {
         date,
         systolic,
         diastolic,
-        pulse: Number.isFinite(pulse) && pulse > 0 ? pulse : undefined,
+        pulse: pulseRaw && Number.isFinite(pulse) && pulse > 0 ? pulse : undefined,
         tags,
         note,
       });
     }
+    if (getActiveProfileId() !== profileId || state.importedData !== importedData) return;
     await refreshManualSummary(profileId);
-    if (operation !== manualEntryOps.get(metricId)) return;
+    if (operation !== manualEntryOps.get(metricId) || getActiveProfileId() !== profileId || state.importedData !== importedData) return;
     showNotification('Saved', 'success');
     navigateWearableDetailRuntime('dashboard');
     detailDeps.openDetail(metricId);
   } catch (error) {
-    showNotification(`Couldn't save: ${getErrorMessage(error)}`, 'error', 4000);
+    if (getActiveProfileId() === profileId && state.importedData === importedData) {
+      showNotification(`Couldn't save: ${getErrorMessage(error)}`, 'error', 4000);
+    }
   }
 }
 
 export async function deleteManualEntryFromDetail(metricId: string, date: string) {
   const operation = bumpManualEntryOp(metricId);
+  const profileId = getActiveProfileId();
+  const importedData = state.importedData;
   const label = canonicalMetric(metricId)?.label || metricId;
   if (!await confirmWearableDetailActionRuntime(
     `Delete this ${label.toLowerCase()} reading from ${date}?`,
   )) return;
+  if (getActiveProfileId() !== profileId || state.importedData !== importedData) return;
   try {
-    const profileId = getActiveProfileId();
     const metrics = ['bp_systolic', 'bp_diastolic'].includes(metricId)
       ? ['bp_systolic', 'bp_diastolic']
       : [metricId];
-    for (const metric of metrics) await deleteManualMetric(profileId, metric, date);
+    for (const metric of metrics) {
+      if (getActiveProfileId() !== profileId || state.importedData !== importedData) return;
+      await deleteManualMetric(profileId, metric, date);
+    }
+    if (getActiveProfileId() !== profileId || state.importedData !== importedData) return;
     await refreshManualSummary(profileId);
-    if (operation !== manualEntryOps.get(metricId)) return;
+    if (operation !== manualEntryOps.get(metricId) || getActiveProfileId() !== profileId || state.importedData !== importedData) return;
     showNotification('Deleted', 'success');
     navigateWearableDetailRuntime('dashboard');
     if (state.importedData?.wearableSummary?.metrics?.[metricId]) {
@@ -175,6 +193,8 @@ export async function deleteManualEntryFromDetail(metricId: string, date: string
       detailDeps.closeDetail();
     }
   } catch (error) {
-    showNotification(`Couldn't delete: ${getErrorMessage(error)}`, 'error', 4000);
+    if (getActiveProfileId() === profileId && state.importedData === importedData) {
+      showNotification(`Couldn't delete: ${getErrorMessage(error)}`, 'error', 4000);
+    }
   }
 }

@@ -1,4 +1,4 @@
-import type { OAuthConnection, OAuthError, OAuthRefreshOptions, OAuthTokenBody, OAuthTokens } from './wearable-oauth-types.js';
+import type { OAuthConnection, OAuthError, OAuthRefreshCallOptions, OAuthRefreshOptions, OAuthTokenBody, OAuthTokens } from './wearable-oauth-types.js';
 
 interface OAuthTokenDefaults {
   expiresIn: number;
@@ -64,19 +64,25 @@ export function refreshWearableConnection(
   refreshedWrite: (updated: OAuthConnection) => Promise<unknown> | unknown,
   readLatest: (() => OAuthConnection | null | undefined) | undefined,
   policy: OAuthRefreshPolicy,
+  options?: OAuthRefreshCallOptions,
 ): OAuthConnection | Promise<OAuthConnection> {
   const { refreshTokens, runLocked } = policy;
-  if (policy.allowWithoutRefresh && !connection.refreshToken) return connection;
-  const needsRefresh = !connection.accessToken || !connection.expiresAt || (connection.expiresAt - Date.now()) < REFRESH_LEAD_MS;
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const rejectedAccessToken = options && 'rejectedAccessToken' in options ? options.rejectedAccessToken : undefined;
+  if (policy.allowWithoutRefresh && !connection.refreshToken && !forceRefresh) return connection;
+  const needsRefresh = forceRefresh || !connection.accessToken || !connection.expiresAt || (connection.expiresAt - Date.now()) < REFRESH_LEAD_MS;
   if (!needsRefresh) return connection;
 
   const run = async () => {
     // Re-read under the lock so another tab's rotated refresh token wins.
     const latest = readLatest?.() ?? connection;
-    if (latest.expiresAt && (latest.expiresAt - Date.now()) >= REFRESH_LEAD_MS
-        && (!policy.latestRequiresAccessToken || latest.accessToken)) return latest;
+    const latestFresh = Boolean(latest.expiresAt && (latest.expiresAt - Date.now()) >= REFRESH_LEAD_MS
+      && (!policy.latestRequiresAccessToken || latest.accessToken));
+    const tokenRotated = !forceRefresh || (rejectedAccessToken !== undefined
+      && Boolean(latest.accessToken) && latest.accessToken !== rejectedAccessToken);
+    if (latestFresh && tokenRotated) return latest;
     if (!latest.refreshToken) {
-      if (policy.allowWithoutRefresh) return latest;
+      if (policy.allowWithoutRefresh && !forceRefresh) return latest;
       const error: OAuthError = new Error('No refresh token stored — user must reconnect');
       error.code = 'needs-reauth';
       throw error;

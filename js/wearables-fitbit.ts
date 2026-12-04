@@ -137,7 +137,7 @@ export async function fetchFitbitDailyRange(accessToken: string, startDate: stri
     const existing = sleepsByDay.get(s.dateOfSleep);
     if (!existing) sleepsByDay.set(s.dateOfSleep, s);
     else if (s.isMainSleep && !existing.isMainSleep) sleepsByDay.set(s.dateOfSleep, s);
-    else if ((s.duration || 0) > (existing.duration || 0)) sleepsByDay.set(s.dateOfSleep, s);
+    else if (Boolean(s.isMainSleep) === Boolean(existing.isMainSleep) && (s.duration || 0) > (existing.duration || 0)) sleepsByDay.set(s.dateOfSleep, s);
   }
   for (const [day, s] of sleepsByDay) {
     if (typeof s.efficiency === 'number') ensureRow(day).sleep_score = s.efficiency;

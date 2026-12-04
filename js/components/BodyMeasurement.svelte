@@ -26,7 +26,7 @@
   const timing = $derived(bodyMeasurementTiming(cycle, matching, isoDay()));
   const cycleLabel = $derived(bodyMeasurementCycleLabel(cycle, date));
   const latest = $derived(matching[0]);
-  const ratio = $derived(valueCm && hipCm ? (valueCm / hipCm).toFixed(2) : null);
+  const ratio = $derived(valueCm !== undefined && hipCm !== undefined && valueCm > 0 && hipCm > 0 ? (valueCm / hipCm).toFixed(2) : null);
   const heightRatio = $derived(isWaist && valueCm !== undefined ? waistToHeightRatio(valueCm, heightCm) : null);
   const latestHeightRatio = $derived(isWaist && latest ? waistToHeightRatio(latest.valueCm, heightCm) : null);
   const series = $derived([...matching].reverse());
@@ -108,7 +108,7 @@
         </fieldset>
         <label><span class={labelClass}>Tape location</span><select class={inputClass} bind:value={site} disabled={busy}>{#each WAIST_SITES as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
         <p class={`${small} gb:context-form:mt-3 gb:context-form:mb-0`}>{WAIST_SITES.find(option => option.id === site)!.hint} Breathe out normally; keep the tape snug without pressing into the skin.</p>
-        {#if hip !== undefined}<p class={`${small} gb:context-form:my-2`}>Hips: around the widest part of the buttocks, in the same position.</p>{/if}
+        {#if hipCm !== undefined}<p class={`${small} gb:context-form:my-2`}>Hips: around the widest part of the buttocks, in the same position.</p>{/if}
         {#if ratio}<p class={`${small} gb:context-form:my-2`}>Waist-to-hip <strong class="gb:context-form:font-semibold gb:context-form:text-ink">{ratio}</strong></p>{/if}
         {#if heightRatio !== null && heightCm !== null}<p data-draft-waist-height-ratio class={`${small} gb:context-form:my-2`}>Waist-to-height <strong class="gb:context-form:font-semibold gb:context-form:text-ink">{heightRatio.toFixed(2)}</strong> · current profile height {measurementNumber(heightCm, unit)} {unit}</p>
         {:else if heightCm === null}<p class={`${small} gb:context-form:my-2`}>Add your height in your profile to see waist-to-height ratio.</p>{/if}

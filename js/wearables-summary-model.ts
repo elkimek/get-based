@@ -2,7 +2,7 @@ import { WITHINGS_MEASUREMENT_VERSION } from './withings-measurement-version.js'
 import { hasPairedBloodPressure } from './wearables-formatters.js';
 // Pure L2 derivation and write gate; storage and profile effects stay in the orchestrator.
 import type { StoredWearableRow } from './wearable-storage-types.js';
-import { DEFAULT_METRIC_ORDER, isMetricValueMeaningful, CUMULATIVE_METRICS, WEAR_REQUIRED_MINIMUMS, isoDay } from './wearable-adapters.js';
+import { DEFAULT_METRIC_ORDER, canonicalMetric, isMetricValueMeaningful, CUMULATIVE_METRICS, WEAR_REQUIRED_MINIMUMS, isoDay } from './wearable-adapters.js';
 
 interface MetricSample { date: string; v: number }
 export interface WearableMetricSummary {
@@ -138,14 +138,23 @@ function deriveMetric(rowsByDate: readonly StoredWearableRow[], metricId: string
   const baselineP25 = percentile(all90, 0.25);
   const baselineP75 = percentile(all90, 0.75);
 
-  // Trend direction from last 30 days via slope sign. Threshold normalized
-  // to the metric's own baseline so "flat" is consistent across units.
+  // Trend direction from last 30 days via slope sign. For delta-centered
+  // metrics (e.g. body_temp_delta) whose baseline hovers near zero, use an
+  // absolute slope threshold; otherwise normalize to the metric's baseline.
+  const isDelta = canonicalMetric(metricId)?.sub === 'Δ';
   const slope = linearRegressionSlope(last30);
-  const baselineAbs = Math.abs(baseline || 1);
-  const slopeNorm = slope / (baselineAbs || 1);
   let trend30d = last30.length < 3 ? 'insufficient' : 'flat';
-  if (slopeNorm > 0.002)       trend30d = 'rising';
-  else if (slopeNorm < -0.002) trend30d = 'declining';
+  if (last30.length >= 3) {
+    if (isDelta) {
+      if (slope > 0.01)       trend30d = 'rising';
+      else if (slope < -0.01) trend30d = 'declining';
+    } else {
+      const baselineAbs = Math.abs(baseline || 1);
+      const slopeNorm = slope / (baselineAbs || 1);
+      if (slopeNorm > 0.002)       trend30d = 'rising';
+      else if (slopeNorm < -0.002) trend30d = 'declining';
+    }
+  }
 
   const weekly = weeklyMeans(windowSamples(84), 12).map(w => Math.round((w.mean ?? 0) * 100) / 100);
 
