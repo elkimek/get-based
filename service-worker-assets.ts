@@ -250,7 +250,7 @@ const APP_SHELL = [ // Includes dynamic chat and Knowledge Base modules for firs
   '/js/chart-card-recs.js', '/js/category-customization-runtime.js', '/js/category-glyphs.js', '/js/category-order.js',
   '/js/category-page-runtime.js',
   '/js/category-page-view.js', "/js/category-page-presentation.js", "/js/components/CategoryPageRangeEmptyState.svelte.html.js", "/js/components/CategoryMarkerDataGaps.svelte.html.js", "/js/components/CategoryPageChrome.svelte.html.js", "/js/components/CategoryPageViewBody.svelte.html.js",
-  '/js/category-view-renderers.js',
+  '/js/category-view-renderers.js', '/js/table-scroll-sync.js',
     '/js/component-inline-style-map.generated.js', "/js/category-presentation.js", "/js/components/CategoryRangeRail.svelte.html.js", "/js/components/CategoryChartCard.svelte.html.js", "/js/components/CategoryTableColgroup.svelte.html.js", "/js/components/CategoryScrollableTable.svelte.html.js", "/js/components/CategoryDataTable.svelte.html.js", "/js/components/CategoryHeatmap.svelte.html.js", "/js/components/CategoryFattyAcids.svelte.html.js",
   '/js/category-customization.js', '/js/emoji-picker-presentation.js', '/js/components/EmojiPicker.svelte.html.js', '/js/commit-hash.js',
   '/js/footer-commit-link-presentation.js', '/js/components/FooterCommitLink.svelte.html.js', '/js/marker-detail-modal.js', '/js/marker-detail-modal-impl.js',

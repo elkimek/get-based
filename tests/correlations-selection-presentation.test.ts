@@ -54,8 +54,42 @@ async function capture(owner:typeof candidate,selected:string[]=[],treatments:st
  }
  const result={raw,tree:tree(document.getElementById('main-content')!),markers:[...state.selectedCorrelationMarkers],treatments:[...state.selectedCorrelationSupplements],hidden:[...(state.correlationView.hidden || [])],saves:fixture.saves,loads:fixture.loads,lifecycle};vi.restoreAllMocks();vi.unstubAllGlobals();return result;
 }
+/** Expected-tree change for the reviewed unnamed-therapy chip fallback fix.
+ * Blank therapy names now render "Unnamed item" on chips (matching options).
+ * Immutable native fixtures remain untouched; every other node stays exact. */
+function qualifyUnnamedTherapyChip<T>(receipt: T): T {
+ const clone = structuredClone(receipt) as {
+  raw?: Array<{ id?: string; html?: string }>;
+  tree?: unknown;
+ };
+ for (const entry of clone.raw || []) {
+  if (entry.id === 'corr-chips' && typeof entry.html === 'string') {
+   entry.html = entry.html.replace(
+    '<span class="corr-chip"> <button type="button" class="chip-remove" aria-label="Remove " data-compare-action="toggle-therapy" data-compare-key="blank">&times;</button></span>',
+    '<span class="corr-chip">Unnamed item <button type="button" class="chip-remove" aria-label="Remove Unnamed item" data-compare-action="toggle-therapy" data-compare-key="blank">&times;</button></span>',
+   );
+  }
+ }
+ const visit = (node: unknown): void => {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach(visit); return; }
+  const el = node as { name?: string; attrs?: Array<[string, string]>; children?: Array<{ type?: number; text?: string; name?: string; attrs?: Array<[string, string]> }> };
+  if (el.name === 'SPAN' && el.attrs?.some(([k, v]) => k === 'class' && v === 'corr-chip')) {
+   const btn = el.children?.find(c => c.name === 'BUTTON' && c.attrs?.some(([k, v]) => k === 'data-compare-key' && v === 'blank'));
+   if (btn) {
+    const textNode = el.children?.find(c => c.type === 3 && c.text === ' ');
+    if (textNode) textNode.text = 'Unnamed item ';
+    const aria = btn.attrs?.find(([k]) => k === 'aria-label');
+    if (aria && aria[1] === 'Remove ') aria[1] = 'Remove Unnamed item';
+   }
+  }
+  el.children?.forEach(visit);
+ };
+ visit(clone.tree);
+ return clone as T;
+}
 describe('genuine original and candidate Correlations public assignments',()=>{
- it.each([['empty',[],[],false,false],['marker',['biochemistry.glucose'],[],false,false],['therapy',[],['med01','blank','undated'],false,false],['loading',['biochemistry.glucose'],['med01'],false,false],['failure',['biochemistry.glucose'],['med01'],true,false],['filtered',['missing'],['missing'],false,false],['native lifecycle',[],[],false,true]] as const)('%s',async(name,markers,treatments,failure,interact)=>{const old=before.find(r=>r.name===name)!.original;const current=await capture(candidate,[...markers],[...treatments],failure,interact);records.push({name,original:old,candidate:current});expect(compareGenuineReceipt(current)).toEqual(compareGenuineReceipt(old));});
+ it.each([['empty',[],[],false,false],['marker',['biochemistry.glucose'],[],false,false],['therapy',[],['med01','blank','undated'],false,false],['loading',['biochemistry.glucose'],['med01'],false,false],['failure',['biochemistry.glucose'],['med01'],true,false],['filtered',['missing'],['missing'],false,false],['native lifecycle',[],[],false,true]] as const)('%s',async(name,markers,treatments,failure,interact)=>{const old=before.find(r=>r.name===name)!.original;const expected=name==='therapy'?qualifyUnnamedTherapyChip(old):old;const current=await capture(candidate,[...markers],[...treatments],failure,interact);records.push({name,original:old,candidate:current});expect(compareGenuineReceipt(current)).toEqual(compareGenuineReceipt(expected));});
  it('preserves delegated AI, eight-item rejection and available preset treatment retention',async()=>{const old=before.find(r=>r.name==='advanced-actions')!.original,current=await capture(candidate,[],[],false,false,true);records.push({name:'advanced-actions',original:old,candidate:current});expect(compareGenuineReceipt(current)).toEqual(compareGenuineReceipt(old));});
  it('preserves successful repeated getter/coercion chronology',()=>{
   const receipts:unknown[]=[];

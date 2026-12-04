@@ -33,4 +33,6 @@ export function resetCorrelationSelection() {
   state.selectedCorrelationMarkers = [];
   state.selectedCorrelationSupplements = [];
   state.correlationView = {};
+  state.compareDate1 = null;
+  state.compareDate2 = null;
 }

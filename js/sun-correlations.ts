@@ -43,11 +43,15 @@ const TARGET_BIOMARKERS = [
 function pearson(xs: readonly number[], ys: readonly number[]) {
   if (xs.length !== ys.length || xs.length < 4) return null;
   const n = xs.length;
-  let sx = 0, sy = 0;
+  let sx = 0, sy = 0, maxX = 0, maxY = 0;
   for (let i = 0; i < n; i++) {
-    if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) return null;
-    sx += xs[i]!;
-    sy += ys[i]!;
+    const xv = xs[i]!, yv = ys[i]!;
+    if (!Number.isFinite(xv) || !Number.isFinite(yv)) return null;
+    sx += xv;
+    sy += yv;
+    const absX = Math.abs(xv), absY = Math.abs(yv);
+    if (absX > maxX) maxX = absX;
+    if (absY > maxY) maxY = absY;
   }
   const mx = sx / n;
   const my = sy / n;
@@ -59,9 +63,12 @@ function pearson(xs: readonly number[], ys: readonly number[]) {
     dx2 += ax * ax;
     dy2 += ay * ay;
   }
-  if (dx2 === 0 || dy2 === 0) return null;
-  const r = num / Math.sqrt(dx2 * dy2);
-  return Number.isFinite(r) ? r : null;
+  if (!(dx2 > 0) || !(dy2 > 0)) return null;
+  if (Math.sqrt(dx2 / n) <= maxX * 1e-12 || Math.sqrt(dy2 / n) <= maxY * 1e-12) return null;
+  const r = num / Math.sqrt(dx2) / Math.sqrt(dy2);
+  if (!Number.isFinite(r)) return null;
+  const clamped = Math.max(-1, Math.min(1, r));
+  return clamped === 0 ? 0 : clamped;
 }
 
 // Bin sessions into N-day windows ending at `now`

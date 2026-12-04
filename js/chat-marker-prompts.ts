@@ -199,11 +199,22 @@ export async function askAIAboutCorrelations() {
   if (state.selectedCorrelationMarkers.length < 1) return;
   if (!correlationSourcesAllowed(state.selectedCorrelationSupplements.length > 0)) { showNotification('Enable selected sources in AI Context.', 'info'); return; }
   const profile = state.currentProfile;
-  const { prepareCorrelationSelection, therapyCorrelationPrompt } = await import('./therapy-correlations.js');
+  const [{ prepareCorrelationSelection, therapyCorrelationPrompt }, { createLabContextDisclosure }] = await Promise.all([
+    import('./therapy-correlations.js'),
+    import('./lab-context-disclosure.js'),
+  ]);
   if (profile !== state.currentProfile) return;
   const includeTherapies = state.selectedCorrelationSupplements.length > 0;
   const canOpen = () => correlationSourcesAllowed(includeTherapies);
-  const selection = prepareCorrelationSelection(getActiveData(), state.importedData, state.selectedCorrelationMarkers, state.selectedCorrelationSupplements, 0, state.correlationView);
+  if (!canOpen()) { showNotification('Enable selected sources in AI Context.', 'info'); return; }
+  const disclosure = createLabContextDisclosure();
+  const disclosedData = disclosure.project(getActiveData());
+  const disclosedImported = {
+    ...state.importedData,
+    entries: disclosure.entries(state.importedData.entries || []),
+    supplements: includeTherapies ? (state.importedData.supplements || []) : [],
+  };
+  const selection = prepareCorrelationSelection(disclosedData, disclosedImported, state.selectedCorrelationMarkers, state.selectedCorrelationSupplements, 0, state.correlationView);
   if (selection.rangeError || !(selection.comparisons.length || selection.markerPairs.length)) return;
   const prompt = therapyCorrelationPrompt(selection);
   if (!prompt) { showNotification('Too much data for AI. Select fewer items or a shorter date range.', 'info'); return; }
