@@ -34,11 +34,6 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const MODEL_CATALOG_TIMEOUT_MS = 30_000;
 const PROMPT_TIMEOUT_MS = 10 * 60_000;
 
-function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
-
 function cleanText(value: unknown, max = 500) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
@@ -158,7 +153,7 @@ export class OpenClawAgentClient {
     } finally { await handle.close(); }
   }
 
-  async runCommand(args: string[], signal: AbortSignal | undefined, privatePaths: string[] = []) {
+  async runCommand(args: string[], signal: AbortSignal | undefined, privatePaths: string[] = [], timeoutMs?: number) {
     assertAgentNotAborted(signal);
     const privateId = randomUUID();
     const stdoutPath = join(this.privateDir, `openclaw-stdout-${privateId}.json`);
@@ -191,7 +186,7 @@ export class OpenClawAgentClient {
         cwd: this.cwd, env, stdio: ['ignore', stdoutHandle.fd, stderrHandle.fd],
       });
       this.children.add(child);
-      lifecycle = observeAgentProcess(child, signal);
+      lifecycle = observeAgentProcess(child, signal, timeoutMs);
       this.cancellations.set(child, lifecycle.stop);
       const code = await lifecycle.completion;
       this.children.delete(child);
@@ -216,7 +211,7 @@ export class OpenClawAgentClient {
   }
 
   async loadModelCatalog() {
-    const { stdout } = await this.runCommand(['models', 'list', '--json'], AbortSignal.timeout(this.catalogTimeoutMs));
+    const { stdout } = await this.runCommand(['models', 'list', '--json'], undefined, [], this.catalogTimeoutMs);
     let payload;
     try { payload = JSON.parse(String(stdout)); } catch { throw new Error('OpenClaw returned an invalid model catalog.'); }
     const catalog = normalizeOpenClawModelCatalog(payload);
@@ -267,8 +262,7 @@ export class OpenClawAgentClient {
           '--cwd', this.cwd, '--message-file', promptPath, '--model', model,
           ...(safeEffort ? ['--thinking', safeEffort] : []),
         ];
-      const turnSignal = withTimeoutSignal(options.signal, this.turnTimeoutMs);
-      const { stdout } = await this.runCommand(args, turnSignal, [configPath, promptPath]);
+      const { stdout } = await this.runCommand(args, options.signal, [configPath, promptPath], this.turnTimeoutMs);
       let payload;
       try { payload = JSON.parse(stdout); } catch { throw new Error('OpenClaw returned an invalid response.'); }
       const result = extractOpenClawResult(payload);

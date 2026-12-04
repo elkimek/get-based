@@ -87,8 +87,6 @@ export class ClaudeAgentClient {
 
   async prompt(options: AgentTurnOptions) {
     assertAgentNotAborted(options.signal);
-    const timeoutSignal = AbortSignal.timeout(this.turnTimeoutMs);
-    const turnSignal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
     const sessionId = options.sessionId || randomUUID();
     const privateId = randomUUID();
     const mcpConfigPath = join(this.privateDir, `claude-mcp-${privateId}.json`);
@@ -106,7 +104,7 @@ export class ClaudeAgentClient {
         writeFile(systemPromptPath, options.instructions, { mode: 0o600, flag: 'wx' }),
       ]);
       for (const result of writes) if (result.status === 'rejected') throw result.reason;
-      assertAgentNotAborted(turnSignal);
+      assertAgentNotAborted(options.signal);
       const safeModel = options.model && !options.model.startsWith('-') && !/[\s\0-\x1f\x7f]/.test(options.model) ? options.model : null;
       const safeEffort = options.effort && /^[A-Za-z0-9._-]+$/.test(options.effort) && !options.effort.startsWith('-') ? options.effort : null;
       const args = [
@@ -128,7 +126,7 @@ export class ClaudeAgentClient {
       this.children.add(child);
       let stderr = '';
       child.stderr.on('data', chunk => { stderr = `${stderr}${String(chunk)}`.slice(-4_000); });
-      lifecycle = observeAgentProcess(child, turnSignal);
+      lifecycle = observeAgentProcess(child, options.signal, this.turnTimeoutMs);
       this.cancellations.set(child, lifecycle.stop);
       lines = readBoundedLines(child.stdout);
       let sawText = false;
