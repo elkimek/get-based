@@ -521,8 +521,8 @@ export function restoreReviewedMigrationSource(file: string, source: string): st
     assert.equal(sha(source), markerRange.restoredSHA256, 'Native range ownership and validation inverses retain prior controller bytes: ' + file);
   }
   if (file === 'js/lab-context-assembly.ts') {
-    // Invert the reviewed split-day recorded-phase & labCollections fix before restoring prior reviewed revisions.
-    assert.equal(sha(source), '7e8ab8ed162434daeb10afc73704ce61362fba4820ef57fcf6a81176c4fa8309', 'Complete reviewed lab-context-assembly source with split-day cycle phase support');
+    // Invert the reviewed split-day recorded-phase & labCollections fix before restoring origin/main's EMF-audited revision.
+    assert.equal(sha(source), '5433a87df14b993691f187ededf36b2d8d77c7754af23a7ce1b93f00870be03a', 'Complete reviewed lab-context-assembly source with split-day cycle phase and EMF updates');
     const updatedCycle = `    const _isActiveCycleCtx = !mc.cycleStatus || mc.cycleStatus === 'regular' || mc.cycleStatus === 'perimenopause';
     const _isHormonalBCCtx = isHormonalContraception(mc.contraceptive);
     if (data.dates.length > 0) {
@@ -572,8 +572,113 @@ export function restoreReviewedMigrationSource(file: string, source: string): st
     }`;
     assert.equal(source.split(updatedCycle).length - 1, 1, 'Exactly one reviewed lab-context-assembly split-day cycle phase replacement');
     source = source.replace(updatedCycle, priorCycle);
-    // Invert the reviewed non-prescriptive missing-demographics copy update before restoring the prior oracle.
-    assert.equal(sha(source), '6e7b87ebe7a924b2e6f85e6e67f110848de986cfd29ba6019bec73cc3b42c723', 'Complete reviewed lab-context-assembly source');
+    // Invert the reviewed EMF context safety/quick-choice suppression update and the non-prescriptive missing-demographics copy update before restoring the prior oracle.
+    assert.equal(sha(source), '6c65336ad4f2d2030eb10f715aa448f772d19138cc24c58e4930181087b7c346', 'Complete reviewed lab-context-assembly source');
+    const updatedEmf = `  // ── 15. Environment ──
+  const env = state.importedData.environment;
+  const emf = state.importedData.emfAssessment;
+  const hasSavedEMFAssessments = !!(emf && Array.isArray(emf.assessments) && emf.assessments.length > 0);
+  if (includeInsightCards && hasCardContent(env)) {
+    ctx += \`[section:environment]\\n## Environment\\n\`;
+    const parts: string[] = [];
+    if (env.setting) parts.push(\`Setting: \${env.setting}\`);
+    if (env.climate) parts.push(\`Climate: \${env.climate}\`);
+    if (env.altitude) parts.push(\`Altitude exposure: \${env.altitude}\`);
+    if (env.inhaledExposures && env.inhaledExposures.length) parts.push(\`Smoking / inhaled exposure: \${env.inhaledExposures.join(', ')}\`);
+    if (env.occupationalExposures && env.occupationalExposures.length) parts.push(\`Work / hobby exposures: \${env.occupationalExposures.join(', ')}\`);
+    if (env.water) parts.push(\`Water: \${env.water}\`);
+    if (env.waterConcerns && env.waterConcerns.length) parts.push(\`Water concerns: \${env.waterConcerns.join(', ')}\`);
+    if (!hasSavedEMFAssessments && env.emf && env.emf.length) parts.push(\`EMF exposure: \${env.emf.join(', ')}\`);
+    if (!hasSavedEMFAssessments && env.emfMitigation && env.emfMitigation.length) parts.push(\`EMF mitigation: \${env.emfMitigation.join(', ')}\`);
+    if (env.homeLight) parts.push(\`Home lighting: \${env.homeLight}\`);
+    if (env.air && env.air.length) parts.push(\`Air quality: \${env.air.join(', ')}\`);
+    if (env.toxins && env.toxins.length) parts.push(\`Toxin exposure: \${env.toxins.join(', ')}\`);
+    if (env.building) parts.push(\`Building: \${env.building}\`);
+    ctx += parts.join('. ') + '\\n';
+    if (env.note) ctx += \`Notes: \${env.note}\\n\`;
+    ctx += \`[/section:environment]\\n\\n\`;
+  }
+
+  // ── 16. EMF Assessment (sub-section of Environment) ──
+  if (includeInsightCards && hasSavedEMFAssessments) {
+    ctx += \`[section:emfAssessment]\\n### EMF Assessment (Baubiologie SBM-2015)\\n\`;
+    const sorted = [...emf!.assessments].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const latest = sorted[0]!;
+    ctx += \`Assessment: \${fmtDate(latest.date)}\${latest.label ? ' (' + latest.label + ')' : ''}\${latest.consultant ? ' by ' + latest.consultant : ''}\\n\`;
+    for (const room of Array.isArray(latest.rooms) ? latest.rooms : []) {
+      const sleeping = room.sleeping !== false;
+      ctx += \`  \${room.name}\${room.location ? ' (' + room.location + ')' : ''}\${sleeping ? ' [sleeping area]' : ' [daytime area]'}:\\n\`;
+      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown } | null>)) {
+        const def = SBM_2015_THRESHOLDS[type];
+        if (!def || !m || m.value == null) continue;
+        const canonicalUnit = m.unit == null || m.unit === def.unit;
+        const sev = canonicalUnit ? getEMFSeverity(type, m.value, sleeping) : null;
+        const displayUnit = typeof m.unit === 'string' && m.unit.trim() ? m.unit : def.unit;
+        ctx += \`    \${def.name}: \${m.value} \${displayUnit}\${sev ? ' — ' + sev.label : ''}\\n\`;
+      }
+      if (room.sources && room.sources.length) ctx += \`    Sources: \${room.sources.join(', ')}\\n\`;
+      if (room.mitigations && room.mitigations.length) ctx += \`    Mitigations: \${room.mitigations.join(', ')}\\n\`;
+      if (room.note) ctx += \`    Room notes: \${room.note}\\n\`;
+    }
+    if (latest.note) ctx += \`Notes: \${latest.note}\\n\`;
+    if (sorted.length > 1) ctx += \`(\${sorted.length - 1} earlier assessment\${sorted.length > 2 ? 's' : ''} also on file)\\n\`;
+    if (latest.interpretation && latest.interpretation.text) {
+      ctx += \`\\nAI Interpretation (\${latest.interpretation.date ? new Date(latest.interpretation.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\\n\${latest.interpretation.text}\\n\`;
+    }
+    ctx += '[/section:emfAssessment]\\n\\n';
+  }`;
+    const priorEmf = `  // ── 15. Environment ──
+  const env = state.importedData.environment;
+  if (includeInsightCards && hasCardContent(env)) {
+    ctx += \`[section:environment]\\n## Environment\\n\`;
+    const parts: string[] = [];
+    if (env.setting) parts.push(\`Setting: \${env.setting}\`);
+    if (env.climate) parts.push(\`Climate: \${env.climate}\`);
+    if (env.altitude) parts.push(\`Altitude exposure: \${env.altitude}\`);
+    if (env.inhaledExposures && env.inhaledExposures.length) parts.push(\`Smoking / inhaled exposure: \${env.inhaledExposures.join(', ')}\`);
+    if (env.occupationalExposures && env.occupationalExposures.length) parts.push(\`Work / hobby exposures: \${env.occupationalExposures.join(', ')}\`);
+    if (env.water) parts.push(\`Water: \${env.water}\`);
+    if (env.waterConcerns && env.waterConcerns.length) parts.push(\`Water concerns: \${env.waterConcerns.join(', ')}\`);
+    if (env.emf && env.emf.length) parts.push(\`EMF exposure: \${env.emf.join(', ')}\`);
+    if (env.emfMitigation && env.emfMitigation.length) parts.push(\`EMF mitigation: \${env.emfMitigation.join(', ')}\`);
+    if (env.homeLight) parts.push(\`Home lighting: \${env.homeLight}\`);
+    if (env.air && env.air.length) parts.push(\`Air quality: \${env.air.join(', ')}\`);
+    if (env.toxins && env.toxins.length) parts.push(\`Toxin exposure: \${env.toxins.join(', ')}\`);
+    if (env.building) parts.push(\`Building: \${env.building}\`);
+    ctx += parts.join('. ') + '\\n';
+    if (env.note) ctx += \`Notes: \${env.note}\\n\`;
+    ctx += \`[/section:environment]\\n\\n\`;
+  }
+
+  // ── 16. EMF Assessment (sub-section of Environment) ──
+  const emf = state.importedData.emfAssessment;
+  if (includeInsightCards && emf && emf.assessments && emf.assessments.length > 0) {
+    ctx += \`[section:emfAssessment]\\n### EMF Assessment (Baubiologie SBM-2015)\\n\`;
+    const sorted = [...emf.assessments].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const latest = sorted[0]!;
+    ctx += \`Assessment: \${fmtDate(latest.date)}\${latest.label ? ' (' + latest.label + ')' : ''}\${latest.consultant ? ' by ' + latest.consultant : ''}\\n\`;
+    for (const room of latest.rooms) {
+      const sleeping = room.sleeping !== false;
+      ctx += \`  \${room.name}\${room.location ? ' (' + room.location + ')' : ''}\${sleeping ? ' [sleeping area]' : ''}:\\n\`;
+      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown } | null>)) {
+        if (m && m.value != null) {
+          const sev = getEMFSeverity(type, m.value, sleeping);
+          const def = SBM_2015_THRESHOLDS[type]!;
+          ctx += \`    \${def.name}: \${m.value} \${m.unit}\${sev ? ' — ' + sev.label : ''}\\n\`;
+        }
+      }
+      if (room.sources && room.sources.length) ctx += \`    Sources: \${room.sources.join(', ')}\\n\`;
+      if (room.mitigations && room.mitigations.length) ctx += \`    Mitigations: \${room.mitigations.join(', ')}\\n\`;
+    }
+    if (sorted.length > 1) ctx += \`(\${sorted.length - 1} earlier assessment\${sorted.length > 2 ? 's' : ''} also on file)\\n\`;
+    if (latest.interpretation && latest.interpretation.text) {
+      ctx += \`\\nAI Interpretation (\${latest.interpretation.date ? new Date(latest.interpretation.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\\n\${latest.interpretation.text}\\n\`;
+    }
+    ctx += '[/section:emfAssessment]\\n\\n';
+  }`;
+    assert.equal(source.split(updatedEmf).length - 1, 1, 'Exactly one reviewed lab-context-assembly EMF replacement');
+    source = source.replace(updatedEmf, priorEmf);
+    assert.equal(sha(source), '6e7b87ebe7a924b2e6f85e6e67f110848de986cfd29ba6019bec73cc3b42c723', 'Restored prior reviewed lab-context-assembly source');
     const updated = "      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — ask the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects reference intervals and how to contextualize results.`";
     const prior = "      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — urge the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects which tests to recommend and how to interpret results.`";
     assert.equal(source.split(updated).length - 1, 1, 'Exactly one reviewed lab-context-assembly copy replacement');

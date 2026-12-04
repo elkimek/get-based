@@ -487,7 +487,6 @@ export function createDataCore(ports: DataCorePorts) {
           && (Object.prototype.hasOwnProperty.call(refOverride, 'refMin') || Object.prototype.hasOwnProperty.call(refOverride, 'refMax'))
           && refOverride.refSource !== 'import'
         );
-        if (hasCustomRefOverride) continue;
         const [catKey, markerKey] = fullKey.split('.') as [string, string];
         const marker = data.categories[catKey] && data.categories[catKey].markers[markerKey];
         if (!marker) continue;
@@ -499,17 +498,19 @@ export function createDataCore(ports: DataCorePorts) {
           return drawPhases[i];
         });
         if (!phases.some(Boolean)) continue;
-        marker.phaseRefRanges = phases.map(p => {
-          if (!p) return null;
-          const range = phaseMap[p.phase] || null;
-          if (!range) return null;
-          return {
-            ...range,
-            label: p.source === 'recorded' ? `${p.phaseName} range` : range.label,
-            phaseSource: p.source,
-            cycleDay: p.cycleDay,
-          };
-        });
+        if (!hasCustomRefOverride) {
+          marker.phaseRefRanges = phases.map(p => {
+            if (!p) return null;
+            const range = phaseMap[p.phase] || null;
+            if (!range) return null;
+            return {
+              ...range,
+              label: p.source === 'recorded' ? `${p.phaseName} range` : range.label,
+              phaseSource: p.source,
+              cycleDay: p.cycleDay,
+            };
+          });
+        }
         marker.phaseLabels = phases.map(p => p?.phaseName || null);
         marker.phaseDisplayLabels = phases.map(p => p?.phaseDetailName || p?.phaseName || null);
         marker.phaseCycleDays = phases.map(p => p?.cycleDay || null);

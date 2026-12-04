@@ -3,7 +3,7 @@ import type { ProfileData } from '../types/app-state.js';
 import { createUniqueId } from './unique-id.js';
 import { validAgentDate, agentDataObject } from '../shared/agent-data-contract.js';
 import { SBM_2015_THRESHOLDS } from './schema-environment.js';
-import { SLEEPING_ROOMS } from './emf-model.js';
+import { resolveImportedRoomSleeping } from './emf-model.js';
 import type { GeneratedInterpretation } from '../types/emf-interpretation.js';
 import type { PreviewInput } from '../types/emf-editor.js';
 import { state } from './state.js';
@@ -96,6 +96,7 @@ export function commitEMFImportPreview(parsed: PreviewInput | null, owner: EMFNa
     const rooms = parsed.rooms.map(raw => {
       const input = agentDataObject(raw);
       if (input.name != null && typeof input.name !== 'string' || input.location != null && typeof input.location !== 'string') throw new Error('Review the room name and location before importing.');
+      if (input.sleeping != null && typeof input.sleeping !== 'boolean') throw new Error('Review the reported sleeping or daytime room use before importing.');
       for (const key of ['sources', 'mitigations']) if (input[key] != null && (!Array.isArray(input[key]) || input[key].some(item => typeof item !== 'string'))) throw new Error('Review the reported source and mitigation tags before importing.');
       const measurements = input.measurements == null ? {} : structuredClone(agentDataObject(input.measurements));
       for (const [type, rawReading] of Object.entries(measurements)) {
@@ -104,7 +105,7 @@ export function commitEMFImportPreview(parsed: PreviewInput | null, owner: EMFNa
         if (reading.meter != null && typeof reading.meter !== 'string') throw new Error('Review the reported instrument before importing.');
         if (!definition || reading.unit !== definition.unit || reading.value !== null && (typeof reading.value !== 'number' || !Number.isFinite(reading.value) || reading.value < 0)) throw new Error('Review each reported reading and canonical unit before importing. No change was saved.');
       }
-      return { id: createUniqueId('emfr_'), name: input.name || 'Unknown', location: input.location || '', sleeping: SLEEPING_ROOMS.has(String(input.name || 'Unknown')), measurements, sources: input.sources || [], mitigations: input.mitigations || [], note: '' };
+      return { id: createUniqueId('emfr_'), name: input.name || 'Unknown', location: input.location || '', sleeping: resolveImportedRoomSleeping(input), measurements, sources: input.sources || [], mitigations: input.mitigations || [], note: '' };
     });
     data.emfAssessment ||= { assessments: [] };
     emfAssessments(data).push({ id, date: parsed.date, label: '', consultant: parsed.consultant || '', rooms, note: parsed.note || '', source: { kind: 'emf-import', parserOutput: structuredClone(parsed) } });

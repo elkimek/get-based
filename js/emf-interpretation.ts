@@ -43,18 +43,20 @@ function getAssessments(deps: InterpretationDependencies) {
 function serializeAssessment(a: AssessmentOperations) {
   const fmtDate = new Date((a.date as string) + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   let text = `Assessment: ${fmtDate}${a.label ? ' (' + a.label + ')' : ''}${a.consultant ? ' by ' + a.consultant : ''}\n`;
-  for (const room of a.rooms) {
+  for (const room of Array.isArray(a.rooms) ? a.rooms : []) {
     const sleeping = room.sleeping !== false;
     text += `  ${room.name}${room.location ? ' (' + room.location + ')' : ''} [${sleeping ? 'sleeping area' : 'daytime area'}]:\n`;
     for (const [type, m] of Object.entries(room.measurements || {})) {
-      if (m && m.value != null) {
-        const def = SBM_2015_THRESHOLDS[type]!;
-        const sev = (getEMFSeverity as SeverityReader)(type, m.value, sleeping);
-        text += `    ${def.name}: ${m.value} ${def.unit}${sev ? ' \u2014 ' + sev.label : ''}${m.meter ? ' (meter: ' + m.meter + ')' : ''}\n`;
-      }
+      const def = SBM_2015_THRESHOLDS[type];
+      if (!def || !m || m.value == null) continue;
+      const canonicalUnit = m.unit == null || m.unit === def.unit;
+      const sev = canonicalUnit ? (getEMFSeverity as SeverityReader)(type, m.value, sleeping) : null;
+      const displayUnit = typeof m.unit === 'string' && m.unit.trim() ? m.unit : def.unit;
+      text += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' \u2014 ' + sev.label : ''}${m.meter ? ' (meter: ' + m.meter + ')' : ''}\n`;
     }
     if (room.sources?.length) text += `    Sources: ${room.sources.join(', ')}\n`;
     if (room.mitigations?.length) text += `    Mitigations: ${room.mitigations.join(', ')}\n`;
+    if (room.note) text += `    Room notes: ${room.note}\n`;
   }
   if (a.note) text += `Notes: ${a.note}\n`;
   return text;
@@ -129,6 +131,17 @@ function assessmentInputs(value: unknown) {
   return JSON.stringify(value, (key, item) => ['interpretation', 'comparisonInterpretation'].includes(key) ? undefined : item);
 }
 
+function populateMitigationRecs(mitigationTags: unknown[]) {
+  if (!mitigationTags.length || !isProductRecsEnabled()) return;
+  const recSlot = document.getElementById('emf-interp-recs');
+  if (!recSlot) return;
+  loadEMFCatalog().then(cat => {
+    if (cat && document.getElementById('emf-interp-recs') === recSlot) {
+      recSlot.innerHTML = (renderEMFMitigationRecs as MitigationRendererReader)(cat, mitigationTags, { heading: 'Products to consider' });
+    }
+  });
+}
+
 function openInterpretationModal(title: unknown, existingInterp: InterpretationOperations | null | undefined, onGenerate: () => unknown, mitigationTags: unknown[] = [], sourceCurrent = () => true) {
   const session = ++_interpretationSession;
   const profile = state.currentProfile;
@@ -169,16 +182,7 @@ function openInterpretationModal(title: unknown, existingInterp: InterpretationO
   installEMFInterpretationDelegates(overlay);
 
   // Populate mitigation product recs alongside the AI interpretation
-  if (mitigationTags && mitigationTags.length && isProductRecsEnabled()) {
-    const recSlot = document.getElementById('emf-interp-recs');
-    if (recSlot) {
-      loadEMFCatalog().then(cat => {
-        if (cat && document.getElementById('emf-interp-recs') === recSlot) {
-          recSlot.innerHTML = (renderEMFMitigationRecs as MitigationRendererReader)(cat, mitigationTags, { heading: 'Products to consider' });
-        }
-      });
-    }
-  }
+  if (mitigationTags && mitigationTags.length) populateMitigationRecs(mitigationTags);
 }
 
 function buildMetaLine(interp: InterpretationOperations | null | undefined) {
@@ -197,7 +201,7 @@ function buildMetaLine(interp: InterpretationOperations | null | undefined) {
   return parts.length ? parts.join(separator) : '';
 }
 
-function streamInterpretation(prompt: string, onComplete: ((interp: GeneratedInterpretation, authorized: () => boolean) => unknown) | null | undefined, sourceCurrent = () => true) {
+function streamInterpretation(prompt: string, onComplete: ((interp: GeneratedInterpretation, authorized: () => boolean) => unknown) | null | undefined, sourceCurrent = () => true, baseTags: readonly unknown[] = []) {
   if (_aiAbortController) _aiAbortController.abort();
   const request = ++_aiRequest;
   const controller = new AbortController();
@@ -277,6 +281,11 @@ function streamInterpretation(prompt: string, onComplete: ((interp: GeneratedInt
           const discussBtn = document.createElement('button'); discussBtn.type = 'button'; discussBtn.className = 'import-btn import-btn-secondary'; discussBtn.dataset.emfInterpAction = 'discuss'; discussBtn.textContent = 'Discuss in Chat'; actions.appendChild(discussBtn);
         }
         ownedOverlay._interpretText = finalText; ownedOverlay._onGenerate = regenerate;
+        if (finalText && isProductRecsEnabled()) {
+          const detected = detectMitigationsInText(finalText);
+          const merged = [...new Set([...baseTags, ...detected])];
+          if (merged.length) populateMitigationRecs(merged);
+        }
       } catch (error) {
         if (!isCurrent()) return;
         body.innerHTML = renderEMFInterpretationError(error instanceof Error ? error.message : 'Could not save this interpretation. Retry saving.');
@@ -351,8 +360,8 @@ export function interpretEMFAssessment(assessmentId: unknown, deps: Interpretati
   const tags = _collectMitigationTags(a);
 
   openInterpretationModal(title, a.interpretation as InterpretationOperations | null | undefined, () => {
-    const prompt = `Summarize this Baubiologie EMF assessment. Highlight the most notable readings against Baubiologie sleeping-area guidelines, explain general environmental context, and suggest practical mitigation tips in priority order.\n\n${data}`;
-    streamInterpretation(prompt, (interp, authorized) => commitEMFInterpretation(assessmentId, interp, authorized), sourceCurrent);
+    const prompt = `Summarize this Baubiologie EMF assessment. Highlight the most notable readings against Baubiologie SBM-2015 sleeping-area guidelines (noting that daytime rooms use more lenient precautionary reference tiers and Dirty Electricity GS readings use Graham-Stetzer guidance), explain general environmental context, and suggest practical mitigation tips in priority order.\n\n${data}`;
+    streamInterpretation(prompt, (interp, authorized) => commitEMFInterpretation(assessmentId, interp, authorized), sourceCurrent, tags);
   }, tags, sourceCurrent);
 }
 
@@ -375,7 +384,7 @@ export function interpretEMFComparison(deps: InterpretationDependencies = {}) {
   for (const t of tags) { if (!seen.has(t)) { seen.add(t); dedup.push(t); } }
 
   openInterpretationModal(title, emf.comparisonInterpretation as InterpretationOperations | null | undefined, () => {
-    const prompt = `Compare these two Baubiologie EMF assessments (before and after). Evaluate what improved, what worsened, and what still needs attention. Prioritize remaining concerns and suggest next steps.\n\nBEFORE:\n${before}\nAFTER:\n${after}`;
-    streamInterpretation(prompt, (interp, authorized) => commitEMFInterpretation(null, interp, authorized), sourceCurrent);
+    const prompt = `Compare these two Baubiologie EMF assessments (before and after). Evaluate what improved, what worsened, and what still needs attention while accounting for sleeping vs. daytime room context and any meter differences. Prioritize remaining concerns and suggest practical next steps.\n\nBEFORE:\n${before}\nAFTER:\n${after}`;
+    streamInterpretation(prompt, (interp, authorized) => commitEMFInterpretation(null, interp, authorized), sourceCurrent, dedup);
   }, dedup, sourceCurrent);
 }

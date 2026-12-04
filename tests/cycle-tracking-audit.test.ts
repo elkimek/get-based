@@ -661,5 +661,94 @@ describe('Cycle Tracking Audit Regressions (P0–P3)', () => {
       expect(text).toContain('34-day cycle, irregular, heavy flow');
       expect(text).not.toContain('Blood draw phases');
     });
+
+    it('Greptile review fixes: editor save race, predicted draw gating, merge clear/timestamp safety, and custom range cycle facts', async () => {
+      // 1. Blocked predictions: stored source:'predicted' must NOT bypass allowPredicted:false
+      const gated = getBloodDrawPhases(
+        { cycleStatus: 'regular', periods: [{ startDate: '2026-09-01', endDate: '2026-09-05' }] },
+        ['2026-09-10'],
+        { '2026-09-10': { cyclePhase: 'follicular', cycleDay: 10, cyclePhaseSource: 'predicted' } },
+        undefined,
+        { allowPredicted: false },
+      );
+      expect(gated['2026-09-10']).toBeUndefined();
+
+      // 2. mergeMenstrualCycleImport allows clearing contraceptive/conditions/note and preserves newer local period details over timestamp-less old exports
+      const existing = {
+        cycleStatus: 'regular',
+        contraceptive: 'Combined Pill',
+        conditions: 'PCOS',
+        note: 'Old note',
+        periods: [{
+          startDate: '2026-09-01',
+          endDate: '2026-09-06',
+          flow: 'heavy',
+          symptoms: ['Cramps'],
+          notes: 'Updated locally',
+          updatedAt: '2026-09-10T10:00:00.000Z',
+        }],
+      };
+      const merged = mergeMenstrualCycleImport(existing, {
+        contraceptive: '',
+        conditions: '',
+        note: '',
+        periods: [{ startDate: '2026-09-01', endDate: '2026-09-04', flow: 'light' }], // no updatedAt
+      });
+      expect(merged?.contraceptive).toBe('');
+      expect(merged?.conditions).toBe('');
+      expect(merged?.note).toBe('');
+      expect((merged?.periods as Array<Record<string, unknown>>)?.[0]).toMatchObject({
+        startDate: '2026-09-01',
+        endDate: '2026-09-06',
+        flow: 'heavy',
+        notes: 'Updated locally',
+      });
+
+      // 3. Old save does not close a replacement editor opened while saveImportedData is pending
+      document.body.innerHTML = '<div id="modal-overlay" class="modal-overlay"><div id="detail-modal" class="modal"></div></div>';
+      let resolveSave!: (v: boolean) => void;
+      vi.spyOn(dataModule, 'saveImportedData').mockImplementation(() => new Promise<boolean>(r => { resolveSave = r; }));
+      const closeSpy = vi.fn();
+      restoreCycleRuntime = configureCycleRuntimeDeps({ closeModal: closeSpy });
+      openMenstrualCycleEditor();
+      const pendingSave = saveMenstrualCycle();
+      // User replaces #detail-modal with another editor before save completes
+      document.getElementById('detail-modal')!.innerHTML = '<div id="other-editor">Other</div>';
+      resolveSave(true);
+      await pendingSave;
+      expect(closeSpy).not.toHaveBeenCalled();
+
+      // 4. Custom hormone reference override preserves cycle timing facts and scores against custom range
+      state.profileSex = 'female';
+      state.importedData = {
+        ...state.importedData,
+        entries: [{ date: '2026-09-10', markers: { 'hormones.estradiol': 400 }, context: { cyclePhase: 'follicular', cycleDay: 10, cyclePhaseSource: 'recorded' } }],
+        refOverrides: { 'hormones.estradiol': { refMin: 100, refMax: 500 } },
+        menstrualCycle: { cycleStatus: 'regular', periods: [{ startDate: '2026-09-01', endDate: '2026-09-05' }] },
+        notes: [], supplements: [], customMarkers: {},
+      } as unknown as typeof state.importedData;
+      const active = dataModule.getActiveData();
+      const e2 = active.categories.hormones?.markers.estradiol;
+      expect(e2?.phaseRefRanges).toBeUndefined();
+      expect(e2?.phaseLabels?.[0]).toBe('Follicular');
+      expect(e2?.phaseCycleDays?.[0]).toBe(10);
+      expect(e2?.phaseSources?.[0]).toBe('recorded');
+      const mod = getInputProfileModifier(
+        {
+          dotKey: 'hormones.estradiol',
+          label: 'Estradiol',
+          value: 400,
+          phaseLabel: 'Follicular',
+          phaseRange: null,
+          referenceRangeSource: 'custom',
+          referenceRange: { min: 100, max: 500 },
+          entryContext: { cyclePhase: 'follicular', cycleDay: 10 },
+        },
+        { key: 'estradiol', label: 'Estradiol', weight: 1, paths: ['hormones.estradiol'] },
+        { sex: 'female', cycleStatus: 'regular' },
+      );
+      expect(mod.score).toBe(true);
+      expect(mod.rangeOverride).toEqual({ min: 100, max: 500 });
+    });
   });
 });

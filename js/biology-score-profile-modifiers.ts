@@ -101,6 +101,17 @@ export function getInputProfileModifier(hit: Partial<MarkerHit>, input: ScoreInp
       if (hit?.phaseRange) {
         return { score: true, flag: `${hit.label || input.label} scored against ${hit.phaseLabel || 'cycle-phase'} range.`, weightScale: sexScale, rangeOverride: hit.phaseRange };
       }
+      const hasCustomRange = hit?.referenceRangeSource === 'custom'
+        && (Number.isFinite(hit.referenceRange?.min) || Number.isFinite(hit.referenceRange?.max));
+      if (hasCustomRange && (hit?.phaseLabel || entryContext.cyclePhase || entryContext.cycleDay)) {
+        return {
+          score: true,
+          flag: `${hit.label || input.label} scored against custom range (${hit.phaseLabel || 'cycle-timed'} phase).`,
+          weightScale: sexScale,
+          rangeOverride: hit.referenceRange,
+          referenceRangeOverride: hit.referenceRange,
+        };
+      }
       if (entryContext.cyclePhase || entryContext.cycleDay) {
         return contextOnly(`${hit.label || input.label} has cycle timing but no phase-specific range available; shown as context only rather than scored against generic population ranges.`, sexScale);
       }

@@ -599,6 +599,7 @@ export function mergeMenstrualCycleImport(existing: unknown, incoming: unknown, 
   if (!isPlainObject<ProfileInput>(existing)) {
     return upgradeMenstrualCycleProfile(incoming, options);
   }
+  const hasOwn = (obj: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(obj, key);
   const merged: Record<string, unknown> = { ...existing };
   const incomingStatus = incoming.cycleStatus || incoming.status;
   if (incomingStatus) merged.cycleStatus = incomingStatus;
@@ -606,16 +607,57 @@ export function mergeMenstrualCycleImport(existing: unknown, incoming: unknown, 
   if (incoming.periodLength != null) merged.periodLength = incoming.periodLength;
   if (incoming.regularity) merged.regularity = incoming.regularity;
   if (incoming.flow) merged.flow = incoming.flow;
-  const incomingContraceptive = incoming.contraceptive || incoming.contraception;
-  if (incomingContraceptive) merged.contraceptive = incomingContraceptive;
-  if (incoming.conditions) merged.conditions = incoming.conditions;
-  if (typeof incoming.note === 'string' && incoming.note.trim()) merged.note = incoming.note;
+  if (hasOwn(incoming, 'contraceptive') || hasOwn(incoming, 'contraception')) {
+    const incomingContraceptive = hasOwn(incoming, 'contraceptive') ? incoming.contraceptive : incoming.contraception;
+    if (typeof incomingContraceptive === 'string') merged.contraceptive = incomingContraceptive;
+    else if (incomingContraceptive == null) merged.contraceptive = '';
+  }
+  if (hasOwn(incoming, 'conditions')) {
+    if (typeof incoming.conditions === 'string' || Array.isArray(incoming.conditions)) {
+      merged.conditions = incoming.conditions;
+    } else if (incoming.conditions == null) {
+      merged.conditions = '';
+    }
+  }
+  if (hasOwn(incoming, 'note')) {
+    if (typeof incoming.note === 'string') merged.note = incoming.note;
+    else if (incoming.note == null) merged.note = '';
+  }
   const existingPeriods = Array.isArray(existing.periods) ? existing.periods : [];
   const incomingPeriods = Array.isArray(incoming.periods) ? incoming.periods : [];
-  merged.periods = normalizeCyclePeriods(
-    [...existingPeriods, ...incomingPeriods],
+  const normalizedExisting = normalizeCyclePeriods(
+    existingPeriods,
     options.now ? { defaultUpdatedAt: options.now } : {},
   );
+  const byStart = new Map<string, CyclePeriod>();
+  const explicitExistingUpdatedAt = new Map<string, string>();
+  for (const raw of existingPeriods) {
+    if (!isPlainObject<PeriodInput>(raw)) continue;
+    const start = typeof raw.startDate === 'string' && safeDate(raw.startDate) ? raw.startDate : null;
+    if (start && typeof raw.updatedAt === 'string' && raw.updatedAt.trim()) {
+      explicitExistingUpdatedAt.set(start, raw.updatedAt.trim());
+    }
+  }
+  for (const period of normalizedExisting) byStart.set(period.startDate, period);
+  for (const raw of incomingPeriods) {
+    if (!isPlainObject<PeriodInput>(raw)) continue;
+    const normalized = normalizeCyclePeriod(raw, options.now ? { defaultUpdatedAt: options.now } : {});
+    if (!normalized) continue;
+    const current = byStart.get(normalized.startDate);
+    if (!current) {
+      byStart.set(normalized.startDate, normalized);
+      continue;
+    }
+    const incomingExplicitTs = typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : '';
+    const existingTs = explicitExistingUpdatedAt.get(normalized.startDate) || current.updatedAt || '';
+    // Only overwrite an existing same-start period when the incoming record carries
+    // an explicit updatedAt strictly newer than the existing record.
+    if (incomingExplicitTs && (!existingTs || incomingExplicitTs > existingTs)) {
+      byStart.set(normalized.startDate, normalized);
+      explicitExistingUpdatedAt.set(normalized.startDate, incomingExplicitTs);
+    }
+  }
+  merged.periods = Array.from(byStart.values()).sort((a, b) => a.startDate.localeCompare(b.startDate));
   const existingCoverage = isPlainObject<CoverageInput>(existing.coverage) ? existing.coverage : null;
   const incomingCoverage = isPlainObject<CoverageInput>(incoming.coverage) ? incoming.coverage : null;
   if (existingCoverage || incomingCoverage) {

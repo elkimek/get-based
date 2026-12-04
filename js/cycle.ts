@@ -212,7 +212,9 @@ export function getBloodDrawPhases(
     if (isNonCyclingOrHormonalContext(drawCtx)) continue;
     const recordedPhase = getRecordedDrawPhaseForDate(drawCtx, labCollections?.[d]);
     if (recordedPhase) {
-      phases[d] = recordedPhase;
+      if (recordedPhase.source === 'recorded' || allowPredicted) {
+        phases[d] = recordedPhase;
+      }
       continue;
     }
     if (!allowPredicted) continue;
@@ -376,6 +378,24 @@ export function detectCycleIronAlerts(mc: CycleProfileInput | null | undefined, 
   return alerts;
 }
 
+let cycleEditorRenderToken = 0;
+
+function captureCycleEditorSession() {
+  const savedProfile = state.currentProfile;
+  const savedData = state.importedData;
+  const token = cycleEditorRenderToken;
+  const modal = typeof document !== 'undefined' ? document.getElementById('detail-modal') : null;
+  const overlay = typeof document !== 'undefined' ? document.getElementById('modal-overlay') : null;
+  const isCurrentProfile = () => state.currentProfile === savedProfile && state.importedData === savedData;
+  const isCurrentEditor = () => {
+    if (!isCurrentProfile() || cycleEditorRenderToken !== token) return false;
+    if (!modal || !modal.querySelector('#mc-cycle-status')) return false;
+    if (overlay && overlay.classList.contains('hidden')) return false;
+    return true;
+  };
+  return { savedProfile, savedData, isCurrentProfile, isCurrentEditor };
+}
+
 export function openMenstrualCycleEditor(): void | false | Promise<void | false> {
   if (typeof document !== 'undefined' && document.querySelector('[data-cycle-stylesheet-anchor]') && !isCycleStylesheetLoaded()) {
     return loadCycleStylesheetForAction().then(function openCycleEditorAfterStylesheet(loaded) { return loaded ? openMenstrualCycleEditor() : false; });
@@ -383,6 +403,7 @@ export function openMenstrualCycleEditor(): void | false | Promise<void | false>
   const modal = document.getElementById("detail-modal");
   const overlay = document.getElementById("modal-overlay");
   if (!(modal instanceof HTMLElement)) return false;
+  cycleEditorRenderToken += 1;
   const mc = (state.importedData!.menstrualCycle || {}) as CycleProfileInput;
   const periods = (mc.periods || []).slice().sort(function newestCyclePeriodFirst(a, b) { return b.startDate.localeCompare(a.startDate); });
   const stats = calculateCycleStats(mc.periods);
@@ -441,29 +462,34 @@ export async function saveMenstrualCycle() {
       state.importedData!.menstrualCycle = upgradeMenstrualCycleProfile(mc, { now: updatedAt });
     }
   }
+  const session = captureCycleEditorSession();
   recordContextCardChangeRuntime('menstrualCycle');
   const saved = await saveImportedData();
   if (!saved) {
     showNotification('Menstrual cycle profile could not be saved', 'error');
     return;
   }
-  closeCycleModal();
-  const activeNav = document.querySelector(".nav-item.active");
-  navigateCycleView(activeNav instanceof HTMLElement ? activeNav.dataset.category || "dashboard" : "dashboard");
-  showNotification('Menstrual cycle profile saved', 'success');
-  // Auto-trigger cycle tour after dashboard re-renders, guarded against profile switch
-  const savedProfile = state.currentProfile;
-  const savedData = state.importedData;
-  setTimeout(() => { if (state.currentProfile === savedProfile && state.importedData === savedData) startCycleTour(true); }, 600);
-}
-export async function clearMenstrualCycle() {
-  if (await showConfirmDialog('Clear all menstrual cycle data? This cannot be undone.')) {
-    try { await clearCycleProfileData(); }
-    catch (error) { showNotification(`Menstrual cycle data could not be cleared: ${getErrorMessage(error)}`, 'error'); return; }
-    closeCycleModal();
+  if (session.isCurrentEditor()) closeCycleModal();
+  if (session.isCurrentProfile()) {
     const activeNav = document.querySelector(".nav-item.active");
     navigateCycleView(activeNav instanceof HTMLElement ? activeNav.dataset.category || "dashboard" : "dashboard");
-    showNotification('Menstrual cycle data cleared', 'info');
+    showNotification('Menstrual cycle profile saved', 'success');
+    // Auto-trigger cycle tour after dashboard re-renders, guarded against profile switch
+    setTimeout(() => { if (session.isCurrentProfile()) startCycleTour(true); }, 600);
+  }
+}
+export async function clearMenstrualCycle() {
+  const session = captureCycleEditorSession();
+  if (await showConfirmDialog('Clear all menstrual cycle data? This cannot be undone.')) {
+    if (!session.isCurrentProfile()) return;
+    try { await clearCycleProfileData(); }
+    catch (error) { showNotification(`Menstrual cycle data could not be cleared: ${getErrorMessage(error)}`, 'error'); return; }
+    if (session.isCurrentEditor()) closeCycleModal();
+    if (session.isCurrentProfile()) {
+      const activeNav = document.querySelector(".nav-item.active");
+      navigateCycleView(activeNav instanceof HTMLElement ? activeNav.dataset.category || "dashboard" : "dashboard");
+      showNotification('Menstrual cycle data cleared', 'info');
+    }
   }
 }
 
@@ -533,17 +559,19 @@ export async function addPeriodEntry() {
   const updatedAt = new Date().toISOString();
   const period = createCyclePeriod({ startDate, endDate, flow, symptoms, notes, updatedAt });
   if (!period) { showNotification('Period dates are invalid', 'error'); return; }
+  const session = captureCycleEditorSession();
   mc.periods.push(period);
   state.importedData!.menstrualCycle = upgradeMenstrualCycleProfile(mc, { now: updatedAt });
   if (!(await saveImportedData())) {
     showNotification('Period entry could not be saved', 'error');
     return;
   }
-  openMenstrualCycleEditor();
+  if (session.isCurrentEditor()) openMenstrualCycleEditor();
 }
 
 export async function deletePeriodEntry(startDate: string) {
   if (!state.importedData!.menstrualCycle || !state.importedData!.menstrualCycle.periods) return;
+  const session = captureCycleEditorSession();
   const mc = syncMenstrualCycleProfileFromForm();
   if (!mc) return;
   mc.periods = mc.periods.filter(p => p.startDate !== startDate);
@@ -552,7 +580,7 @@ export async function deletePeriodEntry(startDate: string) {
     showNotification('Period entry could not be deleted', 'error');
     return;
   }
-  openMenstrualCycleEditor();
+  if (session.isCurrentEditor()) openMenstrualCycleEditor();
 }
 
 export function projectMenstrualCycleSection(data: ActiveData | ProfileData | null, opts: CycleDisplayOptions = {}) {

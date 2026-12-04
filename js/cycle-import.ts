@@ -217,9 +217,27 @@ export function isAppleHealthCycleFile(file: Parameters<typeof cycleFileKind>[0]
 
 const MAX_CYCLE_ZIP_ENTRIES = 100;
 const MAX_CYCLE_TEXT_BYTES = 20 * 1024 * 1024;
-const MAX_APPLE_HEALTH_CYCLE_XML_BYTES = 2.5 * 1024 * 1024 * 1024;
+const MAX_APPLE_HEALTH_CYCLE_XML_BYTES = 128 * 1024 * 1024;
+const MAX_CYCLE_ZIP_EXPANSION_RATIO = 100;
 
-async function readBoundedCycleZipBytes(entry: CycleZipEntry, maxBytes: number, errorMessage: string): Promise<BlobPart[]> {
+type CycleZipEntryWithMeta = CycleZipEntry & { _data?: { uncompressedSize?: unknown; compressedSize?: unknown } };
+
+function checkZipEntryMetadataBudget(entry: CycleZipEntry, maxBytes: number, errorMessage: string, archiveSize?: number) {
+  const meta = (entry as CycleZipEntryWithMeta)._data;
+  const declared = Number(meta?.uncompressedSize);
+  const compressed = Number(meta?.compressedSize);
+  const basisCompressed = Number.isFinite(compressed) && compressed > 0
+    ? compressed
+    : (Number.isFinite(archiveSize) && (archiveSize as number) > 0 ? (archiveSize as number) : 0);
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error(errorMessage);
+  if (Number.isFinite(declared) && declared > MAX_CYCLE_TEXT_BYTES && basisCompressed > 0 && declared / basisCompressed > MAX_CYCLE_ZIP_EXPANSION_RATIO) {
+    throw new Error(errorMessage);
+  }
+  return basisCompressed;
+}
+
+async function readBoundedCycleZipBytes(entry: CycleZipEntry, maxBytes: number, errorMessage: string, archiveSize?: number): Promise<BlobPart[]> {
+  const basisCompressed = checkZipEntryMetadataBudget(entry, maxBytes, errorMessage, archiveSize);
   if (typeof entry.internalStream === 'function') {
     return new Promise<BlobPart[]>((resolve, reject) => {
       const parts: BlobPart[] = [];
@@ -230,7 +248,8 @@ async function readBoundedCycleZipBytes(entry: CycleZipEntry, maxBytes: number, 
         .on('data', chunk => {
           if (settled) return;
           total += chunk.byteLength;
-          if (total > maxBytes) {
+          const suspiciousRatio = total > MAX_CYCLE_TEXT_BYTES && basisCompressed > 0 && total / basisCompressed > MAX_CYCLE_ZIP_EXPANSION_RATIO;
+          if (total > maxBytes || suspiciousRatio) {
             settled = true;
             try { stream.pause?.(); } catch {}
             reject(new Error(errorMessage));
@@ -243,9 +262,73 @@ async function readBoundedCycleZipBytes(entry: CycleZipEntry, maxBytes: number, 
         .resume();
     });
   }
+  if (maxBytes > MAX_CYCLE_TEXT_BYTES) {
+    throw new Error('Streaming ZIP decompression is required for Apple Health archives.');
+  }
   const blob = await entry.async('blob');
   if (blob.size > maxBytes) throw new Error(errorMessage);
   return [blob];
+}
+
+async function parseAppleHealthCycleZipEntry(entry: CycleZipEntry, fileName: string, archiveSize?: number) {
+  const errorMessage = 'Apple Health export.xml exceeds the maximum supported size.';
+  const basisCompressed = checkZipEntryMetadataBudget(entry, MAX_APPLE_HEALTH_CYCLE_XML_BYTES, errorMessage, archiveSize);
+  if (typeof entry.internalStream === 'function') {
+    return new Promise<ReturnType<typeof finalizeAppleHealthCycleImport>>((resolve, reject) => {
+      const byKey = new Map<string, CycleImportObservation>();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let total = 0;
+      let settled = false;
+      const flushLine = (line: string) => {
+        if (line.indexOf('<Record') === -1) return;
+        RECORD_RE.lastIndex = 0;
+        let match;
+        while ((match = RECORD_RE.exec(line)) !== null) processAppleCycleRecord(match[1]!, byKey);
+      };
+      const feedText = (chunkText: string) => {
+        buffer += chunkText;
+        let nlIdx;
+        while ((nlIdx = buffer.indexOf('\n')) !== -1) {
+          flushLine(buffer.slice(0, nlIdx));
+          buffer = buffer.slice(nlIdx + 1);
+        }
+        if (buffer.length > 65_536) {
+          const lastClose = buffer.lastIndexOf('>');
+          if (lastClose >= 0) {
+            flushLine(buffer.slice(0, lastClose + 1));
+            buffer = buffer.slice(lastClose + 1);
+          }
+          if (buffer.length > 65_536) buffer = '';
+        }
+      };
+      const stream = entry.internalStream!('uint8array');
+      stream
+        .on('data', chunk => {
+          if (settled) return;
+          total += chunk.byteLength;
+          const suspiciousRatio = total > MAX_CYCLE_TEXT_BYTES && basisCompressed > 0 && total / basisCompressed > MAX_CYCLE_ZIP_EXPANSION_RATIO;
+          if (total > MAX_APPLE_HEALTH_CYCLE_XML_BYTES || suspiciousRatio) {
+            settled = true;
+            try { stream.pause?.(); } catch {}
+            reject(new Error(errorMessage));
+            return;
+          }
+          feedText(decoder.decode(chunk, { stream: true }));
+        })
+        .on('end', () => {
+          if (settled) return;
+          settled = true;
+          feedText(decoder.decode());
+          if (buffer.length) flushLine(buffer);
+          resolve(finalizeAppleHealthCycleImport(byKey, fileName));
+        })
+        .on('error', err => { if (!settled) { settled = true; reject(err); } })
+        .resume();
+    });
+  }
+  const parts = await readBoundedCycleZipBytes(entry, MAX_APPLE_HEALTH_CYCLE_XML_BYTES, errorMessage, archiveSize);
+  return parseAppleHealthCycleBlob(new Blob(parts, { type: 'text/xml' }), fileName);
 }
 
 async function readBoundedCycleZipText(entry: CycleZipEntry, budget: { remaining: number }, errorMessage: string): Promise<string> {
@@ -273,17 +356,13 @@ export const CYCLE_IMPORT_ADAPTERS = Object.freeze<CycleImportAdapter[]>([
     sourceLabel: 'Apple Health',
     detect: context => context.kind === 'xml' || !!appleHealthArchiveEntry(context),
     parse: async context => {
-      let blob: Blob | null = null;
       if (context.kind === 'xml') {
-        blob = context.file;
-      } else {
-        const entry = appleHealthArchiveEntry(context);
-        if (entry) {
-          const parts = await readBoundedCycleZipBytes(entry, MAX_APPLE_HEALTH_CYCLE_XML_BYTES, 'Apple Health export.xml exceeds the maximum supported size.');
-          blob = new Blob(parts, { type: 'text/xml' });
-        }
+        return parseAppleHealthCycleBlob(context.file, context.file.name || 'apple-health-export.xml');
       }
-      return blob ? parseAppleHealthCycleBlob(blob, context.file.name || 'apple-health-export.xml') : null;
+      const entry = appleHealthArchiveEntry(context);
+      return entry
+        ? parseAppleHealthCycleZipEntry(entry, context.file.name || 'apple-health-export.xml', context.file.size)
+        : null;
     },
   },
   {
@@ -558,6 +637,7 @@ export async function handleCycleImportFile(file: File) {
           appleHealthEntry as CycleZipEntry,
           MAX_APPLE_HEALTH_CYCLE_XML_BYTES,
           'Apple Health export.xml exceeds the maximum supported size.',
+          file.size,
         );
         xmlBlob = new Blob(parts, { type: 'text/xml' });
       }

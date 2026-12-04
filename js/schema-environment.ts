@@ -197,7 +197,11 @@ function emfTiers(first: number, second: number, third: number): EMFTier[] {
   ];
 }
 
-// SBM-2015 — Building Biology EMF Thresholds (sleeping areas)
+// SBM-2015 — Building Biology EMF Thresholds (sleeping areas; IBN Rosenheim).
+// Note: SBM-2015 defines sleeping-area guidelines for AC Electric (potential-free V/m),
+// AC Magnetic (nT), RF/Microwave (µW/m²), and DC Magnetic deviation (µT).
+// Daytime tiers are lenient precautionary references; Dirty Electricity (GS)
+// uses Graham-Stetzer precautionary guidance.
 export const SBM_2015_THRESHOLDS: Record<string, EMFThreshold> = {
   acElectric: {
     name: 'AC Electric Fields', unit: 'V/m',
@@ -229,9 +233,14 @@ export const SBM_2015_THRESHOLDS: Record<string, EMFThreshold> = {
 export function getEMFSeverity(type: string, value: number | null | undefined, sleeping = true) {
   const def = SBM_2015_THRESHOLDS[type];
   if (!def || value == null) return null;
+  const raw: unknown = value;
+  const numeric = typeof raw === 'number'
+    ? raw
+    : (typeof raw === 'string' && raw.trim() === '' ? NaN : Number(raw));
+  if (!Number.isFinite(numeric) || numeric < 0) return null;
   const tiers = sleeping ? def.sleeping : def.daytime;
   for (const tier of tiers) {
-    if (value < tier.max) return tier;
+    if (numeric < tier.max) return tier;
   }
   return tiers[tiers.length - 1];
 }

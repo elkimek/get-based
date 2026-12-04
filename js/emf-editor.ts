@@ -22,7 +22,7 @@ import { loadEMFCatalog, isProductRecsEnabled } from './recommendations.js';
 import { openModalOverlay, removeModalOverlay } from './modal-lifecycle.js';
 import {
   MEASUREMENT_TYPES,
-  SLEEPING_ROOMS,
+  resolveImportedRoomSleeping,
   ensureEMFAssessments,
   safeEMFMediaType,
 } from './emf-model.js';
@@ -109,7 +109,7 @@ async function closeEMFEditorModal() {
   if (saved === false || !isEMFNativeOwnerCurrent(owner)) return;
   document.querySelectorAll('.emf-lightbox').forEach(element => removeModalOverlay(element));
   const modal = document.getElementById('detail-modal'); if (modal) disposeEMFMeterRecommendations(modal);
-  removeEMFEditorDelegates(); emfEditorReturnRoute = null; retireEMFEditorInputs(); emfEditorDeps.closeModal?.();
+  removeEMFEditorDelegates(); emfEditorReturnRoute = null; emfEditorState.compareMode = false; emfEditorState.activeRoomIdx = 0; retireEMFEditorInputs(); emfEditorDeps.closeModal?.();
 }
 async function returnFromEMFEditor() {
   const owner = captureEMFNativeOwner(), route = emfEditorReturnRoute;
@@ -118,7 +118,7 @@ async function returnFromEMFEditor() {
   if (saved === false || !isEMFNativeOwnerCurrent(owner)) return;
   document.querySelectorAll('.emf-lightbox').forEach(element => removeModalOverlay(element));
   if (modal) disposeEMFMeterRecommendations(modal);
-  removeEMFEditorDelegates(); emfEditorReturnRoute = null; retireEMFEditorInputs(); emfEditorDeps.closeModal?.();
+  removeEMFEditorDelegates(); emfEditorReturnRoute = null; emfEditorState.compareMode = false; emfEditorState.activeRoomIdx = 0; retireEMFEditorInputs(); emfEditorDeps.closeModal?.();
   if (route?.callback) setTimeout(() => {
     if (state.currentProfile === owner.profile && state.importedData === owner.root && modal?.isConnected && document.getElementById('detail-modal') === modal && modal.firstElementChild === content) (route.callback as () => void)();
   }, 0);
@@ -289,6 +289,10 @@ export function openEMFAssessmentEditor(options: EditorOptions = {}): void | fal
     ? { label: String(options.returnLabel || 'Back'), callback: options.onReturn }
     : null;
   emfEditorState.editingAssessmentId = options.assessmentId || null;
+  if (options.assessmentId) {
+    emfEditorState.activeRoomIdx = 0;
+    emfEditorState.compareMode = false;
+  }
   renderEMFEditor(modal);
   openModalOverlay(overlay);
 }
@@ -300,6 +304,8 @@ function getRoomWorstSeverity(room: RoomOperations) {
   const tierOrder = ['green', 'yellow', 'orange', 'red'];
   for (const [type, measurement] of Object.entries(room.measurements || {})) {
     if (measurement && measurement.value != null) {
+      const def = SBM_2015_THRESHOLDS[type];
+      if (!def || (measurement.unit != null && measurement.unit !== def.unit)) continue;
       const severity = (getEMFSeverity as SeverityReader)(type, measurement.value, sleeping);
       if (severity) {
         const index = tierOrder.indexOf(severity.color);
@@ -430,9 +436,11 @@ function projectRoomContent(assessmentId:unknown,roomIdx:number,room:RoomOperati
     const definition=SBM_2015_THRESHOLDS[measurementType.key]!;
     const measurement:MeasurementOperations=(room.measurements&&room.measurements[measurementType.key])||{};
     const raw=(measurement.value!=null?measurement.value:'') as string;
-    const value=String(raw),measurementId=attr(assessmentId),unit=definition.unit;
+    const value=String(raw),measurementId=attr(assessmentId);
+    const canonicalUnit=measurement.unit==null||measurement.unit===definition.unit;
+    const unit=typeof measurement.unit==='string'&&measurement.unit.trim()?measurement.unit:definition.unit;
     const placeholder=raw==='';
-    const dot=placeholder?null:(getEMFSeverity as SeverityReader)(measurementType.key,parseFloat(raw),measurementSleeping)??null;
+    const dot=placeholder||!canonicalUnit?null:(getEMFSeverity as SeverityReader)(measurementType.key,parseFloat(raw),measurementSleeping)??null;
     const meter=text(measurement.meter||''),meterId=attr(assessmentId);
     measurements.push({key:measurementType.key,label:measurementType.short,value,measurementId,unit,dot,placeholder,meter,meterId});
   }
@@ -481,7 +489,7 @@ function projectImportPreview(parsed:PreviewInput):EMFImportPreviewView {
   const measurements:EMFPreviewMeasurementView[]=[];
   for(const type of MEASUREMENT_TYPES){
    const measurement=(room.measurements||{})[type.key];if(!measurement)continue;
-   const definition=SBM_2015_THRESHOLDS[type.key]!,sleeping=SLEEPING_ROOMS.has(room.name as string);
+   const definition=SBM_2015_THRESHOLDS[type.key]!,sleeping=resolveImportedRoomSleeping(room);
    const reportedUnit = measurement.unit;
    const unit = typeof reportedUnit === 'string' && reportedUnit.trim() ? reportedUnit : 'Unit missing';
    const severity=typeof measurement.value==='number'&&Number.isFinite(measurement.value)&&measurement.value>=0&&reportedUnit===definition.unit?(getEMFSeverity as SeverityReader)(type.key,measurement.value,sleeping)??null:null;
@@ -524,27 +532,36 @@ function projectComparisonView(sorted: AssessmentOperations[]):EMFComparisonView
     const label = emfComparisonText(name);
     const cells:EMFComparisonCell[] = [];
     for (const measurementType of MEASUREMENT_TYPES) {
-      const beforeValue = beforeRoom?.measurements?.[measurementType.key]?.value;
-      const afterValue = afterRoom?.measurements?.[measurementType.key]?.value;
+      const definition = SBM_2015_THRESHOLDS[measurementType.key]!;
+      const beforeMeasurement = beforeRoom?.measurements?.[measurementType.key];
+      const afterMeasurement = afterRoom?.measurements?.[measurementType.key];
+      const beforeValue = beforeMeasurement?.value;
+      const afterValue = afterMeasurement?.value;
       if (beforeValue == null && afterValue == null) {
         cells.push({kind:'empty'});
         continue;
       }
-      const beforeSeverity = beforeValue != null
+      const beforeUnit = typeof beforeMeasurement?.unit === 'string' && beforeMeasurement.unit.trim() ? beforeMeasurement.unit : definition.unit;
+      const afterUnit = typeof afterMeasurement?.unit === 'string' && afterMeasurement.unit.trim() ? afterMeasurement.unit : definition.unit;
+      const beforeCanonical = beforeMeasurement?.unit == null || beforeMeasurement.unit === definition.unit;
+      const afterCanonical = afterMeasurement?.unit == null || afterMeasurement.unit === definition.unit;
+      const beforeSeverity = beforeValue != null && beforeCanonical
         ? (getEMFSeverity as SeverityReader)(measurementType.key, beforeValue, beforeSleeping) : null;
-      const afterSeverity = afterValue != null
+      const afterSeverity = afterValue != null && afterCanonical
         ? (getEMFSeverity as SeverityReader)(measurementType.key, afterValue, afterSleeping) : null;
+      const formatReading = (val: unknown, unit: string, canonical: boolean) => canonical ? `${val}` : `${val} ${unit}`;
       if (beforeValue != null && afterValue != null) {
-        const delta = (afterValue as number) - (beforeValue as number);
-        const arrow = delta < 0 ? '↓' : delta > 0 ? '↑' : '=';
-        const arrowColor = delta < 0
+        const sameUnit = beforeUnit === afterUnit;
+        const delta = sameUnit ? (afterValue as number) - (beforeValue as number) : Number.NaN;
+        const arrow = !sameUnit ? '≠' : delta < 0 ? '↓' : delta > 0 ? '↑' : '=';
+        const arrowColor = !sameUnit ? 'var(--text-muted)' : delta < 0
           ? 'var(--green)' : delta > 0 ? 'var(--red)' : 'var(--text-muted)';
-        cells.push({kind:'paired',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:`${beforeValue}`,
-          arrowColor:`${arrowColor}`,arrow:`${arrow}`,afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:`${afterValue}`});
+        cells.push({kind:'paired',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:formatReading(beforeValue, beforeUnit, beforeCanonical),
+          arrowColor:`${arrowColor}`,arrow:`${arrow}`,afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:formatReading(afterValue, afterUnit, afterCanonical)});
       } else if (afterValue != null) {
-        cells.push({kind:'added',afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:`${afterValue}`});
+        cells.push({kind:'added',afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:formatReading(afterValue, afterUnit, afterCanonical)});
       } else {
-        cells.push({kind:'removed',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:`${beforeValue}`});
+        cells.push({kind:'removed',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:formatReading(beforeValue, beforeUnit, beforeCanonical)});
       }
     }
     rows.push({label,cells});

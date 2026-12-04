@@ -1888,8 +1888,15 @@ processing and generation, including aborting held model requests. Empty EMF
 reads do not materialize data. Imports retain the frozen parser output privately.
 
 Native acquisition and generation remain separate workflows, not chat tools.
-Import unit conversion, unreported room use, assessment-backed environment quick
-choices and remote/mixed-client convergence require further qualification.
+PDF import runs deterministic canonical-unit conversion and Unicode/ASCII unit
+normalization (`emf-model.ts`) before preview while rejecting physically
+incompatible or non-convertible units (such as body voltage in `mV` or Line EMI
+`mV`) instead of relabeling values. Room import honors explicit `sleeping`
+booleans and falls back to multilingual sleeping-room matching when unreported.
+When saved assessments exist, AI context assembly and Environment card summaries
+suppress hidden legacy `environment.emf`/`emfMitigation` quick choices, and
+printable/AI report exports project allowlisted photo-free room measurements.
+Remote/mixed-client Sync convergence for `emfAssessment` remains LWW scalar.
 
 
 The manual persona editor owns drafts, Save/Cancel, generation and hosted

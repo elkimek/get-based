@@ -158,7 +158,7 @@ export function summarizeLight(sessions: ReportLightRecord[], channelExposure: (
     note: 'Only completed, dated sessions with positive duration enter averages. Unlogged days are unknown. Timing uses this device’s timezone. Exposure is modeled, not a measured health effect. Incompatible settings are not pooled; vitamin-D equivalents are not intake. Detailed safety context is retained in the appendix when selected.' };
 }
 
-export function summarizeEnvironment(sources: ReportEnvironmentSourceReader, within: (date: unknown) => unknown, facts: (record: unknown, keys: string[]) => string, describe: (record: unknown) => string) {
+export function summarizeEnvironment(sources: ReportEnvironmentSourceReader, within: (date: unknown) => unknown, facts: (record: unknown, keys: string[]) => string, describe: (record: unknown) => string, formatEMF: (record: unknown) => string = item => facts(item, ['consultant', 'rooms', 'note'])) {
   const rows: unknown[][] = [];
   const rooms = sources.lightEnvironment?.rooms || [];
   const roomFields = ['primarySource', 'daylightLevel', 'cct', 'flickerScore', 'hoursOccupiedPerDay', 'eveningHoursAfterSunset', 'notes'];
@@ -191,7 +191,7 @@ export function summarizeEnvironment(sources: ReportEnvironmentSourceReader, wit
     add(method, label, item.capturedAt, sources.measurementFacts?.[item.id as string] || facts(item, ['value', 'confidence', 'notes', 'extra']), !!item.roomId);
   }
   for (const item of sources.lightAudits || []) add(`audit:${item.roomId || item.label || 'all'}`, item.label || 'Light audit', item.createdAt || item.date, describe(item), !!item.roomId);
-  for (const item of sources.emfAssessment?.assessments || (sources.emfAssessment ? [sources.emfAssessment] : [])) add(`emf:${item.label || 'assessment'}`, item.label || 'EMF assessment', item.date, facts(item, ['consultant', 'rooms', 'note']), false);
+  for (const item of sources.emfAssessment?.assessments || (sources.emfAssessment ? [sources.emfAssessment] : [])) add(`emf:${item.label || 'assessment'}`, item.label || 'EMF assessment', item.date, formatEMF(item), false);
   for (const { label, records, comparable } of groups.values()) {
     const dated = records.filter(record => record.date).sort((a, b) => a.timestamp - b.timestamp);
     const first = dated[0], last = dated[dated.length - 1];
