@@ -471,6 +471,7 @@ const EXTRA_TERMS: Readonly<Record<string, Array<string | RegExp>>> = {
   'apob': [/\bapob\b/, 'apolipoprotein b', 'particle count', 'atherogenic'],
   'lh': ['luteinizing hormone', 'gonadotropin', /\blh\b/],
   'fsh': ['follicle stimulating', /\bfsh\b/, 'perimenopause', 'ovarian reserve'],
+  'vitamin d3': ['vitamin d', '25-oh', '25(oh)d', 'cholecalciferol'],
   'prolactin': ['hyperprolactinemia', 'pituitary', 'galactorrhea'],
 };
 
@@ -505,6 +506,69 @@ function matchTerm(lower: string, term: string | RegExp): boolean {
   return term instanceof RegExp ? term.test(lower) : lower.includes(term);
 }
 
+const _LOW_RESULT_CUES = /\b(?:low|(?:below|under)(?:\s+(?:the|lab|normal|reference|optimal))?\s+(?:range|normal|reference|optimal|limit|cutoff|floor|target)|too\s+low|decreased|deficient|deficiency|depleted|depletion|insufficient|insufficiency|hypo[a-z]+)\b/i;
+const _HIGH_RESULT_CUES = /\b(?:high|elevated|(?:above|over)(?:\s+(?:the|lab|normal|reference|optimal))?\s+(?:range|normal|reference|optimal|limit|cutoff|ceiling|target)|too\s+high|increased|excess|excessive|overload|spiked|hyper[a-z]+)\b/i;
+const _LOWERING_ACTION_CUES = /\b(?:lower|lowering|reduce|reducing|bring\s+down|cut|drop)\b/i;
+const _RAISING_ACTION_CUES = /\b(?:raise|raising|boost|boosting|increase|increasing|replete|replenish|build\s+up)\b/i;
+
+function pushTermIndices(lower: string, term: string | RegExp, out: number[]): boolean {
+  let matched = false;
+  if (term instanceof RegExp) {
+    const flags = term.flags.includes('g') ? term.flags : term.flags + 'g';
+    const re = new RegExp(term.source, flags);
+    for (let m = re.exec(lower); m && out.length < 12; m = re.exec(lower)) {
+      out.push(m.index);
+      matched = true;
+      if (m[0].length === 0) break;
+    }
+    return matched;
+  }
+  for (let from = 0; out.length < 12; ) {
+    const idx = lower.indexOf(term, from);
+    if (idx < 0) break;
+    out.push(idx);
+    matched = true;
+    from = idx + term.length;
+  }
+  return matched;
+}
+
+function extractLocalClause(lower: string, index: number): string {
+  const before = lower.slice(Math.max(0, index - 80), index);
+  const after = lower.slice(index, Math.min(lower.length, index + 80));
+  const startMatch = before.match(/.*(?:[.!?\n;,]|\b(?:and|but|while|whereas)\b)/s);
+  const startOffset = startMatch ? startMatch[0].length : 0;
+  const endMatch = after.match(/(?:[.!?\n;,]|\b(?:and|but|while|whereas)\b)/);
+  const endOffset = endMatch ? endMatch.index! : after.length;
+  return before.slice(startOffset) + after.slice(0, endOffset);
+}
+
+function textDirectionContradictsSlot(
+  lower: string,
+  matchIndices: number[],
+  directions: Array<'low' | 'high'> | null | undefined,
+): boolean {
+  if (!Array.isArray(directions) || directions.length !== 1 || !matchIndices.length) return false;
+  const dir = directions[0];
+  let sawOpposite = false;
+  let sawMatching = false;
+  for (const idx of matchIndices) {
+    const clause = extractLocalClause(lower, idx);
+    if (dir === 'high') {
+      const matchesHigh = _HIGH_RESULT_CUES.test(clause) || _LOWERING_ACTION_CUES.test(clause);
+      const matchesLow = _LOW_RESULT_CUES.test(clause);
+      if (matchesHigh) sawMatching = true;
+      else if (matchesLow) sawOpposite = true;
+    } else if (dir === 'low') {
+      const matchesLow = _LOW_RESULT_CUES.test(clause) || _RAISING_ACTION_CUES.test(clause);
+      const matchesHigh = _HIGH_RESULT_CUES.test(clause);
+      if (matchesLow) sawMatching = true;
+      else if (matchesHigh) sawOpposite = true;
+    }
+  }
+  return sawOpposite && !sawMatching;
+}
+
 export function detectSupplementSlots(text: string | null | undefined) {
   if (!text || !_catalog || !_catalog.slots) return [];
   const lower = text.toLowerCase();
@@ -515,6 +579,7 @@ export function detectSupplementSlots(text: string | null | undefined) {
     if (slot._internal) continue;
     order += 1;
     let score = 0;
+    const matchIndices: number[] = [];
 
     if (slot.card) {
       const lifestyleTerms = LIFESTYLE_SLOT_TERMS[slotKey];
@@ -531,18 +596,21 @@ export function detectSupplementSlots(text: string | null | undefined) {
     const rawMarkerKey = slotKey.includes('.') ? slotKey.split('.').pop()!.toLowerCase() : '';
 
     // Primary match: full label or stripped primary label
-    if (label.length > 3 && lower.includes(label)) {
+    if (label.length > 3 && pushTermIndices(lower, label, matchIndices)) {
       score += 50;
-    } else if (baseLabel.length > 3 && lower.includes(baseLabel)) {
+    } else if (baseLabel.length > 3 && pushTermIndices(lower, baseLabel, matchIndices)) {
       score += 40;
-    } else if (rawMarkerKey.length > 3 && new RegExp('\\b' + rawMarkerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lower)) {
+    } else if (rawMarkerKey.length > 3 && pushTermIndices(lower, new RegExp('\\b' + rawMarkerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'), matchIndices)) {
       score += 45;
     }
 
     // Match against extra keywords for this label
     for (const [fragment, terms] of Object.entries(EXTRA_TERMS)) {
       if (label.includes(fragment)) {
-        const hits = terms.filter(t => matchTerm(lower, t)).length;
+        let hits = 0;
+        for (const t of terms) {
+          if (pushTermIndices(lower, t, matchIndices)) hits += 1;
+        }
         if (hits > 0) score += 30 + hits * 5;
       }
     }
@@ -552,14 +620,16 @@ export function detectSupplementSlots(text: string | null | undefined) {
     if (slot.forms) {
       for (const f of slot.forms) {
         const clean = stripFormQualifiers(f);
-        if (clean.length > 3 && lower.includes(clean)) {
+        if (clean.length > 3 && pushTermIndices(lower, clean, matchIndices)) {
           score += 15;
           break;
         }
       }
     }
 
-    if (score > 0) scored.push({ slotKey, score, order });
+    if (score > 0 && !textDirectionContradictsSlot(lower, matchIndices, slot.directions)) {
+      scored.push({ slotKey, score, order });
+    }
   }
 
   scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));

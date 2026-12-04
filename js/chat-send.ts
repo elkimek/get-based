@@ -547,15 +547,9 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     }
     (state.chatHistory.push as (...messages:unknown[])=>number)(assistantMsg);
 
-    // Ensure recommendation catalog is loaded before slot detection so cold-start
-    // chat turns can match slots on the very first message.
+    // Detect supplement slots synchronously when catalog is already warm so
+    // cold-start catalog fetches never block saving, rendering, or restoring Send.
     const recommendationRuntime = getChatSendRecommendationRuntime();
-    if (recommendationRuntime && isChatSendProductRecsEnabled()) {
-      try { await recommendationRuntime.loadCatalog(); } catch {}
-      if (!scopeIsCurrent()) return;
-    }
-
-    // Detect supplement slots from AI text — persist on message for re-rendering
     const _recSlots = (detectChatSendSupplementSlots as (...args:Parameters<typeof detectChatSendSupplementSlots>)=>unknown[])(fullText);
     if (_recSlots.length) {
       const disclosure = getRecommendationDisclosureState(state.chatHistory, _recSlots, assistantMsg);
@@ -598,10 +592,20 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     if (!scopeIsCurrent()) return;
     renderChatMessages({ preserveScroll: true, attentionMessage: assistantMsg, disposeLiveMessage: liveMessage.dispose });
     const msgIndex = state.chatHistory.length - 1;
-    if (_recSlots.length && recommendationRuntime) {
+    if (recommendationRuntime && isChatSendProductRecsEnabled()) {
       const messageHistory = state.chatHistory;
-      void recommendationRuntime.loadCatalog().then(() => {
+      void recommendationRuntime.loadCatalog().then(async () => {
         if (!scopeIsCurrent() || state.chatHistory !== messageHistory || messageHistory[msgIndex] !== assistantMsg) return;
+        if (!(Array.isArray(assistantMsg.recSlots) && assistantMsg.recSlots.length)) {
+          const lateSlots = (detectChatSendSupplementSlots as (...args:Parameters<typeof detectChatSendSupplementSlots>)=>unknown[])(fullText);
+          if (!lateSlots.length) return;
+          const disclosure = getRecommendationDisclosureState(messageHistory, lateSlots, assistantMsg);
+          assistantMsg.recSlots = lateSlots;
+          assistantMsg.recOpen = disclosure.open;
+          assistantMsg.recNew = disclosure.isNew;
+          await saveChatHistory();
+          if (!scopeIsCurrent() || state.chatHistory !== messageHistory || messageHistory[msgIndex] !== assistantMsg) return;
+        }
         renderChatMessages({ preserveScroll: true, attentionMessage: assistantMsg });
       }).catch(() => {});
     }

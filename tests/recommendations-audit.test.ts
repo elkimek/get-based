@@ -79,6 +79,10 @@ describe('recommendations directionality, region, security, and chat detection',
     if (realCatalog._stub) return;
 
     expect(rec.detectSupplementSlots('Your ApoB is elevated at 130 mg/dL.')).toEqual(['lipids.apoB']);
+    expect(rec.detectSupplementSlots('Your ApoB is below range.')).toEqual([]);
+    expect(rec.detectSupplementSlots('ApoB tracks atherogenic particles. Your ApoB is below range.')).toEqual([]);
+    expect(rec.detectSupplementSlots('Your ferritin is elevated at 450 ng/mL.')).toEqual([]);
+    expect(rec.detectSupplementSlots('Your ferritin is elevated at 450, and your vitamin D is low at 19.')).toEqual(['vitamins.vitaminD']);
     expect(rec.detectSupplementSlots('Your CK / creatine kinase is elevated after training.')).toEqual(['biochemistry.creatineKinase']);
     expect(rec.detectSupplementSlots('Your SHBG is high, consider boron or stinging nettle root.')).toEqual(['hormones.shbg']);
     expect(rec.detectSupplementSlots('Your estradiol is elevated, consider DIM.')).toEqual(['hormones.estradiol']);
@@ -184,5 +188,43 @@ describe('recommendations directionality, region, security, and chat detection',
     expect(realCatalog.slots['hormones.dheaS']?.forms?.some(f => /7-keto/i.test(f))).toBe(false);
     const vitDMaxi = realCatalog.products?.['vitamins.vitaminD']?.[0] as { url?: Record<string, string> } | undefined;
     expect(vitDMaxi?.url?.SK).toContain('/sk/');
+  });
+
+  it('skips dead chart Tips badges for opposite-direction markers unless genetic hints exist', async () => {
+    vi.resetModules();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => realCatalog })));
+    const rec = await import('../js/recommendations.js');
+    const { state } = await import('../js/state.js');
+    const { loadChartCardRecs } = await import('../js/chart-card-recs.js');
+    await rec.loadCatalog();
+
+    if (realCatalog._stub) return;
+
+    state.markerRegistry = {
+      iron_ferritin_high: { storageDotKey: 'iron.ferritin' },
+      iron_ferritin_low: { storageDotKey: 'iron.ferritin' },
+    } as unknown as typeof state.markerRegistry;
+    state.importedData = { ...state.importedData, genetics: null } as typeof state.importedData;
+    document.body.innerHTML = `
+      <div class="chart-card chart-card-high"><span id="chart-rec-iron_ferritin_high"></span></div>
+      <div class="chart-card chart-card-low"><span id="chart-rec-iron_ferritin_low"></span></div>
+    `;
+    localStorage.setItem('labcharts-rec-nudge-seen', '1');
+
+    await loadChartCardRecs();
+    expect(document.querySelector('#chart-rec-iron_ferritin_high .ctx-tips-badge')).toBeNull();
+    expect(document.querySelector('#chart-rec-iron_ferritin_low .ctx-tips-badge')).not.toBeNull();
+
+    // With a relevant HFE SNP, high-ferritin badge is preserved so genetic tips stay accessible
+    (window as Window & { _snpTableCache?: unknown })._snpTableCache = {
+      rs1800562: { markers: ['iron.ferritin'], genotypes: { AG: { effect: 'moderate' } } },
+    };
+    state.importedData = {
+      ...state.importedData,
+      genetics: { snps: { rs1800562: { gene: 'HFE', genotype: 'AG' } } },
+    } as typeof state.importedData;
+
+    await loadChartCardRecs();
+    expect(document.querySelector('#chart-rec-iron_ferritin_high .ctx-tips-badge')).not.toBeNull();
   });
 });
