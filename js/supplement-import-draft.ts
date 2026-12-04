@@ -45,9 +45,15 @@ function cleanString(value: unknown) {
   return !clean || EMPTYISH.test(clean) ? '' : clean;
 }
 
-function cleanConfidence(value: unknown) {
+function toFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return null;
   const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return null;
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function cleanConfidence(value: unknown) {
+  const numeric = toFiniteNumber(value);
+  if (numeric === null) return null;
   return Math.max(0, Math.min(1, numeric));
 }
 
@@ -83,8 +89,8 @@ function normalizeIngredient(raw: unknown, sourceKind: string): NormalizedImport
   if (!name) return null;
   const amountRaw = cleanString(input.amount || input.amountRaw);
   const parsed = parseSupplementQuantity(amountRaw);
-  const numeric = Number(input.amountValue ?? input.value);
-  const amountValue = Number.isFinite(numeric) ? numeric : parsed?.value ?? null;
+  const numeric = toFiniteNumber(input.amountValue ?? input.value);
+  const amountValue = numeric !== null ? numeric : parsed?.value ?? null;
   const amountUnit = normalizeSupplementUnit(input.amountUnit || input.unit || parsed?.unit || '');
   return {
     name,
@@ -123,8 +129,8 @@ function normalizeQualityTest(raw: unknown, sourceKind: string): ImportedQuality
   const resultText = cleanString(input.resultText || input.result || input.measured || input.valueText);
   const quantityText = resultText.replace(/^(?:≤|<=|>=|<|>|=)\s*/u, '');
   const parsed = parseSupplementQuantity(quantityText);
-  const numeric = Number(input.value ?? input.amountValue);
-  const value = Number.isFinite(numeric) ? numeric : parsed?.value ?? null;
+  const numeric = toFiniteNumber(input.value ?? input.amountValue);
+  const value = numeric !== null ? numeric : parsed?.value ?? null;
   const category = cleanString(input.category).toLowerCase();
   const status = cleanString(input.status).toLowerCase();
   return {
@@ -576,7 +582,7 @@ export function normalizeSupplementImportDraft(parsed: unknown, source: SourceVi
   ) as NormalizedImportedIngredient[];
   const serving = (input.servingSize && typeof input.servingSize === 'object'
     ? input.servingSize : {}) as RawRecord;
-  const servingValue = Number(serving.value ?? serving.quantity);
+  const servingValue = toFiniteNumber(serving.value ?? serving.quantity);
   const draft: SupplementImportDraft = {
     product: cleanString(input.product || input.name),
     genericName: cleanString(input.genericName || input.activeName),
@@ -585,7 +591,7 @@ export function normalizeSupplementImportDraft(parsed: unknown, source: SourceVi
     dosageForm: cleanString(input.dosageForm || input.form),
     route: cleanString(input.route),
     servingSize: {
-      value: Number.isFinite(servingValue) ? servingValue : null,
+      value: servingValue,
       unit: normalizeSupplementUnit(serving.unit || serving.form || ''),
     },
     labelDirections: cleanString(input.labelDirections || input.directions || input.dosage),
@@ -720,15 +726,23 @@ export function mergeSupplementImportDrafts(current: SupplementImportResult | nu
     const existing = merged.qualityTests[position]!;
     const existingResult = cleanString(existing.resultText);
     const incomingResult = cleanString(incomingTest.resultText);
-    if (existingResult && incomingResult && existingResult !== incomingResult) {
+    const resultConflict = Boolean(existingResult && incomingResult && existingResult !== incomingResult);
+    if (resultConflict) {
       conflicts.push(`${incomingTest.analyte} laboratory result differs between sources; existing value kept. Confirm it in the form.`);
     }
-    merged.qualityTests[position] = {
-      ...existing,
-      ...Object.fromEntries(Object.entries(incomingTest).filter(([, value]) => value != null && value !== '')),
-      ...(existingResult ? { resultText: existingResult } : {}),
-      sourceKinds: uniqueStrings([...(existing.sourceKinds || []), ...(incomingTest.sourceKinds || [])]),
-    };
+    const resultFields = new Set(['resultText', 'value', 'unit', 'comparator', 'status']);
+    const mergedTest = { ...existing } as Record<string, unknown>;
+    for (const [field, val] of Object.entries(incomingTest)) {
+      if (field === 'sourceKinds' || val == null || val === '') continue;
+      if (resultConflict && resultFields.has(field)) continue;
+      const currentVal = mergedTest[field];
+      const currentMissing = currentVal == null || currentVal === '' || (field === 'status' && currentVal === 'unknown');
+      if (currentMissing || (!existingResult && resultFields.has(field))) {
+        mergedTest[field] = val;
+      }
+    }
+    mergedTest.sourceKinds = uniqueStrings([...(existing.sourceKinds || []), ...(incomingTest.sourceKinds || [])]);
+    merged.qualityTests[position] = mergedTest as unknown as ImportedQualityTest;
   }
   if (merged.qualityTests.length) {
     merged.fieldSources.qualityTests = uniqueStrings(merged.qualityTests.flatMap(test => test.sourceKinds)).join(' + ');

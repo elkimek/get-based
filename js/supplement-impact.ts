@@ -22,6 +22,7 @@ import {
   ingredientDailyTotal,
   getSupplementRecordId,
   getSupplementPeriods,
+  getValidSupplementPeriods,
   parseSupplementQuantity,
 } from './supplement-medication-domain.js';
 
@@ -44,17 +45,18 @@ export function formatSupplementTotal(total: ReturnType<typeof ingredientDailyTo
 
 export function computeSupplementImpact(supplement: SupplementImpactReader, markerKey: string, markerName: string | undefined, unit: string | undefined, values: readonly (number | null)[] | null | undefined, dates: readonly string[] | null | undefined, refMin: number | null | undefined, refMax: number | null | undefined) {
   if (!values || !dates || values.length !== dates.length) return null;
-  const pds = getSupplementPeriods(supplement);
-  const sortedPds = [...pds].sort((a, b) => (a.start as { localeCompare(other: unknown): number }).localeCompare(b.start));
+  const sortedPds = getValidSupplementPeriods(supplement);
+  if (sortedPds.length === 0) return null;
   const firstStart = sortedPds[0]!.start;
   const isInPeriod = (date: string) => sortedPds.some(p => date >= (p.start as string) && (!p.end || date <= (p.end as string)));
   const beforeValues: number[] = [], afterValues: number[] = [];
   for (let i = 0; i < dates.length; i++) {
-    if (values[i] === null) continue;
+    const val = values[i];
+    if (val == null || !Number.isFinite(val)) continue;
     if (dates[i]! < (firstStart as string)) {
-      beforeValues.push(values[i]!);
+      beforeValues.push(val);
     } else if (isInPeriod(dates[i]!)) {
-      afterValues.push(values[i]!);
+      afterValues.push(val);
     }
   }
   if (beforeValues.length === 0 && afterValues.length === 0) return null;
@@ -118,7 +120,7 @@ function getSuppFingerprint(supp: SupplementImpactReader, data: ImpactData) {
   const pds = getSupplementPeriods(supp);
   const ings = (supp.ingredients || []).map(i => `${i.name}:${i.amount || ''}:${i.amountValue ?? ''}:${i.amountUnit || ''}:${i.timesPerDay || ''}`).join(',');
   const schedule = supp.schedule && typeof supp.schedule === 'object' ? JSON.stringify(supp.schedule) : '';
-  const suppPart = `${supp.name}|${supp.dosage || ''}|${supp.timesPerDay || ''}|${schedule}|${supp.type || ''}|${ings}|${pds.map(p => (p.start as string) + '~' + (p.end || '') + '~' + (p.dose || '')).join(',')}`;
+  const suppPart = `${supp.name}|${supp.dosage || ''}|${supp.timesPerDay || ''}|${schedule}|${supp.type || ''}|${ings}|${pds.map(p => `${p.start as string}~${p.end || ''}~${typeof p.dose === 'object' && p.dose ? JSON.stringify(p.dose) : (p.dose || '')}~${p.ingredientDoses ? JSON.stringify(p.ingredientDoses) : ''}~${p.schedule ? JSON.stringify(p.schedule) : ''}`).join(',')}`;
   return hashString(labPart + '||' + suppPart);
 }
 
@@ -170,8 +172,15 @@ export function projectSupplementImpact(supplement: SupplementImpactReader, edit
   }
   const impacts = computeAllImpacts(supplement, data);
   if (impacts.length === 0) {
-    const hasAfter = data.dates.some(d => d >= (supplement.startDate as string));
-    const hasBefore = data.dates.some(d => d < (supplement.startDate as string));
+    const periodStarts = Array.isArray(supplement.periods)
+      ? supplement.periods
+        .map(p => (p && typeof (p as { start?: unknown }).start === 'string' ? (p as { start: string }).start : ''))
+        .filter(Boolean)
+        .sort()
+      : [];
+    const effectiveStart = periodStarts[0] || (supplement.startDate as string);
+    const hasAfter = effectiveStart ? data.dates.some(d => d >= effectiveStart) : false;
+    const hasBefore = effectiveStart ? data.dates.some(d => d < effectiveStart) : false;
     const hint = !hasBefore ? 'No lab results from before this supplement was started'
       : !hasAfter ? 'No lab results since starting this supplement'
       : 'No significant marker changes detected yet';
@@ -242,7 +251,7 @@ async function loadImpactsForSupps(pending: PendingImpactAnalysis[], owner: Retu
   const suppEntries: Array<PendingImpactAnalysis & { impacts: SignificantImpact[] }> = [];
   for (const { supplement: s, editIdx } of pending) {
     if (allSupps[editIdx] !== s) continue;
-    const cached = cache[String(getSupplementRecordId(s) || s.name)];
+    const cached = cache[String(getSupplementRecordId(s) || s.name)] || cache[String(s.name)];
     if (!userInitiated && cached?.fp === getSuppFingerprint(s, data)) {
       applyImpactToDOM(editIdx, cached);
       continue;
@@ -253,9 +262,19 @@ async function loadImpactsForSupps(pending: PendingImpactAnalysis[], owner: Retu
   }
   if (suppEntries.length === 0) return;
 
-  const fmtVal = (v: number) => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
-  let ctx = `Analyze ${suppEntries.length} supplement${suppEntries.length === 1 ? '' : 's'}:\n`;
-  for (const { supplement: s, impacts } of suppEntries) {
+  const fmtVal = (v: number) => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+  const nameCounts = new Map<string, number>();
+  for (const { supplement: s } of suppEntries) {
+    const label = String(s.name || '');
+    nameCounts.set(label, (nameCounts.get(label) || 0) + 1);
+  }
+  const keyedEntries = suppEntries.map(entry => {
+    const label = String(entry.supplement.name || '');
+    const promptKey = (nameCounts.get(label) || 0) > 1 ? `${label} (#${entry.editIdx + 1})` : label;
+    return { ...entry, promptKey };
+  });
+  let ctx = `Analyze ${keyedEntries.length} supplement${keyedEntries.length === 1 ? '' : 's'}:\n`;
+  for (const { supplement: s, impacts, promptKey } of keyedEntries) {
     const top = impacts.slice(0, 5);
     const overlapping = getOverlappingSupplements(s, allSupps);
     const pds = getSupplementPeriods(s);
@@ -265,7 +284,7 @@ async function loadImpactsForSupps(pending: PendingImpactAnalysis[], owner: Retu
     const regimen = s.schedule?.mode === 'prn'
       ? `PRN${s.schedule?.maxPerDay ? ` (max ${s.schedule.maxPerDay}/day)` : ''}`
       : [s.schedule?.mode, s.schedule?.details].filter(Boolean).join(': ');
-    ctx += `\n[${s.name}] ${s.dosage || ''} (${s.type}) ${pdStr}${regimen ? `; schedule ${regimen}` : ''}`;
+    ctx += `\n[${promptKey}] ${s.dosage || ''} (${s.type}) ${pdStr}${regimen ? `; schedule ${regimen}` : ''}`;
     if (s.ingredients?.length) ctx += ` ingredients: ${s.ingredients.map(ing => {
       const total = ingredientDailyTotal(ing, s);
       const times = effectiveTimesPerDay(ing, s);
@@ -282,14 +301,14 @@ async function loadImpactsForSupps(pending: PendingImpactAnalysis[], owner: Retu
     }
   }
 
-  const names = suppEntries.map(e => `"${e.supplement.name}"`).join(', ');
+  const names = keyedEntries.map(e => JSON.stringify(e.promptKey)).join(', ');
   const system = `ONLY JSON, no thinking, no explanation: {${names}: {"dot":"green|yellow|red|gray","summary":"max 20 words"}, ...}
 green=beneficial, yellow=mixed, red=concerning, gray=insufficient data. Mention key markers.`;
 
   _batchPromise = (async () => {
     try {
       const result = await callAssistantFeatureAI({
-        system, messages: [{ role: 'user', content: ctx }], maxTokens: 300 * suppEntries.length + 1000,
+        system, messages: [{ role: 'user', content: ctx }], maxTokens: 300 * keyedEntries.length + 1000,
         requestCurrent: owner.current, consentKind: userInitiated ? 'text' : 'automatic-insight',
       }) as { text?: unknown };
       if (!owner.current()) return;
@@ -298,8 +317,8 @@ green=beneficial, yellow=mixed, red=concerning, gray=insufficient data. Mention 
       if (!jsonMatch) return;
       const parsed = JSON.parse(jsonMatch[0] as string) as Record<PropertyKey, unknown>;
 
-      for (const { supplement: s, editIdx } of suppEntries) {
-        const entry = parsed[s.name as string] as { dot?: unknown; summary?: unknown } | null | undefined;
+      for (const { supplement: s, editIdx, promptKey } of keyedEntries) {
+        const entry = parsed[promptKey] as { dot?: unknown; summary?: unknown } | null | undefined;
         if (!entry || typeof entry !== 'object') continue;
         const record = {
           fp: getSuppFingerprint(s, data),
@@ -340,7 +359,19 @@ export function refreshSupplementImpact(editIdx: number) {
 function applyImpactToDOM(editIdx: number, cached: ImpactCacheEntry | null | undefined) {
   if (!cached) return;
   const dotEl = document.getElementById(`supp-impact-dot-${editIdx}`);
-  if (dotEl) dotEl.className = `ctx-health-dot ctx-health-dot-${cached.dot}`;
+  if (dotEl) {
+    dotEl.className = `ctx-health-dot ctx-health-dot-${cached.dot}`;
+    const header = dotEl.closest('.supp-impact-header');
+    if (header && hasAssistantFeatureProvider() && !header.querySelector('.supp-impact-refresh')) {
+      const btn = document.createElement('button');
+      btn.className = 'supp-impact-refresh';
+      btn.setAttribute('data-supp-action', 'refresh-impact');
+      btn.setAttribute('data-supp-index', String(editIdx));
+      btn.title = 'Re-analyze with current data';
+      btn.textContent = 'refresh';
+      header.append(btn);
+    }
+  }
   const sumEl = document.getElementById(`supp-impact-summary-${editIdx}`);
   if (sumEl) {
     sumEl.textContent = cached.summary as string;

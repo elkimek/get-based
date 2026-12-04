@@ -14,7 +14,7 @@ interface EvidenceBadges {readonly study:string;readonly directionClass:string;r
 interface EvidenceDetail {readonly model:string;readonly exposure:string;readonly limitations:string;readonly title:string;readonly links:EvidenceLinks}
 interface EvidenceStudy {readonly badges:EvidenceBadges;readonly summary:string;readonly detail:EvidenceDetail}
 type EvidenceGroup=Readonly<{kind:'single';compoundAttribute:string;compoundText:string;products:string;study:EvidenceStudy}>
- |Readonly<{kind:'group';compoundAttribute:string;compoundText:string;products:string;count:string;studies:readonly EvidenceStudy[]}>;
+ |Readonly<{kind:'group';compoundAttribute:string;compoundText:string;products:string;count:string;directionClass:string;direction:string;studies:readonly EvidenceStudy[]}>;
 export interface SupplementEvidence {readonly compoundCount:string;readonly studyCount:string;readonly groups:readonly EvidenceGroup[]}
 export type SupplementSection=Readonly<{kind:'empty';header:SupplementHeader;emptyText:string}>
  |Readonly<{kind:'active';header:SupplementHeader;axis:readonly [string,string,string];rows:readonly SupplementRow[];evidence:SupplementEvidence|null}>;
@@ -52,7 +52,12 @@ export function supplementEvidence(warnings:ReturnType<typeof scanSupplementsFor
   }else{
    const count=String(group.evidence.length),productText=text(products),studies:EvidenceStudy[]=[];
    for(const e of group.evidence)studies.push(projectStudy(e));
-   children.push({kind:'group',compoundAttribute,compoundText,count,products:productText,studies});
+   const uniqueDirections=new Set(group.evidence.map(e=>String(e.direction??'')));
+   const first=group.evidence[0]!;
+   const agreed=uniqueDirections.size===1;
+   const directionClass=agreed?String(['adverse','beneficial','mixed','null'].includes(first.direction as string)?first.direction:'mechanism'):'mixed';
+   const direction=agreed?text(mitochondrialDirectionLabel(first.direction,first.studyType)):'Evidence differs by context';
+   children.push({kind:'group',compoundAttribute,compoundText,count,products:productText,directionClass,direction,studies});
   }
  }
  return {compoundCount,studyCount,groups:children};

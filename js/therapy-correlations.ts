@@ -268,7 +268,7 @@ export function prepareCorrelationSelection(data: CorrelationData, importedData:
     });
     const eligible = rows.filter(r => !r.reason);
     const r = eligible.length >= 6 ? pearson(eligible) : null;
-    return { markerName: y.name, markerKey: y.key, xMarkerKey: x.key, therapyName: x.name, unit: y.unit, xUnit: x.unit, rows, n: eligible.length, r, unavailable: eligible.length < 6 ? 'At least 6 paired measurements are needed' : 'No variation in paired values', warnings: [], groups: [], baseline: null };
+    return { markerName: y.name, markerKey: y.key, xMarkerKey: x.key, therapyName: x.name, unit: y.unit, xUnit: x.unit, rows, n: eligible.length, r, unavailable: eligible.length < 6 ? 'At least 6 paired measurements are needed' : r === null ? 'No variation in paired values' : '', warnings: [], groups: [], baseline: null };
   }));
   const pairs = [...comparisons, ...markerPairs].map(p => ({ ...p, pairKey: JSON.stringify([p.markerKey, (p as { therapyId?: string | null }).therapyId || (p as { xMarkerKey?: string }).xMarkerKey]) }));
   const activePair = pairs.find(p => p.pairKey === options.pairKey) || pairs[Math.min(Number(options.pair) || 0, pairs.length - 1)] || pairs[0];

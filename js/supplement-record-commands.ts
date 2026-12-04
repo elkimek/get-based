@@ -111,7 +111,7 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
     if (operation === 'restart') {
       if (history.some(period => period.start > date) || history.some(period => period.start <= date && (!period.end || period.end > date))) throw new Error('Review active or planned periods before restarting.');
       const last = history.at(-1);
-      if (last?.end === date) last.end = null;
+      if (last?.end === date) { last.end = null; delete last.endReason; }
       else history.push({ start: date, end: null, ...(last?.dose ? { dose: last.dose } : {}), ...(last?.ingredientDoses ? { ingredientDoses: structuredClone(last.ingredientDoses) } : {}), ...(result.schedule ? { schedule: structuredClone(result.schedule) } : {}) });
     } else {
       if (!open) throw new Error('There is no period on that date to change.');
@@ -128,6 +128,7 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
     }
     result.lifecycle = { ...previous?.lifecycle, state: operation === 'pause' ? 'paused' : operation === 'stop' ? 'ended' : 'active', changedAt: recordedAt,
       ...(patch.reason !== undefined ? { reason: string(patch.reason, 'reason') } : {}) };
+    if (operation === 'restart' && patch.reason === undefined) delete result.lifecycle.reason;
   } else {
     validateFieldNames(patch, [...textFields, 'startDate', 'periods', 'schedule', 'servingSize', 'ingredients', 'inactiveIngredients', 'qualityTests']);
     if (operation !== 'add' && patch.startDate !== undefined) throw new Error('Use periods to correct historical dates.');
@@ -160,7 +161,7 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
       if (!Array.isArray(patch.inactiveIngredients)) throw new Error('Supply an array of inactive ingredients.');
       result.inactiveIngredients = patch.inactiveIngredients.map(value => string(value, 'inactive ingredient'));
     }
-    result.lifecycle = { ...previous?.lifecycle, state: history.some(period => period.start <= turnDate && !period.end) ? 'active' : history.some(period => period.start > turnDate) ? 'planned' : previous?.lifecycle?.state || 'ended', changedAt: recordedAt };
+    result.lifecycle = { ...previous?.lifecycle, state: history.some(period => period.start <= turnDate && (!period.end || period.end > turnDate)) ? 'active' : history.some(period => period.start > turnDate) ? 'planned' : previous?.lifecycle?.state || 'ended', changedAt: recordedAt };
   }
   if (['add', 'update'].includes(operation) && (patch.ingredients !== undefined || patch.schedule !== undefined)) {
     recordIngredientDoseChange({ ...result, periods: history }, date, previous);

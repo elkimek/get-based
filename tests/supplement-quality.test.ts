@@ -75,4 +75,16 @@ describe('supplement quality and contaminant aggregation', () => {
     expect(supplementQualityEvidenceScope({ qualityEvidenceScope: 'matching-lot' })).toBe('matching-lot');
     expect(supplementQualityEvidenceScope({ qualityEvidenceScope: 'publisher-marketing-copy' })).toBe('unknown');
   });
+
+  it('does not coerce missing/null values to zero or sum intermittent schedules as daily intake', () => {
+    expect(formatSupplementQualityResult({ value: null, status: 'pass', unit: 'mg' })).toBe('pass · mg');
+    expect(formatSupplementQualityResult({ value: '', status: 'not-detected', unit: 'mcg' })).toBe('not-detected · mcg');
+
+    const base = { timesPerDay: 2, servingSize: { value: 1, unit: 'capsule' }, schedule: { mode: 'daily' }, qualityEvidenceScope: 'matching-lot' };
+    expect(contaminantDailyMass({ category: 'contaminant', analyte: 'Lead', status: 'reported', value: null, unit: 'mcg', basis: 'per serving' }, base)).toBeNull();
+    expect(contaminantDailyMass({ category: 'contaminant', analyte: 'Lead', status: 'reported', value: '', unit: 'mcg', basis: 'per serving' }, base)).toBeNull();
+    expect(contaminantDailyMass({ category: 'contaminant', analyte: 'Lead', status: 'reported', value: 1, unit: 'mcg', basis: 'per serving' }, { ...base, schedule: { mode: 'selected-days' } })).toBeNull();
+    expect(contaminantDailyMass({ category: 'contaminant', analyte: 'Lead', status: 'reported', value: 1, unit: 'mcg', basis: 'per serving' }, { ...base, schedule: { mode: 'interval' } })).toBeNull();
+    expect(contaminantDailyMass({ category: 'contaminant', analyte: 'Lead', status: 'reported', value: 1, unit: 'mcg', basis: 'per serving' }, { ...base, timesPerDay: 1, schedule: { mode: 'multiple', timesPerDay: 3 } })).toEqual({ mcgPerDay: 3, upperBound: false });
+  });
 });

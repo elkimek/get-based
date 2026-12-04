@@ -54,8 +54,8 @@ describe('mitochondrial primary-study evidence', () => {
     const evidenceItems = entries.flatMap(entry => entry.evidence);
 
     expect(data[0]!._meta.schemaVersion).toBe(2);
-    expect(entries).toHaveLength(29);
-    expect(evidenceItems).toHaveLength(30);
+    expect(entries).toHaveLength(41);
+    expect(evidenceItems).toHaveLength(46);
     expect(new Set(evidenceItems.map(item => item.id)).size).toBe(evidenceItems.length);
     expect(entries.every(entry => !('effects' in entry) && !('pmid' in entry))).toBe(true);
     expect(evidenceItems.every(item => (
@@ -65,6 +65,7 @@ describe('mitochondrial primary-study evidence', () => {
       && item.limitations
       && item.title
       && Number.isInteger(item.pmid)
+      && Number(item.pmid) > 0
     ))).toBe(true);
     expect(new Set(evidenceItems.map(item => item.direction))).toEqual(new Set([
       'adverse',
@@ -133,6 +134,35 @@ describe('mitochondrial primary-study evidence', () => {
     expect(module.lookupMitoCompound('magnesium chloride 300 mg')?.name).toBe('Magnesium chloride');
     expect(module.lookupMitoCompound('magnesium glycinate 200 mg')).toBeNull();
     expect(module.lookupMitoCompound('dietary magnesium')).toBeNull();
+    expect(module.lookupMitoCompound('CoQ-10 200 mg')?.name).toBe('Coenzyme Q10');
+    expect(module.lookupMitoCompound('Acetyl-L-Carnitine 500 mg')).toBeNull();
+    expect(module.lookupMitoCompound('L-Carnitine L-Tartrate 2 g')?.name).toBe('L-carnitine');
+    expect(module.lookupMitoCompound('Tenofovir alafenamide 25 mg')).toBeNull();
+    expect(module.lookupMitoCompound('Tenofovir disoproxil fumarate 300 mg')?.name).toBe('Tenofovir');
+    expect(module.lookupMitoCompound('Niacinamide 500 mg')).toBeNull();
+    expect(module.lookupMitoCompound('Nicotinic acid 500 mg')?.name).toBe('Niacin');
+  });
+
+  it('rejects zero or blank PMIDs and prioritizes active therapies over ended ones in AI context', async () => {
+    const module = await loadWith([
+      { _meta: { schemaVersion: 2 } },
+      compound('Bad Zero PMID', ['bad zero'], evidence({ id: 'bad-0', pmid: 0 })),
+      compound('Bad Blank PMID', ['bad blank'], evidence({ id: 'bad-blank', pmid: '' })),
+      compound('Ended Trial', ['ended trial'], evidence({ id: 'ended-1', studyType: 'human_trial', studyLabel: 'Human RCT', pmid: 11111111 })),
+      compound('Active Med', ['active med'], evidence({ id: 'active-1', studyType: 'human_cells', studyLabel: 'Human cells', pmid: 22222222 })),
+    ]);
+
+    expect(module.lookupMitoCompound('bad zero')).toBeNull();
+    expect(module.lookupMitoCompound('bad blank')).toBeNull();
+    expect(module.mitochondrialEvidenceIssueUrl({ compound: 'Test', pmid: 0 })).toContain('PMID+unavailable');
+
+    const context = module.buildMitochondrialEvidenceContext([
+      { name: 'Ended Trial', startDate: '2020-01-01', endDate: '2020-02-01', lifecycle: { state: 'ended' } },
+      { name: 'Active Med', startDate: '2020-01-01', endDate: null },
+    ], { maxItems: 1, maxEvidence: 1, maxChars: 1800 });
+
+    expect(context).toContain('Active Med');
+    expect(context).not.toContain('Ended Trial');
   });
 
   it('labels positive, null, mixed, mechanistic, and human caution findings explicitly', async () => {

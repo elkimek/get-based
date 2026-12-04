@@ -178,7 +178,7 @@ export function updateIngTotal(inputElement: Element) {
   const rowTimes = getElementValue(row.querySelector('.supp-ing-times'));
   const totalElement = row.querySelector('.supp-ing-total');
   if (!totalElement) return;
-  const effective = rowTimes || getOuterTimesFromForm();
+  const effective = rowTimes || (getFieldValue('supp-schedule-mode') === 'prn' ? '' : getOuterTimesFromForm());
   const total = effective ? ingredientDailyTotal({
     amount: formatSupplementAmount(amountValue, unit), amountValue, amountUnit: unit, timesPerDay: effective,
   }) : null;
@@ -301,7 +301,13 @@ export function collectPeriods() {
       if (dose === (doses.length === 1 ? supplementDoseText(doses[0]!) : '')) {
         period.ingredientDoses = doses;
         if (doses.length === 1) period.dose = doses[0]; else delete period.dose;
-        period.schedule = previous?.schedule ? { ...(previous.schedule as object) } : { mode: 'daily' };
+        const formMode = getFieldValue('supp-schedule-mode') || 'daily';
+        const formTimesRaw = getFieldValue('supp-times').trim();
+        const formTimes = formTimesRaw ? parseFloat(formTimesRaw) : NaN;
+        period.schedule = previous?.schedule ? { ...(previous.schedule as object) } : {
+          mode: formMode,
+          ...(formMode !== 'prn' && Number.isFinite(formTimes) && formTimes > 0 ? { timesPerDay: formTimes } : {}),
+        };
         periods.push(period);
         continue;
       }
@@ -340,15 +346,30 @@ export function collectIngredients(pendingImport: FormPendingImportReader | null
       ? pendingImport.draft.ingredients!.find(candidate => supplementImportIngredientKey(candidate.name) === supplementImportIngredientKey(name))
       : null;
     const ingredient: FormIngredientReader = { ...(imported && typeof imported === 'object' ? imported : {}), ...(previous && typeof previous === 'object' ? previous : {}), name };
-    const numericAmount = Number(amountValueRaw.replace(',', '.'));
-    if (amountValueRaw && Number.isFinite(numericAmount)) {
-      ingredient.amountValue = numericAmount;
+    const preservedAmount = previous
+      && typeof previous.amountValue === 'number'
+      && Number.isFinite(previous.amountValue) && previous.amountValue >= 0
+      && amountValueRaw === String(previous.amountValue)
+      ? previous.amountValue
+      : null;
+    const parsedAmount = preservedAmount !== null ? null : parseSupplementQuantity(amountValueRaw);
+    if (preservedAmount !== null) {
+      ingredient.amountValue = preservedAmount;
       ingredient.amountUnit = amountUnit;
-      ingredient.amount = formatSupplementAmount(amountValueRaw, amountUnit);
+      ingredient.amount = formatSupplementAmount(preservedAmount, amountUnit);
+    } else if (parsedAmount && parsedAmount.value >= 0) {
+      const effectiveUnit = amountUnit || parsedAmount.unit;
+      ingredient.amountValue = parsedAmount.value;
+      ingredient.amountUnit = effectiveUnit;
+      ingredient.amount = formatSupplementAmount(parsedAmount.value, effectiveUnit);
     } else {
-      ingredient.amount = amountValueRaw;
+      const lowerRaw = amountValueRaw.toLowerCase();
+      const lowerUnit = amountUnit.toLowerCase();
+      const alreadyHasUnit = Boolean(lowerUnit && lowerRaw && (lowerRaw === lowerUnit || lowerRaw.endsWith(` ${lowerUnit}`)));
+      ingredient.amount = alreadyHasUnit ? amountValueRaw : formatSupplementAmount(amountValueRaw, amountUnit);
       delete ingredient.amountValue;
-      delete ingredient.amountUnit;
+      if (amountUnit) ingredient.amountUnit = amountUnit;
+      else delete ingredient.amountUnit;
     }
     const times = timesRaw ? parseFloat(timesRaw) : NaN;
     if (isFinite(times) && times > 0) ingredient.timesPerDay = times;
@@ -494,7 +515,7 @@ export function projectSupplementFormView(editIdx: number, supplement: FormSuppl
     servingSize: `${editing && supplement.servingSize?.value != null ? captureSupplementReviewText(String(supplement.servingSize.value)) : ''}`,
     servingUnit: `${editing ? captureSupplementReviewText(supplement.servingSize?.unit || '') : ''}`,
     timesPerDay: `${editing && (supplement.timesPerDay ?? schedule.timesPerDay) != null ? captureSupplementReviewText(String(supplement.timesPerDay ?? schedule.timesPerDay)) : ''}`,
-    ingredients: captureSupplementReviewRows(ingredients, (ingredient, index) => projectSupplementIngredientRow(index, ingredient.name, ingredient.amount, ingredient.timesPerDay, editing && supplement.timesPerDay ? supplement.timesPerDay : '', ingredient)),
+    ingredients: captureSupplementReviewRows(ingredients, (ingredient, index) => projectSupplementIngredientRow(index, ingredient.name, ingredient.amount, ingredient.timesPerDay, editing && schedule.mode !== 'prn' ? (supplement.timesPerDay ?? schedule.timesPerDay ?? '') : '', ingredient)),
     addIngredientAction: captureSupplementFormAction('add-ingredient'),
     periods: captureSupplementReviewRows(periods, (period, index) => projectSupplementPeriodRow(index, period, periods.length > 1, index)),
     changeDose: editing && status === 'active' ? ({

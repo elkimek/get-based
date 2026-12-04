@@ -355,3 +355,17 @@ it('bounds oversized AI handoffs instead of silently omitting selected history',
   (selection.markers[0]!.rows[0]!.sources as unknown as Array<{ source: string }>) = [{ source: 'x'.repeat(60000) }];
   expect(therapyCorrelationPrompt(selection)).toBeNull();
 });
+
+it('leaves unavailable empty when a marker pair has a valid Pearson correlation', () => {
+  const m1 = { name: 'A', unit: 'u', values: [1, 2, 3, 4, 5, 6] };
+  const m2 = { name: 'B', unit: 'u', values: [2, 4, 6, 8, 10, 12] };
+  const selection = prepareCorrelationSelection(
+    { dates: ['2026-01-01', '2026-01-08', '2026-01-15', '2026-01-22', '2026-01-29', '2026-02-05'], categories: { test: { markers: { m1, m2 } } } },
+    { supplements: [] },
+    ['test.m1', 'test.m2'],
+    [],
+  );
+  expect(selection.markerPairs).toHaveLength(1);
+  expect(selection.markerPairs[0]!.r).toBeCloseTo(1, 6);
+  expect(selection.markerPairs[0]!.unavailable).toBe('');
+});

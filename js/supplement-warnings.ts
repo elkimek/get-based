@@ -1,14 +1,14 @@
 // supplement-warnings.js — claim-level mitochondrial evidence for tracked therapies
 
 interface MitoCatalogView extends Record<string, unknown> {
-  name?: unknown; aliases?: unknown; evidence?: unknown; _meta?: { schemaVersion?: unknown } | null;
+  name?: unknown; aliases?: unknown; excludeAliases?: unknown; evidence?: unknown; _meta?: { schemaVersion?: unknown } | null;
 }
 export interface MitoEvidenceView extends Record<string, unknown> {
   id?: unknown; direction?: unknown; summary?: unknown; studyType?: unknown; studyLabel?: unknown;
   model?: unknown; exposure?: unknown; limitations?: unknown; pmid?: unknown; title?: unknown;
   scopeLabel?: unknown; compound?: unknown; name?: unknown;
 }
-export interface MitoCompoundView extends MitoCatalogView { aliases: unknown[]; evidence: MitoEvidenceView[] }
+export interface MitoCompoundView extends MitoCatalogView { aliases: unknown[]; excludeAliases?: unknown[]; evidence: MitoEvidenceView[] }
 export interface MitoEvidenceMatch extends MitoEvidenceView {
   type: string; compound: unknown; match: unknown; category: unknown; productNames: string[];
   matchedTerms: unknown[]; matchedField: string; url: string; searchUrl: string;
@@ -19,7 +19,16 @@ interface MitoGroupItemView extends MitoEvidenceView {
 export interface MitoEvidenceGroup {
   compound: string; category: unknown; productNames: unknown[]; matchedTerms: unknown[]; evidence: MitoGroupItemView[];
 }
-interface SupplementCandidateView { name?: unknown; genericName?: unknown; ingredients?: unknown }
+interface SupplementCandidateView {
+  name?: unknown; genericName?: unknown; ingredients?: unknown;
+  startDate?: unknown; endDate?: unknown; periods?: unknown; lifecycle?: { state?: unknown } | null;
+}
+
+function isPositivePmid(value: unknown): boolean {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return false;
+  const pmid = Number(value);
+  return Number.isInteger(pmid) && pmid > 0;
+}
 
 let _mitoData: MitoCompoundView[] | null = null;
 let _mitoDataLoad: Promise<MitoCompoundView[] | null> | null = null;
@@ -40,7 +49,7 @@ function isVerifiedV2Entry(entry: MitoCatalogView | null | undefined): entry is 
       && item?.model
       && item?.exposure
       && item?.limitations
-      && Number.isInteger(Number(item?.pmid))
+      && isPositivePmid(item?.pmid)
       && item?.title
     )),
   );
@@ -99,7 +108,12 @@ function candidateContainsAlias(candidate: unknown, alias: unknown) {
  */
 export function lookupMitoCompounds(name: unknown) {
   if (!_mitoData) return [];
-  return _mitoData.filter(entry => entry.aliases.some(alias => candidateContainsAlias(name, alias)));
+  return _mitoData.filter(entry => {
+    if (Array.isArray(entry.excludeAliases) && entry.excludeAliases.some(alias => candidateContainsAlias(name, alias))) {
+      return false;
+    }
+    return entry.aliases.some(alias => candidateContainsAlias(name, alias));
+  });
 }
 
 /** Backwards-compatible singular lookup for existing callers. */
@@ -122,8 +136,10 @@ export function pubmedSearchUrl(searchTerms: unknown) {
  */
 export function mitochondrialEvidenceIssueUrl(item: MitoEvidenceView | null | undefined) {
   const compound = String(item?.compound || item?.name || 'Unknown compound').trim();
-  const pmid = Number(item?.pmid);
-  const sourceUrl = Number.isInteger(pmid) ? pubmedUrl(pmid) : 'PMID unavailable';
+  const rawPmid = item?.pmid;
+  const hasPmid = isPositivePmid(rawPmid);
+  const pmid = hasPmid ? Number(rawPmid) : NaN;
+  const sourceUrl = hasPmid ? pubmedUrl(pmid) : 'PMID unavailable';
   const title = `[Mito evidence] ${compound}: study or claim correction`;
   const body = [
     '## Evidence currently shown',
@@ -135,7 +151,7 @@ export function mitochondrialEvidenceIssueUrl(item: MitoEvidenceView | null | un
     `**Study model:** ${String(item?.model || 'Not specified')}`,
     `**Exposure context:** ${String(item?.exposure || 'Not specified')}`,
     `**Current limitation:** ${String(item?.limitations || 'Not specified')}`,
-    `**Primary study:** ${sourceUrl}${Number.isInteger(pmid) ? ` (PMID ${pmid})` : ''}`,
+    `**Primary study:** ${sourceUrl}${hasPmid ? ` (PMID ${pmid})` : ''}`,
     '',
     '## What seems wrong or misleading?',
     '',
@@ -276,6 +292,34 @@ export function mitochondrialDirectionLabel(direction: unknown, studyType: unkno
   return 'Adverse lab signal';
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayLocalKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Prioritize currently active therapies before historical/ended ones in AI
+ * context so ended supplements cannot crowd out active medications under the
+ * token budget. Records with no date metadata default to active priority.
+ */
+function isActiveTherapyForContext(supplement: SupplementCandidateView | null | undefined, today: string): boolean {
+  if (!supplement || typeof supplement !== 'object') return false;
+  const rawPeriods = Array.isArray(supplement.periods) && supplement.periods.length > 0
+    ? supplement.periods as Array<{ start?: unknown; end?: unknown } | null | undefined>
+    : (typeof supplement.startDate === 'string' && ISO_DATE_RE.test(supplement.startDate)
+      ? [{ start: supplement.startDate, end: supplement.endDate ?? null }] : []);
+  const validPeriods = rawPeriods.filter(p => p && typeof p.start === 'string' && ISO_DATE_RE.test(p.start));
+  if (!validPeriods.length) return true;
+  if (validPeriods.some(p => (p!.start as string) <= today && (!p!.end || (typeof p!.end === 'string' && ISO_DATE_RE.test(p!.end) && p!.end > today)))) {
+    return true;
+  }
+  const explicitState = supplement.lifecycle?.state;
+  if (explicitState === 'paused' || explicitState === 'ended') return false;
+  return validPeriods.some(p => (p!.start as string) <= today && typeof p!.end === 'string' && ISO_DATE_RE.test(p!.end) && p!.end >= today);
+}
+
 /**
  * Token-bounded, explicitly caveated context for the AI. Mechanistic evidence
  * is intentionally capped so it cannot crowd out the user's actual regimen.
@@ -284,7 +328,16 @@ export function buildMitochondrialEvidenceContext(
   supplements: unknown,
   { maxItems = 4, maxEvidence = 6, maxChars = 1800 } = {},
 ) {
-  const matches = scanSupplementsForWarnings(supplements);
+  const list = Array.isArray(supplements) ? supplements as Array<SupplementCandidateView | null | undefined> : [];
+  const today = todayLocalKey();
+  const activeList = list.filter(s => isActiveTherapyForContext(s, today));
+  const inactiveList = list.filter(s => !isActiveTherapyForContext(s, today));
+  const activeMatches = scanSupplementsForWarnings(activeList);
+  const activeKeys = new Set(activeMatches.map(m => `${m.compound}:${m.id}`));
+  const inactiveMatches = inactiveList.length
+    ? scanSupplementsForWarnings(inactiveList).filter(m => !activeKeys.has(`${m.compound}:${m.id}`))
+    : [];
+  const matches = [...activeMatches, ...inactiveMatches];
   const groups = groupMitochondrialEvidenceMatches(matches);
   if (!groups.length || maxItems <= 0 || maxEvidence <= 0 || maxChars < 300) return '';
 

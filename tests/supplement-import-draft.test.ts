@@ -342,4 +342,41 @@ describe('supplement import drafts', () => {
       expect.stringContaining('Zinc amount differs'),
     ]));
   });
+
+  it('keeps null/empty numeric fields as null and does not corrupt conflicting quality test fields during merge', () => {
+    const first = normalizeSupplementImportDraft({
+      product: 'Mineral',
+      confidence: null,
+      servingSize: { value: '', unit: 'capsule' },
+      ingredients: [{ name: 'Magnesium', amountValue: '' }],
+      qualityTests: [{
+        category: 'contaminant', analyte: 'Lead', resultText: '0.05 mcg',
+        value: 0.05, unit: 'mcg', comparator: '=', status: 'pass', basis: 'per serving',
+      }],
+    }, { kind: 'label photos' });
+    expect(first.draft.confidence).toBeNull();
+    expect(first.draft.servingSize.value).toBeNull();
+    expect(first.draft.ingredients[0]!.amountValue).toBeNull();
+
+    const second = normalizeSupplementImportDraft({
+      product: 'Mineral',
+      qualityTests: [{
+        category: 'contaminant', analyte: 'Lead', resultText: '0.5 mcg',
+        value: 0.5, unit: 'mg', comparator: '<', status: 'fail', basis: 'per serving', method: 'ICP-MS',
+      }],
+    }, { kind: 'product URL' });
+
+    const merged = mergeSupplementImportDrafts(first, second);
+    expect(merged.draft.qualityTests[0]).toMatchObject({
+      resultText: '0.05 mcg',
+      value: 0.05,
+      unit: 'mcg',
+      comparator: '=',
+      status: 'pass',
+      method: 'ICP-MS',
+    });
+    expect(merged.issues).toEqual(expect.arrayContaining([
+      expect.stringContaining('Lead laboratory result differs between sources'),
+    ]));
+  });
 });

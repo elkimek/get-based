@@ -156,8 +156,8 @@ export function getSupplementStatus(supplement: SupplementInput, asOf: CalendarV
   if (!date || periods.length === 0) return 'planned';
 
   const explicitState = supplement?.lifecycle?.state;
-  const hasOpenPeriod = periods.some(period => (period.start as string) <= date && !period.end);
-  if (hasOpenPeriod) return 'active';
+  const hasOngoingOrFutureEndPeriod = periods.some(period => (period.start as string) <= date && (!period.end || (period.end as string) > date));
+  if (hasOngoingOrFutureEndPeriod) return 'active';
   const hasPastPeriod = periods.some(period => (period.start as string) <= date);
   if (!hasPastPeriod && periods.some(period => (period.start as string) > date)) return 'scheduled';
   if (explicitState === 'paused') return 'paused';
@@ -246,7 +246,7 @@ export function parseSupplementQuantity(raw: unknown) {
   let numeric = match[1]!.replace(/\s/g, '');
   // Older imports may use a dot for grouping. A nonzero single group of
   // three decimal digits is ambiguous without locale/structured metadata.
-  if (/^[1-9]\d{0,2}\.\d{3}$/.test(numeric)) return null;
+  if (/^[+-]?[1-9]\d{0,2}\.\d{3}$/.test(numeric)) return null;
   const commaCount = (numeric.match(/,/g) || []).length;
   const dotCount = (numeric.match(/\./g) || []).length;
   if (commaCount && dotCount) {
@@ -353,9 +353,9 @@ export function effectiveTimesPerDay(ing: SupplementIngredientView | null | unde
 // Compute daily total when amount is parseable and there's an effective timesPerDay.
 export function ingredientDailyTotal(ing: SupplementIngredientView | null | undefined, supp?: SupplementInput) {
   const times = effectiveTimesPerDay(ing, supp);
-  if (!ing || !times) return null;
+  if (!ing || !times || times <= 0) return null;
   const parsed = getIngredientQuantity(ing);
-  if (!parsed) return null;
+  if (!parsed || parsed.value < 0) return null;
   const total = parsed.value * times;
   if (!isFinite(total)) return null;
   return { value: total, unit: parsed.unit, times };

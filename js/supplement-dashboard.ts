@@ -63,7 +63,7 @@ export function projectSupplementsSection() {
   const maxTime = new Date(`${maxDate}T00:00:00`).getTime();
   const range = maxTime - minTime || 1;
   const formatAxis = (date: unknown) => new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-  const midDate = new Date((minTime + maxTime) / 2).toISOString().slice(0, 10);
+  const midDate = localDateKey((minTime + maxTime) / 2);
   const axis: [string, string, string] = [formatAxis(minDate), formatAxis(midDate), formatAxis(maxDate)];
   const rows:SupplementRow[]=[];
   for (const { supplement, index } of currentRows) {
@@ -101,7 +101,10 @@ export function askAIMitoContext() {
   setTimeout(() => {
     const textarea = document.querySelector('textarea.chat-input');
     if (!(textarea instanceof HTMLTextAreaElement)) return;
-    textarea.value = 'Review the primary-study mitochondrial evidence matched to my current active supplements and medications. Separate human observations from animal, cell, tissue, and isolated-mitochondria findings; relate exposure to my recorded regimen only when the evidence allows it; do not treat mechanistic findings as proof of benefit or harm, and do not advise stopping prescription medication. Cite each PMID and say clearly when the evidence is insufficient.';
+    const prompt = 'Review the primary-study mitochondrial evidence matched to my current active supplements and medications. Separate human observations from animal, cell, tissue, and isolated-mitochondria findings; relate exposure to my recorded regimen only when the evidence allows it; do not treat mechanistic findings as proof of benefit or harm, and do not advise stopping prescription medication. Cite each PMID and say clearly when the evidence is insufficient.';
+    const existing = textarea.value.trim();
+    if (!existing) textarea.value = prompt;
+    else if (!existing.includes(prompt)) textarea.value = `${textarea.value.trimEnd()}\n\n${prompt}`;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.focus();
   }, 500);
