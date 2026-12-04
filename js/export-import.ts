@@ -16,33 +16,18 @@ import { saveImportedData, saveImportedDataForProfile, invalidateActiveDataCache
 import { getProfiles, profileStorageKey, createProfile, updateProfileMeta, loadProfile, waitForProfileWearables, migrateProfileData } from './profile.js';
 import { encryptedGetItem, encryptedSetItem } from './crypto.js';
 import { withChatThreadIndexLock, readChatThreadIndexForCommand, writeLockedChatThreadIndex } from './chat-thread-index-storage.js';
-import {
-  appendImportedArrayItem,
-  clearTombstone,
-  ensureImportedArray,
-  replaceImportedArrayItem,
-  sortImportedArray,
-  trimImportedArray,
-} from './data-merge.js';
+import { appendImportedArrayItem, clearTombstone, ensureImportedArray, replaceImportedArrayItem, sortImportedArray, trimImportedArray } from './data-merge.js';
 import { saveNewPortableProfile } from './portable-profile-import.js';
 export { importNewSharedProfile } from './portable-profile-import.js';
 import { labPanelPeerIndex } from './data-merge-lab-entries.js';
 import type { LabEntryDraft } from './lab-entry.js';
 import { projectPortableProfileData, hasPortableProfileContent, readStoredPortableProfile } from './portable-profile-data.js';
-import { mergeRestoredLabEntry } from './lab-entry-restore.js';
+import { mergeRestoredLabEntry, normalizePortableLabDate, recordRestoredLabPanelState } from './lab-entry-restore.js';
 import { planCustomMarkerRestore, reconcileCustomMarkerLifecycle } from './custom-marker-lifecycle.js';
-import {
-  clearDemoLoadingProfile,
-  isDemoLoadingProfile,
-  refreshImportRuntimeShell,
-} from './export-runtime.js';
+import { clearDemoLoadingProfile, isDemoLoadingProfile, refreshImportRuntimeShell } from './export-runtime.js';
 import { setSelectedNodeUrl } from './nostr-discovery.js';
-import {
-  normalizeChatBackup,
-} from './chat-storage-safety.js';
-import {
-  mergeCustomPersonalitiesFromReplica,
-} from './chat-personality-storage.js';
+import { normalizeChatBackup } from './chat-storage-safety.js';
+import { mergeCustomPersonalitiesFromReplica } from './chat-personality-storage.js';
 
 const MAX_PORTABLE_JSON_BYTES = 512 * 1024 * 1024;
 async function confirmRegimenImport(target: ImportedDataOperations, records: unknown) {
@@ -118,11 +103,17 @@ async function _importChatDataLocked(profileId: string, chat: unknown) {
 }
 
 function restorePortableLabEntry(data: ImportedDataOperations, entry: ImportRowOperations, at: number) {
+  const validDate = normalizePortableLabDate(entry.date);
+  if (!validDate) return false;
+  const normalized = validDate === entry.date ? entry : { ...entry, date: validDate };
   const entries = ensureImportedArray(data, 'entries');
-  const index = labPanelPeerIndex(entries as LabEntryDraft[], entry as LabEntryDraft);
-  (clearTombstone as RawClear)(data, 'entries', entry.date);
-  if (index < 0) appendImportedArrayItem(data, 'entries', entry);
-  else (replaceImportedArrayItem as RawReplace)(data, 'entries', index, (mergeRestoredLabEntry as RawRestoreLab)(entries[index], entry, at));
+  const index = labPanelPeerIndex(entries as LabEntryDraft[], normalized as LabEntryDraft);
+  (clearTombstone as RawClear)(data, 'entries', validDate);
+  const restored = index < 0 ? normalized : (mergeRestoredLabEntry as RawRestoreLab)(entries[index], normalized, at);
+  if (index < 0) appendImportedArrayItem(data, 'entries', normalized);
+  else (replaceImportedArrayItem as RawReplace)(data, 'entries', index, restored);
+  recordRestoredLabPanelState(data as { labPanelTombstones?: import('./lab-panel-deletions.js').LabPanelTombstones }, restored as LabEntryDraft, at);
+  return true;
 }
 
 export function importDataJSON(file: File, options: JSONImportOptions = {}) {
@@ -205,8 +196,7 @@ export function importDataJSON(file: File, options: JSONImportOptions = {}) {
         const importTs = markerRestore.at;
         for (const entry of json.entries || []) {
           if (!entry.date || !entry.markers) continue;
-          restorePortableLabEntry(state.importedData as ImportedDataOperations, entry, importTs);
-          count++;
+          if (restorePortableLabEntry(state.importedData as ImportedDataOperations, entry, importTs)) count++;
         }
         if (count === 0 && !hasPortableProfileContent({ ...json, entries: [] }) && !json.chat && !hasNutrition && !hasManualReadings) {
           showNotification('No valid entries found in JSON', 'error');

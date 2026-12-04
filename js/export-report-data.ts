@@ -268,7 +268,7 @@ function buildMarkerTrend(results: readonly ReportResult[]) {
   const first = results[0]!;
   const latest = results[results.length - 1]!;
   const delta = latest.value - first.value;
-  const percentChange = first.value === 0 ? null : (delta / first.value) * 100;
+  const percentChange = first.value === 0 ? null : (delta / Math.abs(first.value)) * 100;
   return {
     first: { date: first.date, value: first.value },
     latest: { date: latest.date, value: latest.value },
@@ -336,7 +336,7 @@ function buildEntryProvenance(importedData: ReportImportedData) {
 }
 
 /** Resolve every stored observation with the same projection as its marker detail view. */
-export function buildReportSampleResults(data: ActiveData, entries: readonly LabEntry[], splitDays: Set<string>, importedData: ReportImportedData, rangeMode: string, project: (entries: LabEntry[]) => ActiveData) {
+export function buildReportSampleResults(data: ActiveData, entries: readonly LabEntry[], splitDays: Set<string>, importedData: ReportImportedData, rangeMode: string, project: (entries: LabEntry[]) => ActiveData, includeNotes = true) {
   const target = new Map<string, ReportResult[]>();
   const dates = new Set(data.dates);
   for (const category of Object.values(data.categories)) for (const marker of Object.values(category.markers)) {
@@ -350,9 +350,9 @@ export function buildReportSampleResults(data: ActiveData, entries: readonly Lab
     const sampleData = project([entry]);
     const context = sampleData.entryContextByDate?.[entry.date];
     const sampleLabel = [`Sample ${count}`, context?.sampleTime, context?.fasting === true ? 'Fasting' : context?.fasting === false ? 'Not fasting' : ''].filter(Boolean).join(' · ');
-    const sample = buildLabs(sampleData, { ...importedData, entries: [entry] }, rangeMode);
+    const sample = buildLabs(sampleData, { ...importedData, entries: [entry] }, rangeMode, undefined, includeNotes);
     for (const category of sample.categories) for (const marker of category.markers) {
-      if (!Object.hasOwn(entry.markers || {}, marker.storageDotKey)) continue;
+      if (!marker.calculated && !Object.hasOwn(entry.markers || {}, marker.storageDotKey)) continue;
       const key = JSON.stringify([entry.date, marker.storageDotKey]);
       const results = target.get(key) || [];
       results.push({ ...marker.latestResult, sampleLabel, panelId: labPanelId(entry) });
@@ -362,7 +362,7 @@ export function buildReportSampleResults(data: ActiveData, entries: readonly Lab
   return target;
 }
 
-function buildLabs(data: ReportActiveData, importedData: ReportImportedData, rangeMode: string, sampleResults?: Map<string, ReportResult[]>) {
+function buildLabs(data: ReportActiveData, importedData: ReportImportedData, rangeMode: string, sampleResults?: Map<string, ReportResult[]>, includeNotes = true) {
   const categories: ReportCategory[] = [];
   const flags: ReportFlag[] = [];
   const notableTrends: ReportTrend[] = [];
@@ -385,7 +385,7 @@ function buildLabs(data: ReportActiveData, importedData: ReportImportedData, ran
         const samples = sampleResults?.get(JSON.stringify([date, storageDotKey]));
         if (samples?.length) {
           if (date) allDates.add(date);
-          results.push(...samples.map(result => ({ ...result, dateIndex: index })));
+          results.push(...samples.map(result => ({ ...result, dateIndex: index, ...(includeNotes ? {} : { note: null }) })));
           continue;
         }
         if (value == null) continue;
@@ -407,7 +407,7 @@ function buildLabs(data: ReportActiveData, importedData: ReportImportedData, ran
           sourceReportedRange: date
             ? cloneSerializable(provenance.sourceReportedRanges.get(`${date}\u0000${storageDotKey}`) || null)
             : null,
-          note: valueNote(importedData, marker, categoryKey, markerKey, date),
+          note: includeNotes ? valueNote(importedData, marker, categoryKey, markerKey, date) : null,
         });
       }
       if (results.length === 0) continue;
@@ -432,7 +432,7 @@ function buildLabs(data: ReportActiveData, importedData: ReportImportedData, ran
         custom: !!marker.custom,
         calculated: !!marker.calculated || !!category.calculated,
         rangePolicy: marker.rangePolicy || 'reference',
-        note: markerNote(importedData, marker, categoryKey, markerKey),
+        note: includeNotes ? markerNote(importedData, marker, categoryKey, markerKey) : null,
         results,
         latestResult,
         trend,
@@ -616,7 +616,7 @@ export function formatReportDataForAgent(reportData: ReportDataSnapshot | JSONDe
       if (markers.length > 0) lines.push('Representative latest lab results:');
       for (const { category, marker } of markers.slice(0, markerLimit)) {
         const result = marker.latestResult;
-        const notes = [marker.note, result.note].filter(Boolean).join('; ');
+        const notes = sections.has('notes') ? [marker.note, result.note].filter(Boolean).join('; ') : '';
         lines.push(`- ${category}: ${marker.name} ${result.displayValue} ${marker.unit || ''} (${result.status}; ${formatAgentRanges(result.ranges.displayed)}; ${result.date || 'date not set'})${notes ? `; note: ${String(notes).replace(/\s+/g, ' ').slice(0, 180)}` : ''}`);
       }
     }
@@ -719,7 +719,7 @@ export function buildReportDataSnapshot(input: BuildReportDataSnapshotInput = {}
       unitSystem,
     },
     profile: buildProfile(profile || {}, sections.has('context') && !Array.isArray(options.contextTitles)),
-    labs: includesLabs ? buildLabs(data || { dates: [], categories: {} }, safeImportedData, normalizedRangeMode, input.sampleResults) : null,
+    labs: includesLabs ? buildLabs(data || { dates: [], categories: {} }, safeImportedData, normalizedRangeMode, input.sampleResults, sections.has('notes')) : null,
     notes: sections.has('notes') ? cloneSerializable(safeImportedData.notes || []) : [],
     supplements: sections.has('supplements') ? cloneSerializable(safeImportedData.supplements || []) : [],
     genetics: sections.has('genetics') ? buildReportGenetics(safeImportedData.genetics, snpTable) : null,

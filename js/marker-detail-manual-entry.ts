@@ -30,12 +30,27 @@ export function openManualEntryForm(id: string, prefillDate?: unknown) {
 function renderManualEntryForm(id: string, prefillDate?: unknown) {
   // Always re-resolve from getActiveData — state.markerRegistry carries the
   // unit-system mode in effect when it was rendered and can become stale.
-  const idx = id.indexOf('_');
-  if (idx < 0) return;
-  const categoryKey = id.slice(0, idx);
-  const markerKey = id.slice(idx + 1);
   const data = getActiveData();
-  const marker = data.categories[categoryKey]?.markers[markerKey];
+  let categoryKey = '';
+  let markerKey = '';
+  let marker = null;
+  for (const [ck, cat] of Object.entries(data.categories || {})) {
+    if (!id.startsWith(ck + '_')) continue;
+    const mk = id.slice(ck.length + 1);
+    if (cat?.markers && Object.prototype.hasOwnProperty.call(cat.markers, mk)) {
+      categoryKey = ck; markerKey = mk; marker = cat.markers[mk]; break;
+    }
+  }
+  if (!marker) {
+    for (const [ck, cat] of Object.entries(data.categories || {})) {
+      for (const [mk, candidate] of Object.entries(cat?.markers || {})) {
+        if (typeof candidate?.storageDotKey === 'string' && candidate.storageDotKey.replace('.', '_') === id) {
+          categoryKey = ck; markerKey = mk; marker = candidate; break;
+        }
+      }
+      if (marker) break;
+    }
+  }
   if (marker) state.markerRegistry[id] = marker;
   if (!marker) return;
   const modal = setDetailModalShell('gb-form-modal', 'marker-form-modal');
@@ -70,7 +85,7 @@ function renderManualEntryForm(id: string, prefillDate?: unknown) {
 
   // Offer the active profile unit plus compatible canonical, US, ANZ, and
   // secondary clinical units so a result can be entered as printed by the lab.
-  const dotKey = getMarkerStorageDotKey(marker, id);
+  const dotKey = getMarkerStorageDotKey(marker, id, `${categoryKey}.${markerKey}`);
   if (!dotKey) return;
   const customCanonicalUnit = state.importedData?.customMarkers?.[dotKey]?.unit || null;
   const options = getMarkerInputUnits(dotKey, state.unitSystem, customCanonicalUnit);

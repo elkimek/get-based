@@ -191,9 +191,20 @@ function renderDetailModal(id: string, opts: MarkerModalOptions = {}) {
   // customMarker key cannot break attribute context or state lookups.
   if (!safeMarkerId(id)) return false;
   const data = (getActiveData as () => MarkerModalData)();
-  const idx = id.indexOf('_');
-  const catKey = id.slice(0, idx), mKey = id.slice(idx + 1);
-  let marker = data.categories[catKey]?.markers[mKey];
+  let marker = null;
+  for (const [ck, cat] of Object.entries(data.categories || {})) {
+    if (!id.startsWith(ck + '_')) continue;
+    const mk = id.slice(ck.length + 1);
+    if (cat?.markers && Object.prototype.hasOwnProperty.call(cat.markers, mk)) {
+      marker = cat.markers[mk];
+      break;
+    }
+  }
+  if (!marker) {
+    const idx = id.indexOf('_');
+    const catKey = id.slice(0, idx), mKey = id.slice(idx + 1);
+    marker = resolveActiveMarkerPath(data.categories, catKey, mKey)?.marker ?? null;
+  }
   if (marker) (state.markerRegistry as Record<string,unknown>)[id] = marker;
   if (!marker) return false;
   // Remember which marker is open so toggleAltUnits can re-render in place.
@@ -232,7 +243,7 @@ function renderDetailModal(id: string, opts: MarkerModalOptions = {}) {
     : latestStatus === 'unrated' ? 'No range'
     : 'No value';
   const deltaFromPrev = latestPoint && prevPoint && Number(prevPoint.v) !== 0
-    ? (((Number(latestPoint.v) - Number(prevPoint.v)) / Number(prevPoint.v)) * 100)
+    ? (((Number(latestPoint.v) - Number(prevPoint.v)) / Math.abs(Number(prevPoint.v))) * 100)
     : null;
   const latestUnit = marker.unit || '';
   const latestDisplay = latestPoint ? (formatValue as (value:unknown)=>unknown)(latestPoint.v) : '—';
@@ -403,12 +414,12 @@ function renderDetailModal(id: string, opts: MarkerModalOptions = {}) {
       };
       let altRanges: AlternateRange[] = [];
       if (state.rangeMode === 'both') {
-        if (hasRef) altRanges.push({label:'Reference',range:altRange(marker.refMin, marker.refMax),optimal:false});
+        if (hasRef) altRanges.push({label:'Reference',range:altRange(referenceRange.min, referenceRange.max),optimal:false});
         if (hasOpt) altRanges.push({label:'Optimal',range:altRange(optimalRange.min, optimalRange.max),optimal:true});
       } else if (state.rangeMode === 'optimal' && hasOpt) {
         altRanges = [{label:'Optimal',range:altRange(optimalRange.min, optimalRange.max),optimal:false}];
       } else if (hasRef) {
-        altRanges = [{label:'Reference',range:altRange(marker.refMin, marker.refMax),optimal:false}];
+        altRanges = [{label:'Reference',range:altRange(referenceRange.min, referenceRange.max),optimal:false}];
       }
       altUnitInfo = ({kind: "alternate-unit", unit: `${captureMarkerDetailText(altUnit)}`, ranges: altRanges} satisfies MarkerDetailChromeView);
     }
@@ -505,10 +516,10 @@ function renderDetailModal(id: string, opts: MarkerModalOptions = {}) {
   const nonNull = modalPoints;
   if (nonNull.length >= 2) {
     const f = nonNull[0]!, l = nonNull[nonNull.length-1]!;
-    const ch = l.v - f.v, pct = ((ch/f.v)*100).toFixed(1);
+    const ch = l.v - f.v, pct = f.v !== 0 ? ((ch/Math.abs(f.v))*100).toFixed(1) : null;
     const dir = ch > 0 ? "increased" : ch < 0 ? "decreased" : "unchanged";
     trend = ({ kind: "trend", direction: `${dir}`, change: `${Math.abs(ch).toFixed(2)}`, unit: `${captureMarkerDetailText(marker.unit)}`, sign: `${ch>0?"+":""}`,
-      percentage: `${pct}`, firstDate: `${dates[f.i]}`, lastDate: `${dates[l.i]}`,
+      percentage: pct, firstDate: `${dates[f.i]}`, lastDate: `${dates[l.i]}`,
     } satisfies MarkerDetailHistoryView);
   }
   let bio: BioAgeResult|null = null;

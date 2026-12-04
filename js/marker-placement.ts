@@ -43,13 +43,15 @@ export interface PlacementViewCategory {
 }
 type PlacementCategories = Record<string, PlacementViewCategory>;
 type OptionalProfile = MarkerPlacementProfile | null | undefined;
-type CategoryOf<Categories extends PlacementCategories> = Categories[keyof Categories];
-type MarkerOf<Categories extends PlacementCategories> = NonNullable<NonNullable<CategoryOf<Categories>>['markers']>[string];
-type ResolvedViewPath<Categories extends PlacementCategories> = {
-  categoryKey: string; category: CategoryOf<Categories>; marker: MarkerOf<Categories>;
+type ActivePathCategory = { markers?: Record<string, unknown> | null } | null | undefined;
+type ActivePathCategories = Record<string, ActivePathCategory>;
+type ActiveCategoryOf<Categories extends ActivePathCategories> = NonNullable<Categories[keyof Categories]>;
+type ActiveMarkerOf<Categories extends ActivePathCategories> = NonNullable<ActiveCategoryOf<Categories>['markers']>[string];
+type ResolvedActiveViewPath<Categories extends ActivePathCategories> = {
+  categoryKey: string; category: ActiveCategoryOf<Categories>; marker: ActiveMarkerOf<Categories>;
 };
 
-const CATEGORY_KEY_RE = /^[A-Za-z][A-Za-z0-9]*$/;
+const CATEGORY_KEY_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -289,9 +291,12 @@ export function applyMarkerPlacements<Categories extends PlacementCategories>(ca
  * fallback preserves behavior for legacy/test marker objects.
  *
  */
-export function getMarkerStorageDotKey(marker: PlacementViewMarker | null | undefined, viewId: unknown) {
+export function getMarkerStorageDotKey(marker: PlacementViewMarker | null | undefined, viewId: unknown, fallbackDotKey?: unknown) {
   if (typeof marker?.storageDotKey === 'string' && splitDotKey(marker.storageDotKey)) {
     return marker.storageDotKey;
+  }
+  if (typeof fallbackDotKey === 'string' && splitDotKey(fallbackDotKey)) {
+    return fallbackDotKey;
   }
   if (typeof viewId !== 'string') return null;
   const separator = viewId.indexOf('_');
@@ -314,15 +319,15 @@ export function getMarkerStorageViewId(marker: PlacementViewMarker | null | unde
  * fallback lets saved dashboard references follow a marker after placement.
  *
  */
-export function resolveActiveMarkerPath<Categories extends PlacementCategories>(categories: Categories | null | undefined, categoryKey: string, markerKey: string): ResolvedViewPath<Categories> | null {
+export function resolveActiveMarkerPath<Categories extends ActivePathCategories>(categories: Categories | null | undefined, categoryKey: string, markerKey: string): ResolvedActiveViewPath<Categories> | null {
   const directCategory = categories?.[categoryKey];
   const directMarker = directCategory?.markers?.[markerKey];
-  if (directCategory && directMarker) return { categoryKey, category: directCategory, marker: directMarker } as ResolvedViewPath<Categories>;
+  if (directCategory && directMarker) return { categoryKey, category: directCategory, marker: directMarker } as ResolvedActiveViewPath<Categories>;
   const storageDotKey = `${categoryKey}.${markerKey}`;
   for (const [displayCategoryKey, category] of Object.entries(categories || {})) {
-    const marker = category.markers?.[markerKey];
-    if (marker?.storageDotKey === storageDotKey) {
-      return { categoryKey: displayCategoryKey, category, marker } as ResolvedViewPath<Categories>;
+    const marker = category?.markers?.[markerKey];
+    if (category && (marker as PlacementViewMarker | null | undefined)?.storageDotKey === storageDotKey) {
+      return { categoryKey: displayCategoryKey, category, marker } as ResolvedActiveViewPath<Categories>;
     }
   }
   return null;

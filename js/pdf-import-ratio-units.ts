@@ -1,7 +1,8 @@
 export interface ImportedRatioMarker {
   mappedKey?: string | null;
+  rawName?: string | null;
   unit?: unknown;
-  ratioUnitConvention?: 'si' | 'conventional';
+  ratioUnitConvention?: 'si' | 'conventional' | 'molar' | 'whole-urea';
 }
 
 // pdf-import-ratio-units.js — reportable ratios and unit-convention inference
@@ -63,6 +64,38 @@ export function annotateImportedRatioUnitConventions(markers: Array<ImportedRati
       delete ftRatio.ratioUnitConvention;
       if (ft3Unit === 'pg/ml' && ft4Unit === 'ng/dl') ftRatio.ratioUnitConvention = 'conventional';
       else if (ft3Unit === 'pmol/l' && ft4Unit === 'pmol/l') ftRatio.ratioUnitConvention = 'si';
+    }
+  }
+
+  const aip = markers.find(marker => marker?.mappedKey === 'calculatedRatios.atherogenicIndexPlasma');
+  if (aip) {
+    const tgUnit = markerUnitByKey(markers, 'lipids.triglycerides');
+    const hdlUnit = markerUnitByKey(markers, 'lipids.hdl');
+    if (tgUnit && hdlUnit) {
+      delete aip.ratioUnitConvention;
+      const massUnits = new Set(['mg/dl', 'mg/l', 'g/l']);
+      if (massUnits.has(tgUnit) && massUnits.has(hdlUnit)) aip.ratioUnitConvention = 'conventional';
+      else if (tgUnit === 'mmol/l' && hdlUnit === 'mmol/l') aip.ratioUnitConvention = 'si';
+    }
+  }
+
+  const bunCreat = markers.find(marker => marker?.mappedKey === 'calculatedRatios.bunCreatRatio');
+  if (bunCreat) {
+    const unit = normalizedUnit(bunCreat.unit);
+    const ureaUnit = markerUnitByKey(markers, 'biochemistry.urea');
+    const creatUnit = markerUnitByKey(markers, 'biochemistry.creatinine');
+    const name = String(bunCreat.rawName || '');
+    const isBun = /\bbun\b|urea[ -]+nitrogen|močovinový dusík/i.test(name);
+    const isWholeUrea = /urea|urée|močovina|harnstoff/i.test(name) && !isBun;
+    if (unit === 'mmol/mmol' || unit === 'mol/mol') {
+      bunCreat.ratioUnitConvention = 'molar';
+    } else if (ureaUnit && creatUnit) {
+      delete bunCreat.ratioUnitConvention;
+      if (ureaUnit === 'mmol/l' && (creatUnit === 'umol/l' || creatUnit === 'mmol/l')) {
+        bunCreat.ratioUnitConvention = 'molar';
+      } else if (ureaUnit === 'mg/dl' && creatUnit === 'mg/dl') {
+        bunCreat.ratioUnitConvention = isWholeUrea ? 'whole-urea' : 'conventional';
+      }
     }
   }
 }

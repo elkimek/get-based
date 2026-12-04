@@ -647,7 +647,7 @@ export function buildPreparedReportPayload(options: ReportCoreOptions = {}): Pre
   const contextSections = buildReportContextSections(data).filter(section => !reportOptions.contextTitles || reportOptions.contextTitles.includes(section.title));
   const runtimeWindow = typeof window !== 'undefined' ? window as Window & { _snpTableCache?: ReportSnpCatalog } : null;
   const sampleResults = reportOptions.sections.some(id => REPORT_LAB_SECTION_IDS.includes(id)) && splitDays.size
-    ? buildReportSampleResults(data, orderedEntries, splitDays, state.importedData, reportOptions.rangeMode, getActiveData) : undefined;
+    ? buildReportSampleResults(data, orderedEntries, splitDays, state.importedData, reportOptions.rangeMode, getActiveData, reportOptions.sections.includes('notes')) : undefined;
   const reportData = buildReportDataSnapshot({
     ...(sampleResults && {sampleResults}),
     data,

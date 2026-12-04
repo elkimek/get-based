@@ -57,22 +57,73 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     };
     const collectionContext = (date: string, key: string) =>
       labCollections?.[date]?.[key]?.context ?? entryContextByDate[date];
+    const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     const divide = (numVals: MarkerValues | null | undefined, denVals: MarkerValues | null | undefined) => {
       if (!numVals || !denVals) return sortedDates.map(() => null);
       return sortedDates.map((_, i) => {
         const n = numVals[i], d = denVals[i];
-        return (n != null && d != null && d !== 0) ? Math.round((n / d) * 1000) / 1000 : null;
+        if (!isFiniteNum(n) || !isFiniteNum(d) || d <= 0) return null;
+        const ratio = Math.round((n / d) * 1000) / 1000;
+        return Number.isFinite(ratio) ? ratio : null;
       });
     };
     // A value explicitly printed by the reporting lab is the canonical value
     // for that draw. Calculate the ratio only when the report did not provide
     // it, so rounding/formula differences never create a second visible value.
     const preferDirectReport = (key: string, direct: MarkerValues | null | undefined, computed: MarkerValues) =>
-      computed.map((value, i) => direct?.[i] ?? (value != null && sharesCollection(key, i) ? value : null));
+      computed.map((value, i) => (isFiniteNum(direct?.[i]) ? direct![i]! : null) ?? (value != null && sharesCollection(key, i) ? value : null));
     const hasReferenceOverride = (dotKey: string) => {
       const override = refOverrides[dotKey];
       return !!override && (Object.prototype.hasOwnProperty.call(override, 'refMin')
         || Object.prototype.hasOwnProperty.call(override, 'refMax'));
+    };
+    const hasOptimalOverride = (dotKey: string) => {
+      const override = refOverrides[dotKey];
+      return !!override && (Object.prototype.hasOwnProperty.call(override, 'optimalMin')
+        || Object.prototype.hasOwnProperty.call(override, 'optimalMax'));
+    };
+    const recomputedPreferred: Record<string, MarkerValues> = {};
+    const applyConventionSensitiveRatio = (
+      markerKey: string,
+      computedVals: MarkerValues,
+      directVals: MarkerValues | null | undefined,
+      unverifiedLabel: string,
+      extraLabel?: (date: string, index: number) => string | null,
+    ) => {
+      const marker = ratios.markers[markerKey]!;
+      if (marker.referenceRangeSource === 'import') {
+        const defaults = MARKER_SCHEMA.calculatedRatios!.markers[markerKey]!;
+        marker.refMin = state.profileSex === 'female' && defaults.refMin_f !== undefined ? defaults.refMin_f : defaults.refMin;
+        marker.refMax = state.profileSex === 'female' && defaults.refMax_f !== undefined ? defaults.refMax_f : defaults.refMax;
+        delete marker.referenceRangeSource;
+      }
+      if (marker.optimalRangeSource === 'import') {
+        const defaults = OPTIMAL_RANGES[`calculatedRatios.${markerKey}`];
+        if (defaults) {
+          marker.optimalMin = state.profileSex === 'female' && defaults.optimalMin_f !== undefined ? defaults.optimalMin_f : defaults.optimalMin;
+          marker.optimalMax = state.profileSex === 'female' && defaults.optimalMax_f !== undefined ? defaults.optimalMax_f : defaults.optimalMax;
+        }
+        delete marker.optimalRangeSource;
+      }
+      recomputedPreferred[markerKey] = computedVals;
+      marker.values = computedVals.map((value, i) => value ?? (isFiniteNum(directVals?.[i]) ? directVals![i]! : null));
+      const labels = sortedDates.map((date, i) => {
+        const extra = extraLabel?.(date, i);
+        if (extra) return extra;
+        if (computedVals[i] == null && isFiniteNum(directVals?.[i])) return unverifiedLabel;
+        return null;
+      });
+      if (labels.some(Boolean)) {
+        const unavailable = labels.map(label => label ? { min: null, max: null } : null);
+        if (marker.referenceRangeSource !== 'manual') {
+          marker.contextRefRanges = unavailable;
+          marker.contextRangeLabels = labels;
+        }
+        if (marker.optimalRangeSource !== 'manual') {
+          marker.contextOptimalRanges = unavailable;
+          marker.contextOptimalRangeLabels = labels;
+        }
+      }
     };
     const setContextGuidance = (markerKey: string, resolveGuidance: (dateStr: string, index: number) => ContextGuidance) => {
       if (hasReferenceOverride(`calculatedRatios.${markerKey}`)) return;
@@ -124,10 +175,10 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const directBunCreatVals = getVals('calculatedRatios', 'bunCreatRatio');
     const computedBunCreatVals = sortedDates.map((_, i) => {
       const u = ureaVals?.[i], c = creatVals?.[i];
-      if (u == null || c == null || c === 0) return null;
+      if (!isFiniteNum(u) || !isFiniteNum(c) || u < 0 || c <= 0 || !sharesCollection('bunCreatRatio', i)) return null;
       return Math.round((u * 2.801) / (c * 0.01131) * 10) / 10;
     });
-    ratios.markers.bunCreatRatio!.values = preferDirectReport('bunCreatRatio', directBunCreatVals, computedBunCreatVals);
+    applyConventionSensitiveRatio('bunCreatRatio', computedBunCreatVals, directBunCreatVals, 'Reported BUN/Creatinine convention unverified');
 
     // Free Water Deficit — TBW × (Na/140 − 1), uses latest weight or 70kg fallback.
     // Weight now lives in the wearables summary (single source of truth after
@@ -147,7 +198,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const latestWeight = (typeof summaryWeight === 'number' && isFinite(summaryWeight)) ? summaryWeight : legacyWeight;
     ratios.markers.freeWaterDeficit!.values = sortedDates.map((_, i) => {
       const na = sodiumVals ? sodiumVals[i] : null;
-      if (na == null || na <= 0) return null;
+      if (!isFiniteNum(na) || na <= 0) return null;
       const tbwFactor = state.profileSex === 'female' ? 0.5 : 0.6;
       const tbw = (latestWeight || 70) * tbwFactor;
       const fwd = tbw * (na / 140 - 1);
@@ -159,11 +210,11 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const computedCrpHdlVals = sortedDates.map((_, i) => {
       const crp = getVals('proteins', 'hsCRP')?.[i] ?? null; // mg/L — requires hs-CRP
       const hdl = getVals('lipids', 'hdl')?.[i]; // mmol/L
-      if (crp == null || hdl == null || hdl <= 0) return null;
+      if (!isFiniteNum(crp) || !isFiniteNum(hdl) || crp < 0 || hdl <= 0 || !sharesCollection('crpHdlRatio', i)) return null;
       // App convention: CRP mg/L ÷ HDL mg/dL; published papers rescale this ratio differently.
       return Math.round((crp / (hdl * 38.67)) * 10000) / 10000;
     });
-    ratios.markers.crpHdlRatio!.values = preferDirectReport('crpHdlRatio', directCrpHdlVals, computedCrpHdlVals);
+    applyConventionSensitiveRatio('crpHdlRatio', computedCrpHdlVals, directCrpHdlVals, 'Reported hs-CRP/HDL convention unverified');
 
     const triglycerideVals = getVals('lipids', 'triglycerides');
     const hdlVals = getVals('lipids', 'hdl');
@@ -181,16 +232,16 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const computedAipVals = sortedDates.map((_, i) => {
       const triglycerides = triglycerideVals?.[i];
       const hdl = hdlVals?.[i];
-      if (triglycerides == null || hdl == null || triglycerides <= 0 || hdl <= 0) return null;
+      if (!isFiniteNum(triglycerides) || !isFiniteNum(hdl) || triglycerides <= 0 || hdl <= 0 || !sharesCollection('atherogenicIndexPlasma', i)) return null;
       return Math.round(Math.log10(triglycerides / hdl) * 1000) / 1000;
     });
-    ratios.markers.atherogenicIndexPlasma!.values = preferDirectReport('atherogenicIndexPlasma', directAipVals, computedAipVals);
+    applyConventionSensitiveRatio('atherogenicIndexPlasma', computedAipVals, directAipVals, 'Reported AIP convention unverified');
 
     const directTygVals = getVals('calculatedRatios', 'tygIndex');
     const computedTygVals = sortedDates.map((_, i) => {
       const triglycerides = triglycerideVals?.[i];
       const glucose = glucoseVals?.[i];
-      if (triglycerides == null || glucose == null || triglycerides <= 0 || glucose <= 0 || !sharesCollection('tygIndex', i)) return null;
+      if (!isFiniteNum(triglycerides) || !isFiniteNum(glucose) || triglycerides <= 0 || glucose <= 0 || !sharesCollection('tygIndex', i)) return null;
       const triglyceridesMgDl = triglycerides * 88.57;
       const glucoseMgDl = glucose * 18.018;
       return Math.round(Math.log((triglyceridesMgDl * glucoseMgDl) / 2) * 1000) / 1000;
@@ -198,47 +249,24 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     // Reports may use either ln(TG × glucose / 2) or ln(TG × glucose) / 2.
     // Use a known convention when the source inputs can be paired. The original
     // report value remains stored and can be shown without app guidance.
-    const tyg = ratios.markers.tygIndex!;
-    // An imported lab cutoff may describe the report's formula, even when the
-    // app can recalculate the value. Keep it on the source report.
-    if (tyg.referenceRangeSource === 'import') {
-      const defaults = MARKER_SCHEMA.calculatedRatios!.markers.tygIndex!;
-      tyg.refMin = defaults.refMin;
-      tyg.refMax = state.profileSex === 'female' ? defaults.refMax_f : defaults.refMax;
-      delete tyg.referenceRangeSource;
-    }
-    if (tyg.optimalRangeSource === 'import') {
-      const defaults = OPTIMAL_RANGES['calculatedRatios.tygIndex']!;
-      tyg.optimalMin = defaults.optimalMin;
-      tyg.optimalMax = defaults.optimalMax;
-      delete tyg.optimalRangeSource;
-    }
-    tyg.values = computedTygVals.map((value, i) => value ?? directTygVals?.[i] ?? null);
-    const tygLabels = sortedDates.map((date, i) => {
-      if (computedTygVals[i] != null && collectionContext(date, 'biochemistry.glucose')?.fasting === false) return 'Requires fasting sample';
-      if (computedTygVals[i] == null && directTygVals?.[i] != null) return 'Reported TyG formula unverified';
-      return null;
-    });
-    if (tygLabels.some(Boolean)) {
-      const unavailable = tygLabels.map(label => label ? { min: null, max: null } : null);
-      Object.assign(tyg, {
-        contextRefRanges: unavailable,
-        contextRangeLabels: tygLabels,
-        contextOptimalRanges: unavailable,
-        contextOptimalRangeLabels: tygLabels,
-      });
-    }
+    applyConventionSensitiveRatio(
+      'tygIndex',
+      computedTygVals,
+      directTygVals,
+      'Reported TyG formula unverified',
+      (date, i) => computedTygVals[i] != null && collectionContext(date, 'biochemistry.glucose')?.fasting === false ? 'Requires fasting sample' : null,
+    );
 
     const directAlbuminGlobulinVals = getVals('calculatedRatios', 'albuminGlobulinRatio');
     const computedAlbuminGlobulinVals = sortedDates.map((_, i) => {
       const albumin = albuminVals?.[i];
       const measuredGlobulin = globulinVals?.[i];
-      const calculatedGlobulin = albumin != null && totalProteinVals?.[i] != null
+      const calculatedGlobulin = isFiniteNum(albumin) && isFiniteNum(totalProteinVals?.[i])
         ? totalProteinVals![i]! - albumin
         : null;
-      const globulin = measuredGlobulin != null ? measuredGlobulin : calculatedGlobulin;
-      const globulinKey = measuredGlobulin != null ? 'proteins.globulin' : 'proteins.totalProtein';
-      if (albumin == null || globulin == null || globulin <= 0 || !sharesCollection('albuminGlobulinRatio', i, ['proteins.albumin', globulinKey])) return null;
+      const globulin = isFiniteNum(measuredGlobulin) ? measuredGlobulin : calculatedGlobulin;
+      const globulinKey = isFiniteNum(measuredGlobulin) ? 'proteins.globulin' : 'proteins.totalProtein';
+      if (!isFiniteNum(albumin) || !isFiniteNum(globulin) || albumin < 0 || globulin <= 0 || !sharesCollection('albuminGlobulinRatio', i, ['proteins.albumin', globulinKey])) return null;
       return Math.round((albumin / globulin) * 1000) / 1000;
     });
     ratios.markers.albuminGlobulinRatio!.values = preferDirectReport('albuminGlobulinRatio', directAlbuminGlobulinVals, computedAlbuminGlobulinVals);
@@ -249,7 +277,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const ast = astVals?.[i];
       const alt = altVals?.[i];
       const platelets = plateletVals?.[i];
-      if (age == null || ast == null || alt == null || platelets == null || ast < 0 || alt <= 0 || platelets <= 0) return null;
+      if (!isFiniteNum(age) || !isFiniteNum(ast) || !isFiniteNum(alt) || !isFiniteNum(platelets) || ast < 0 || alt <= 0 || platelets <= 0) return null;
       const astUnitsPerLitre = ast * 60;
       const altUnitsPerLitre = alt * 60;
       return Math.round((age * astUnitsPerLitre) / (platelets * Math.sqrt(altUnitsPerLitre)) * 100) / 100;
@@ -261,7 +289,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const platelets = plateletVals?.[i];
       const neutrophils = neutrophilVals?.[i];
       const lymphocytes = lymphocyteVals?.[i];
-      if (platelets == null || neutrophils == null || lymphocytes == null || platelets < 0 || neutrophils < 0 || lymphocytes <= 0) return null;
+      if (!isFiniteNum(platelets) || !isFiniteNum(neutrophils) || !isFiniteNum(lymphocytes) || platelets < 0 || neutrophils < 0 || lymphocytes <= 0) return null;
       return Math.round((platelets * neutrophils / lymphocytes) * 10) / 10;
     });
     ratios.markers.systemicImmuneInflammationIndex!.values = preferDirectReport('systemicImmuneInflammationIndex', directSiiVals, computedSiiVals);
@@ -274,7 +302,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const sodium = sodiumValsForGap?.[i];
       const chloride = chlorideVals?.[i];
       const bicarbonate = bicarbonateVals?.[i];
-      if (sodium == null || chloride == null || bicarbonate == null) return null;
+      if (!isFiniteNum(sodium) || !isFiniteNum(chloride) || !isFiniteNum(bicarbonate)) return null;
       return Math.round((sodium - chloride - bicarbonate) * 10) / 10;
     });
     ratios.markers.anionGap!.values = preferDirectReport('anionGap', directAnionGapVals, computedAnionGapVals);
@@ -326,6 +354,16 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       if (age >= 65) return { range: { min: 0, max: 2.0 }, label: 'AASLD threshold (65+)' };
       return { range: { min: 0, max: 1.3 }, label: 'AASLD threshold (35–64)' };
     });
+    const fib4Marker = ratios.markers.fib4Index;
+    if (fib4Marker?.contextRefRanges && !hasOptimalOverride('calculatedRatios.fib4Index')) {
+      const suppressedLabels = fib4Marker.contextRefRanges.map((range, i) =>
+        range && range.min == null && range.max == null ? (fib4Marker.contextRangeLabels?.[i] || null) : null
+      );
+      if (suppressedLabels.some(Boolean)) {
+        fib4Marker.contextOptimalRanges = suppressedLabels.map(label => label ? { min: null, max: null } : null);
+        fib4Marker.contextOptimalRangeLabels = suppressedLabels;
+      }
+    }
 
     // hs-CRP only — standard CRP is a different assay (different sample,
     // different detection range, ~10× higher quantification floor) and
@@ -350,7 +388,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const rdw          = getVals('hematology', 'rdwcv')?.[i];        // %
       const alp_si       = getVals('biochemistry', 'alp')?.[i];        // µkat/L
       const wbc          = getVals('hematology', 'wbc')?.[i];          // 10^9/L
-      if ([albumin_si, creatinine_si, glucose_si, crp_si, lymphPct_si, mcv, rdw, alp_si, wbc].some(v => v == null)) return null;
+      if ([albumin_si, creatinine_si, glucose_si, crp_si, lymphPct_si, mcv, rdw, alp_si, wbc].some(v => !isFiniteNum(v))) return null;
       const crp_mgdl = crp_si! / 10;
       const lymphPct = lymphPct_si! * 100;
       const alp_ul = alp_si! * 60;
@@ -421,7 +459,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         if (src === 'age') val = age;
         else if (src === 'crp') val = crp;
         else val = src()?.[i] ?? null;
-        if (val == null) return null; // all inputs required
+        if (!isFiniteNum(val)) return null; // all inputs required
         if (scaleFactor) val *= scaleFactor; // unit conversion (µkat/L→U/L, fraction→%)
         if (capVal != null) {
           if (capMode === 'ceil') val = Math.min(val, capVal);
@@ -441,7 +479,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     ratios.markers.biologicalAge!.values = sortedDates.map((_, i) => {
       const pheno = ratios.markers.phenoAge!.values![i];
       const bortz = ratios.markers.bortzAge!.values![i];
-      return pheno != null && bortz != null ? Math.round(((pheno + bortz) / 2) * 10) / 10 : null;
+      return isFiniteNum(pheno) && isFiniteNum(bortz) ? Math.round(((pheno + bortz) / 2) * 10) / 10 : null;
     });
     // Record the actual automatic-value boundary, separately from formulae and
     // report values. Context projections must not disclose a hidden input via
@@ -451,8 +489,8 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const marker = ratios.markers[key];
       if (!marker) continue;
       marker.contextDependencies = sortedDates.map((_, i) => {
-        if (marker.values?.[i] == null || (key === 'tygIndex'
-          ? computedTygVals[i] == null
+        if (marker.values?.[i] == null || (Object.prototype.hasOwnProperty.call(recomputedPreferred, key)
+          ? recomputedPreferred[key]![i] == null
           : !alwaysAutomatic.has(key) && reportedValues[key]?.[i] != null)) return [];
         if (key === 'albuminGlobulinRatio') return [...dependencies, ...(globulinVals?.[i] != null ? ['proteins.globulin'] : ['proteins.totalProtein'])];
         if (key === 'biologicalAge') return [

@@ -52,6 +52,7 @@ function restoreReviewedComponentSource(file:string,source:string){
   for(const [current,previous,count] of [
    ['data-marker-detail-date={node.actions.date??undefined} data-marker-detail-panel-id={node.actions.panelId??undefined}','data-marker-detail-date={node.actions.date??undefined}',4],
    ['data-marker-detail-date={node.editAttributes?.date??undefined} data-marker-detail-panel-id={node.editAttributes?.panelId??undefined}','data-marker-detail-date={node.editAttributes?.date??undefined}',1],
+   ['{#if node.percentage != null} ({node.sign}{node.percentage}%){/if}',' ({node.sign}{node.percentage}%)',1],
   ] as const){expect(source.split(current).length-1).toBe(count);source=source.split(current).join(previous);}
  }
  if(file==='js/nav.ts'){

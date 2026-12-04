@@ -212,7 +212,7 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
               else if (days < 730) { const mo = Math.round(days / 30.44); durStr = `${mo} month${mo !== 1 ? 's' : ''}`; }
               else { const yr = Math.round(days / 365.25 * 10) / 10; durStr = `${yr} year${yr !== 1 ? 's' : ''}`; }
               if (isFlagged || changePct > 0.25) {
-                const dir = diff > 0 ? '\u2191 rising' : '\u2193 declining';
+                const dir = diff > 0 ? '\u2191 rising' : diff < 0 ? '\u2193 declining' : '\u2192 unchanged';
                 trajectory = ` \u2014 ${dir} over ${durStr} (${points.length} readings)`;
               } else {
                 const prev = points[points.length - 2]!;

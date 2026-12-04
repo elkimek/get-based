@@ -362,6 +362,7 @@ export function deleteLabEntryMarker(entry: OptionalLabEntry, dotKey: string, op
 export function renameLabEntryMarker(entry: OptionalLabEntry, fromKey: string, toKey: string, opts: MarkerEditOptions = {}) {
   if (!entry || typeof entry !== 'object' || !fromKey || !toKey || fromKey === toKey) return false;
   let changed = false;
+  const toTombstoneAt = getLabEntryMarkerTombstoneAt(entry, toKey);
   if (moveLabManualOriginal(entry, fromKey, toKey, opts.overwrite)) changed = true;
   const markers = entry.markers && typeof entry.markers === 'object' ? entry.markers : null;
   if (markers && Object.prototype.hasOwnProperty.call(markers, fromKey)) {
@@ -380,8 +381,21 @@ export function renameLabEntryMarker(entry: OptionalLabEntry, fromKey: string, t
     changed = true;
   }
   clearLabEntryMarkerTombstone(entry, fromKey);
-  if (changed && (affectsHOMAIR(fromKey) || affectsHOMAIR(toKey))) recalculateLabEntryHOMAIR(entry);
-  if (changed && opts.stamp !== false) stampLabEntryUpdated(entry, opts.now);
+  if (changed) {
+    clearLabEntryMarkerTombstone(entry, toKey);
+    if (affectsHOMAIR(fromKey) || affectsHOMAIR(toKey)) recalculateLabEntryHOMAIR(entry);
+    if (opts.stamp !== false) {
+      const baseNow = Number.isFinite(opts.now) ? opts.now as number : Date.now();
+      const stamped = Math.max(baseNow, toTombstoneAt ? toTombstoneAt + 1 : 0);
+      stampLabEntryUpdated(entry, stamped);
+      if (sources && Object.prototype.hasOwnProperty.call(sources, toKey) && sources[toKey]) {
+        const sourceAt = normalizeTimestamp(sources[toKey]!.at) || 0;
+        if (toTombstoneAt && sourceAt <= toTombstoneAt) {
+          sources[toKey] = { ...sources[toKey], at: stamped };
+        }
+      }
+    }
+  }
   return changed;
 }
 

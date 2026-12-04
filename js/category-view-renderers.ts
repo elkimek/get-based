@@ -9,7 +9,7 @@ import { getStatus, formatValue, getTrend, safeMarkerId } from './utils.js';
 import { getChartColors } from './theme.js';
 import { ensureChartJs, formatChartTickValue } from './health-data-loader.js';
 import { createChartRuntime, hasChartRuntime } from './charts-runtime.js';
-import { getEffectiveRange, getEffectiveRangeForDate, getEffectiveRangeLabelForDate, getLatestValueIndex, statusIcon } from './marker-analysis.js';
+import { formatRangeBounds, getEffectiveRange, getEffectiveRangeForDate, getEffectiveRangeLabelForDate, getLatestValueIndex, statusIcon } from './marker-analysis.js';
 import { baselineForDate, projectMarkerBaseline } from './marker-baseline.js';
 
 const categoryRendererDelegateRoots = new WeakSet<CategoryDelegateRoot>();
@@ -238,13 +238,11 @@ export function projectCategoryTable(cat:CategoryReader,dateLabels:readonly unkn
  for(const [key,marker]of markerEntries){
   const id=categoryKey?categoryKey+'_'+key:'';
   const r=(getEffectiveRange as (marker:unknown)=>CategoryNumericRangeOperations)(marker);
-  let range:CategoryRangeTextView={kind:'single',text:r.min!=null&&r.max!=null?`${formatValue(r.min)} – ${formatValue(r.max)}`:'—'};
-  if(state.rangeMode==='both'&&(marker.optimalMin!=null||marker.optimalMax!=null))range={kind:'both',referenceMinimum:`${formatValue(marker.refMin)}`,referenceMaximum:`${formatValue(marker.refMax)}`,optimalMinimum:`${formatValue(marker.optimalMin)}`,optimalMaximum:`${formatValue(marker.optimalMax)}`};
   const name=categoryLiteral(marker.name),unit=categoryLiteral(marker.unit),values=[];
   for(const i of indexes){
    const v=marker.values[i] as number|null|undefined;
    const ri=(getEffectiveRangeForDate as (marker:unknown,index:number)=>CategoryNumericRangeOperations)(marker,i);
-   const hasValue=v!==null&&v!==undefined,status=hasValue?getStatus(v,ri.min,ri.max):'missing';
+   const hasValue=v!==null&&v!==undefined,status=markerValueStatus(v,ri);
    const colDate=dates&&!cat.singleDate?dates[i]:null;
    const emptyAction=!hasValue&&id&&colDate?{id,date:String(colDate),title:'Add value for '+(dateLabels[i]?categorySafeLabel(dateLabels[i]):categoryLiteral(colDate))}:null;
    values.push({status,emptyAction,value:`${hasValue?formatValue(v):'—'}`});
@@ -253,10 +251,17 @@ export function projectCategoryTable(cat:CategoryReader,dateLabels:readonly unkn
   const trendRange=li!==-1?(getEffectiveRangeForDate as (marker:unknown,index:number)=>CategoryNumericRangeOperations)(marker,li):r;
   const trend=getTrend(marker.values,trendRange.min,trendRange.max);
   const trendView={className:`${trend.cls}`,arrow:`${trend.arrow}`};
+  let range:CategoryRangeTextView={kind:'single',text:hasRangeBounds(trendRange)?formatRangeBounds(trendRange):'—'};
+  if(state.rangeMode==='both'){
+   const latestPhaseRange=li!==-1?(marker as CategoryMarkerReader).phaseRefRanges?.[li] as CategoryRangeReader|null|undefined:null;
+   const latestRefRange=((li!==-1?(marker as CategoryMarkerReader).contextRefRanges?.[li]:null)||{min:marker.refMin,max:marker.refMax}) as CategoryNumericRangeOperations;
+   const latestOptRange=((li!==-1?(marker as CategoryMarkerReader).contextOptimalRanges?.[li]:null)||{min:marker.optimalMin,max:marker.optimalMax}) as CategoryNumericRangeOperations;
+   if(!hasRangeBounds(latestPhaseRange)&&hasRangeBounds(latestOptRange))range={kind:'both',referenceMinimum:`${formatValue(latestRefRange.min)}`,referenceMaximum:`${formatValue(latestRefRange.max)}`,optimalMinimum:`${formatValue(latestOptRange.min)}`,optimalMaximum:`${formatValue(latestOptRange.max)}`};
+  }
   let rail=null;
-  if(li!==-1&&r.min!=null&&r.max!=null){
+  if(li!==-1&&trendRange.min!=null&&trendRange.max!=null){
    const lr=(getEffectiveRangeForDate as (marker:unknown,index:number)=>CategoryNumericRangeOperations)(marker,li);
-   const status=getStatus(marker.values[li],lr.min,lr.max);
+   const status=markerValueStatus(marker.values[li],lr);
    rail=projectSemanticRangeRail(marker.values[li],lr.min,lr.max,status);
   }
   rows.push({id:id||null,name,unit,range,values,trend:trendView,rail});
@@ -279,7 +284,7 @@ export function projectCategoryHeatmap(cat:CategoryReader,dateLabels:readonly un
   for(const i of indexes){
    const v=marker.values[i] as number|null|undefined;
    const ri=(getEffectiveRangeForDate as (marker:unknown,index:number)=>CategoryNumericRangeOperations)(marker,i);
-   const hasValue=v!==null&&v!==undefined,status=hasValue?getStatus(v,ri.min,ri.max):'missing';
+   const hasValue=v!==null&&v!==undefined,status=markerValueStatus(v,ri);
    const label=`${categoryLiteral(marker.name)} ${categorySafeLabel(labels[i]||'')}: ${hasValue?formatValue(v):'no value'}`;
    values.push({status,label,value:`${hasValue?formatValue(v):'—'}`});
   }
@@ -291,12 +296,13 @@ export function renderHeatmapView(cat:CategoryReader,dateLabels:readonly unknown
 
 export function projectCategoryFattyAcids(cat:CategoryReader,categoryKey:string):CategoryFattyAcidsView|null {
  if(!safeMarkerId(categoryKey))return null;
- const date=cat.singleDate?' — '+new Date(cat.singleDate+'T00:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';
+ const parsedDate=cat.singleDate?new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(cat.singleDate))?cat.singleDate+'T00:00:00':String(cat.singleDate)):null;
+ const date=cat.singleDate?' — '+(parsedDate&&Number.isFinite(parsedDate.getTime())?parsedDate.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):String(cat.singleDate)):'';
  const cards:CategoryFattyCardView[]=[];
  for(const [key,marker]of Object.entries(cat.markers as Record<string,CategoryNumericMarkerOperations>)){
   if(!safeMarkerId(key))continue;
   const r=(getEffectiveRange as (marker:unknown)=>CategoryNumericRangeOperations)(marker);
-  const v=marker.values[0],status=getStatus(v,r.min,r.max);
+  const v=marker.values[0],status=markerValueStatus(v,r);
   let range:CategoryRangeTextView;
   if(state.rangeMode==='both'&&(marker.optimalMin!=null||marker.optimalMax!=null)&&(marker.refMin!=null||marker.refMax!=null))range={kind:'both',referenceMinimum:`${formatValue(marker.refMin)}`,referenceMaximum:`${formatValue(marker.refMax)}`,optimalMinimum:`${formatValue(marker.optimalMin)}`,optimalMaximum:`${formatValue(marker.optimalMax)}`};
   else {const rangeLabel=state.rangeMode==='optimal'&&(marker.optimalMin!=null||marker.optimalMax!=null)?'Optimal':'Ref';range={kind:'single',text:`${rangeLabel}: ${formatValue(r.min)} – ${formatValue(r.max)}`};}
@@ -323,12 +329,16 @@ export function renderFattyAcidsCharts(cat: CategoryReader) {
     const r = (getEffectiveRange as (marker: unknown) => CategoryNumericRangeOperations)(m);
     names.push((m.name as { replace(pattern: RegExp, value: string): { trim(): unknown } }).replace(/\(.+\)/,"").trim());
     vals.push(m.values[0]); mins.push(r.min); maxs.push(r.max);
-    const s = getStatus(m.values[0], r.min, r.max);
-    bgC.push(s==="normal"?tc.green+"99":s==="high"?tc.red+"99":tc.yellow+"99");
-    brC.push(s==="normal"?tc.green:s==="high"?tc.red:tc.yellow);
+    const s = markerValueStatus(m.values[0], r);
+    bgC.push(s==="normal"?tc.green+"99":s==="high"?tc.red+"99":s==="low"?tc.yellow+"99":tc.tickColor+"99");
+    brC.push(s==="normal"?tc.green:s==="high"?tc.red:s==="low"?tc.yellow:tc.tickColor);
   }
   const ctx = (document.getElementById("chart-fa-bar") as HTMLCanvasElement | null);
   if (!ctx) return;
+  if (state.chartInstances["fa-bar"]) {
+    state.chartInstances["fa-bar"].destroy();
+    delete state.chartInstances["fa-bar"];
+  }
   const chart = createChartRuntime(ctx, {
     type: "bar",
     data: { labels: names, datasets: [

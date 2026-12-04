@@ -246,10 +246,22 @@ export function normalizeToSI(key: string, value: number | null | undefined, uni
   if (context?.unitConversionVersion === 2) {
     if (isFractionStoredPercentMarker(key) && isPercentClinicalUnit(unit)) return parseFloat((value / 100).toPrecision(6));
     if (key === 'hematology.hematocrit') return ['fraction', '1', 'l/l'].includes(normalizeClinicalUnit(unit)) ? value * 100 : value;
-    if (!unit) return value;
+    if (!unit && !context?.ratioUnitConvention) return value;
   }
   // Hematocrit: schema stores as % (40–50) but some labs report as fraction l/l (0.40–0.50).
   if (key === 'hematology.hematocrit' && value < 1.5) return parseFloat((value * 100).toFixed(1));
+  if (key === 'calculatedRatios.bunCreatRatio') {
+    const normalizedUnit = normalizeClinicalUnit(unit);
+    if (context?.ratioUnitConvention === 'molar' || normalizedUnit === 'mmol/mmol' || normalizedUnit === 'mol/mol') {
+      return parseFloat((value * 0.2477).toPrecision(6));
+    }
+    if (context?.ratioUnitConvention === 'whole-urea') {
+      return parseFloat((value * 0.4664).toPrecision(6));
+    }
+  }
+  if (key === 'calculatedRatios.atherogenicIndexPlasma' && context?.ratioUnitConvention === 'conventional') {
+    return parseFloat((value - 0.3599).toFixed(4));
+  }
   if (context?.ratioUnitConvention === 'si') return value;
   if (context?.ratioUnitConvention === 'conventional') {
     const ratioConversion = UNIT_CONVERSIONS[key];

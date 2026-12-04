@@ -25,7 +25,7 @@ export type MarkerDetailHistoryView =
   | Readonly<{kind: "row"; status: string; deleteButton: HistoryDeleteValue; date: string; dateNote: HistoryDateNote | null; source: readonly HistorySource[]; valueStatus: string; editAttributes: MarkerDetailActionView | null; value: string; manualBadge: HistoryManualBadge | null; badgeStatus: string; statusLabel: string; alternate: HistoryAlternateValue | null; phase: HistoryPhase | null; collection: HistoryCollection | null; valueNote: HistoryValueNote | null}>
   | Readonly<{kind: "more"; actions: MarkerDetailActionView; label: string}>
   | Readonly<{kind: "last-values"; actions: MarkerDetailActionView; count: string}>
-  | Readonly<{kind: "trend"; direction: string; change: string; unit: string; sign: string; percentage: string; firstDate: string; lastDate: string}>
+  | Readonly<{kind: "trend"; direction: string; change: string; unit: string; sign: string; percentage: string | null; firstDate: string; lastDate: string}>
   | Readonly<{kind: "collection-context"; text: string}>
   | Readonly<{kind: "source-file"; title: string; text: string}>
   | Readonly<{kind: "source-edited"}>

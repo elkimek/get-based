@@ -243,6 +243,19 @@ const _chartMonthYearFmt = new Intl.DateTimeFormat('en-US', { month: 'short', ye
 const _chartFullDateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const _noteDotsCache = new WeakMap<DrawingChart, { key: string; notes: unknown; chartDates: unknown; dots: NoteDot[] }>();
 const _suppBarsCache = new WeakMap<DrawingChart, { key: string; supplements: unknown; chartDates: unknown; rects: SupplementBar[] }>();
+const BIO_AGE_DOT_KEYS = new Set(['calculatedRatios.biologicalAge', 'calculatedRatios.phenoAge', 'calculatedRatios.bortzAge']);
+
+function parseChartDate(dateStr: string | null | undefined): Date | null {
+  if (typeof dateStr !== 'string' || !dateStr.trim()) return null;
+  const trimmed = dateStr.trim();
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed + 'T00:00:00' : trimmed);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+
+function formatChartDate(fmt: Intl.DateTimeFormat, dateStr: string | null | undefined): string {
+  const d = parseChartDate(dateStr);
+  return d ? fmt.format(d) : String(dateStr || '');
+}
 
 export const noteAnnotationPlugin = {
   id: "noteAnnotations",
@@ -264,17 +277,22 @@ export const noteAnnotationPlugin = {
     for (const note of opts.notes) {
       let pixelX: number | undefined;
       if (isTime) {
-        pixelX = x.getPixelForValue(new Date(note.date + 'T00:00:00').getTime());
+        const d = parseChartDate(note.date);
+        if (!d) continue;
+        pixelX = x.getPixelForValue(d.getTime());
       } else {
         // Category scale: match label or interpolate between chartDates
-        const noteDateLabel = _chartMonthYearFmt.format(new Date(note.date + 'T00:00:00'));
+        const noteDateLabel = formatChartDate(_chartMonthYearFmt, note.date);
         const idx = (chart.data.labels || []).indexOf(noteDateLabel);
         if (idx !== -1) { pixelX = x.getPixelForValue(idx); }
         else if (chartDates.length >= 2 && note.date >= chartDates[0]! && note.date <= chartDates[chartDates.length - 1]!) {
           for (let i = 0; i < chartDates.length - 1; i++) {
             if (note.date >= chartDates[i]! && note.date <= chartDates[i + 1]!) {
-              const frac = (new Date(note.date).getTime() - new Date(chartDates[i]!).getTime()) / (new Date(chartDates[i + 1]!).getTime() - new Date(chartDates[i]!).getTime());
-              pixelX = x.getPixelForValue(i) + frac * (x.getPixelForValue(i + 1) - x.getPixelForValue(i));
+              const nd = parseChartDate(note.date), d0 = parseChartDate(chartDates[i]), d1 = parseChartDate(chartDates[i + 1]);
+              if (nd && d0 && d1 && d1.getTime() !== d0.getTime()) {
+                const frac = (nd.getTime() - d0.getTime()) / (d1.getTime() - d0.getTime());
+                pixelX = x.getPixelForValue(i) + frac * (x.getPixelForValue(i + 1) - x.getPixelForValue(i));
+              }
               break;
             }
           }
@@ -302,7 +320,7 @@ export const noteAnnotationPlugin = {
     // Draw tooltip for hovered dot
     if (chart._hoveredNoteDot) {
       const dot = chart._hoveredNoteDot;
-      const dateStr = _chartFullDateFmt.format(new Date(dot.note.date + 'T00:00:00'));
+      const dateStr = formatChartDate(_chartFullDateFmt, dot.note.date);
       const text = dot.note.text.length > 60 ? dot.note.text.slice(0, 60) + '...' : dot.note.text;
       ctx.font = "12px Inter, sans-serif";
       const dateWidth = ctx.measureText(dateStr).width;
@@ -340,6 +358,14 @@ export const noteAnnotationPlugin = {
   },
   afterEvent(chart: DrawingChart, args: ChartEventArgs) {
     const { event } = args;
+    if (event.type === 'mouseout') {
+      if (chart._hoveredNoteDot) {
+        chart._hoveredNoteDot = null;
+        chart.canvas.style.cursor = '';
+        args.changed = true;
+      }
+      return;
+    }
     if (event.type !== 'mousemove') return;
     const dots = this._getNoteDots(chart);
     let hovered: NoteDot | null = null;
@@ -384,7 +410,9 @@ export const supplementBarPlugin = {
     const x = chart.scales.x;
     const { left, right } = chart.chartArea;
     if (x.type === 'time') {
-      const px = x.getPixelForValue(new Date(dateStr + 'T00:00:00').getTime());
+      const d = parseChartDate(dateStr);
+      if (!d) return NaN;
+      const px = x.getPixelForValue(d.getTime());
       return Math.max(left, Math.min(right, px));
     }
     // Category scale fallback
@@ -393,7 +421,9 @@ export const supplementBarPlugin = {
     if (idx !== -1) return x.getPixelForValue(idx);
     for (let i = 0; i < chartDates.length - 1; i++) {
       if ((dateStr as string) > chartDates[i]! && (dateStr as string) < chartDates[i + 1]!) {
-        const frac = (new Date(dateStr + 'T00:00:00').getTime() - new Date(chartDates[i]! + 'T00:00:00').getTime()) / (new Date(chartDates[i + 1]! + 'T00:00:00').getTime() - new Date(chartDates[i]! + 'T00:00:00').getTime());
+        const d = parseChartDate(dateStr), d0 = parseChartDate(chartDates[i]), d1 = parseChartDate(chartDates[i + 1]);
+        if (!d || !d0 || !d1 || d1.getTime() === d0.getTime()) return NaN;
+        const frac = (d.getTime() - d0.getTime()) / (d1.getTime() - d0.getTime());
         return x.getPixelForValue(i) + frac * (x.getPixelForValue(i + 1) - x.getPixelForValue(i));
       }
     }
@@ -468,7 +498,7 @@ export const supplementBarPlugin = {
     if (chart._hoveredSuppBar) {
       const r = chart._hoveredSuppBar;
       const s = r.supplement;
-      const fmtDate = (d: string | undefined) => _chartFullDateFmt.format(new Date(d + 'T00:00:00'));
+      const fmtDate = (d: string | undefined) => formatChartDate(_chartFullDateFmt, d);
       const line1 = `${s.name}${s.dosage ? ' — ' + s.dosage : ''}`;
       const line2 = `${fmtDate(r.periodStart)} \u2192 ${r.periodEnd ? fmtDate(r.periodEnd) : 'ongoing'}`;
       const line3 = s.note ? (s.note.length > 60 ? s.note.slice(0, 57) + '...' : s.note) : null;
@@ -510,6 +540,14 @@ export const supplementBarPlugin = {
   },
   afterEvent(chart: DrawingChart, args: ChartEventArgs) {
     const { event } = args;
+    if (event.type === 'mouseout') {
+      if (chart._hoveredSuppBar) {
+        chart._hoveredSuppBar = null;
+        if (!chart._hoveredNoteDot) chart.canvas.style.cursor = '';
+        args.changed = true;
+      }
+      return;
+    }
     if (event.type !== 'mousemove') return;
     const rects = this._getBarRects(chart);
     let hovered: SupplementBar | null = null;
@@ -550,7 +588,7 @@ export const phaseBandPlugin = {
     const phaseLetters: Record<string, string> = { menstrual: 'M', follicular: 'F', ovulatory: 'O', luteal: 'L' };
     const phases = cfg.phases;
     const chartDates = cfg.chartDates;
-    const toTs = (d: string) => new Date(d + 'T00:00:00').getTime();
+    const toTs = (d: string) => parseChartDate(d)?.getTime() ?? NaN;
     ctx.save();
     ctx.font = '600 9px Inter, sans-serif';
     ctx.textAlign = 'center';
@@ -630,22 +668,30 @@ export function createLineChart(id: string, marker: ActiveMarker, dateLabels: st
   }
 
   // Biological Age: add chronological age line for comparison
-  const isPhenoAge = marker.name && (marker.name === 'Biological Age' || marker.name.startsWith('PhenoAge'));
+  const isPhenoAge = (typeof marker.storageDotKey === 'string' && BIO_AGE_DOT_KEYS.has(marker.storageDotKey))
+    || !!(marker.name && (marker.name === 'Biological Age' || marker.name.startsWith('PhenoAge') || marker.name.startsWith('Bortz Age')));
   let chronoAgeValues: Array<number | null> | null = null;
   if (isPhenoAge && state.profileDob && chartDates && chartDates.length) {
-    const dobDate = new Date(state.profileDob + 'T00:00:00');
-    chronoAgeValues = chartDates.map(d => {
-      const draw = new Date(d + 'T00:00:00');
-      const age = (draw.getTime() - dobDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-      return age > 0 ? Math.round(age * 10) / 10 : null;
-    });
+    const dobDate = parseChartDate(state.profileDob);
+    if (dobDate) {
+      chronoAgeValues = chartDates.map(d => {
+        const draw = parseChartDate(d);
+        if (!draw) return null;
+        const age = (draw.getTime() - dobDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+        return age > 0 ? Math.round(age * 10) / 10 : null;
+      });
+    }
   }
   const allValid = [...valid, ...(chronoAgeValues?.filter(v => v !== null) || []), ...(baseline ? [baseline.median] : [])];
   const chartRange = getEffectiveRange(marker);
   const refBand = (() => {
-    const refEnv = getPhaseRefEnvelope(marker) || getContextRefEnvelope(marker);
+    const phaseEnv = getPhaseRefEnvelope(marker);
+    const refEnv = phaseEnv || getContextRefEnvelope(marker);
     const optEnv = getContextOptimalEnvelope(marker);
-    if (state.rangeMode === 'optimal' && marker.contextOptimalRanges) return optEnv ? { refMin: optEnv.min, refMax: optEnv.max } : { refMin: null, refMax: null };
+    if (state.rangeMode === 'optimal' && !phaseEnv) {
+      if (marker.contextOptimalRanges) return optEnv ? { refMin: optEnv.min, refMax: optEnv.max } : { refMin: null, refMax: null };
+      if (marker.optimalMin != null || marker.optimalMax != null) return { refMin: marker.optimalMin ?? null, refMax: marker.optimalMax ?? null };
+    }
     if (marker.contextRefRanges && !refEnv) return { refMin: null, refMax: null };
     if (state.rangeMode === 'both') return refEnv ? { refMin: refEnv.min, refMax: refEnv.max } : { refMin: marker.refMin, refMax: marker.refMax };
     if (refEnv) return { refMin: refEnv.min, refMax: refEnv.max };
@@ -704,6 +750,10 @@ export function createLineChart(id: string, marker: ActiveMarker, dateLabels: st
         ticks: { color: tc.tickColor, font: { size: 11 }, maxTicksLimit: 6, autoSkip: true, maxRotation: 0 },
         grid: { display: false } }
     : { display: false, ticks: { color: tc.tickColor, font: { size: 11 }, maxRotation: 0, autoSkip: true }, grid: { display: false } };
+  if (state.chartInstances[id]) {
+    state.chartInstances[id]!.destroy();
+    delete state.chartInstances[id];
+  }
   state.chartInstances[id] = createChartRuntime((canvas as HTMLCanvasElement), {
     type: "line",
     data: { labels: chartLabels, datasets },
