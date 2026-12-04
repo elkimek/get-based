@@ -327,4 +327,36 @@ describe('native tool-call transport', () => {
     await expect(callOpenAICompatibleAPI('https://synthetic.test', 'key', 'model', 'Custom', { messages: [], tools, requestCurrent: () => false }, {}, { fetchImpl })).rejects.toThrow('changed');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+  it('expands low maxTokens for DeepSeek v4 thinking models unless strictTokenLimit is set', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], options: Parameters<typeof fetch>[1]) => {
+      bodies.push(JSON.parse(options!.body as string));
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    await callOpenAICompatibleAPI(
+      'https://api.venice.ai/api/v1/chat/completions',
+      'test-key',
+      'deepseek-v4-1-flash-1017',
+      'Venice',
+      { messages: [{ role: 'user', content: 'summarize' }], maxTokens: 500, forceNonStream: true },
+      {},
+      { useProxy: false, fetchImpl },
+    );
+    await callOpenAICompatibleAPI(
+      'https://api.venice.ai/api/v1/chat/completions',
+      'test-key',
+      'deepseek-v4-1-flash-1017',
+      'Venice',
+      { messages: [{ role: 'user', content: 'summarize' }], maxTokens: 500, strictTokenLimit: true, forceNonStream: true },
+      {},
+      { useProxy: false, fetchImpl },
+    );
+
+    expect(bodies[0]!.max_tokens).toBe(16384);
+    expect(bodies[1]!.max_tokens).toBe(500);
+  });
 });
