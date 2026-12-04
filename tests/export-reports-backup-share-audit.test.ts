@@ -1029,15 +1029,20 @@ describe('Review follow-ups: light/sun tombstone clearing on restore and deferre
     });
 
     const delSpy = vi.spyOn(wear, 'deleteWearablesDB').mockRejectedValueOnce(new Error('blocked'));
+    showConfirmDialogMock.mockClear();
     try {
       await backup.restoreAutoBackup(id);
+      expect(showConfirmDialogMock).toHaveBeenCalledWith(expect.stringContaining('Profiles not in this backup will be permanently deleted: Busy.'));
       expect(showNotificationMock).toHaveBeenCalledWith(expect.stringContaining('busy in another tab'), 'warning', 8000);
       expect(readPendingOrphanCleanupIds()).toEqual(['orphan-busy']);
+      expect(localStorage.getItem('labcharts-backup-restore-pending')).toBeNull();
     } finally {
       delSpy.mockRestore();
     }
 
-    await backup.recoverPendingBackupRestore();
+    // Startup foundation retries pending orphan cleanup on reload even when restore fence is gone.
+    const { initializeStartupFoundation } = await import('../js/startup-foundation.js');
+    await initializeStartupFoundation();
     expect(localStorage.getItem(PENDING_ORPHAN_CLEANUP_KEY)).toBeNull();
     expect(readPendingOrphanCleanupIds()).toEqual([]);
   });

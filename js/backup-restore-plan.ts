@@ -334,6 +334,28 @@ export async function listExistingDatabaseNames(): Promise<string[]> {
   }
 }
 
+export function formatRemovedProfilesWarning(backup: BackupRestoreView, existingProfileListRaw: string | null): string {
+  if (!existingProfileListRaw || isEncryptedValue(existingProfileListRaw)) return '';
+  let existing: unknown;
+  try { existing = JSON.parse(existingProfileListRaw); } catch { return ''; }
+  if (!Array.isArray(existing)) return '';
+  const restoredIds = new Set<string>();
+  if (Array.isArray(backup.profiles)) {
+    for (const p of backup.profiles) if (plainRecord(p) && validProfileId(p.profileId)) restoredIds.add(p.profileId);
+  }
+  if (typeof backup.profileList === 'string' && !isEncryptedValue(backup.profileList)) {
+    try {
+      const parsed: unknown = JSON.parse(backup.profileList);
+      if (Array.isArray(parsed)) for (const p of parsed) if (plainRecord(p) && validProfileId(p.id)) restoredIds.add(p.id);
+    } catch {}
+  }
+  const removed = existing
+    .filter((p): p is Record<string, unknown> => plainRecord(p) && validProfileId(p.id) && !restoredIds.has(p.id))
+    .map(p => (typeof p.name === 'string' && p.name.trim()) ? p.name.trim() : String(p.id));
+  if (!removed.length) return '';
+  return ` Profiles not in this backup will be permanently deleted: ${removed.join(', ')}.`;
+}
+
 export async function cleanupOrphanedProfileStorage(
   profileIds: readonly string[],
   deps: { deleteBlob: (key: string) => Promise<unknown>; deleteWearablesDB: (id: string) => Promise<unknown>; deleteCycleDB: (id: string) => Promise<unknown> },

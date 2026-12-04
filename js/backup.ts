@@ -13,7 +13,7 @@ import { collectRawChatBackup, collectRawPersonaBackup } from './backup-chat-sto
 import { personaJournalFence, recoverAllPersonaStorage } from './persona-storage-transaction.js';
 import { prepareRestoredProfilesForSync } from './sync-backup-restore-state.js';
 import { getDailyRangeRaw, replaceWearableBackupRows, deleteWearablesDB } from './wearables-store.js';
-import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson, collectOrphanedProfileIds, clearNutritionCachesAfterRestore, listExistingDatabaseNames, cleanupOrphanedProfileStorage, readPendingOrphanCleanupIds } from './backup-restore-plan.js';
+import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson, collectOrphanedProfileIds, clearNutritionCachesAfterRestore, listExistingDatabaseNames, cleanupOrphanedProfileStorage, readPendingOrphanCleanupIds, formatRemovedProfilesWarning } from './backup-restore-plan.js';
 import { getFolderBackupSnapshot } from './settings-protection-view.js';
 import { refreshFolderBackupPresentation } from './backup-folder-presentation.js';
 export { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
@@ -458,9 +458,10 @@ export function importEncryptedBackup(file: Blob): Promise<void> {
 
         const profileCount = backup.profiles ? (backup.profiles as { length: number }).length : 0;
         const encMsg = backup.encrypted ? ' This backup is encrypted \u2014 you\'ll need the same passphrase.' : '';
+        const removedMsg = formatRemovedProfilesWarning(backup, await readDecryptedProfileListRaw());
 
         if (await showConfirmDialog(
-          `Restore backup from ${new Date((backup.createdAt as string | number)).toLocaleDateString()}? This will overwrite ${profileCount} profile(s).${encMsg}`
+          `Restore backup from ${new Date((backup.createdAt as string | number)).toLocaleDateString()}? This will overwrite ${profileCount} profile(s).${removedMsg}${encMsg}`
         )) {
           await applyFullBackup(backup);
           showNotification('Backup restored \u2014 reloading...', 'success');
@@ -592,8 +593,9 @@ export async function restoreAutoBackup(id: IDBValidKey) {
   }
   const backup = record.snapshot;
 
+  const removedMsg = formatRemovedProfilesWarning(backup, await readDecryptedProfileListRaw());
   if (await showConfirmDialog(
-    `Restore auto-backup from ${new Date((backup.createdAt as string | number)).toLocaleString()}? This will overwrite all current data.`
+    `Restore auto-backup from ${new Date((backup.createdAt as string | number)).toLocaleString()}? This will overwrite all current data.${removedMsg}`
   )) {
     await applyFullBackup(backup);
     showNotification('Backup restored \u2014 reloading...', 'success');
