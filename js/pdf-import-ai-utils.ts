@@ -240,39 +240,62 @@ export function getUsageTokens(usage: ImportUsage | null | undefined) {
   };
 }
 
-export function tryParseJSON(str: string): unknown {
-  try { return JSON.parse(str); } catch {}
-  // Try trimming to last complete object (handles truncated output)
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function repairTruncatedJson(str: string): string {
+  let s = str;
+  let inString = false;
+  let escaped = false;
+  const stack: Array<'{' | '['> = [];
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (inString) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' && stack[stack.length - 1] === '{') stack.pop();
+    else if (ch === ']' && stack[stack.length - 1] === '[') stack.pop();
+  }
+  if (inString) {
+    if (escaped) s = s.slice(0, -1);
+    s += '"';
+  }
+  s = s.replace(/,\s*$/, '');
+  if (/:\s*$/.test(s)) s += 'null';
+  let closing = '';
+  for (let i = stack.length - 1; i >= 0; i--) {
+    closing += stack[i] === '{' ? '}' : ']';
+  }
+  return s + closing;
+}
+
+export function tryParseJSON(str: string): Record<string, unknown> {
+  try {
+    const direct = JSON.parse(str);
+    if (isPlainJsonObject(direct)) return direct;
+  } catch {}
+  // Try trimming trailing prose after the last closing brace
   const lastBrace = str.lastIndexOf('}');
   if (lastBrace > 0 && lastBrace < str.length - 1) {
-    try { return JSON.parse(str.slice(0, lastBrace + 1)); } catch {}
+    try {
+      const trimmed = JSON.parse(str.slice(0, lastBrace + 1));
+      if (isPlainJsonObject(trimmed)) return trimmed;
+    } catch {}
   }
-  // Attempt to repair truncated JSON from local models
-  let s = str;
-  // Close any unterminated string
-  const quotes = (s.match(/"/g) || []).length;
-  if (quotes % 2 !== 0) s += '"';
-  // Try closing open arrays and objects
-  const opens = { '{': 0, '[': 0 };
-  let inString = false;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '"' && (i === 0 || s[i - 1] !== '\\')) { inString = !inString; continue; }
-    if (inString) continue;
-    if (s[i] === '{') opens['{']++;
-    if (s[i] === '}') opens['{']--;
-    if (s[i] === '[') opens['[']++;
-    if (s[i] === ']') opens['[']--;
-  }
-  // Remove trailing comma before closing
-  s = s.replace(/,\s*$/, '');
-  // Close unclosed brackets/braces
-  for (let i = 0; i < opens['[']; i++) s += ']';
-  for (let i = 0; i < opens['{']; i++) s += '}';
+  // Attempt LIFO structural repair for truncated JSON from local models
+  const repaired = repairTruncatedJson(str);
   try {
-    const result = JSON.parse(s);
-    if (isDebugMode()) console.log('[PDF Parse] Repaired truncated JSON from model');
-    return result;
-  } catch (e2) {
-    throw new Error(`Model returned invalid JSON that could not be repaired. Try a more capable model.`);
-  }
+    const result = JSON.parse(repaired);
+    if (isPlainJsonObject(result)) {
+      if (isDebugMode()) console.log('[PDF Parse] Repaired truncated JSON from model');
+      return result;
+    }
+  } catch {}
+  throw new Error(`Model returned invalid JSON that could not be repaired. Try a more capable model.`);
 }

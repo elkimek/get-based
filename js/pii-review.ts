@@ -318,6 +318,7 @@ export function reviewPIIBeforeSend(
         if (!textareaParent) return;
         diffView = document.createElement('div');
         diffView.className = 'pii-diff-preview';
+        diffView.addEventListener('click', event => switchToEditMode(event));
         textareaParent.insertBefore(diffView, textarea);
       }
       diffView.innerHTML = renderPIIPanel(right);

@@ -1157,7 +1157,7 @@ assert('PDF report context serialization', reportSrc.includes('fmtCtx'));
 const pdfSrc = read('js/pdf-import.js');
 const pdfReviewSrc = read('js/pdf-import-review.js');
 const pdfNormalizationSrc = read('js/pdf-import-marker-normalization.js');
-assert('NaN markers filtered out', pdfNormalizationSrc.includes('filter(marker => !isNaN(marker.value))'));
+assert('NaN markers filtered out', pdfNormalizationSrc.includes("typeof marker.value === 'number' && Number.isFinite(marker.value)"));
 
 // ═══════════════════════════════════════
 // 8. Duplicate code cleanup

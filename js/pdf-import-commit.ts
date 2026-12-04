@@ -209,7 +209,7 @@ export async function confirmImport() {
         || m.suggestedCategoryLabel
         || cmDef.categoryLabel
         || (catKey === 'spadiaFA' ? 'Spadia' : catKey.charAt(0).toUpperCase() + catKey.slice(1));
-      cmDef.group = m.suggestedGroup || importGroup || def.group || cmDef.group || null;
+      cmDef.group = m.suggestedGroup || m.group || importGroup || def.group || cmDef.group || null;
       ensureCustomMarkerIdentity(cmDef, data.customMarkers);
       data.customMarkers[m.mappedKey!] = cmDef;
     }
@@ -231,7 +231,7 @@ export async function confirmImport() {
       // Always update organizational fields from latest import
       cmDef.categoryLabel = categoryLabel;
       // FA-normalized markers carry their own group — don't override with testType-based importGroup
-      cmDef.group = m.suggestedGroup || importGroup || m.group || cmDef.group || null;
+      cmDef.group = m.suggestedGroup || m.group || importGroup || cmDef.group || null;
       ensureCustomMarkerIdentity(cmDef, data.customMarkers);
       data.customMarkers[m.suggestedKey!] = cmDef;
     }
@@ -255,7 +255,7 @@ export async function confirmImport() {
       suggestedKey: m.suggestedKey || null,
       suggestedName: m.suggestedName || null,
       suggestedCategoryLabel: m.suggestedCategoryLabel || null,
-      suggestedGroup: m.suggestedGroup || null,
+      suggestedGroup: m.suggestedGroup || m.group || null,
       ratioUnitConvention: m.ratioUnitConvention || null,
       matched: !!m.matched,
     });

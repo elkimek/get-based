@@ -12,6 +12,7 @@ import {
   assessTextQuality,
   extractPDFImages,
   extractPDFText,
+  reencodeImageFileWithoutMetadata,
 } from './pdf-import-file-utils.js';
 import { runPreflightChecks } from './pdf-import-preflight.js';
 import {
@@ -150,9 +151,17 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
   const isTextFileImport = isTextImportFile(file);
   const textImportKind = isXlsxImport ? 'Excel workbook' : isCsvImport ? 'CSV' : isTextFileImport ? 'text file' : 'PDF';
   const textAction = isXlsxImport ? 'xlsx' : isCsvImport ? 'csv' : isTextFileImport ? 'text' : 'import';
+  const isProfileChanged = () => state.currentProfile !== _startProfileId;
+  const abortOnProfileSwitch = () => {
+    finishBenchmark('cancelled', { reason: 'profile-switched', totalMs: Math.round(performance.now() - benchmarkStarted) });
+    hideImportProgress('cancel');
+    showNotification('Profile changed during import — import cancelled for safety.', 'info');
+  };
   try {
     await showImportProgress(0, file.name);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     const pdfText = hasPreExtractedText ? preExtractedText : await extractPDFText(file);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     const textQuality = hasPreExtractedText ? 'good' : assessTextQuality(pdfText);
     setBenchmarkStage('mode-selection', {
       inputChars: pdfText.length,
@@ -163,6 +172,7 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
     let useImageMode = forceImageMode;
     if (!forceImageMode && (textQuality === 'empty' || textQuality === 'poor')) {
       const choice = await _showImageModeDialog();
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
       if (choice === 'cancel') { hideImportProgress(); return; }
       useImageMode = choice === 'image';
       updateImportBenchmark(benchmarkId, { importMode: useImageMode ? 'image' : 'text' }, { persist: false });
@@ -175,13 +185,31 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
         showAINeededDialog('image');
         return;
       }
+      if (forceImageMode) {
+        const confirmed = await showConfirmDialog(
+          'Image mode sends rendered PDF pages directly to the configured AI server or provider. Personal details visible on the page cannot be scrubbed before upload. Continue?'
+        );
+        if (isProfileChanged()) { abortOnProfileSwitch(); return; }
+        if (!confirmed) { hideImportProgress('cancel'); return; }
+      }
       await showImportProgress(3, file.name);
-      const images = await extractPDFImages(file);
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
+      const images = await extractPDFImages(file, 8, {
+        onPagesTruncated: (rendered, total) => {
+          showNotification(`PDF has ${total} pages — only the first ${rendered} pages were rendered in image mode.`, 'info', 8000);
+        },
+      });
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
       if (images.length === 0) { hideImportProgress('error'); showNotification("Could not render PDF pages", "error"); return; }
+      const imageHashPayload = images.map(image => image.base64).join('|');
+      const duplicateCheck = await runPreflightChecks(imageHashPayload, file.name, { phase: 'duplicate-only' });
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
+      if (!duplicateCheck) { hideImportProgress('cancel'); return; }
       await showImportProgress(3, file.name);
       const analysisStart = performance.now();
       setBenchmarkStage('analysis', { importMode: 'image', pageCount: images.length });
       const result = await parseLabPDFWithAIImages(images, file.name, updateImportProgressPct);
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
       const analysisMs = Math.round(performance.now() - analysisStart);
       const analysisTime = Math.round(analysisMs / 1000);
       logPrivacyDiagnostic('image-analysis-complete', { analysisMs });
@@ -197,7 +225,7 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
         cost: calculateCost(prov, mid, tokens.inputTokens, tokens.outputTokens)
       };
       if (prov !== 'codex-agent') trackUsage(prov, mid, tokens.inputTokens, tokens.outputTokens);
-      result.importHash = hashString(images.map(image => image.base64).join('|'));
+      result.importHash = hashString(imageHashPayload);
       result.benchmarkId = benchmarkId;
       captureImportBenchmarkReviewBaseline(result);
       result._importProfileId = _startProfileId;
@@ -205,6 +233,7 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
       if (result.markers.length === 0) { finishBenchmark('no-markers', benchmarkResultPatch(result, performance.now() - benchmarkStarted)); hideImportProgress('error'); showNotification("No biomarkers found in PDF images", "error"); return; }
       finishBenchmark('preview', benchmarkResultPatch(result, performance.now() - benchmarkStarted));
       await showImportProgress(4, file.name);
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
       (showImportPreview as unknown as (result: FileImportResult) => ReturnType<typeof showImportPreview>)(result);
       hideImportProgress();
       return;
@@ -219,11 +248,15 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
     }
 
     await showImportProgress(1, file.name);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     setBenchmarkStage('preflight');
-    const preflight = await runPreflightChecks(pdfText, file.name);
+    // Local-only preflight checks before PII redaction (never sends raw text to cloud AI).
+    const preflight = await runPreflightChecks(pdfText, file.name, { phase: 'local' });
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     if (!preflight) { hideImportProgress('cancel'); return; }
 
     await showImportProgress(2, file.name);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     setBenchmarkStage('privacy');
     let textForAI = pdfText;
     let privacyMethod: string | null = null;
@@ -232,12 +265,14 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
     let piiTime = 0;
     let piiMs = 0;
     const ollama = await checkOllamaPII();
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
 
     if (ollama.available && isPIIReviewEnabled()) {
       const piiStart = performance.now();
       const reviewResult = await reviewPIIBeforeSend(pdfText, {
         streamFn: (onChunk, signal, onThinking) => sanitizeWithOllamaStreaming(pdfText, onChunk, signal, onThinking)
       });
+      if (isProfileChanged()) { abortOnProfileSwitch(); return; }
       piiMs = Math.round(performance.now() - piiStart);
       piiTime = Math.round(piiMs / 1000);
       if (reviewResult === 'cancel') { hideImportProgress('cancel'); showNotification('Import cancelled.', 'info'); return; }
@@ -248,12 +283,14 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
       try {
         const piiStart = performance.now();
         textForAI = await sanitizeWithOllama(pdfText);
+        if (isProfileChanged()) { abortOnProfileSwitch(); return; }
         piiMs = Math.round(performance.now() - piiStart);
         piiTime = Math.round(piiMs / 1000);
         privacyMethod = 'ollama';
         privacyOriginal = pdfText;
         logPrivacyDiagnostic('local-sanitizer-complete', { durationMs: piiMs });
       } catch (e) {
+        if (isProfileChanged()) { abortOnProfileSwitch(); return; }
         logPrivacyDiagnostic('local-sanitizer-fallback', {
           errorName: getErrorName(e) || 'Error',
         });
@@ -283,6 +320,7 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
       }
       if (isPIIReviewEnabled()) {
         const reviewResult = await reviewPIIBeforeSend(pdfText, { obfuscatedText: textForAI });
+        if (isProfileChanged()) { abortOnProfileSwitch(); return; }
         if (reviewResult === 'cancel') { hideImportProgress('cancel'); showNotification('Import cancelled.', 'info'); return; }
         textForAI = reviewResult;
       }
@@ -295,10 +333,20 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
       outputChars: textForAI.length,
     });
 
+    // Cloud test-type classification runs only on user-approved redacted text.
+    const classificationCheck = await runPreflightChecks(textForAI, file.name, {
+      phase: 'classify',
+      localDetectText: pdfText,
+    });
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
+    if (!classificationCheck) { hideImportProgress('cancel'); return; }
+
     await showImportProgress(3, file.name);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     setBenchmarkStage('analysis');
     const analysisStart = performance.now();
     const result = await parseLabPDFWithAI(textForAI, file.name, updateImportProgressPct);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     const analysisMs = Math.round(performance.now() - analysisStart);
     const analysisTime = Math.round(analysisMs / 1000);
     logPrivacyDiagnostic('analysis-complete', { analysisMs });
@@ -324,6 +372,7 @@ export async function handlePDFFileWorkflow(file: File, forceImageMode = false, 
     if (result.markers.length === 0) { finishBenchmark('no-markers', benchmarkResultPatch(result, performance.now() - benchmarkStarted)); hideImportProgress('error'); showNotification(`No biomarkers found in ${textImportKind}`, "error"); return; }
     finishBenchmark('preview', benchmarkResultPatch(result, performance.now() - benchmarkStarted));
     await showImportProgress(4, file.name);
+    if (isProfileChanged()) { abortOnProfileSwitch(); return; }
     (showImportPreview as unknown as (result: FileImportResult) => ReturnType<typeof showImportPreview>)(result);
     hideImportProgress();
   } catch (err) {
@@ -348,25 +397,46 @@ export async function handleImageFileWorkflow(file: File) {
     showAINeededDialog('image');
     return;
   }
+  const _startProfileId = state.currentProfile;
   if (!await showConfirmDialog(
     'This image will be sent directly to the configured AI server or provider. Personal details visible in the image cannot be scrubbed before upload. Continue?'
   )) return;
-  const _startProfileId = state.currentProfile;
+  if (state.currentProfile !== _startProfileId) {
+    showNotification('Profile changed during import — import cancelled for safety.', 'info');
+    return;
+  }
   const benchmarkStarted = performance.now();
   const benchmarkId = startImportBenchmark({ fileName: file.name, fileSize: file.size, importMode: 'image', pageCount: 1 });
+  const isProfileChanged = () => state.currentProfile !== _startProfileId;
+  const abortImageOnProfileSwitch = () => {
+    finishImportBenchmark(benchmarkId, 'cancelled', {
+      stage: 'analysis',
+      reason: 'profile-switched',
+      totalMs: Math.round(performance.now() - benchmarkStarted),
+    });
+    hideImportProgress('cancel');
+    showNotification('Profile changed during import — import cancelled for safety.', 'info');
+  };
   try {
     await showImportProgress(3, file.name);
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-    const mediaType = file.type || (file.name.match(/\.png$/i) ? 'image/png' : file.name.match(/\.webp$/i) ? 'image/webp' : 'image/jpeg');
+    if (isProfileChanged()) { abortImageOnProfileSwitch(); return; }
+    const { base64, mediaType } = await reencodeImageFileWithoutMetadata(file);
+    if (isProfileChanged()) { abortImageOnProfileSwitch(); return; }
+    const duplicateCheck = await runPreflightChecks(base64, file.name, { phase: 'duplicate-only' });
+    if (isProfileChanged()) { abortImageOnProfileSwitch(); return; }
+    if (!duplicateCheck) {
+      finishImportBenchmark(benchmarkId, 'cancelled', {
+        stage: 'preflight',
+        totalMs: Math.round(performance.now() - benchmarkStarted),
+      });
+      hideImportProgress('cancel');
+      return;
+    }
     const images = [{ base64, mediaType, page: 1 }];
     const analysisStart = performance.now();
     updateImportBenchmark(benchmarkId, { stage: 'analysis', pageCount: 1 }, { persist: false });
     const result = await parseLabPDFWithAIImages(images, file.name, updateImportProgressPct);
+    if (isProfileChanged()) { abortImageOnProfileSwitch(); return; }
     const analysisMs = Math.round(performance.now() - analysisStart);
     const analysisTime = Math.round(analysisMs / 1000);
     logPrivacyDiagnostic('image-analysis-complete', { analysisMs });
@@ -395,6 +465,7 @@ export async function handleImageFileWorkflow(file: File) {
     }
     finishImportBenchmark(benchmarkId, 'preview', benchmarkResultPatch(result, performance.now() - benchmarkStarted));
     await showImportProgress(4, file.name);
+    if (isProfileChanged()) { abortImageOnProfileSwitch(); return; }
     (showImportPreview as unknown as (result: FileImportResult) => ReturnType<typeof showImportPreview>)(result);
     hideImportProgress();
   } catch (err) {

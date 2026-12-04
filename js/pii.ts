@@ -145,27 +145,61 @@ Output ONLY the modified text. No explanations, no markdown, no commentary.
 TEXT TO PROCESS:
 `;
 
-const SENSITIVE_LABEL_RE = /(?:^|[^\p{L}])(?:jm[eé]no|name|pacient|patient|p[rř][ií]jmen[ií]|surname|meno|priezvisko|adresa|address|bydli[sš]t[eě]|residence|datum\s*narozen|date\s*of\s*birth|DOB|rodn[eé]\s*[cč][ií]slo|birth\s*number|patient\s*id|member\s*id|medical\s*record|MRN|email|phone|telephone|tel\.?|doctor|physician|ordering|provider|referring)(?!\p{L})/iu;
-const LAB_UNIT_RE = /\b(?:mmol|[uµμ]mol|[uµμ]kat|g\/l|mg\/(?:l|dl)|ng\/(?:l|dl|ml)|pg|pmol|nmol|mU\/l|U\/l|IU\/l|mEq\/l|fL|cells\/uL|thou\/uL|mill\/uL)\b|%/i;
+const SENSITIVE_LABEL_RE = /(?:^|[^\p{L}])(?:jm[eé]no|name|pacient(?:ka)?|patient(?:enname)?|p[rř][ií]jmen[ií]|surname|meno|priezvisko|vorname|nachname|nom|pr[ée]nom|imi[ęe]|nazwisko|pacjent(?:ka)?|achternaam|voornaam|naam|pati[ëe]nt|nombre|apellidos|paciente|adresa|address|bydli[sš]t[eě]|bydlisko|residence|anschrift|adresse|adres|direcci[óo]n|datum\s*narozen|d[áa]tum\s*naroden|date\s*of\s*birth|DOB|geburtsdatum|date\s*de\s*naissance|data\s*urodzenia|geboortedatum|fecha\s*de\s*nacimiento|rodn[eé]\s*[cč][ií]slo|birth\s*number|patient\s*id|member\s*id|medical\s*record|MRN|NHS|PESEL|BSN|email|phone|telephone|telefon|t[ée]l[ée]phone|tel\.?|doctor|physician|ordering|provider|referring|l[ée]k[áa][řr]|arzt|m[ée]decin|lekarz|arts|m[ée]dico)(?!\p{L})/iu;
+const SENSITIVE_FIELD_PAIR_RE = new RegExp(`(${SENSITIVE_LABEL_RE.source}[^:=\\n]{0,24}[:=][ \\t]*)`, 'giu');
+const NEXT_COLUMN_OR_LABEL_RE = /\s{2,}|\t|\s+(?:DOB|D\.O\.B|Date|Sex|Gender|Age|Phone|Tel|Fax|Email|Patient|Account|Acct|Specimen|Accession|Control|MRN|ID|NPI|NHS|BSN|PESEL|Address|Physician|Ordering|Referring|Doctor|Provider|Collected|Received|Reported|Pohlav(?:[ií]|ie)|V[ěe]k|D[áa]tum|Adresa|Bydlisko|Rodn[ée]|L[ée]k[áa][řr]|Jm[ée]no|P[řr][íi]jmen[íi]|Meno|Priezvisko|Pacientka|Geburtsdatum|Patientenname|Vorname|Nachname|Arzt|Nom|Pr[ée]nom|M[ée]decin|Imi[ęe]|Nazwisko|Lekarz|Geboortedatum|Nombre|Apellidos|M[ée]dico)(?!\p{L})[^:\n]{0,20}[:=]/iu;
+const LAB_UNIT_RE = /(?<![A-Za-z])(?:mmol|[uµμ]mol|[uµμ]kat|g\/l|mg\/(?:l|dl)|ng\/(?:l|dl|ml)|pg|pmol|nmol|mU\/l|U\/l|IU\/l|mEq\/l|fL|cells\/uL|thou\/uL|mill\/uL)\b|%/i;
 
 function normalizePIIComparison(text: unknown) {
   return String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+export function stripThinkingTags(text: string) {
+  return String(text || '')
+    .replace(/<(?:think|thinking|thought)>[\s\S]*?<\/(?:think|thinking|thought)>/gi, '')
+    .trim();
 }
 
 function extractSensitiveValues(text: unknown) {
   const values: string[] = [];
   for (const line of String(text || '').split(/\r?\n/)) {
     if (!SENSITIVE_LABEL_RE.test(line)) continue;
-    const value = line.split(/[:=]/).slice(1).join(':').trim();
-    if (value.length >= 3) values.push(value);
+    let matchedPair = false;
+    for (const match of line.matchAll(SENSITIVE_FIELD_PAIR_RE)) {
+      matchedPair = true;
+      const after = line.slice(match.index! + match[0].length);
+      const cut = after.search(NEXT_COLUMN_OR_LABEL_RE);
+      const segment = (cut === -1 ? after : after.slice(0, cut)).trim();
+      if (segment.length >= 3) values.push(segment);
+    }
+    if (!matchedPair) {
+      for (const col of line.split(/\s{2,}|\t+/)) {
+        if (!SENSITIVE_LABEL_RE.test(col)) continue;
+        const value = col.split(/[:=]/).slice(1).join(':').trim();
+        if (value.length >= 3) values.push(value);
+      }
+    }
   }
   const patterns = [
     /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
-    /\b\d{3}-\d{2}-\d{4}\b/g,
+    /\b\d{3}[- ]\d{2}[- ]\d{4}\b/g,
+    /\b\d{4}\.\d{2}\.\d{3}\b/g,
     /\b\d{2}(?:0[1-9]|1[0-2]|5[1-9]|6[0-2])(?:0[1-9]|[12]\d|3[01])\/\d{3,4}\b/g,
   ];
   for (const pattern of patterns) values.push(...(String(text || '').match(pattern) || []));
   return [...new Set(values.map(value => normalizePIIComparison(value)).filter(value => value.length >= 3))];
+}
+
+function hasPIICandidates(text: string) {
+  if (extractSensitiveValues(text).length > 0) return true;
+  if (SENSITIVE_LABEL_RE.test(text)) return true;
+  const check = redactReportText(text, {
+    key: 'pii-candidate-probe',
+    profileName: currentProfileName(),
+    profileDob: state.profileDob,
+    profileSex: state.profileSex,
+  });
+  return check.replacements > 0;
 }
 
 function labNumberPreservationRatio(input: unknown, output: unknown) {
@@ -199,7 +233,9 @@ function extractProtectedReportDates(text: unknown) {
 export function validatePIIResult(result: string | null | undefined, pdfText: string) {
   if (!result) return 'Local AI returned empty response';
   if (result.length < pdfText.length * 0.25) return `Local AI output too short (${result.length} vs ${pdfText.length} chars)`;
-  if (normalizePIIComparison(result) === normalizePIIComparison(pdfText)) return 'Local AI returned the original text without removing personal information';
+  if (normalizePIIComparison(result) === normalizePIIComparison(pdfText) && hasPIICandidates(pdfText)) {
+    return 'Local AI returned the original text without removing personal information';
+  }
   const inputDates = pdfText.match(/\b\d{4}[-/.]\d{2}[-/.]\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{4}\b/g) || [];
   const outputDates = result.match(/\b\d{4}[-/.]\d{2}[-/.]\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{4}\b/g) || [];
   if (inputDates.length > 0 && outputDates.length === 0) return 'Local AI lost all dates from the text';
@@ -418,7 +454,7 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
     unloadOllamaPIIModel();
   }
 
-  return finalizePIIResult(accumulated.trim(), pdfText, redaction);
+  return finalizePIIResult(stripThinkingTags(accumulated), pdfText, redaction);
 }
 
 export async function sanitizeWithOllama(pdfText: string) {
@@ -450,7 +486,7 @@ export async function sanitizeWithOllama(pdfText: string) {
     });
     if (!resp.ok) throw new Error(`Local server error: ${resp.status}`);
     const data = await resp.json() as PrivacyCompletion;
-    const result = (data.choices?.[0]?.message?.content || '').trim();
+    const result = stripThinkingTags(data.choices?.[0]?.message?.content || '');
     return finalizePIIResult(result, pdfText, redaction);
   } catch (e) {
     if (getErrorName(e) === 'TimeoutError' || getErrorMessage(e).includes('timed out')) {

@@ -26,6 +26,9 @@ export function loadPdfJs(): Promise<PdfJsModule> {
       pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs';
     }
     return pdfjs;
+  }).catch(err => {
+    _pdfjsPromise = null;
+    throw err;
   });
   return _pdfjsPromise;
 }
@@ -70,24 +73,25 @@ export const extractPDFTextFacade = async function extractPDFText(file: File) {
 export async function extractPDFText(file: File) {
   const arrayBuffer = await readFileArrayBuffer(file);
   const pdf = await getPdfDocument({ data: arrayBuffer });
-  let allItems: Array<{ text: string; x: number; y: number; page: number }> = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const textContent = await page.getTextContent();
-    for (const item of textContent.items) {
-      const text = item.str?.trim();
-      if (text) {
-        const transform = item.transform || [];
-        allItems.push({ text, x: Math.round(Number(transform[4]) || 0), y: Math.round(Number(transform[5]) || 0), page: i });
+  const allItems: Array<{ text: string; x: number; y: number; page: number }> = [];
+  try {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const textContent = await page.getTextContent();
+      for (const item of textContent.items) {
+        const text = item.str?.trim();
+        if (text) {
+          const transform = item.transform || [];
+          allItems.push({ text, x: Math.round(Number(transform[4]) || 0), y: Math.round(Number(transform[5]) || 0), page: i });
+        }
       }
     }
+  } finally {
+    await pdf.destroy?.();
   }
-  // Page-aware row grouping (same logic as old parser - robust geometric approach)
-  const sorted = [...allItems].sort((a, b) => {
-    if (a.page !== b.page) return a.page - b.page;
-    const dy = b.y - a.y;
-    return Math.abs(dy) > 3 ? dy : a.x - b.x;
-  });
+  // Strict weak ordering: page ascending, y descending, x ascending.
+  // The row-clustering loop below groups items within <3pt vertically and sorts each row by x.
+  const sorted = [...allItems].sort((a, b) => (a.page - b.page) || (b.y - a.y) || (a.x - b.x));
   if (sorted.length === 0) return '';
   let text = '';
   let currentPage = sorted[0]!.page;

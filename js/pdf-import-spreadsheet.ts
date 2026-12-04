@@ -137,14 +137,18 @@ function resolveZipPath(baseDir: string, target: unknown) {
   return stack.join('/');
 }
 
+type ExcelTemporalKind = 'date' | 'time' | 'datetime';
+
+const BUILT_IN_EXCEL_TIME_FORMAT_IDS = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47]);
+const BUILT_IN_EXCEL_DATETIME_FORMAT_IDS = new Set([22]);
 const BUILT_IN_EXCEL_DATE_FORMAT_IDS = new Set([
-  14, 15, 16, 17, 18, 19, 20, 21, 22,
-  27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-  45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+  14, 15, 16, 17,
+  27, 28, 29, 30, 31, 34, 35, 36,
+  50, 51, 52, 53, 54, 55, 56, 57, 58,
   71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
 ]);
 
-function isDateFormatCode(formatCode: unknown) {
+function classifyTemporalFormatCode(formatCode: unknown): ExcelTemporalKind | null {
   const firstSection = String(formatCode || '').split(';')[0]!;
   const cleaned = firstSection
     .replace(/"[^"]*"/g, '')
@@ -157,12 +161,17 @@ function isDateFormatCode(formatCode: unknown) {
   const hasYear = tokens.some(token => /^y{2,4}$/.test(token));
   const hasDay = tokens.some(token => /^d{1,4}$/.test(token));
   const hasMonth = tokens.some(token => /^m{1,5}$/.test(token));
-  const hasTime = /(^|[^a-z])h{1,2}:?m{1,2}([^a-z]|$)/.test(cleaned);
-  return hasTime || (hasYear && (hasDay || hasMonth)) || (hasDay && hasMonth);
+  const hasTime = /(^|[^a-z])(?:h{1,2}:m{1,2}|m{1,2}:s{1,2}|h{1,2}\s*(?:am\/pm|a\/p))/.test(cleaned);
+  const hasDate = (hasYear && (hasDay || hasMonth)) || (hasDay && hasMonth);
+  if (hasDate && hasTime) return 'datetime';
+  if (hasTime) return 'time';
+  if (hasDate) return 'date';
+  return null;
 }
 
-function getDateStyleIndexes(stylesXml: string | null) {
-  if (!stylesXml) return new Set<number>();
+function getDateStyleKinds(stylesXml: string | null) {
+  const styleKinds = new Map<number, ExcelTemporalKind>();
+  if (!stylesXml) return styleKinds;
   const doc = parseXmlDocument(stylesXml, 'Excel styles');
   const customFormats = new Map<number, string>();
   for (const numFmt of getXmlElements(doc, 'numFmt')) {
@@ -173,22 +182,47 @@ function getDateStyleIndexes(stylesXml: string | null) {
 
   const cellXfs = getXmlElements(doc, 'cellXfs')[0];
   const xfs = cellXfs ? Array.from(cellXfs.children).filter(el => el.localName === 'xf') : [];
-  const dateStyleIndexes = new Set<number>();
   xfs.forEach((xf, index) => {
     const numFmtId = Number(xf.getAttribute('numFmtId'));
-    if (BUILT_IN_EXCEL_DATE_FORMAT_IDS.has(numFmtId) || isDateFormatCode(customFormats.get(numFmtId))) {
-      dateStyleIndexes.add(index);
+    if (BUILT_IN_EXCEL_TIME_FORMAT_IDS.has(numFmtId)) {
+      styleKinds.set(index, 'time');
+    } else if (BUILT_IN_EXCEL_DATETIME_FORMAT_IDS.has(numFmtId)) {
+      styleKinds.set(index, 'datetime');
+    } else if (BUILT_IN_EXCEL_DATE_FORMAT_IDS.has(numFmtId)) {
+      styleKinds.set(index, 'date');
+    } else {
+      const customKind = classifyTemporalFormatCode(customFormats.get(numFmtId));
+      if (customKind) styleKinds.set(index, customKind);
     }
   });
-  return dateStyleIndexes;
+  return styleKinds;
 }
 
-function excelSerialDateToISO(value: unknown, date1904 = false) {
+function formatExcelTimeFraction(serial: number) {
+  const frac = ((serial % 1) + 1) % 1;
+  const totalMinutes = Math.round(frac * 24 * 60) % (24 * 60);
+  const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+  const mm = String(totalMinutes % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function excelSerialDateToISO(value: unknown, kind: ExcelTemporalKind, date1904 = false) {
   const serial = Number(value);
-  if (!Number.isFinite(serial)) return String(value || '');
+  if (!Number.isFinite(serial)) return normalizeSpreadsheetCellText(value);
+  if (kind === 'time' || (serial >= 0 && serial < 1)) {
+    return formatExcelTimeFraction(serial);
+  }
   const dayMs = 24 * 60 * 60 * 1000;
   const epochMs = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
-  return new Date(epochMs + Math.round(serial * dayMs)).toISOString().slice(0, 10);
+  const ms = epochMs + Math.round(serial * dayMs);
+  const date = new Date(ms);
+  if (!Number.isFinite(date.getTime())) return normalizeSpreadsheetCellText(value);
+  const isoDate = date.toISOString().slice(0, 10);
+  const hasTimeFraction = Math.abs(serial - Math.trunc(serial)) > 1e-6;
+  if (kind === 'datetime' || hasTimeFraction) {
+    return `${isoDate} ${date.toISOString().slice(11, 16)}`;
+  }
+  return isoDate;
 }
 
 function getCellColumnIndex(cell: Element, fallbackIndex: number) {
@@ -206,7 +240,7 @@ function getFirstChildText(element: Element, localName: string) {
   return getXmlElements(element, localName)[0]?.textContent || '';
 }
 
-function getXlsxCellValue(cell: Element, sharedStrings: string[], dateStyleIndexes: Set<number>, date1904: boolean) {
+function getXlsxCellValue(cell: Element, sharedStrings: string[], dateStyleKinds: Map<number, ExcelTemporalKind>, date1904: boolean) {
   const type = cell.getAttribute('t');
   const rawValue = getFirstChildText(cell, 'v');
   if (type === 's') return sharedStrings[Number(rawValue)] || '';
@@ -214,11 +248,12 @@ function getXlsxCellValue(cell: Element, sharedStrings: string[], dateStyleIndex
   if (type === 'b') return rawValue === '1' ? 'TRUE' : rawValue === '0' ? 'FALSE' : rawValue;
 
   const styleIndex = Number(cell.getAttribute('s'));
-  if (dateStyleIndexes.has(styleIndex) && rawValue) return excelSerialDateToISO(rawValue, date1904);
+  const temporalKind = dateStyleKinds.get(styleIndex);
+  if (temporalKind && rawValue) return excelSerialDateToISO(rawValue, temporalKind, date1904);
   return normalizeSpreadsheetCellText(rawValue);
 }
 
-function extractWorksheetRows(worksheetXml: string, sharedStrings: string[], dateStyleIndexes: Set<number>, date1904: boolean) {
+function extractWorksheetRows(worksheetXml: string, sharedStrings: string[], dateStyleKinds: Map<number, ExcelTemporalKind>, date1904: boolean) {
   const doc = parseXmlDocument(worksheetXml, 'Excel worksheet');
   const rows: string[][] = [];
   for (const row of getXmlElements(doc, 'row')) {
@@ -230,7 +265,7 @@ function extractWorksheetRows(worksheetXml: string, sharedStrings: string[], dat
       const columnIndex = getCellColumnIndex(cell, fallbackColumn);
       if (columnIndex < 0) continue;
       fallbackColumn = columnIndex + 1;
-      const text = normalizeSpreadsheetCellText(getXlsxCellValue(cell, sharedStrings, dateStyleIndexes, date1904));
+      const text = normalizeSpreadsheetCellText(getXlsxCellValue(cell, sharedStrings, dateStyleKinds, date1904));
       if (text) {
         cellMap.set(columnIndex, text);
         if (columnIndex > maxCol) maxCol = columnIndex;
@@ -310,7 +345,7 @@ export async function extractXLSXText(file: Pick<File, 'name' | 'arrayBuffer'> &
     ? getXmlElements(parseXmlDocument(sharedStringsXml, 'Excel shared strings'), 'si')
       .map(si => normalizeSpreadsheetCellText(si.textContent || ''))
     : [];
-  const dateStyleIndexes = getDateStyleIndexes(await readZipText(zip, 'xl/styles.xml', budget));
+  const dateStyleKinds = getDateStyleKinds(await readZipText(zip, 'xl/styles.xml', budget));
   const sheets = await getWorkbookSheets(zip, workbookDoc, budget);
   const blocks: string[] = [];
   let totalChars = 0;
@@ -318,7 +353,7 @@ export async function extractXLSXText(file: Pick<File, 'name' | 'arrayBuffer'> &
   for (const sheet of sheets) {
     const worksheetXml = await readZipText(zip, sheet.path, budget);
     if (!worksheetXml) continue;
-    const rows = extractWorksheetRows(worksheetXml, sharedStrings, dateStyleIndexes, date1904);
+    const rows = extractWorksheetRows(worksheetXml, sharedStrings, dateStyleKinds, date1904);
     if (rows.length === 0) continue;
     const block = [
       `Sheet: ${sheet.name}`,
@@ -330,5 +365,5 @@ export async function extractXLSXText(file: Pick<File, 'name' | 'arrayBuffer'> &
   }
 
   if (blocks.length === 0) return '';
-  return [`Workbook: ${file.name}`, ...blocks].join('\n\n');
+  return blocks.join('\n\n');
 }
