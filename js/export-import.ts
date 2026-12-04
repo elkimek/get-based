@@ -408,7 +408,10 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
             if (!item || typeof item !== 'object') continue;
             if (item.id && known.has(item.id)) continue;
             (state.importedData as ImportedDataOperations)[field]!.push(item);
-            if (item.id) known.add(item.id);
+            if (item.id) {
+              known.add(item.id);
+              (clearTombstone as RawClear)(state.importedData as ImportedDataOperations, field, item.id);
+            }
           }
         }
         _mergeArrayById('sunSessions');
@@ -429,7 +432,10 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
               if (!item || typeof item !== 'object') continue;
               if (item.id && known.has(item.id)) continue;
               (state.importedData as ImportedDataOperations).lightEnvironment![sub]!.push(item);
-              if (item.id) known.add(item.id);
+              if (item.id) {
+                known.add(item.id);
+                (clearTombstone as RawClear)(state.importedData as ImportedDataOperations, `lightEnvironment.${sub}`, item.id);
+              }
             }
           }
           if (json.lightEnvironment.burdenAI) (state.importedData as ImportedDataOperations).lightEnvironment!.burdenAI = json.lightEnvironment.burdenAI;

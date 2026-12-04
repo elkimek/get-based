@@ -307,8 +307,9 @@ function getLatestReportWeight() {
     if (valueKg != null && Number.isFinite(valueKg) && valueKg > 0) candidates.push({ valueKg, date: entry.date || '', source: entry.source || 'manual' });
   }
   const wearableWeight = state.importedData?.wearableSummary?.metrics?.weight as MetricSnapshot[string] | undefined;
-  const wearableKg = positiveReportNumber(wearableWeight?.latest);
-  if (wearableKg != null) candidates.push({ valueKg: wearableKg, date: wearableWeight!.latestDate || '', source: wearableWeight!.primarySource || 'wearable' });
+  if (Number.isFinite(wearableWeight?.latest) && wearableWeight!.latest! > 0) {
+    candidates.push({ valueKg: wearableWeight!.latest!, date: wearableWeight!.latestDate || '', source: wearableWeight!.primarySource || 'wearable' });
+  }
   const latest = getLatestReportCandidate(candidates.map(candidate => ({ ...candidate, value: candidate.valueKg })));
   if (!latest) return null;
   return { ...latest, value: wearableDisplayValue('weight', latest.valueKg!, state.unitSystem), unit: wearableDisplayUnit('weight', 'kg', state.unitSystem) };
@@ -350,8 +351,9 @@ function getLatestReportRestingPulse() {
     if (value != null) candidates.push({ value: `${formatValue(value)} bpm`, date: entry.date || '' });
   }
   const rhr = state.importedData?.wearableSummary?.metrics?.rhr as MetricSnapshot[string] | undefined;
-  const rhrValue = positiveReportNumber(rhr?.latest);
-  if (rhrValue != null) candidates.push({ value: `${formatValue(rhrValue)} bpm`, date: rhr!.latestDate || '' });
+  if (Number.isFinite(rhr?.latest) && rhr!.latest! > 0) {
+    candidates.push({ value: `${formatValue(rhr!.latest)} bpm`, date: rhr!.latestDate || '' });
+  }
   return getLatestReportCandidate(candidates);
 }
 

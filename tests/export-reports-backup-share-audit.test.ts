@@ -883,3 +883,122 @@ describe('Security follow-ups: orphan key prefix isolation and linear biometrics
     ]);
   });
 });
+
+describe('Review follow-ups: light/sun tombstone clearing on restore and deferred orphan cleanup retry', () => {
+  it('clears tombstones when restoring deleted sun/light records via database bundle and single-profile JSON import', async () => {
+    const { mergeRestoredProfileExtras } = await import('../js/lab-display-import.js');
+    const { recordTombstone } = await import('../js/data-merge.js');
+    const { saveProfiles, loadProfile } = await import('../js/profile.js');
+    const { state } = await import('../js/state.js');
+    const { importDataJSON } = await import('../js/export-import.js');
+
+    // 1. Database bundle restore path (mergeRestoredProfileExtras)
+    const current: Record<string, unknown> = {
+      sunSessions: [],
+      lightEnvironment: { rooms: [], screens: [] },
+    };
+    recordTombstone(current as never, 'sunSessions', 'sun_1');
+    recordTombstone(current as never, 'lightEnvironment.rooms', 'room_1');
+    recordTombstone(current as never, 'lightEnvironment.screens', 'screen_1');
+
+    mergeRestoredProfileExtras(current as never, {
+      sunSessions: [{ id: 'sun_1', date: '2026-04-01' }],
+      lightEnvironment: {
+        rooms: [{ id: 'room_1', name: 'Office' }],
+        screens: [{ id: 'screen_1', name: 'Monitor' }],
+      },
+    } as never);
+
+    expect((current.sunSessions as Array<{ id: string }>).map(s => s.id)).toEqual(['sun_1']);
+    expect((current._deleted as Record<string, string[]> | undefined)?.sunSessions).toBeUndefined();
+    expect((current._deleted as Record<string, string[]> | undefined)?.['lightEnvironment.rooms']).toBeUndefined();
+    expect((current._deleted as Record<string, string[]> | undefined)?.['lightEnvironment.screens']).toBeUndefined();
+    expect((current._deletedClearedAt as Record<string, Record<string, number>> | undefined)?.sunSessions?.sun_1).toBeTypeOf('number');
+    expect((current._deletedClearedAt as Record<string, Record<string, number>> | undefined)?.['lightEnvironment.rooms']?.room_1).toBeTypeOf('number');
+
+    // 2. Single-profile JSON import merge path (importDataJSON)
+    await saveProfiles([makeProfile('p_tomb', 'Tombstone Profile')]);
+    await loadProfile('p_tomb');
+    recordTombstone(state.importedData as never, 'sunSessions', 'sun_2');
+    recordTombstone(state.importedData as never, 'lightEnvironment.rooms', 'room_2');
+
+    const payload = {
+      version: 1,
+      entries: [{ date: '2026-04-02', markers: { 'biochemistry.glucose': 5.0 } }],
+      sunSessions: [{ id: 'sun_2', date: '2026-04-02' }],
+      lightEnvironment: { rooms: [{ id: 'room_2', name: 'Bedroom' }] },
+    };
+    await importDataJSON(new File([JSON.stringify(payload)], 'light-restore.json', { type: 'application/json' }));
+
+    expect((state.importedData._deleted as Record<string, string[]> | undefined)?.sunSessions).toBeUndefined();
+    expect((state.importedData._deleted as Record<string, string[]> | undefined)?.['lightEnvironment.rooms']).toBeUndefined();
+    expect((state.importedData._deletedClearedAt as Record<string, Record<string, number>> | undefined)?.sunSessions?.sun_2).toBeTypeOf('number');
+    expect((state.importedData._deletedClearedAt as Record<string, Record<string, number>> | undefined)?.['lightEnvironment.rooms']?.room_2).toBeTypeOf('number');
+  });
+
+  it('persists failed orphan IDB cleanup for retry on startup and warns the user during restore', async () => {
+    const {
+      PENDING_ORPHAN_CLEANUP_KEY,
+      cleanupOrphanedProfileStorage,
+      collectOrphanedProfileIds,
+      readPendingOrphanCleanupIds,
+    } = await import('../js/backup-restore-plan.js');
+    const backup = await import('../js/backup.js');
+    const wear = await import('../js/wearables-store.js');
+
+    // Unit check: failed delete persists PENDING_ORPHAN_CLEANUP_KEY
+    const first = await cleanupOrphanedProfileStorage(['orphan-busy', 'orphan-ok'], {
+      deleteBlob: async () => {},
+      deleteWearablesDB: async id => { if (id === 'orphan-busy') throw new Error('blocked'); },
+      deleteCycleDB: async () => {},
+    });
+    expect(first.failedProfileIds).toEqual(['orphan-busy']);
+    expect(readPendingOrphanCleanupIds()).toEqual(['orphan-busy']);
+    expect(collectOrphanedProfileIds(['keep-me'], JSON.stringify([{ id: 'keep-me' }]), [], [])).toEqual(['orphan-busy']);
+    // If orphan-busy is restored/active again, readPendingOrphanCleanupIds filters it out.
+    localStorage.setItem('labcharts-profiles', JSON.stringify([{ id: 'orphan-busy', name: 'Restored' }]));
+    expect(readPendingOrphanCleanupIds()).toEqual([]);
+
+    // Restore path: blocked deleteWearablesDB warns user and leaves pending retry marker;
+    // recoverPendingBackupRestore retries and clears marker once unblocked.
+    localStorage.setItem('labcharts-profiles', JSON.stringify([
+      { id: 'keep-me', name: 'Keep' },
+      { id: 'orphan-busy', name: 'Busy' },
+    ]));
+    localStorage.removeItem(PENDING_ORPHAN_CLEANUP_KEY);
+
+    const restoreSnapshot = {
+      format: 'labcharts-backup',
+      version: 1,
+      createdAt: '2026-04-01T00:00:00.000Z',
+      encrypted: false,
+      encryptionSalt: null,
+      settings: {},
+      profileList: JSON.stringify([{ id: 'keep-me', name: 'Keep' }]),
+      profiles: [{ profileId: 'keep-me', keys: {} }],
+      wearableIDB: {},
+      cycleIDB: {},
+      cycleImportMeta: {},
+    };
+    const db = await backup.openBackupDB();
+    const id = await new Promise<IDBValidKey>((resolve, reject) => {
+      const tx = db.transaction('snapshots', 'readwrite');
+      const req = tx.objectStore('snapshots').add({ snapshot: restoreSnapshot });
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+
+    const delSpy = vi.spyOn(wear, 'deleteWearablesDB').mockRejectedValueOnce(new Error('blocked'));
+    try {
+      await backup.restoreAutoBackup(id);
+      expect(showNotificationMock).toHaveBeenCalledWith(expect.stringContaining('busy in another tab'), 'warning', 8000);
+      expect(readPendingOrphanCleanupIds()).toEqual(['orphan-busy']);
+    } finally {
+      delSpy.mockRestore();
+    }
+
+    await backup.recoverPendingBackupRestore();
+    expect(localStorage.getItem(PENDING_ORPHAN_CLEANUP_KEY)).toBeNull();
+    expect(readPendingOrphanCleanupIds()).toEqual([]);
+  });
+});

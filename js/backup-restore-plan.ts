@@ -198,6 +198,25 @@ const ORPHAN_ALT_PREFIXES = [
   'labcharts-onboard-context-cards-skipped-', 'labcharts-onboard-context-cards-done-',
   'labcharts-chat-nudge-dismissed-', 'labcharts-wearable-stub-dismissed-',
 ];
+export const PENDING_ORPHAN_CLEANUP_KEY = 'labcharts-pending-orphan-cleanup';
+
+export function readPendingOrphanCleanupIds(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_ORPHAN_CLEANUP_KEY) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    const active = new Set<string>();
+    const rawProfiles = localStorage.getItem('labcharts-profiles');
+    if (rawProfiles && !isEncryptedValue(rawProfiles)) {
+      try {
+        const list: unknown = JSON.parse(rawProfiles);
+        if (Array.isArray(list)) for (const p of list) if (validProfileId((p as { id?: unknown } | null)?.id)) active.add((p as { id: string }).id);
+      } catch {}
+    }
+    return parsed.filter((id): id is string => validProfileId(id) && !active.has(id));
+  } catch {
+    return [];
+  }
+}
 
 export function collectOrphanedProfileIds(
   restoredIds: readonly string[],
@@ -208,6 +227,7 @@ export function collectOrphanedProfileIds(
   const restored = new Set(restoredIds);
   const found = new Set<string>();
   const add = (id: unknown) => { if (validProfileId(id) && !restored.has(id)) found.add(id); };
+  for (const id of readPendingOrphanCleanupIds()) add(id);
   if (existingProfileListRaw && !isEncryptedValue(existingProfileListRaw)) {
     try {
       const parsed: unknown = JSON.parse(existingProfileListRaw);
@@ -288,11 +308,22 @@ export async function listExistingDatabaseNames(): Promise<string[]> {
 export async function cleanupOrphanedProfileStorage(
   profileIds: readonly string[],
   deps: { deleteBlob: (key: string) => Promise<unknown>; deleteWearablesDB: (id: string) => Promise<unknown>; deleteCycleDB: (id: string) => Promise<unknown> },
-) {
-  if (!profileIds.length) return;
-  await Promise.allSettled(profileIds.flatMap(id => {
+): Promise<{ failedProfileIds: string[] }> {
+  if (!profileIds.length) {
+    localStorage.removeItem(PENDING_ORPHAN_CLEANUP_KEY);
+    return { failedProfileIds: [] };
+  }
+  const failedProfileIds: string[] = [];
+  await Promise.all(profileIds.map(async id => {
     clearOrphanedProfileLocalKeys(id);
-    const blobs = ['imported', 'imported-corrupt', 'agent-draft-claims', 'persona-transaction'].map(s => deps.deleteBlob(profileStorageKey(id, s)));
-    return [...blobs, ...(typeof indexedDB !== 'undefined' ? [deps.deleteWearablesDB(id), deps.deleteCycleDB(id)] : [])];
+    const ops = [
+      ...['imported', 'imported-corrupt', 'agent-draft-claims', 'persona-transaction'].map(s => deps.deleteBlob(profileStorageKey(id, s))),
+      ...(typeof indexedDB !== 'undefined' ? [deps.deleteWearablesDB(id), deps.deleteCycleDB(id)] : []),
+    ];
+    const settled = await Promise.allSettled(ops);
+    if (settled.some(result => result.status === 'rejected')) failedProfileIds.push(id);
   }));
+  if (failedProfileIds.length) localStorage.setItem(PENDING_ORPHAN_CLEANUP_KEY, JSON.stringify(failedProfileIds));
+  else localStorage.removeItem(PENDING_ORPHAN_CLEANUP_KEY);
+  return { failedProfileIds };
 }

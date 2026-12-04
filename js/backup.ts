@@ -13,7 +13,7 @@ import { collectRawChatBackup, collectRawPersonaBackup } from './backup-chat-sto
 import { personaJournalFence, recoverAllPersonaStorage } from './persona-storage-transaction.js';
 import { prepareRestoredProfilesForSync } from './sync-backup-restore-state.js';
 import { getDailyRangeRaw, replaceWearableBackupRows, deleteWearablesDB } from './wearables-store.js';
-import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson, collectOrphanedProfileIds, clearNutritionCachesAfterRestore, listExistingDatabaseNames, cleanupOrphanedProfileStorage } from './backup-restore-plan.js';
+import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson, collectOrphanedProfileIds, clearNutritionCachesAfterRestore, listExistingDatabaseNames, cleanupOrphanedProfileStorage, readPendingOrphanCleanupIds } from './backup-restore-plan.js';
 import { getFolderBackupSnapshot } from './settings-protection-view.js';
 import { refreshFolderBackupPresentation } from './backup-folder-presentation.js';
 export { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
@@ -246,7 +246,13 @@ function withRestoreLock<T>(run: () => Promise<T>) {
   restoreOperation = task.catch(() => {});
   return task;
 }
-export function recoverPendingBackupRestore() { return withRestoreLock(rollbackPendingRestore); }
+export function recoverPendingBackupRestore() {
+  return withRestoreLock(async () => {
+    await rollbackPendingRestore();
+    const pending = readPendingOrphanCleanupIds();
+    if (pending.length) await cleanupOrphanedProfileStorage(pending, { deleteBlob, deleteWearablesDB, deleteCycleDB: async id => (await loadBackupCycleModule()).deleteCycleDB(id) });
+  });
+}
 
 async function applyFullBackup(backup: BackupRestoreView) {
   return withRestoreLock(async () => {
@@ -276,10 +282,8 @@ async function applyFullBackup(backup: BackupRestoreView) {
       prepareRestoredProfilesForSync(backup);
       localStorage.removeItem(RESTORE_FENCE);
       await clearNutritionCachesAfterRestore([...profileIds, ...orphanedProfileIds]);
-      if (orphanedProfileIds.length) {
-        const { deleteCycleDB } = await loadBackupCycleModule();
-        await cleanupOrphanedProfileStorage(orphanedProfileIds, { deleteBlob, deleteWearablesDB, deleteCycleDB });
-      }
+      const { failedProfileIds } = await cleanupOrphanedProfileStorage(orphanedProfileIds, { deleteBlob, deleteWearablesDB, deleteCycleDB: async id => (await loadBackupCycleModule()).deleteCycleDB(id) });
+      if (failedProfileIds.length) showNotification('Backup restored, but some removed profile databases were busy in another tab. Close other tabs and reload to finish cleanup.', 'warning', 8000);
     } catch (error) {
       try { await rollbackPendingRestore(); }
       catch { throw new Error('Backup recovery is pending. Reopen getbased to retry before editing.'); }

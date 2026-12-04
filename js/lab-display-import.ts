@@ -1,6 +1,7 @@
 // Native database restore metadata; keep existing native definitions and display overrides.
 import type { ImportedDataOperations } from '../types/export-import.js';
 import { mergeBiologyScoreAIRecords } from './biology-score-persistence.js';
+import { clearTombstone } from './data-merge.js';
 import { mergeGeneticsLifecycle } from './genetics-lifecycle.js';
 import { mergeGeneticsSnpStates } from './genetics-snp-lifecycle.js';
 
@@ -71,7 +72,10 @@ export function mergeRestoredProfileExtras(current: ImportedDataOperations, impo
       if (!item || typeof item !== 'object') continue;
       if (item.id && known.has(item.id)) continue;
       current[field]!.push(item);
-      if (item.id) known.add(item.id);
+      if (item.id) {
+        known.add(item.id);
+        clearTombstone(current as Parameters<typeof clearTombstone>[0], field, item.id);
+      }
     }
   }
   if (importData.lightEnvironment && typeof importData.lightEnvironment === 'object' && !Array.isArray(importData.lightEnvironment)) {
@@ -86,7 +90,10 @@ export function mergeRestoredProfileExtras(current: ImportedDataOperations, impo
         if (!item || typeof item !== 'object') continue;
         if (item.id && known.has(item.id)) continue;
         current.lightEnvironment[sub]!.push(item);
-        if (item.id) known.add(item.id);
+        if (item.id) {
+          known.add(item.id);
+          clearTombstone(current as Parameters<typeof clearTombstone>[0], `lightEnvironment.${sub}`, item.id);
+        }
       }
     }
     if (importData.lightEnvironment.burdenAI) current.lightEnvironment.burdenAI = importData.lightEnvironment.burdenAI;
