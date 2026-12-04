@@ -363,7 +363,10 @@ export function collectIngredients(pendingImport: FormPendingImportReader | null
       ingredient.amountUnit = effectiveUnit;
       ingredient.amount = formatSupplementAmount(parsedAmount.value, effectiveUnit);
     } else {
-      ingredient.amount = formatSupplementAmount(amountValueRaw, amountUnit);
+      const lowerRaw = amountValueRaw.toLowerCase();
+      const lowerUnit = amountUnit.toLowerCase();
+      const alreadyHasUnit = Boolean(lowerUnit && lowerRaw && (lowerRaw === lowerUnit || lowerRaw.endsWith(` ${lowerUnit}`)));
+      ingredient.amount = alreadyHasUnit ? amountValueRaw : formatSupplementAmount(amountValueRaw, amountUnit);
       delete ingredient.amountValue;
       if (amountUnit) ingredient.amountUnit = amountUnit;
       else delete ingredient.amountUnit;
