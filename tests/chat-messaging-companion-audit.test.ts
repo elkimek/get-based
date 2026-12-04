@@ -1096,4 +1096,40 @@ describe('P3-13: profile deletion evicts in-memory image & text drafts', () => {
     state.currentThreadId = 't-1';
     expect(images.hasPendingAttachments()).toBe(true);
   });
+
+  it('prevents an already in-flight encrypted draft write from resurrecting after profile deletion', async () => {
+    vi.useRealTimers();
+    let releaseSet!: () => void;
+    const setStarted = new Promise<void>(resolve => {
+      vi.doMock('../js/crypto.js', () => ({
+        encryptedGetItem: vi.fn(async (key: string) => localStorage.getItem(key)),
+        encryptedSetItem: vi.fn(async (key: string, value: string) => {
+          resolve();
+          await new Promise<void>(done => { releaseSet = done; });
+          localStorage.setItem(key, value);
+        }),
+        encryptedRemoveItem: vi.fn(async (key: string) => {
+          localStorage.removeItem(key);
+        }),
+      }));
+    });
+
+    const drafts = await import('../js/chat-draft-storage.js');
+    const key = drafts.chatDraftStorageKey('profile-inflight', 't-1');
+    drafts.rememberChatDraft('profile-inflight', 't-1', 'Sensitive draft mid-write');
+    const flushPromise = drafts.flushStoredChatDraft('profile-inflight', 't-1');
+    await setStarted;
+
+    // Profile deletion happens while encryptedSetItem is still awaiting async encryption
+    localStorage.removeItem(key);
+    const evictPromise = drafts.evictProfileChatDrafts('profile-inflight');
+
+    // Now the in-flight encryptedSetItem resolves and writes to localStorage
+    releaseSet();
+    await flushPromise;
+    await evictPromise;
+
+    expect(drafts.getCachedChatDraft('profile-inflight', 't-1')).toBeUndefined();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
 });
