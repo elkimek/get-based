@@ -243,7 +243,7 @@ export async function openWearableDetail(metricId: string, opts: WearableDetailO
   if (canvas && (series.length > 0 || pairedSeries.length > 0 || manualChartEntries.length > 0)) {
     if (canvas instanceof HTMLCanvasElement) {
       if (isBloodPressureDetail) renderBloodPressureChart(canvas, canon, m, series, pairedSeries, manualChartEntries, pairedMetric);
-      else renderWearableChart(canvas, canon, m, series, manualChartEntries);
+      else renderWearableChartWhenReady(canvas, canon, m, series, manualChartEntries);
     }
   }
 }
@@ -512,7 +512,7 @@ function _buildEMFSleepHint(metricId: string, m: DetailMetricReader):WearableDet
   return {kind:'emfHint'};
 }
 
-function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
+function renderWearableChartWhenReady(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
   if (!hasWearableDetailChartRuntime() || !isChartDateAdapterReady()) {
     const retryToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     canvas.dataset.wearableRenderToken = retryToken;
@@ -521,6 +521,17 @@ function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearable
       if (currentCanvas === canvas && canvas.isConnected && canvas.dataset.wearableRenderToken === retryToken) {
         renderWearableChart(canvas, canon, m, series, manualSeries);
       }
+    }).catch(() => {});
+    return;
+  }
+  renderWearableChart(canvas, canon, m, series, manualSeries);
+}
+
+function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
+  if (!hasWearableDetailChartRuntime() || !isChartDateAdapterReady()) {
+    ensureChartJs().then(() => {
+      const currentCanvas = document.getElementById(canvas.id);
+      if (currentCanvas) renderWearableChart(currentCanvas as HTMLCanvasElement, canon, m, series, manualSeries);
     }).catch(() => {});
     return;
   }
