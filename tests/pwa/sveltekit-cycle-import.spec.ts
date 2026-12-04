@@ -12,7 +12,7 @@ import {readyLightArtifact as ready} from '../helpers/light-artifact-navigation.
 const FIXED_ISO = '2026-08-07T12:00:00.000Z';
 const FIXED_TIME = Date.parse(FIXED_ISO);
 const FILE_NAME = 'drip-static-synthetic.csv';
-const IMPORT_ID = `drip-${FIXED_TIME}-drip-static-synthetic-csv`;
+const IMPORT_ID = `drip-${FIXED_TIME}-f2784c2a01fd`;
 const DRIP_CSV = [
   'date,temperature.value,temperature.exclude,bleeding.value,bleeding.exclude,note.value,pain.cramps,mood.fatigue',
   '2026-04-01,36.55,false,1,false,start,true,true',

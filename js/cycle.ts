@@ -61,6 +61,7 @@ const appWindow = (
   typeof window !== 'undefined' ? window : {}
 ) as Window & typeof globalThis & { __cycleDelegatesBound?: boolean };
 function closeCycleModal() {
+  cycleEditorRenderToken += 1;
   closeCycleModalRuntime();
 }
 function navigateCycleView(category: string) { navigateCycleViewRuntime(category); }
@@ -386,11 +387,12 @@ function captureCycleEditorSession() {
   const token = cycleEditorRenderToken;
   const modal = typeof document !== 'undefined' ? document.getElementById('detail-modal') : null;
   const overlay = typeof document !== 'undefined' ? document.getElementById('modal-overlay') : null;
+  const overlayWasShown = Boolean(overlay && overlay.classList.contains('show'));
   const isCurrentProfile = () => state.currentProfile === savedProfile && state.importedData === savedData;
   const isCurrentEditor = () => {
     if (!isCurrentProfile() || cycleEditorRenderToken !== token) return false;
-    if (!modal || !modal.querySelector('#mc-cycle-status')) return false;
-    if (overlay && overlay.classList.contains('hidden')) return false;
+    if (!modal || !modal.classList.contains('cycle-modal') || !modal.querySelector('#mc-cycle-status')) return false;
+    if (overlay && (overlay.classList.contains('hidden') || (overlayWasShown && !overlay.classList.contains('show')))) return false;
     return true;
   };
   return { savedProfile, savedData, isCurrentProfile, isCurrentEditor };

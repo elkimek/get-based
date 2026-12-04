@@ -90,13 +90,12 @@ async function inspectOverview(section:Locator,isCompact:boolean){
   await expect(section.locator('.cycle-meta-tag')).toHaveText(meta);
   await expect(section.locator('.cycle-summary-card')).toHaveAccessibleName('Edit cycle: '+['Perimenopause',...meta].join(', '));
   const blood=section.locator('.cycle-draw-date:not([data-cycle-body-timing])');
-  await expect(blood.locator('.cycle-draw-copy > span')).toHaveText('~Aug 15-Aug 17 (days 3-5, early follicular)');
-  if(isCompact)await expect(blood.locator('.cycle-draw-copy > small')).toBeHidden();
-  else await expect(blood.locator('.cycle-draw-copy > small')).toBeVisible();
+  await expect(blood).toHaveCount(0); // Perimenopause does not receive a dated blood-draw forecast.
   const bodyTiming=section.locator('[data-cycle-body-timing]');
   await expect(bodyTiming).toContainText('measurement timing');
   await expect(bodyTiming.locator('.cycle-draw-copy > span')).toHaveCount(0); // Perimenopause does not receive a dated phase forecast.
-  const visiblePhases=isCompact?PHASES.slice(0,2):PHASES;
+  const recordedPhases=PHASES.filter(row=>row.source==='Recorded');
+  const visiblePhases=isCompact?recordedPhases.slice(0,2):recordedPhases;
   const tags=section.locator('.cycle-draw-tag:not(.cycle-draw-more)');await expect(tags).toHaveCount(visiblePhases.length);
   for(let i=0;i<visiblePhases.length;i++){
     const expected=visiblePhases[i]!,tag=tags.nth(i);
@@ -104,7 +103,7 @@ async function inspectOverview(section:Locator,isCompact:boolean){
     await expect(tag.locator('.cycle-phase-badge')).toContainClass('phase-'+expected.phase);
     expect(await tag.locator(':scope > span').allTextContents()).toEqual([expected.label,expected.dateLabel,expected.day,expected.source]);
   }
-  if(isCompact)await expect(section.locator('.cycle-draw-more')).toHaveText('+4 more draws');
+  if(isCompact)await expect(section.locator('.cycle-draw-more')).toHaveText('+2 more draws');
   else await expect(section.locator('.cycle-draw-more')).toHaveCount(0);
   await expect(section.locator('.cycle-period-entry')).toHaveCount(isCompact?0:6);
   if(!isCompact){
@@ -274,7 +273,7 @@ test('static Cycle overview full and compact controls preserve complete records 
     expect(await localSnapshot(second)).toEqual({...persistedBody,'labcharts-profiles':clearedDirectory});
     await closeClients(second);expect(errors).toEqual([]);expect(csp).toEqual([]);expect(external).toEqual([]);
     await fs.writeFile(test.info().outputPath('cycle-overview-acceptance.json'),JSON.stringify({loading,browserOfflineEmulation,stoppedOrigin:true,coldReseeding:false,
-      fullProfileRawHistoryDirectoryEquality:true,fullLocalStorageEquality:true,fullHistoryCap:6,compactPhaseCap:2,compactPhaseOverflow:4,fullAlerts:2,compactAlerts:1,
+      fullProfileRawHistoryDirectoryEquality:true,fullLocalStorageEquality:true,fullHistoryCap:6,compactPhaseCap:2,compactPhaseOverflow:2,fullAlerts:2,compactAlerts:1,
       actualEditorCancel:true,actualImportPreviewCancelOnlineAndOffline:true,actualTourNextBackSkip:true,dashboardHideRestore:true,clearedPromptCancel:true},null,2));
   }finally{for(const client of context.pages())if(!client.isClosed())await client.close();await server.close();}
 });

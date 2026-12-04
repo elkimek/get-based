@@ -72,7 +72,8 @@ async function inspectEditor(page: Page, expected: CycleProfile) {
     if (row.notes) await expect(item.locator('.cycle-period-note')).toHaveText(String(row.notes));
     await expect(item.locator('.period-symptom-tag')).toHaveText(row.symptoms);
   }
-  await expect(modal.locator('#mc-period-start')).toHaveValue('2026-08-07');
+  await expect(modal.locator('#mc-period-start')).toHaveValue('');
+  await expect(modal.locator('#mc-period-end')).toHaveValue('');
   await expect(modal.locator('#mc-period-symptoms button')).toHaveText(PERIOD_SYMPTOMS);
   await expect(modal.locator('#mc-period-symptoms button[aria-pressed="true"]')).toHaveCount(0);
   const coverage = modal.locator('.cycle-import-summary-section[data-cycle-import-view]');

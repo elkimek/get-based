@@ -17,6 +17,7 @@ import {
   isNonCyclingOrHormonalContext,
 } from '../js/cycle-draw-phases.js';
 import {
+  addPeriodEntry,
   detectCycleIronAlerts,
   detectPerimenopausePattern,
   getBloodDrawPhases,
@@ -704,7 +705,8 @@ describe('Cycle Tracking Audit Regressions (P0–P3)', () => {
         notes: 'Updated locally',
       });
 
-      // 3. Old save does not close a replacement editor opened while saveImportedData is pending
+      // 3. Old save does not close a replacement editor opened while saveImportedData is pending,
+      // and closing the overlay (.show removed) during an in-flight addPeriodEntry does not reopen it.
       document.body.innerHTML = '<div id="modal-overlay" class="modal-overlay"><div id="detail-modal" class="modal"></div></div>';
       let resolveSave!: (v: boolean) => void;
       vi.spyOn(dataModule, 'saveImportedData').mockImplementation(() => new Promise<boolean>(r => { resolveSave = r; }));
@@ -717,6 +719,18 @@ describe('Cycle Tracking Audit Regressions (P0–P3)', () => {
       resolveSave(true);
       await pendingSave;
       expect(closeSpy).not.toHaveBeenCalled();
+
+      openMenstrualCycleEditor();
+      const overlay = document.getElementById('modal-overlay')!;
+      expect(overlay.classList.contains('show')).toBe(true);
+      (document.getElementById('mc-period-start') as HTMLInputElement).value = '2026-09-12';
+      (document.getElementById('mc-period-end') as HTMLInputElement).value = '2026-09-16';
+      const pendingAdd = addPeriodEntry();
+      // User closes the modal (Escape/backdrop removes .show without clearing #detail-modal) while save is pending
+      overlay.classList.remove('show');
+      resolveSave(true);
+      await pendingAdd;
+      expect(overlay.classList.contains('show')).toBe(false);
 
       // 4. Custom hormone reference override preserves cycle timing facts and scores against custom range
       state.profileSex = 'female';
