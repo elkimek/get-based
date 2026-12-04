@@ -9,8 +9,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 
 | Metric | Current |
 | --- | ---: |
-| Modules | 2136 |
-| Internal import edges | 7215 |
+| Modules | 2133 |
+| Internal import edges | 7212 |
 | Dynamic internal edges | 228 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -339,7 +339,7 @@ Native browser modules shipped with the static application.
 
 </details>
 
-<details><summary><code>biology</code> family — 51 modules</summary>
+<details><summary><code>biology</code> family — 48 modules</summary>
 
 - [`js/biology-ai-classes.ts`](js/biology-ai-classes.ts) → no in-scope imports
 - [`js/biology-ai-presentation.ts`](js/biology-ai-presentation.ts) → [`js/biology-score-engine.ts`](js/biology-score-engine.ts)
@@ -361,7 +361,6 @@ Native browser modules shipped with the static application.
 - [`js/biology-score-ai-context.ts`](js/biology-score-ai-context.ts) → [`js/biology-score-compute.ts`](js/biology-score-compute.ts), [`js/biology-score-coverage-planner.ts`](js/biology-score-coverage-planner.ts), [`js/biology-score-engine.ts`](js/biology-score-engine.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts)
 - [`js/biology-score-ai-protocol.ts`](js/biology-score-ai-protocol.ts) → no in-scope imports
 - [`js/biology-score-ai.ts`](js/biology-score-ai.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/api.ts`](js/api.ts), [`js/biology-score-ai-protocol.ts`](js/biology-score-ai-protocol.ts) *(dynamic)*, [`js/biology-score-coverage-planner.ts`](js/biology-score-coverage-planner.ts), [`js/biology-score-engine.ts`](js/biology-score-engine.ts), [`js/biology-score-panel-policy.ts`](js/biology-score-panel-policy.ts), [`js/profile-load-safety.ts`](js/profile-load-safety.ts), [`js/profile.ts`](js/profile.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`shared/agent-host-protocol.ts`](shared/agent-host-protocol.ts)
-- [`js/biology-score-blood-flow.js`](js/biology-score-blood-flow.js) → [`js/biology-score-engine.ts`](js/biology-score-engine.ts)
 - [`js/biology-score-coherence.ts`](js/biology-score-coherence.ts) → [`js/biology-score-contract.ts`](js/biology-score-contract.ts), [`js/biology-score-engine.ts`](js/biology-score-engine.ts)
 - [`js/biology-score-compute.ts`](js/biology-score-compute.ts) → [`js/biology-score-coherence.ts`](js/biology-score-coherence.ts), [`js/biology-score-contract.ts`](js/biology-score-contract.ts), [`js/biology-score-copy.ts`](js/biology-score-copy.ts), [`js/biology-score-dates.ts`](js/biology-score-dates.ts), [`js/biology-score-engine.ts`](js/biology-score-engine.ts), [`js/biology-score-methodology.ts`](js/biology-score-methodology.ts), [`js/biology-score-tier1-definitions.ts`](js/biology-score-tier1-definitions.ts), [`js/biology-score-tier2-definitions.ts`](js/biology-score-tier2-definitions.ts), [`js/data.ts`](js/data.ts), [`js/profile-context.ts`](js/profile-context.ts), [`js/state.ts`](js/state.ts)
 - [`js/biology-score-context-ai.ts`](js/biology-score-context-ai.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/biology-context-presentation.ts`](js/biology-context-presentation.ts), [`js/biology-score-ai-protocol.ts`](js/biology-score-ai-protocol.ts) *(dynamic)*, [`js/biology-score-ai.ts`](js/biology-score-ai.ts), [`js/biology-score-context-contract.ts`](js/biology-score-context-contract.ts), [`js/biology-score-context-runtime.ts`](js/biology-score-context-runtime.ts), [`js/biology-score-persistence.ts`](js/biology-score-persistence.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/components/BiologyContextPresentation.svelte`](js/components/BiologyContextPresentation.svelte), [`js/data.ts`](js/data.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-context-wearables.ts`](js/lab-context-wearables.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile-load-safety.ts`](js/profile-load-safety.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts), [`js/supplement-context.ts`](js/supplement-context.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/utils.ts`](js/utils.ts), [`shared/agent-host-protocol.ts`](shared/agent-host-protocol.ts)
@@ -375,7 +374,6 @@ Native browser modules shipped with the static application.
 - [`js/biology-score-dates.ts`](js/biology-score-dates.ts) → no in-scope imports
 - [`js/biology-score-engine.ts`](js/biology-score-engine.ts) → [`js/biology-score-contract.ts`](js/biology-score-contract.ts), [`js/biology-score-dates.ts`](js/biology-score-dates.ts), [`js/biology-score-inputs.ts`](js/biology-score-inputs.ts), [`js/biology-score-panel-policy.ts`](js/biology-score-panel-policy.ts), [`js/biology-score-profile-modifiers.ts`](js/biology-score-profile-modifiers.ts), [`js/profile-context.ts`](js/profile-context.ts)
 - [`js/biology-score-inputs.ts`](js/biology-score-inputs.ts) → [`js/biology-score-dates.ts`](js/biology-score-dates.ts), [`js/lab-view-collections.ts`](js/lab-view-collections.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/unit-profiles.ts`](js/unit-profiles.ts), [`js/utils.ts`](js/utils.ts)
-- [`js/biology-score-iron.js`](js/biology-score-iron.js) → [`js/biology-score-engine.ts`](js/biology-score-engine.ts)
 - [`js/biology-score-mappings.ts`](js/biology-score-mappings.ts) → no in-scope imports
 - [`js/biology-score-methodology.ts`](js/biology-score-methodology.ts) → no in-scope imports
 - [`js/biology-score-navigation.ts`](js/biology-score-navigation.ts) → [`js/biology-score-compute.ts`](js/biology-score-compute.ts), [`js/biology-score-coverage-planner.ts`](js/biology-score-coverage-planner.ts), [`js/biology-scores-runtime.ts`](js/biology-scores-runtime.ts), [`js/chat-loader.ts`](js/chat-loader.ts), [`js/data.ts`](js/data.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/route-lifecycle.ts`](js/route-lifecycle.ts), [`js/state.ts`](js/state.ts)
@@ -384,7 +382,6 @@ Native browser modules shipped with the static application.
 - [`js/biology-score-profile-modifiers.ts`](js/biology-score-profile-modifiers.ts) → [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts)
 - [`js/biology-score-render.ts`](js/biology-score-render.ts) → [`js/biology-card-presentation.ts`](js/biology-card-presentation.ts), [`js/biology-context-presentation.ts`](js/biology-context-presentation.ts), [`js/biology-overview-presentation.ts`](js/biology-overview-presentation.ts), [`js/biology-planning-presentation.ts`](js/biology-planning-presentation.ts), [`js/biology-score-sections.ts`](js/biology-score-sections.ts), [`js/biology-summary-presentation.ts`](js/biology-summary-presentation.ts), [`js/components/BiologyCardPresentation.svelte`](js/components/BiologyCardPresentation.svelte), [`js/components/BiologyOverviewPresentation.svelte`](js/components/BiologyOverviewPresentation.svelte), [`js/components/BiologyPlanningPresentation.svelte`](js/components/BiologyPlanningPresentation.svelte), [`js/components/BiologySummaryPresentation.svelte`](js/components/BiologySummaryPresentation.svelte), [`js/lens-page-shell-core.ts`](js/lens-page-shell-core.ts), [`js/profile-context.ts`](js/profile-context.ts)
 - [`js/biology-score-sections.ts`](js/biology-score-sections.ts) → [`js/biology-ai-presentation.ts`](js/biology-ai-presentation.ts), [`js/biology-score-contract.ts`](js/biology-score-contract.ts), [`js/biology-score-inputs.ts`](js/biology-score-inputs.ts), [`js/biology-score-persistence.ts`](js/biology-score-persistence.ts), [`js/components/BiologyAIPresentation.svelte`](js/components/BiologyAIPresentation.svelte), [`js/crypto.ts`](js/crypto.ts), [`js/data.ts`](js/data.ts), [`js/demo-biology-insights.ts`](js/demo-biology-insights.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts)
-- [`js/biology-score-thyroid.js`](js/biology-score-thyroid.js) → [`js/biology-score-engine.ts`](js/biology-score-engine.ts)
 - [`js/biology-score-tier1-definitions.ts`](js/biology-score-tier1-definitions.ts) → no in-scope imports
 - [`js/biology-score-tier2-definitions.ts`](js/biology-score-tier2-definitions.ts) → no in-scope imports
 - [`js/biology-score-types.ts`](js/biology-score-types.ts) → no in-scope imports
