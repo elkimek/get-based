@@ -233,8 +233,7 @@ labCtxMod.setLightSunContextEnabled(true);
       bodyExposure: { preset: 'face_hands', fraction: 0.05, regions: ['face', 'hands'] },
     }],
   });
-  // Direct session APIs honor the Light & Sun source toggle unless the caller
-  // explicitly opts into ignoreContextToggles (e.g. local UI / explicit override).
+  // Agent-facing session APIs always honor the Light & Sun source toggle with no caller bypass.
   labCtxMod.setLightSunContextEnabled(false);
   const detail = getSunSessionDetail('locked');
   const offSlice = getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location'] });
@@ -242,13 +241,12 @@ labCtxMod.setLightSunContextEnabled(true);
     Array.isArray(offSlice) && offSlice.length === 0);
   assert('getSunSessionDetail returns null when Light & Sun context is off',
     detail === null);
-  const overrideSlice = getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location'], ignoreContextToggles: true });
-  const overrideDetail = getSunSessionDetail('locked', { ignoreContextToggles: true });
-  assert('getSunSessionsSlice honors ignoreContextToggles when Light & Sun context is off',
-    Array.isArray(overrideSlice) && overrideSlice.length === 1 && overrideSlice[0]!.id === 'locked'
-      && Array.isArray(overrideSlice[0]!.body!.regions) && overrideSlice[0]!.body!.regions.includes('face'));
-  assert('getSunSessionDetail honors ignoreContextToggles when Light & Sun context is off',
-    overrideDetail && overrideDetail.id === 'locked' && Array.isArray(overrideDetail.body!.regions) && overrideDetail.body!.regions.includes('hands'));
+  const bypassSlice = (getSunSessionsSlice as (opts: Record<string, unknown>) => unknown[])({ days: 30, fields: ['date', 'body', 'location'], ignoreContextToggles: true });
+  const bypassDetail = (getSunSessionDetail as (id: string, opts?: Record<string, unknown>) => unknown)('locked', { ignoreContextToggles: true });
+  assert('getSunSessionsSlice ignores caller-supplied ignoreContextToggles when Light & Sun context is off',
+    Array.isArray(bypassSlice) && bypassSlice.length === 0);
+  assert('getSunSessionDetail ignores caller-supplied ignoreContextToggles when Light & Sun context is off',
+    bypassDetail === null);
   assert('buildSunContext returns empty when Light & Sun context is off',
     buildSunContext({ tier: 'standard' }) === '');
 

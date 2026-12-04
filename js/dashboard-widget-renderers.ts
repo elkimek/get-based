@@ -422,7 +422,7 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
 
   function projectGenomeMtdnaPanel(mtdna: MtdnaReader, haplogroupTable: GenomeHaplogroupTable | null | undefined, genetics: GenomeGenetics) {
     return projectDashboardMtdnaPanel(mtdna, haplogroupTable,
-      () => (detectMtDNAMismatch as (genetics:unknown)=>ReturnType<typeof detectMtDNAMismatch>)(genetics), _dashboardGenomeEvidence);
+      () => (detectMtDNAMismatch as (genetics:unknown, options?: { ignoreContextToggles?: boolean })=>ReturnType<typeof detectMtDNAMismatch>)(genetics, { ignoreContextToggles: true }), _dashboardGenomeEvidence);
   }
 
   function projectDashboardGenomeContribution():string|null {

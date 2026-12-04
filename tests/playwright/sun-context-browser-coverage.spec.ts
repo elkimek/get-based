@@ -148,8 +148,8 @@ test('sun context browser coverage handles Light & Sun slices deficits and trimm
       labContext.setLightSunContextEnabled(false);
       const privateSliceOff = sunContext.getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location', 'invalid'], includeActive: false }) as SessionOperationRead[];
       const detailOff = sunContext.getSunSessionDetail('sun-session-0') as SessionOperationRead | null;
-      const privateSliceOverride = sunContext.getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location', 'invalid'], includeActive: false, ignoreContextToggles: true }) as SessionOperationRead[];
-      const detailOverride = sunContext.getSunSessionDetail('sun-session-0', { ignoreContextToggles: true }) as SessionOperationRead | null;
+      const privateSliceBypassAttempt = (sunContext.getSunSessionsSlice as (opts: Record<string, unknown>) => SessionOperationRead[])({ days: 30, fields: ['date', 'body', 'location', 'invalid'], includeActive: false, ignoreContextToggles: true });
+      const detailBypassAttempt = (sunContext.getSunSessionDetail as (id: string, opts?: Record<string, unknown>) => SessionOperationRead | null)('sun-session-0', { ignoreContextToggles: true });
       const lightOff = !labContext.isLightSunContextEnabled();
       labContext.setLightSunContextEnabled(true);
       const lightOn = labContext.isLightSunContextEnabled();
@@ -165,11 +165,8 @@ test('sun context browser coverage handles Light & Sun slices deficits and trimm
       outcomes.sessionSliceAndDetailIgnoreLightSunSourceToggle =
         privateSliceOff.length === 0
         && detailOff === null
-        && privateSliceOverride.length >= 1
-        && privateSliceOverride[0]!.id === 'sun-session-0'
-        && privateSliceOverride[0]!.body?.regions?.includes('chest')
-        && detailOverride?.id === 'sun-session-0'
-        && detailOverride?.body?.regions?.includes('chest')
+        && privateSliceBypassAttempt.length === 0
+        && detailBypassAttempt === null
         && privateSlice.length >= 1
         && Array.isArray(privateSlice[0]!.body?.regions)
         && privateSlice[0]!.body.regions.includes('chest')

@@ -367,7 +367,7 @@ describe('P0-3 & P3-15: biology-score-context-ai demographics gating and diet.bu
 });
 
 describe('P0-4: sun-context-session-tools Light & Sun toggle enforcement', () => {
-  it('guards getSunSessionsSlice and getSunSessionDetail unless ignoreContextToggles is true', () => {
+  it('always enforces isLightSunContextEnabled on getSunSessionsSlice and getSunSessionDetail without caller bypass', () => {
     const recent = Date.now() - 3_600_000;
     state.importedData.sunSessions = [{
       id: 'sun-1',
@@ -381,9 +381,9 @@ describe('P0-4: sun-context-session-tools Light & Sun toggle enforcement', () =>
     setLightSunContextEnabled(false);
     expect(getSunSessionsSlice({ days: 30 })).toEqual([]);
     expect(getSunSessionDetail('sun-1')).toBeNull();
-
-    expect(getSunSessionsSlice({ days: 30, ignoreContextToggles: true })).toHaveLength(1);
-    expect(getSunSessionDetail('sun-1', { ignoreContextToggles: true })?.id).toBe('sun-1');
+    // Caller-supplied ignoreContextToggles must NOT bypass the agent-facing privacy gate.
+    expect((getSunSessionsSlice as (opts: Record<string, unknown>) => unknown[])({ days: 30, ignoreContextToggles: true })).toEqual([]);
+    expect((getSunSessionDetail as (id: string, opts?: Record<string, unknown>) => unknown)('sun-1', { ignoreContextToggles: true })).toBeNull();
 
     setLightSunContextEnabled(true);
     expect(getSunSessionsSlice({ days: 30 })).toHaveLength(1);
@@ -714,5 +714,52 @@ describe('P3-16: chat-context-summary matches "- Light audits:" bullet in [secti
     expect(sunArea).toBeDefined();
     expect(sunArea!.detail).toContain('indoor');
     expect(sunArea!.detail).toContain('audits');
+
+    const headingOnly = `[section:sun]
+## Light & Sun lens
+### Light audits
+- Kitchen: 120 lux
+[/section:sun]
+`;
+    expect(getContextSummary(headingOnly).find(a => a.label === 'Light & Sun')?.detail).toContain('audits');
+
+    const inlineMentionOnly = `[section:sun]
+## Light & Sun lens
+- Note mentioning ### Light audits inline should not match
+[/section:sun]
+`;
+    expect(getContextSummary(inlineMentionOnly).find(a => a.label === 'Light & Sun')?.detail).not.toContain('audits');
+  });
+
+  it('keeps dashboard mtDNA latitude comparison visible when both Light & Sun and Insight Context Cards are disabled', async () => {
+    const { loadDnaModule } = await import('../js/health-data-loader.js');
+    const { createDashboardWidgetRenderers } = await import('../js/dashboard-widget-renderers.js');
+    await loadDnaModule();
+    configureDnaRuntimeDeps({ getLatitudeFromLocation: () => '50-60° (northern)' });
+    state.importedData.genetics = {
+      mtdna: {
+        haplogroup: 'L2',
+        coupling: {
+          level: 'tight',
+          label: 'Tightly coupled',
+          shortLabel: 'tightly coupled',
+          climate: 'Tropical',
+          description: 'High ATP efficiency.',
+          implications: 'Sensitive to cold/low-UV.',
+          matchedLatBands: [0],
+        },
+      },
+      snps: {},
+    } as never;
+
+    setLightSunContextEnabled(false);
+    setInsightContextCardsEnabled(false);
+
+    const renderers = createDashboardWidgetRenderers({});
+    const widget = renderers.projectDashboardGenomeWidget();
+    expect(widget.kind).toBe('populated');
+    if (widget.kind !== 'populated') throw new Error('expected populated genome widget');
+    expect(widget.mtdna?.environment?.mismatch).toBe(true);
+    expect(widget.mtdna?.environment?.text).toContain('latitude');
   });
 });

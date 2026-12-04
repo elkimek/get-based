@@ -38,7 +38,7 @@ function sectionDetail(name: string, content: string) {
   if (outdoor > 0) parts.push('outdoor');
   if (deviceSessions > 0 || devices > 0) parts.push('devices');
   if (/### Indoor light environment/i.test(content)) parts.push('indoor');
-  if (/^- Light audits:|### Light audits/im.test(content)) parts.push('audits');
+  if (/^(?:- Light audits:|### Light audits)/im.test(content)) parts.push('audits');
   if (/### Weekly light trend|### Session cadence/i.test(content)) parts.push('trends');
   if (/### Calibration anchor/i.test(content)) parts.push('calibration');
   if (/### Sun-channel .* correlations/i.test(content)) parts.push('correlations');

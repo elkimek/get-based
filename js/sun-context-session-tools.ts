@@ -15,7 +15,7 @@ export interface SunSessionProjection {
   location?: { lat: number; lon: number; altitudeM: unknown; privacyRoundingDeg: unknown };
   notes?: unknown;
 }
-export interface SunSessionsSliceOptions { days?: unknown; fields?: unknown; includeActive?: unknown; ignoreContextToggles?: unknown }
+export interface SunSessionsSliceOptions { days?: unknown; fields?: unknown; includeActive?: unknown }
 // Private views describe original unchecked numeric/method operations only.
 // Imported values copied unchanged into the projection remain opaque above.
 interface SessionOperations extends Pick<SunSessionRecord, 'startedAt' | 'endedAt' | 'durationMin' | 'doses'> {
@@ -108,8 +108,8 @@ function projectSession(sess: SessionOperations, fields: readonly unknown[]) {
 
 // Agent-callable. Returns recent sessions projected to requested fields,
 // capped at `days` (max 90). Location stays off by default.
-export function getSunSessionsSlice({ days = 30, fields, includeActive = false, ignoreContextToggles = false }: SunSessionsSliceOptions = {}) {
-  if (!ignoreContextToggles && !isLightSunContextEnabled()) return [];
+export function getSunSessionsSlice({ days = 30, fields, includeActive = false }: SunSessionsSliceOptions = {}) {
+  if (!isLightSunContextEnabled()) return [];
   const sessions = (state.importedData?.sunSessions || []) as SessionOperations[];
   if (sessions.length === 0) return [];
   const daysNum = Number(days);
@@ -133,8 +133,8 @@ export function getSunSessionsSlice({ days = 30, fields, includeActive = false, 
 }
 
 // Agent-callable. Returns one session projected to the full field set.
-export function getSunSessionDetail(id: unknown, options: { ignoreContextToggles?: unknown } = {}) {
-  if (!options?.ignoreContextToggles && !isLightSunContextEnabled()) return null;
+export function getSunSessionDetail(id: unknown) {
+  if (!isLightSunContextEnabled()) return null;
   const sessions = (state.importedData?.sunSessions || []) as SessionOperations[];
   const sess = sessions.find(session => session.id === id);
   if (!sess) return null;
