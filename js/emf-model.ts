@@ -65,7 +65,6 @@ function normalizeUnitToken(raw: string): string {
   return raw
     .trim()
     .replace(/[\u03bc\u039c\u{1d707}]/gu, 'µ')
-    .replace(/\u00b2/g, '²')
     .replace(/\^2\b/g, '²')
     .replace(/([mMcC])2\b/g, '$1²')
     .replace(/\s+/g, ' ');

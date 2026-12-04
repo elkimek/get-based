@@ -206,13 +206,9 @@ const EMF_PARSE_SYSTEM = `You are an EMF assessment report parser. Extract room-
 Reference measurement types and their standard units:
 ${JSON.stringify(Object.fromEntries(Object.entries(SBM_2015_THRESHOLDS).map(([k, v]) => [k, { name: v.name, unit: v.unit }])))}
 
-Unit conversions to apply when needed:
-- AC Electric: 1 mV/m = 0.001 V/m, 1 kV/m = 1000 V/m (always return V/m). Do NOT convert body voltage (mV or V to ground) into V/m; keep body voltage as mV or omit it.
-- AC Magnetic: 1 mG = 100 nT, 1 µT = 1000 nT (always return nT)
-- RF: 1 mW/m² = 1000 µW/m², 1 W/m² = 1000000 µW/m², 1 µW/cm² = 10000 µW/m² (always return µW/m²)
-- RF from electric field: P (µW/m²) = (E_Vm² / 377) * 1000000 for V/m, or E_mVm² / 377 for mV/m
-- Dirty Electricity: return GS (Graham-Stetzer units). Do NOT convert mV (e.g. Line EMI / Greenwave) to GS.
-- DC Magnetic: 1 mG = 0.1 µT, 1 nT = 0.001 µT (always return µT)
+Unit rules:
+- Extract the exact numeric value and unit as printed in the report (e.g. V/m, mV/m, nT, mG, µT, µW/m², mW/m², µW/cm², W/m², GS). Do NOT convert units yourself; the application converts compatible units deterministically and preserves the original reported reading.
+- Do NOT relabel body voltage (mV or V to ground) as V/m, and do NOT relabel Line EMI / Greenwave mV readings as GS. Keep their exact reported unit or omit them.
 
 Your task:
 1. Find the assessment date (YYYY-MM-DD)

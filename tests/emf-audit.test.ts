@@ -370,6 +370,40 @@ describe('EMF assessment audit regressions', () => {
       expect(state.importedData.emfAssessment!.assessments[0]!.rooms).toHaveLength(2);
     });
 
+    it('preserves non-canonical units and withholds severity dots and deltas in the expanded editor and comparison table', () => {
+      state.importedData.emfAssessment = {
+        assessments: [
+          {
+            id: 'legacy-before',
+            date: '2026-10-01',
+            label: 'Before',
+            rooms: [{ id: 'rb', name: 'Bedroom', sleeping: true, measurements: { acMagnetic: { value: 5, unit: 'mG' } } }],
+          },
+          {
+            id: 'legacy-after',
+            date: '2026-10-15',
+            label: 'After',
+            rooms: [{ id: 'ra', name: 'Bedroom', sleeping: true, measurements: { acMagnetic: { value: 100, unit: 'nT' } } }],
+          },
+        ],
+      };
+
+      editor.openEMFAssessmentEditor({ assessmentId: 'legacy-before' });
+      const acMagRow = document.querySelector('[data-emf-measurement-type="acMagnetic"]')?.closest('.emf-measurement-row');
+      expect(acMagRow?.querySelector('.emf-measurement-unit')?.textContent).toBe('mG');
+      expect(acMagRow?.querySelector('.emf-severity-dot')).toBeNull();
+
+      editor.emfEditorState.compareMode = true;
+      editor.emfEditorState.editingAssessmentId = null;
+      editor.renderEMFEditor(document.getElementById('detail-modal'));
+      const acMagCell = document.querySelectorAll('.emf-compare-table tbody tr')[0]?.querySelectorAll('.emf-compare-cell')[1];
+      expect(acMagCell?.textContent).toContain('5 mG');
+      expect(acMagCell?.textContent).toContain('≠');
+      expect(acMagCell?.textContent).toContain('100');
+      expect(acMagCell?.innerHTML).not.toContain('var(--green)');
+      expect(acMagCell?.innerHTML).not.toContain('var(--red)');
+    });
+
     it('normalizes convertible units and honors explicit sleeping booleans during PDF import', async () => {
       editor.openEMFAssessmentEditor({ assessmentId: 'a1' });
       vi.spyOn(pdf, 'extractPDFText').mockResolvedValue('Synthetic EMF consultant PDF with measurements.');

@@ -436,9 +436,11 @@ function projectRoomContent(assessmentId:unknown,roomIdx:number,room:RoomOperati
     const definition=SBM_2015_THRESHOLDS[measurementType.key]!;
     const measurement:MeasurementOperations=(room.measurements&&room.measurements[measurementType.key])||{};
     const raw=(measurement.value!=null?measurement.value:'') as string;
-    const value=String(raw),measurementId=attr(assessmentId),unit=definition.unit;
+    const value=String(raw),measurementId=attr(assessmentId);
+    const canonicalUnit=measurement.unit==null||measurement.unit===definition.unit;
+    const unit=typeof measurement.unit==='string'&&measurement.unit.trim()?measurement.unit:definition.unit;
     const placeholder=raw==='';
-    const dot=placeholder?null:(getEMFSeverity as SeverityReader)(measurementType.key,parseFloat(raw),measurementSleeping)??null;
+    const dot=placeholder||!canonicalUnit?null:(getEMFSeverity as SeverityReader)(measurementType.key,parseFloat(raw),measurementSleeping)??null;
     const meter=text(measurement.meter||''),meterId=attr(assessmentId);
     measurements.push({key:measurementType.key,label:measurementType.short,value,measurementId,unit,dot,placeholder,meter,meterId});
   }
@@ -530,27 +532,36 @@ function projectComparisonView(sorted: AssessmentOperations[]):EMFComparisonView
     const label = emfComparisonText(name);
     const cells:EMFComparisonCell[] = [];
     for (const measurementType of MEASUREMENT_TYPES) {
-      const beforeValue = beforeRoom?.measurements?.[measurementType.key]?.value;
-      const afterValue = afterRoom?.measurements?.[measurementType.key]?.value;
+      const definition = SBM_2015_THRESHOLDS[measurementType.key]!;
+      const beforeMeasurement = beforeRoom?.measurements?.[measurementType.key];
+      const afterMeasurement = afterRoom?.measurements?.[measurementType.key];
+      const beforeValue = beforeMeasurement?.value;
+      const afterValue = afterMeasurement?.value;
       if (beforeValue == null && afterValue == null) {
         cells.push({kind:'empty'});
         continue;
       }
-      const beforeSeverity = beforeValue != null
+      const beforeUnit = typeof beforeMeasurement?.unit === 'string' && beforeMeasurement.unit.trim() ? beforeMeasurement.unit : definition.unit;
+      const afterUnit = typeof afterMeasurement?.unit === 'string' && afterMeasurement.unit.trim() ? afterMeasurement.unit : definition.unit;
+      const beforeCanonical = beforeMeasurement?.unit == null || beforeMeasurement.unit === definition.unit;
+      const afterCanonical = afterMeasurement?.unit == null || afterMeasurement.unit === definition.unit;
+      const beforeSeverity = beforeValue != null && beforeCanonical
         ? (getEMFSeverity as SeverityReader)(measurementType.key, beforeValue, beforeSleeping) : null;
-      const afterSeverity = afterValue != null
+      const afterSeverity = afterValue != null && afterCanonical
         ? (getEMFSeverity as SeverityReader)(measurementType.key, afterValue, afterSleeping) : null;
+      const formatReading = (val: unknown, unit: string, canonical: boolean) => canonical ? `${val}` : `${val} ${unit}`;
       if (beforeValue != null && afterValue != null) {
-        const delta = (afterValue as number) - (beforeValue as number);
-        const arrow = delta < 0 ? '↓' : delta > 0 ? '↑' : '=';
-        const arrowColor = delta < 0
+        const sameUnit = beforeUnit === afterUnit;
+        const delta = sameUnit ? (afterValue as number) - (beforeValue as number) : Number.NaN;
+        const arrow = !sameUnit ? '≠' : delta < 0 ? '↓' : delta > 0 ? '↑' : '=';
+        const arrowColor = !sameUnit ? 'var(--text-muted)' : delta < 0
           ? 'var(--green)' : delta > 0 ? 'var(--red)' : 'var(--text-muted)';
-        cells.push({kind:'paired',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:`${beforeValue}`,
-          arrowColor:`${arrowColor}`,arrow:`${arrow}`,afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:`${afterValue}`});
+        cells.push({kind:'paired',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:formatReading(beforeValue, beforeUnit, beforeCanonical),
+          arrowColor:`${arrowColor}`,arrow:`${arrow}`,afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:formatReading(afterValue, afterUnit, afterCanonical)});
       } else if (afterValue != null) {
-        cells.push({kind:'added',afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:`${afterValue}`});
+        cells.push({kind:'added',afterColor:`${afterSeverity?.color || 'text-muted'}`,afterText:formatReading(afterValue, afterUnit, afterCanonical)});
       } else {
-        cells.push({kind:'removed',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:`${beforeValue}`});
+        cells.push({kind:'removed',beforeColor:`${beforeSeverity?.color || 'text-muted'}`,beforeText:formatReading(beforeValue, beforeUnit, beforeCanonical)});
       }
     }
     rows.push({label,cells});
