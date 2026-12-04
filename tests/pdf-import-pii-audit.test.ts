@@ -213,9 +213,18 @@ describe('P0 #2: deterministic PII redaction bypass fixes', () => {
     expect(eu).toContain('Glucose 5.2 mmol/L');
   });
 
-  it('redacts unlabeled European and UK phone numbers', () => {
-    const out = run('Contact: 777 123 456\nUK: +44 7700 900123\nMob: 07700 900123\nDE: +49 170 1234567\nGlucose 5.2 mmol/L');
-    expect(out).not.toMatch(/777 123 456|7700 900123|170 1234567/);
+  it('redacts unlabeled European and UK phone numbers even when followed by adjacent numbers', () => {
+    const out = run([
+      'Contact: 777 123 456',
+      'UK: +44 7700 900123',
+      'Mob: 07700 900123',
+      'DE: +49 170 1234567',
+      'Letterhead +49 170 1234567 123456',
+      'Column +420 777 123 456\t98765432',
+      'Compact +491701234567 123456',
+      'Glucose 5.2 mmol/L',
+    ].join('\n'));
+    expect(out).not.toMatch(/777 123 456|7700 900123|170 1234567|1701234567|98765432/);
     expect(out).toContain('Glucose 5.2 mmol/L');
   });
 

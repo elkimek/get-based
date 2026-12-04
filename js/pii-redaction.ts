@@ -630,14 +630,28 @@ export function redactReportText(input: string, context: RedactionContext): Reda
     const prefix = groups.slice(0, used).join(' ').replace(/[^\d)]+$/, '');
     return digits >= 7 && digits <= 15 ? prefix : '';
   };
+  /** An unlabeled international match may run into a following number; trim back to the longest 9-15 digit phone prefix. */
+  const intlPhonePrefix = (match: string) => {
+    const tokens = match.match(/^\+\d{1,3}|[ \t.-]?\(?\d{1,8}\)?/g);
+    if (!tokens) return '';
+    let digits = 0;
+    let prefix = '';
+    for (const token of tokens) {
+      const count = token.replace(/\D/g, '').length;
+      if (digits > 0 && digits + count > 15) break;
+      digits += count;
+      prefix += token;
+    }
+    return digits >= 9 && digits <= 15 ? prefix.replace(/[^\d)]+$/, '') : '';
+  };
   phonePatterns.forEach((pattern, index) => {
     text = text.replace(pattern, (match: string, ...args: unknown[]) => {
       const offset = args[args.length - 2] as number;
       const whole = args[args.length - 1] as string;
       if (UNIT_KEYWORDS.test(lineAt(whole, offset))) return match;
       if (index === 3) {
-        const digits = match.replace(/\D/g, '').length;
-        if (digits < 9 || digits > 15) return match;
+        const prefix = intlPhonePrefix(match);
+        return prefix ? phoneReplacement(prefix) + match.slice(prefix.length) : match;
       }
       if (index > 0) return phoneReplacement(match);
       const prefix = phonePrefix(match);
