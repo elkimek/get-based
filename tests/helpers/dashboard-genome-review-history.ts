@@ -46,6 +46,12 @@ export function historicalGenomeRows(alter:(html:string)=>string):(view:unknown)
 /** Later quick-marker injection changes only its three owned boundary spans;
  * reconstruct the independently pinned complete Genome controller exactly. */
 export function restoreReviewedGenomeQuickMarkerBoundary(source:string):string {
+ // Qualify the reviewed context-cards/AI-assembly audit fix preserving local dashboard mtDNA comparison when AI toggles are off.
+ assert.equal(sha(source),'3a8c36168278e1478389b7911df58cd3694ce5a3f487562c96c486ab9f7913a0','Complete reviewed context-cards-audit controller');
+ const contextCardsAuditEdits=[
+  ["() => (detectMtDNAMismatch as (genetics:unknown, options?: { ignoreContextToggles?: boolean })=>ReturnType<typeof detectMtDNAMismatch>)(genetics, { ignoreContextToggles: true }), _dashboardGenomeEvidence);", "() => (detectMtDNAMismatch as (genetics:unknown)=>ReturnType<typeof detectMtDNAMismatch>)(genetics), _dashboardGenomeEvidence);"],
+ ] as const;
+ for(const [current,previous] of contextCardsAuditEdits){assert.equal(source.split(current).length,2,'Exactly one reviewed context-cards-audit span');source=source.replace(current,previous);}
  // Qualify the reviewed wearables/biometrics audit fixes before the earlier preference/waist controller proof.
  assert.equal(sha(source),'a36b02863b83f9183e8afe0837d543bab3eeb73238cdb2d314d242bc82958dfc','Complete reviewed biometric-audit controller');
  const biometricAuditEdits=[

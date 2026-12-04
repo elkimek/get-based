@@ -108,7 +108,8 @@ export function openHealthGoalsEditor(): void | Promise<unknown> {
     const root = modal.querySelector<HTMLElement>('[data-context-goals-view]')!;
     const observer = new MutationObserver(() => {
       if (current(owned)) return;
-      const shouldRefresh = owned.dirty && owned.session.current();
+      const activeSession = owned.session;
+      const shouldRefresh = owned.dirty && activeSession.current();
       owned.dirty = false;
       if (modal.contains(root)) closeModalOverlay(overlay);
       dispose(owned);
