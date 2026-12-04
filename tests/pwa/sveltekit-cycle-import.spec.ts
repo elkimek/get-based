@@ -12,7 +12,7 @@ import {readyLightArtifact as ready} from '../helpers/light-artifact-navigation.
 const FIXED_ISO = '2026-08-07T12:00:00.000Z';
 const FIXED_TIME = Date.parse(FIXED_ISO);
 const FILE_NAME = 'drip-static-synthetic.csv';
-const IMPORT_ID = `drip-${FIXED_TIME}-f2784c2a01fd`;
+const IMPORT_ID_PATTERN = new RegExp(`^drip-${FIXED_TIME}-[a-z0-9]{8,16}$`);
 const DRIP_CSV = [
   'date,temperature.value,temperature.exclude,bleeding.value,bleeding.exclude,note.value,pain.cramps,mood.fatigue',
   '2026-04-01,36.55,false,1,false,start,true,true',
@@ -72,7 +72,7 @@ async function openEditor(page: Page) {
   await expect(editor.locator('.gb-modal-title')).toHaveText('Menstrual Cycle');
   return editor;
 }
-async function inspectCoverage(page: Page, imported: boolean) {
+async function inspectCoverage(page: Page, importId: string | null) {
   const editor = page.locator('#modal-overlay.show #detail-modal.cycle-modal');
   await expect(editor).toBeVisible();
   const coverage = editor.locator('.cycle-import-summary-section[data-cycle-import-view]');
@@ -81,11 +81,11 @@ async function inspectCoverage(page: Page, imported: boolean) {
   await expect(coverage.locator('.cycle-source-row').filter({has: page.getByText('Manual', {exact: true})})).toContainText('1 periods / 0 local observations');
   await expect(coverage.locator('[data-cycle-import-action="delete-source"][data-cycle-import-source="manual"]')).toHaveCount(0);
   const drip = coverage.locator('.cycle-source-row').filter({has: page.getByText('Drip', {exact: true})});
-  if (imported) {
+  if (importId) {
     await expect(coverage.locator('.cycle-import-coverage')).toContainText('2 observed periods');
     await expect(coverage.locator('.cycle-import-coverage')).toContainText('4 local daily observations');
     await expect(drip).toContainText('1 periods / 4 local observations');
-    await expect(drip.getByRole('button', {name: 'Remove batch 1', exact: true})).toHaveAttribute('data-cycle-import-import-id', IMPORT_ID);
+    await expect(drip.getByRole('button', {name: 'Remove batch 1', exact: true})).toHaveAttribute('data-cycle-import-import-id', importId);
     await expect(drip.getByRole('button', {name: 'Remove Drip cycle data', exact: true})).toBeVisible();
   } else {
     await expect(coverage.locator('.cycle-import-coverage')).toContainText('1 observed periods');
@@ -179,7 +179,7 @@ test('static authored Cycle import, conflict choices and batch removal persist a
     const loading = [{phase: 'initial-online', readyMs: await ready(page, server.origin)}];
     const before = await profile(page);
     const originalProfiles = await page.evaluate(() => JSON.parse(localStorage.getItem('labcharts-profiles') || '[]') as Record<string, unknown>[]);
-    await openEditor(page); await inspectCoverage(page, false);
+    await openEditor(page); await inspectCoverage(page, null);
     await page.getByRole('button', {name: 'Close cycle editor', exact: true}).click();
     expect(await profile(page)).toEqual(before);
     const initialStore = await cycleStore(page);
@@ -193,18 +193,21 @@ test('static authored Cycle import, conflict choices and batch removal persist a
     await preview.locator('[data-cycle-import-action="confirm"]').click();
     await expect(page.locator('#import-modal-overlay')).not.toHaveClass(/\bshow\b/);
     await expect(page.locator('#modal-overlay.show #detail-modal.cycle-modal')).toBeVisible();
-    await inspectCoverage(page, true);
     const committed = await profile(page), committedStore = await cycleStore(page);
+    const importId = String(committedStore.imports[0]?.importId || '');
+    expect(importId).toMatch(IMPORT_ID_PATTERN);
+    expect(importId).not.toContain('static-synthetic');
+    await inspectCoverage(page, importId);
     assertExpectedMutation(before, committed);
-    expect(committed.menstrualCycle.periods).toEqual([MANUAL_PERIOD, {id: 'period:drip:2026-05-01', startDate: '2026-05-01', endDate: '2026-05-01', flow: 'moderate', symptoms: [], source: 'drip', confidence: 'observed', updatedAt: FIXED_ISO, importId: IMPORT_ID}]);
-    expect(committed.menstrualCycle.coverage).toMatchObject({periodCount: 2, observationCount: 4, firstDate: '2026-04-01', lastDate: '2026-05-01', sources: {drip: {periods: 1, observations: 4, importIds: [IMPORT_ID]}}});
+    expect(committed.menstrualCycle.periods).toEqual([MANUAL_PERIOD, {id: 'period:drip:2026-05-01', startDate: '2026-05-01', endDate: '2026-05-01', flow: 'moderate', symptoms: [], source: 'drip', confidence: 'observed', updatedAt: FIXED_ISO, importId}]);
+    expect(committed.menstrualCycle.coverage).toMatchObject({periodCount: 2, observationCount: 4, firstDate: '2026-04-01', lastDate: '2026-05-01', sources: {drip: {periods: 1, observations: 4, importIds: [importId]}}});
     expect(committedStore.daily).toEqual([
-      {source: 'drip', date: '2026-04-01', importId: IMPORT_ID, importedAt: FIXED_TIME, bleeding: {flow: 'light', excluded: false}, symptoms: ['Cramps', 'Fatigue'], bbtC: 36.55, note: 'start'},
-      {source: 'drip', date: '2026-04-02', importId: IMPORT_ID, importedAt: FIXED_TIME, bleeding: {flow: 'heavy', excluded: false}, bbtC: 36.62, note: 'heavy'},
-      {source: 'drip', date: '2026-04-03', importId: IMPORT_ID, importedAt: FIXED_TIME, bleeding: {flow: 'moderate', excluded: true}, bbtC: 36.68, note: 'excluded'},
-      {source: 'drip', date: '2026-05-01', importId: IMPORT_ID, importedAt: FIXED_TIME, bleeding: {flow: 'moderate', excluded: false}, bbtC: 36.48, note: 'next'},
+      {source: 'drip', date: '2026-04-01', importId, importedAt: FIXED_TIME, bleeding: {flow: 'light', excluded: false}, symptoms: ['Cramps', 'Fatigue'], bbtC: 36.55, note: 'start'},
+      {source: 'drip', date: '2026-04-02', importId, importedAt: FIXED_TIME, bleeding: {flow: 'heavy', excluded: false}, bbtC: 36.62, note: 'heavy'},
+      {source: 'drip', date: '2026-04-03', importId, importedAt: FIXED_TIME, bleeding: {flow: 'moderate', excluded: true}, bbtC: 36.68, note: 'excluded'},
+      {source: 'drip', date: '2026-05-01', importId, importedAt: FIXED_TIME, bleeding: {flow: 'moderate', excluded: false}, bbtC: 36.48, note: 'next'},
     ]);
-    expect(committedStore.imports).toEqual([{importId: IMPORT_ID, source: 'drip', sourceFile: FILE_NAME, importedAt: FIXED_ISO, observationCount: 4, periodCount: 2, detectedRange: {firstDate: '2026-04-01', lastDate: '2026-05-01'}}]);
+    expect(committedStore.imports).toEqual([{importId, source: 'drip', sourceFile: FILE_NAME, importedAt: FIXED_ISO, observationCount: 4, periodCount: 2, detectedRange: {firstDate: '2026-04-01', lastDate: '2026-05-01'}}]);
     expect(committedStore.meta).toEqual(initialStore.meta);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('labcharts-profiles') || '[]'))).toEqual(originalProfiles.map(entry => ({...entry, lastUpdated: FIXED_TIME})));
     await page.close();
@@ -226,8 +229,8 @@ test('static authored Cycle import, conflict choices and batch removal persist a
     loading.push({phase: 'offline-cold-1', readyMs: await ready(cold, server.origin)});
     expect(await profile(cold)).toEqual(committed); expect(await cycleStore(cold)).toEqual(committedStore);
     await openEditor(cold);
-    const coverage = await inspectCoverage(cold, true);
-    const remove = coverage.locator(`[data-cycle-import-action="delete-import"][data-cycle-import-import-id="${IMPORT_ID}"]`);
+    const coverage = await inspectCoverage(cold, importId);
+    const remove = coverage.locator(`[data-cycle-import-action="delete-import"][data-cycle-import-import-id="${importId}"]`);
     await remove.click();
     const confirmation = cold.locator('#confirm-dialog-overlay.show [role="alertdialog"]');
     await expect(confirmation).toBeVisible();
@@ -239,7 +242,7 @@ test('static authored Cycle import, conflict choices and batch removal persist a
     await expect(confirmation).toBeVisible();
     await confirmation.locator('#confirm-ok').click();
     await expect(cold.locator('#confirm-dialog-overlay')).not.toHaveClass(/\bshow\b/);
-    await inspectCoverage(cold, false);
+    await inspectCoverage(cold, null);
     const removed = await profile(cold), removedStore = await cycleStore(cold);
     assertExpectedMutation(before, removed);
     expect(removed.menstrualCycle.periods).toEqual([MANUAL_PERIOD]);
@@ -253,13 +256,13 @@ test('static authored Cycle import, conflict choices and batch removal persist a
     await second.clock.setFixedTime(new Date(FIXED_ISO));
     loading.push({phase: 'offline-cold-2', readyMs: await ready(second, server.origin)});
     expect(await profile(second)).toEqual(removed); expect(await cycleStore(second)).toEqual(removedStore);
-    await openEditor(second); await inspectCoverage(second, false);
+    await openEditor(second); await inspectCoverage(second, null);
     await second.getByRole('button', {name: 'Close cycle editor', exact: true}).click();
     expect(await profile(second)).toEqual(removed); expect(await cycleStore(second)).toEqual(removedStore);
     expect(await second.evaluate(() => JSON.parse(localStorage.getItem('labcharts-profiles') || '[]'))).toEqual(originalProfiles.map(entry => ({...entry, lastUpdated: FIXED_TIME})));
     await second.close();
     expect(errors).toEqual([]); expect(csp).toEqual([]); expect(external).toEqual([]);
-    await fs.writeFile(test.info().outputPath('cycle-import-loading.json'), JSON.stringify({loading, importId: IMPORT_ID, rawObservationCount: committedStore.daily.length, committedPeriodCount: committed.menstrualCycle.periods.length, removedPeriodCount: removed.menstrualCycle.periods.length, closedClientOfflineLaunches: 2, originStopped: true, browserOfflineEmulation}, null, 2));
+    await fs.writeFile(test.info().outputPath('cycle-import-loading.json'), JSON.stringify({loading, importId, rawObservationCount: committedStore.daily.length, committedPeriodCount: committed.menstrualCycle.periods.length, removedPeriodCount: removed.menstrualCycle.periods.length, closedClientOfflineLaunches: 2, originStopped: true, browserOfflineEmulation}, null, 2));
   } finally {
     for (const target of context.pages()) if (!target.isClosed()) await target.close();
     await server.close();
