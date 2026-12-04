@@ -260,13 +260,14 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
         if (lensResult) ctx = injectLensChunks(ctx, lensResult);
       }
     }
-    const focusSystem = `You summarize blood work for a health dashboard card. Write 3-5 sentences, no more. Rules:
-- Start with the single most critical finding and why it matters for this person's goals/conditions
-- Then mention 1-2 secondary findings worth watching
-- End with one concrete next step (retest, lifestyle change, discuss with provider)
+    const focusSystem = `You summarize blood work for a personal health dashboard card. Write 3-5 clear, natural sentences, no more. Rules:
+- Start with the single most notable out-of-range finding and why it matters for this person's goals or context
+- Then mention 1-2 secondary findings worth keeping an eye on
+- End with one practical next step to explore (such as a follow-up check, lifestyle habit, or question for their doctor)
 - Connect findings to each other when relevant (e.g. liver markers + hormones)
 - Only flag values genuinely outside reference range
-- Never recommend specific supplements or products
+- Frame as educational context \u2014 never diagnose conditions, recommend specific supplements/products, or advise changing prescription medications
+- Do not add boilerplate disclaimers like "I am not a doctor"
 - Only reference data provided below \u2014 never infer or assume
 - Never attribute changes to supplements started after the last lab date
 - CRITICAL: Output ONLY the insight text. No thinking, no reasoning, no "Let me analyze", no numbered analysis steps, no preamble. Start directly with your finding.`;

@@ -25,8 +25,9 @@ one browser-based workspace, with no account required.
 - Export backups, optionally protect browser storage with a passphrase, sync encrypted profiles or share a password-protected copy.
 
 The app groups these tools into **Labs**, **Genome**, **Body**, **Light** and
-**Insight**. Biology Scores and AI explanations support learning and wellness;
-they do not replace medical diagnosis or professional care.
+**Insight**. getbased is a general wellness and self-education tool, not a
+medical device. Biology Scores and AI explanations support learning and
+wellness; they do not replace medical diagnosis or professional care.
 
 See the [user guides](https://docs.getbased.health) and
 [release notes](https://github.com/elkimek/get-based/releases) for details.

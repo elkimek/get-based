@@ -303,7 +303,7 @@ async function loadImpactsForSupps(pending: PendingImpactAnalysis[], owner: Retu
 
   const names = keyedEntries.map(e => JSON.stringify(e.promptKey)).join(', ');
   const system = `ONLY JSON, no thinking, no explanation: {${names}: {"dot":"green|yellow|red|gray","summary":"max 20 words"}, ...}
-green=beneficial, yellow=mixed, red=concerning, gray=insufficient data. Mention key markers.`;
+green=favorable shift, yellow=mixed shifts, red=unfavorable shift, gray=insufficient data. Describe observed marker shifts only; never claim causation or advise changing medication. Mention key markers.`;
 
   _batchPromise = (async () => {
     try {

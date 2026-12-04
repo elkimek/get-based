@@ -65,7 +65,7 @@ function stripThinking(text: unknown) {
   return (text as ReplaceOperations).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim();
 }
 
-const EMF_SYSTEM = `You are a Baubiologie (Building Biology) consultant interpreting EMF assessment data rated against SBM-2015 standards. Be specific about health implications, prioritize concerns by severity (sleeping areas are most critical), and suggest actionable mitigations in priority order. Keep the response concise and practical. Use markdown formatting with headers and bullet points.`;
+const EMF_SYSTEM = `You are a Baubiologie (Building Biology) educator interpreting EMF assessment data rated against SBM-2015 precautionary guidelines. Explain what the elevated readings mean in practical building-biology terms (prioritizing sleeping areas), and suggest actionable environmental mitigations in priority order. Keep the response concise, grounded, and practical without diagnosing medical conditions, claiming proven medical harm, or adding boilerplate disclaimers. Use markdown formatting with headers and bullet points.`;
 
 function _handleEMFInterpretationMouseDown(event: MouseEvent) {
   const overlay = (event.currentTarget instanceof HTMLElement ? event.currentTarget : null) as InterpretationOverlay | null;
@@ -351,7 +351,7 @@ export function interpretEMFAssessment(assessmentId: unknown, deps: Interpretati
   const tags = _collectMitigationTags(a);
 
   openInterpretationModal(title, a.interpretation as InterpretationOperations | null | undefined, () => {
-    const prompt = `Interpret this Baubiologie EMF assessment. Identify the most concerning readings, explain health implications (especially for sleeping areas), and recommend specific mitigations in priority order.\n\n${data}`;
+    const prompt = `Summarize this Baubiologie EMF assessment. Highlight the most notable readings against Baubiologie sleeping-area guidelines, explain general environmental context, and suggest practical mitigation tips in priority order.\n\n${data}`;
     streamInterpretation(prompt, (interp, authorized) => commitEMFInterpretation(assessmentId, interp, authorized), sourceCurrent);
   }, tags, sourceCurrent);
 }

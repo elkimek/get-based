@@ -39,7 +39,7 @@
       <p>{#if view.strong}<strong>{view.strong}</strong>{' '}{/if}{view.body}</p>
       {#if view.progressPercent !== null}
         <div class="chat-onboard-progress gb:onboarding:mt-2 gb:onboarding:mb-1 gb:onboarding:h-1.5 gb:onboarding:overflow-hidden gb:onboarding:rounded-[3px] gb:onboarding:bg-line"><div class="chat-onboard-progress-bar gb:onboarding:h-full gb:onboarding:rounded-[3px] gb:onboarding:bg-[image:var(--accent-gradient)] gb:onboarding:transition-[width] gb:onboarding:duration-[400ms] gb:onboarding:motion-reduce:transition-none" style:width={`${view.progressPercent}%`}></div></div>
-        <p class="gb:onboarding:mt-1 gb:onboarding:mb-0 gb:onboarding:text-xs gb:onboarding:text-muted">The more context I have, the better I can interpret results and recommend what to test. Everything is optional.</p>
+        <p class="gb:onboarding:mt-1 gb:onboarding:mb-0 gb:onboarding:text-xs gb:onboarding:text-muted">The more context I have, the better I can connect the dots and spot gaps worth exploring. Everything is optional.</p>
       {/if}
       {#if view.contextCards}
         <div data-chat-empty-context-slot class="chat-context-cards gb:onboarding:mt-3.5">{#if catalog}<ContextCardCatalog view={catalog}/>{/if}</div>
