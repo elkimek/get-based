@@ -771,7 +771,7 @@ assert('Lens page controls use delegated shell actions',
     && lensContentProjectorSrc.includes("action: 'open-wearables-settings'")
     && lensContentProjectorSrc.includes("action: 'open-privacy-settings'")
     && lensPageShellSrc.includes("callLensPageRuntime('openSettingsModal', 'wearables')")
-    && lensPageShellSrc.includes("callLensPageRuntime('openSettingsModal', 'privacy')")
+    && lensPageShellSrc.includes("callLensPageRuntime('openSettingsModal', 'display')")
     && lensPageShellSrc.includes("document.addEventListener('click', handleLensPageShellClick)")
     && !/\son(?:click|change|input)\s*=/.test(lensPagesSrc)
     && [lensContentViewSrc, lensDataPageSrc, lensDataWidgetBodySrc, lensActionButtonsSrc, lensBodySourcesSrc].every(source => !authoredEventAttributePattern.test(source)));
@@ -1420,7 +1420,7 @@ assert('Persona is separated from and precedes health data', chatPromptContextSr
 assert('buildFocusContext exists in focus-card.js', focusCardSrc.includes('function buildFocusContext()'));
 assert('views.js imports focus card module', viewsSrc.includes("from './focus-card.js'"));
 assert('Focus card uses buildFocusContext', focusCardSrc.includes('buildFocusContext()'));
-assert('Focus card context-aware system prompt', focusCardSrc.includes("this person's goals/conditions"));
+assert('Focus card context-aware system prompt', focusCardSrc.includes("this person's goals or context"));
 assert('Focus card disables reasoning for its small token cap', /reasoningEffort:\s*'none'/.test(focusCardSrc));
 assert('Focus card surfaces the failure reason', focusCardSrc.includes('String(reason)')
   && focusCardSrc.includes("replaceFocusCardBody(el, { kind: 'message', text: 'Could not load insight'")
