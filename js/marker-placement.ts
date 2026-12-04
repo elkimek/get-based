@@ -162,6 +162,13 @@ export function getMarkerPlacementPlan(profileData: OptionalProfile) {
   const markers = listMarkerIdentities(profileData || {});
   const placements = isRecord(profileData?.markerPlacements) ? profileData.markerPlacements : {};
   const reserved = new Map(markers.map(marker => [marker.storageDotKey, marker.markerId]));
+  const reservedViewIds = new Map<string, Set<string>>();
+  const reserveViewId = (viewId: string, markerId: string) => {
+    let owners = reservedViewIds.get(viewId);
+    if (!owners) { owners = new Set(); reservedViewIds.set(viewId, owners); }
+    owners.add(markerId);
+  };
+  for (const marker of markers) reserveViewId(`${marker.categoryKey}_${marker.markerKey}`, marker.markerId);
   const plan: Record<string, MarkerPlacementResolution> = {};
 
   for (const marker of markers) {
@@ -178,18 +185,22 @@ export function getMarkerPlacementPlan(profileData: OptionalProfile) {
       const sourceMode = modes.get(marker.categoryKey);
       const destinationMode = modes.get(requestedCategoryKey);
       const destinationSlot = `${requestedCategoryKey}.${marker.markerKey}`;
+      const destinationViewId = `${requestedCategoryKey}_${marker.markerKey}`;
+      const viewOwners = reservedViewIds.get(destinationViewId);
+      const viewIdCollision = !!viewOwners && (viewOwners.size > 1 || !viewOwners.has(marker.markerId));
       if (!destinationMode) {
         reason = 'unknown-category';
       } else if (destinationMode.calculated) {
         reason = 'calculated-category';
       } else if (!!sourceMode?.singlePoint !== !!destinationMode.singlePoint) {
         reason = 'category-mode-mismatch';
-      } else if (reserved.has(destinationSlot) && reserved.get(destinationSlot) !== marker.markerId) {
+      } else if ((reserved.has(destinationSlot) && reserved.get(destinationSlot) !== marker.markerId) || viewIdCollision) {
         reason = 'marker-key-collision';
       } else {
         effectiveCategoryKey = requestedCategoryKey;
         reason = 'placed';
         reserved.set(destinationSlot, marker.markerId);
+        reserveViewId(destinationViewId, marker.markerId);
       }
     }
 

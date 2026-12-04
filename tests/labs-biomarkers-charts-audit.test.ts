@@ -60,7 +60,7 @@ import {
   supplementBarPlugin,
 } from '../js/charts.js';
 import { loadMarkerDetailStylesheet } from '../js/marker-detail-runtime.js';
-import { getMarkerStorageDotKey } from '../js/marker-placement.js';
+import { getMarkerStorageDotKey, setMarkerPlacement } from '../js/marker-placement.js';
 import { openManualEntryForm } from '../js/marker-detail-manual-entry.js';
 import {
   configureMarkerDetailEditing,
@@ -576,6 +576,17 @@ describe('Labs, Biomarkers, Calculated Ratios & Charts audit regressions', () =>
 
     await showDetailModal('my_custom_panel_my_marker');
     expect(document.getElementById('detail-modal')!.textContent).toContain('Custom Marker');
+
+    // Reject placements whose rendered UI ID (${category}_${marker}) collides with another marker's UI ID
+    const collisionProfile = {
+      customMarkers: {
+        'my.panel_glucose': { name: 'Panel Glucose', unit: 'u', refMin: 1, refMax: 2 },
+        'my_panel.anchor': { name: 'Anchor', unit: 'u', refMin: 1, refMax: 2 },
+      },
+      markerPlacements: {},
+    };
+    const collisionResult = setMarkerPlacement(collisionProfile, 'biochemistry.glucose', 'my_panel');
+    expect(collisionResult).toEqual({ ok: false, changed: false, reason: 'marker-key-collision' });
   });
 
   // ── P2 #13 ──
