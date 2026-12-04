@@ -56,6 +56,7 @@ const chatThreadDeps: ChatThreadDependencyRegistry = {
   stopVoiceActivity: noop,
   updateChatHeaderTitle: noop,
   updatePersonalityBar: noop,
+  waitForPendingChatHistoryWrite: asyncNoop,
 };
 
 function applyThreadContext(thread: ChatThread | null | undefined) {
@@ -403,11 +404,20 @@ export async function deleteThread(threadId: string) {
       renderThreadList();
       return false;
     }
+    const deletedActive = state.currentThreadId === threadId;
+    if (deletedActive) {
+      state.currentThreadId = null;
+      state.chatHistory = [];
+      (chatThreadDeps.cleanupDiscussionState as ChatThreadDependencyMethods['cleanupDiscussionState'])();
+    }
     recordDeletedChatThread(threadId);
     onChatSaved();
     await clearChatDraft(threadId);
     if (profile !== state.currentProfile) return false;
     (chatThreadDeps.deleteAttachmentDraft as ChatThreadDependencyMethods['deleteAttachmentDraft'])(threadId);
+    // Drain any in-flight history write for this thread before removing its key.
+    await (chatThreadDeps.waitForPendingChatHistoryWrite as ChatThreadDependencyMethods['waitForPendingChatHistoryWrite'])(threadId);
+    if (profile !== state.currentProfile) return false;
     // Remove per-thread messages
     localStorage.removeItem(getChatThreadKey(threadId));
     // Remove saved summary
@@ -416,9 +426,8 @@ export async function deleteThread(threadId: string) {
       saveImportedData();
     }
     (chatThreadDeps.renderSavedSummaries as ChatThreadDependencyMethods['renderSavedSummaries'])();
-    // If we deleted the active thread, switch
-    if (state.currentThreadId === threadId) {
-      (chatThreadDeps.cleanupDiscussionState as ChatThreadDependencyMethods['cleanupDiscussionState'])();
+    // If we deleted the active thread and nothing else already switched it, select another
+    if (deletedActive && state.currentThreadId === null) {
       if (state.chatThreads.length > 0) {
         const nextThread = state.chatThreads.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
         applyThreadContext(nextThread);

@@ -149,4 +149,9 @@ export async function clearProfileStorage(profileId: string) {
   clearProfileSessionKeys(profileId);
   if (globalThis.localStorage?.getItem(AGENT_ACCESS_MIGRATION_PROFILE_KEY) === profileId
       && retireAgentAccessLegacySource(profileId)) localStorage.removeItem(MESSENGER_ENABLED_KEY);
+  if (typeof globalThis.CustomEvent === 'function') {
+    try {
+      globalThis.dispatchEvent(new CustomEvent('labcharts-profile-deleted', { detail: { profileId } }));
+    } catch {}
+  }
 }

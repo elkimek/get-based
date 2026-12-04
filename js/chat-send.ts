@@ -78,6 +78,7 @@ import {
 import {
   createChatThinkingIndicator, stopChatThinkingStatus,
 } from './chat-thinking-status.js';
+import { configureChatRuntimeCallbacks } from './chat-runtime.js';
 
 // ═══════════════════════════════════════════════
 // ABORT CONTROLLER (stop streaming)
@@ -88,7 +89,7 @@ let chatSavePending = false;
 
 let _activeChatGenerationUI: ActiveChatGenerationUI|null = null;
 
-export function isChatStreaming() {
+function resetStaleChatGenerationUI() {
   if (_activeChatGenerationUI && !_activeChatGenerationUI.isCurrent()) {
     _chatAbortController?.abort();
     stopChatThinkingStatus(_activeChatGenerationUI.typingEl);
@@ -99,6 +100,10 @@ export function isChatStreaming() {
     setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
     setChatStreamStatus('', { busy: false });
   }
+}
+
+export function isChatStreaming() {
+  resetStaleChatGenerationUI();
   return !!_chatAbortController;
 }
 
@@ -112,6 +117,21 @@ export function setChatAbortController(controller: AbortController|null) {
 
 export function stopChatGeneration() {
   _chatAbortController?.abort();
+}
+
+configureChatRuntimeCallbacks({ stopChatGeneration });
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    chatSendRevision++;
+    resetStaleChatGenerationUI();
+    if (_chatAbortController) {
+      _chatAbortController.abort();
+      _chatAbortController = null;
+      setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
+      setChatStreamStatus('', { busy: false });
+    }
+  });
 }
 
 // Closing the panel deliberately does not stop generation. If reopening (or
@@ -262,7 +282,11 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
   const profile = state.currentProfile;
   let threadId = state.currentThreadId;
   let generationHistory: typeof state.chatHistory | null = null;
-  const scopeIsCurrent = () => (!generationHistory || generationHistory === state.chatHistory) && revision === chatSendRevision && profile === state.currentProfile && threadId === state.currentThreadId;
+  const scopeIsCurrent = () => (!generationHistory || generationHistory === state.chatHistory)
+    && revision === chatSendRevision
+    && profile === state.currentProfile
+    && threadId === state.currentThreadId
+    && (!threadId || state.chatThreads.some(t => t.id === threadId));
   if (useCodexAgent && hasImages && !getAssistantExecutionRoute().inputModalities?.includes('image')) {
     showNotification('The selected CLI model does not report image support.', 'info');
     return;
@@ -597,6 +621,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       const messageBelongsToActiveThread = () =>
         profile === state.currentProfile
         && threadId === state.currentThreadId
+        && (!threadId || state.chatThreads.some(t => t.id === threadId))
         && state.chatHistory === messageHistory
         && messageHistory[msgIndex] === assistantMsg;
       void recommendationRuntime.loadCatalog().then(async () => {

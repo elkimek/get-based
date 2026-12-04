@@ -239,6 +239,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       break;
     }
   } catch (e) {
+    if (getErrorName(e) === 'AbortError' || signal?.aborted) throw e;
     throw new Error(`Cannot reach ${providerName} API: ${redactApiSecretText(getErrorMessage(e), [key])}`);
   }
 
@@ -291,8 +292,9 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     const toolAccumulator = createAIToolCallAccumulator();
     let reasoningDetails: unknown[] = [];
     const handleSSELine = (line: string, boundary: boolean) => {
-      if (!line.startsWith('data: ')) return;
-      const data = line.slice(6);
+      const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+      if (!cleanLine.startsWith('data: ')) return;
+      const data = cleanLine.slice(6);
       if (data === '[DONE]') return;
       try {
         const event = JSON.parse(data) as CompletionResponse;
@@ -333,22 +335,33 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       }
     };
     const MAX_SSE_BUFFER = 4 * 1024 * 1024;
-    while (true) {
-      // Metadata and role-only SSE events can arrive before prefill finishes;
-      // keep the extended allowance until an actual response token arrives.
-      const stallMs = !receivedFirstToken && firstReadStallMs > 0 ? firstReadStallMs : undefined;
-      const { done, value } = await readWithStallTimeout(reader, `${providerName} stream`, stallMs);
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      if (buffer.length > MAX_SSE_BUFFER) {
-        try { reader.cancel(); } catch {}
-        throw new Error(`${providerName} stream exceeded ${MAX_SSE_BUFFER} bytes without a newline - aborting.`);
+    let streamDone = false;
+    try {
+      while (true) {
+        // Metadata and role-only SSE events can arrive before prefill finishes;
+        // keep the extended allowance until an actual response token arrives.
+        const stallMs = !receivedFirstToken && firstReadStallMs > 0 ? firstReadStallMs : undefined;
+        const { done, value } = await readWithStallTimeout(reader, `${providerName} stream`, stallMs);
+        if (done) {
+          streamDone = true;
+          buffer += decoder.decode();
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        if (buffer.length > MAX_SSE_BUFFER) {
+          throw new Error(`${providerName} stream exceeded ${MAX_SSE_BUFFER} bytes without a newline - aborting.`);
+        }
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) handleSSELine(line, true);
       }
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) handleSSELine(line, true);
+      if (buffer.startsWith('data: ')) handleSSELine(buffer, false);
+    } catch (streamErr) {
+      if (!streamDone) reader.cancel().catch(() => {});
+      throw streamErr;
+    } finally {
+      reader.releaseLock();
     }
-    if (buffer.startsWith('data: ')) handleSSELine(buffer, false);
     const toolCalls = toolAccumulator.finish();
     if (toolCalls.length && !tools?.length) throw new Error('The provider returned unrequested tool calls.');
     if (!fullText && reasoningBuf && !toolCalls.length) {

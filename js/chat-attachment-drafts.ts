@@ -32,6 +32,16 @@ export class ChatAttachmentDrafts {
     }};
   }
   delete(key: string): void { this.drafts.delete(key); }
+  deleteByPrefix(prefix: string): boolean {
+    let removed = false;
+    for (const key of [...this.drafts.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.drafts.delete(key);
+        removed = true;
+      }
+    }
+    return removed;
+  }
   replace(key: string, attachments: ChatAttachment[]): void {
     this.drafts.set(key, { attachments, reservations: new Map() });
   }

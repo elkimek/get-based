@@ -1,7 +1,7 @@
 // Tiny stdio MCP server that forwards only approved getbased tool calls to the
 // loopback companion. The per-session token never reaches the browser.
 
-import { createInterface } from 'node:readline';
+import { readBoundedLines } from './bounded-line-reader.js';
 
 export interface AgentMCPBridgeOptions {
   endpoint?: string;
@@ -50,7 +50,7 @@ export async function runAgentMCPBridge(options: AgentMCPBridgeOptions = {}) {
     return payload;
   };
 
-  const lines = createInterface({ input, crlfDelay: Infinity });
+  const lines = readBoundedLines(input, { maxLineBytes: MAX_MESSAGE_BYTES });
   for await (const line of lines) {
     if (!line.trim()) continue;
     if (Buffer.byteLength(line) > MAX_MESSAGE_BYTES) continue;

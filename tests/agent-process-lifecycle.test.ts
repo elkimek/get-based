@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import type { Mock } from 'vitest';
 import { expect, it, vi } from 'vitest';
 import { observeAgentProcess, assertAgentNotAborted } from '../lib/agent-process-lifecycle.js';
-type MockProcess = EventEmitter & { stdin?: EventEmitter; kill: Mock<(signal: 'SIGTERM') => void> };
-function child(): MockProcess { return Object.assign(new EventEmitter(), { stdin: new EventEmitter(), kill: vi.fn<(signal: 'SIGTERM') => void>() }); }
+type MockProcess = EventEmitter & { stdin?: EventEmitter; kill: Mock<(signal: 'SIGTERM' | 'SIGKILL') => void> };
+function child(): MockProcess { return Object.assign(new EventEmitter(), { stdin: new EventEmitter(), kill: vi.fn<(signal: 'SIGTERM' | 'SIGKILL') => void>() }); }
 it.each([0, 2, null])('reports process exit %s without killing an exited child', async code => {
   const process = child(), observer = observeAgentProcess(process);
   process.emit('exit', code);

@@ -26,6 +26,7 @@ export function startExternalAgentTurn(options: ExternalAgentTurnOptions) {
   let activeKey = options.requestedActiveKey;
   let temporaryKey = '';
   let mcpContext: McpContext | null | undefined = null;
+  let reusedMcpContext = false;
   let reusableACPSession = false;
   let promptStarted = false;
   let closeTurnClient: (() => Promise<void>) | undefined;
@@ -62,6 +63,7 @@ export function startExternalAgentTurn(options: ExternalAgentTurnOptions) {
       temporaryKey = `${options.agentId}:${options.targetId || 'local'}:${sessionId || randomUUID()}`;
       if (localToolsEnabled) {
         mcpContext = options.sessionMcp.get(temporaryKey);
+        reusedMcpContext = Boolean(mcpContext);
         if (!mcpContext) {
           while (options.sessionMcp.size >= options.maxMcpSessions) {
             const oldestKey = options.sessionMcp.keys().next().value;
@@ -186,8 +188,16 @@ export function startExternalAgentTurn(options: ExternalAgentTurnOptions) {
             if (event.type === 'session') {
               sentSession = true;
               options.send({ type: 'session', threadId: options.createHandle(event.sessionId || sessionId), turnId: activeKey, model: event.model || options.model || options.agent.name, resumed });
-            } else if (event.type === 'text_delta' || event.type === 'usage') options.send(event);
-            else if (event.type === 'error') { sentDone = true; options.send({ type: 'error', message: event.message }); }
+            } else if (event.type === 'text_delta' || event.type === 'usage' || event.type === 'activity') options.send(event);
+            else if (event.type === 'error') {
+              sentDone = true;
+              options.send({
+                type: 'error',
+                message: abortController.signal.aborted
+                  ? options.cleanError(new Error('Agent turn cancelled.'))
+                  : 'The selected agent could not complete this response. Try another model or check the agent’s provider connection.',
+              });
+            }
             else if (event.type === 'done') {
               sentDone = true;
               if (event.usage) options.send({ type: 'usage', inputTokens: Number(event.usage.input_tokens || 0), outputTokens: Number(event.usage.output_tokens || 0) });
@@ -205,7 +215,7 @@ export function startExternalAgentTurn(options: ExternalAgentTurnOptions) {
     } finally {
       abortController.signal.removeEventListener('abort', closeDedicatedClient);
       releaseTurn();
-      if (mcpContext && (options.agent.protocol !== 'acp' || !reusableACPSession)) {
+      if (mcpContext && !reusedMcpContext && (options.agent.protocol !== 'acp' || !reusableACPSession)) {
         options.mcpSessions.delete(mcpContext.token);
         if (temporaryKey) options.sessionMcp.delete(temporaryKey);
         if (activeKey && activeKey !== temporaryKey) options.sessionMcp.delete(activeKey);

@@ -85,6 +85,27 @@ export function flushStoredChatDraft(profileId: string, threadId: string) {
   return queueCachedValue(key);
 }
 
+export function evictProfileChatDrafts(profileId: string) {
+  if (!profileId) return;
+  const prefix = `labcharts-${profileId}-chatDraft_`;
+  for (const key of [...draftCache.keys()]) {
+    if (key.startsWith(prefix)) draftCache.delete(key);
+  }
+  for (const key of [...knownDrafts]) {
+    if (key.startsWith(prefix)) knownDrafts.delete(key);
+  }
+  for (const key of [...writeTimers.keys()]) {
+    if (key.startsWith(prefix)) cancelScheduledWrite(key);
+  }
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-deleted', event => {
+    const deletedId = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
+    if (typeof deletedId === 'string' && deletedId) evictProfileChatDrafts(deletedId);
+  });
+}
+
 /** Persist and verify every known composer draft before a full-page migration. */
 export async function flushAllStoredChatDraftsForMigration(): Promise<void> {
   const index: unknown = JSON.parse((await encryptedGetItem('labcharts-profiles', {throwOnDecryptError: true})) || '[]');

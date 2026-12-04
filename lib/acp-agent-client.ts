@@ -1,18 +1,20 @@
 // Minimal Agent Client Protocol v1 client for local CLI harnesses.
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { BoundedLineHandle } from './bounded-line-reader.js';
 import type { RpcClientOptions, RpcClientState } from './rpc-client-state.js';
 import { rejectPendingRequests } from './rpc-client-state.js';
 
 import { EventEmitter } from 'node:events';
 import { spawn as spawnChild } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { attachBoundedLineReader } from './bounded-line-reader.js';
 
 interface ACPClientOptions extends RpcClientOptions {
   id: string;
   command: string;
   args: string[];
   cwd: string;
+  cancelGraceMs?: number;
 }
 interface ACPConfigOption extends Record<string, unknown> {
   id?: unknown;
@@ -61,6 +63,7 @@ type CatalogRequest = { model?: string; refresh?: boolean };
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const PROMPT_TIMEOUT_MS = 10 * 60_000;
+const CANCEL_GRACE_MS = 2_000;
 const MAX_TRACKED_SESSIONS = 128;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -149,6 +152,8 @@ export class ACPAgentClient extends EventEmitter {
   declare sessionModelStates: Map<string, ACPModelState | null>;
   declare catalogSessionId: string;
   declare turnToolPermissions: Map<string | undefined, Set<string | undefined>>;
+  declare cancelGraceMs: number;
+  declare lineReader: BoundedLineHandle | null;
 
   constructor(options: ACPClientOptions) {
     super();
@@ -159,7 +164,9 @@ export class ACPAgentClient extends EventEmitter {
     this.env = options.env;
     this.spawnImpl = options.spawnImpl || spawnChild;
     this.requestTimeoutMs = options.requestTimeoutMs || DEFAULT_REQUEST_TIMEOUT_MS;
+    this.cancelGraceMs = options.cancelGraceMs && options.cancelGraceMs > 0 ? options.cancelGraceMs : CANCEL_GRACE_MS;
     this.child = null;
+    this.lineReader = null;
     this.nextRequestId = 1;
     this.pending = new Map();
     this.initializePromise = null;
@@ -182,8 +189,12 @@ export class ACPAgentClient extends EventEmitter {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = (child as ChildProcessWithoutNullStreams);
-    createInterface({ input: this.child.stdout, crlfDelay: Infinity }).on('line', line => {
+    this.lineReader = attachBoundedLineReader(this.child.stdout, line => {
       if (this.child === child) this.handleLine(line);
+    }, {
+      onOverflow: () => {
+        if (this.child === child) this.emit('protocolError', new Error(`${this.id} ACP line exceeded maximum size.`));
+      },
     });
     this.child.stderr.on('data', chunk => this.emit('diagnostic', String(chunk).slice(0, 2_000)));
     // A closed pipe emits on stdin, independently of the process error event.
@@ -235,6 +246,8 @@ export class ACPAgentClient extends EventEmitter {
 
   handleExit(error: unknown) {
     if (!this.child) return;
+    this.lineReader?.close();
+    this.lineReader = null;
     this.child = null;
     this.initializePromise = null;
     this.initializeResult = null;
@@ -387,24 +400,45 @@ export class ACPAgentClient extends EventEmitter {
   }
 
   async prompt(options: { sessionId: string; prompt: unknown[]; allowedToolNames?: string[]; onNotification: (message: ACPNotification) => void; signal?: AbortSignal }) {
+    if (options.signal?.aborted) {
+      const error = new Error(`${this.id} ACP request cancelled.`);
+      error.name = 'AbortError';
+      throw error;
+    }
     const permissions = new Set((options.allowedToolNames || []).map(name => `getbased__${name}`));
     this.turnToolPermissions.set(options.sessionId, permissions);
     const listener = (message: ACPNotification) => {
       if (message?.params?.sessionId === options.sessionId) options.onNotification(message);
     };
     this.on('notification', listener);
+    let cancelTimer: ReturnType<typeof setTimeout> | undefined;
+    let rejectCancel: ((error: Error) => void) | null = null;
+    const cancelPromise = new Promise<never>((_resolve, reject) => { rejectCancel = reject; });
     const abort = () => {
       if (this.turnToolPermissions.get(options.sessionId) === permissions) this.turnToolPermissions.delete(options.sessionId);
-      this.child?.stdin.write(`${JSON.stringify({
-        jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: options.sessionId },
-      })}\n`);
+      try {
+        this.child?.stdin.write(`${JSON.stringify({
+          jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: options.sessionId },
+        })}\n`, () => {});
+      } catch {}
+      if (!cancelTimer) {
+        cancelTimer = setTimeout(() => {
+          const error = new Error(`${this.id} ACP request cancelled.`);
+          error.name = 'AbortError';
+          rejectCancel?.(error);
+        }, this.cancelGraceMs);
+        cancelTimer.unref?.();
+      }
     };
     options.signal?.addEventListener('abort', abort, { once: true });
+    const requestPromise = this.request('session/prompt', {
+      sessionId: options.sessionId, prompt: options.prompt,
+    }, { timeoutMs: PROMPT_TIMEOUT_MS });
+    void requestPromise.catch(() => {});
     try {
-      return await this.request('session/prompt', {
-        sessionId: options.sessionId, prompt: options.prompt,
-      }, { timeoutMs: PROMPT_TIMEOUT_MS });
+      return await Promise.race([requestPromise, cancelPromise]);
     } finally {
+      clearTimeout(cancelTimer);
       if (this.turnToolPermissions.get(options.sessionId) === permissions) this.turnToolPermissions.delete(options.sessionId);
       this.off('notification', listener);
       options.signal?.removeEventListener('abort', abort);
@@ -456,6 +490,8 @@ export class ACPAgentClient extends EventEmitter {
     this.initializePromise = null;
     this.initializeResult = null;
     this.modelCatalogPromise = null;
+    this.lineReader?.close();
+    this.lineReader = null;
     const child = this.child;
     this.child = null;
     this.sessions.clear();

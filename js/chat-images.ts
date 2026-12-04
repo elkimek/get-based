@@ -301,9 +301,25 @@ export function deleteAttachmentDraft(threadId: unknown) {
   if (threadId === state.currentThreadId) refreshAttachmentDraft();
 }
 
+export function evictProfileAttachmentDrafts(profileId: string) {
+  if (!profileId) return;
+  const removed = pendingAttachmentsByThread.deleteByPrefix(`${profileId}:`);
+  if (removed && state.currentProfile === profileId) refreshAttachmentDraft();
+}
+
 export function refreshAttachmentDraft() {
   renderAttachmentPreview();
   (chatImageDeps.updateSendButtonState as () => unknown)();
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    refreshAttachmentDraft();
+  });
+  globalThis.addEventListener('labcharts-profile-deleted', event => {
+    const deletedId = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
+    if (typeof deletedId === 'string' && deletedId) evictProfileAttachmentDrafts(deletedId);
+  });
 }
 
 export function rememberMessageAttachments(message: unknown, attachments: unknown) {

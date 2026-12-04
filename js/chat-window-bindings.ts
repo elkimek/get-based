@@ -13,7 +13,7 @@ import {
   getActivePersonality, updateChatHeaderTitle, updatePersonalityBar,
 } from './chat-personalities.js';
 import {
-  loadChatHistory, saveChatHistory,
+  loadChatHistory, saveChatHistory, waitForPendingChatHistoryWrite,
 } from './chat-history.js';
 import { closeChatPanel, configureChatPanel } from './chat-panel.js';
 import { setChatNudge, updateChatNudge } from './chat-nudge.js';
@@ -57,4 +57,5 @@ configureChatThreadDeps({
   stopVoiceActivity,
   updateChatHeaderTitle,
   updatePersonalityBar,
+  waitForPendingChatHistoryWrite,
 });

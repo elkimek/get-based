@@ -5,7 +5,7 @@ export interface ChatAttachmentActions {
   drop(source: DataTransfer): Promise<void>;
   remove(attachment: ChatAttachment, scope: string): void;
 }
-const PROVIDER_EVENTS = ['getbased:agent-model-catalog-changed', 'labcharts-ai-settings-local-changed', 'getbased:agent-host-settings-changed', 'getbased:chat-backend-changed', 'getbased:chat-model-selection-changed'];
+const PROVIDER_EVENTS = ['getbased:agent-model-catalog-changed', 'labcharts-ai-settings-local-changed', 'getbased:agent-host-settings-changed', 'getbased:chat-backend-changed', 'getbased:chat-model-selection-changed', 'labcharts-profile-switched'];
 let active: { root: HTMLElement; render(view: ChatAttachmentView): void; } | null = null;
 let actions: ChatAttachmentActions | null = null, refresh: (() => void) | null = null;
 let context: (() => unknown) | null = null;

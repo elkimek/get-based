@@ -265,6 +265,12 @@ if (typeof window !== 'undefined') {
   });
 }
 
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => {
+    _closeSummaryModal();
+  });
+}
+
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
   deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);

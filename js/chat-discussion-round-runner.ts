@@ -167,16 +167,18 @@ export async function runDiscussionRound(personas: unknown, steerPrompt: unknown
     } else if (failure?.name === 'AbortError' || !origin.isValid()) {
       outcome = 'stopped';
       const partial = origin.isValid() ? interrupted?.live?.getText().trim() || '' : '';
-      if ((partial || interrupted?.activity.length) && interrupted?.request) {
+      let committedStopped = false;
+      if (origin.isValid() && (partial || interrupted?.activity.length) && interrupted?.request) {
         const message = buildDiscussionAssistantMessage({ fullText: partial || 'Response stopped.', request: interrupted.request, aiResult: {}, responseTruncated: false, attestation: getChatProviderAttestation(interrupted.request.provider) });
         message.stopped = true;
         if (interrupted.activity.length) (message as ChatMessage).toolActivity = normalizeChatToolActivity(interrupted.activity);
         roundHistory.push(message as ChatMessage);
         completedCount = interrupted.index + 1;
+        committedStopped = true;
         await save();
         render();
       }
-      remainingPersonas = participants.slice((interrupted?.index ?? completedCount) + (partial ? 1 : 0));
+      remainingPersonas = participants.slice((interrupted?.index ?? completedCount) + (committedStopped ? 1 : 0));
     } else {
       outcome = 'error';
       const persona = interrupted?.persona || participants[completedCount];

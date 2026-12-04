@@ -14,7 +14,7 @@ import {
 } from './chat-threads.js';
 import { renderSavedSummaries } from './chat-summaries.js';
 import { getActivePersonality, updateChatHeaderTitle } from './chat-personalities.js';
-import { renderChatMessagesRuntime, updateDiscussButtonRuntime } from './chat-runtime.js';
+import { renderChatMessagesRuntime, stopChatGenerationRuntime, updateDiscussButtonRuntime } from './chat-runtime.js';
 import { normalizeChatMessages } from './chat-storage-safety.js';
 import { nextPersonaMetadataStamp } from './chat-thread-index-storage.js';
 import { supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
@@ -116,6 +116,18 @@ export interface ChatHistorySaveOptions {
   preservePersonality?: boolean;
 }
 
+export async function waitForPendingChatHistoryWrite(threadId: string) {
+  if (!threadId) return;
+  const key = getChatThreadKey(threadId);
+  let pending = pendingHistoryWrites.get(key);
+  while (pending) {
+    await pending.catch(() => {});
+    const next = pendingHistoryWrites.get(key);
+    if (next === pending) break;
+    pending = next;
+  }
+}
+
 /** Normal sends and background discussion rounds share serialization and exact-byte rollback. */
 export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
   const threadId = options.threadId === undefined ? state.currentThreadId : options.threadId;
@@ -124,11 +136,14 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
   const history = options.history || state.chatHistory;
   const key = getChatThreadKey(threadId);
   const targetThread = state.chatThreads.find(thread => thread.id === threadId);
+  if (!targetThread) return false;
   const personaFields = ['personality', 'personalityName', 'personalityIcon', 'personalityUpdatedAt'] as const;
   const hasNoPersona = (thread: ChatThread) => personaFields.every(field => !Object.hasOwn(thread, field));
-  const mayInitializePersona = threadId === state.currentThreadId && !!targetThread && hasNoPersona(targetThread);
+  const mayInitializePersona = threadId === state.currentThreadId && hasNoPersona(targetThread);
   const ownsHistory = options.current || (() => threadId === state.currentThreadId && history === state.chatHistory);
-  const isCurrent = () => profile === state.currentProfile && ownsHistory();
+  const isCurrent = () => profile === state.currentProfile
+    && state.chatThreads.some(t => t.id === threadId)
+    && ownsHistory();
   if (!isCurrent()) return false;
   invalidateThreadContentCache();
   supersedePendingContextProposals(history);
@@ -157,34 +172,32 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
       writtenRaw = localStorage.getItem(key);
       if (!isCurrent()) return false;
       thread = state.chatThreads.find(t => t.id === threadId);
-      if (thread) {
-        const initializePersona = !!p && mayInitializePersona && thread === targetThread && hasNoPersona(thread);
-        const personaStamp = initializePersona ? nextPersonaMetadataStamp(thread) : null;
-        const fields = ['updatedAt', 'messagesUpdatedAt', 'messageCount', ...(initializePersona ? personaFields : [])];
-        for (const field of fields) previousMetadata[field] = thread[field];
-        if (previousValue !== value || thread.messageCount !== messageCount) {
-          const bodyTime = Math.max(Date.now(), (Date.parse(String(thread.messagesUpdatedAt || '')) || 0) + 1);
-          const previousGeneralTime = Date.parse(String(thread.updatedAt || '')) || 0, personaTime = Date.parse(String(thread.personalityUpdatedAt || '')) || 0;
-          const generalTime = Math.max(bodyTime, previousGeneralTime, personaTime);
-          const bodyStamp = new Date(bodyTime).toISOString(), generalStamp = generalTime === previousGeneralTime ? thread.updatedAt : generalTime === personaTime ? String(thread.personalityUpdatedAt) : new Date(generalTime).toISOString();
-          thread.updatedAt = generalStamp; thread.messagesUpdatedAt = bodyStamp;
-        }
-        thread.messageCount = messageCount;
-        if (initializePersona && p && personaStamp) {
-          thread.personality = personality;
-          thread.personalityName = p.name;
-          thread.personalityIcon = p.icon;
-          thread.personalityUpdatedAt = personaStamp;
-          if ((Date.parse(thread.updatedAt) || 0) < Date.parse(personaStamp)) thread.updatedAt = personaStamp;
-        }
-        for (const field of fields) writtenMetadata[field] = thread[field];
-        const saved = await saveChatThreadIndex();
-        if (!saved) return false;
-        committed = true;
-        if (!isCurrent()) return false;
-        renderThreadList();
+      if (!thread) return false;
+      const initializePersona = !!p && mayInitializePersona && thread === targetThread && hasNoPersona(thread);
+      const personaStamp = initializePersona ? nextPersonaMetadataStamp(thread) : null;
+      const fields = ['updatedAt', 'messagesUpdatedAt', 'messageCount', ...(initializePersona ? personaFields : [])];
+      for (const field of fields) previousMetadata[field] = thread[field];
+      if (previousValue !== value || thread.messageCount !== messageCount) {
+        const bodyTime = Math.max(Date.now(), (Date.parse(String(thread.messagesUpdatedAt || '')) || 0) + 1);
+        const previousGeneralTime = Date.parse(String(thread.updatedAt || '')) || 0, personaTime = Date.parse(String(thread.personalityUpdatedAt || '')) || 0;
+        const generalTime = Math.max(bodyTime, previousGeneralTime, personaTime);
+        const bodyStamp = new Date(bodyTime).toISOString(), generalStamp = generalTime === previousGeneralTime ? thread.updatedAt : generalTime === personaTime ? String(thread.personalityUpdatedAt) : new Date(generalTime).toISOString();
+        thread.updatedAt = generalStamp; thread.messagesUpdatedAt = bodyStamp;
       }
+      thread.messageCount = messageCount;
+      if (initializePersona && p && personaStamp) {
+        thread.personality = personality;
+        thread.personalityName = p.name;
+        thread.personalityIcon = p.icon;
+        thread.personalityUpdatedAt = personaStamp;
+        if ((Date.parse(thread.updatedAt) || 0) < Date.parse(personaStamp)) thread.updatedAt = personaStamp;
+      }
+      for (const field of fields) writtenMetadata[field] = thread[field];
+      const saved = await saveChatThreadIndex();
+      if (!saved) return false;
       committed = true;
+      if (!isCurrent()) return false;
+      renderThreadList();
       return true;
     } catch {
       if (isCurrent()) showNotification('Could not save this conversation. Your messages are still available here; try again.', 'error', 6000);
@@ -194,11 +207,14 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
         // Restore exact stored bytes, including encryption, without depending on
         // the currently selected profile/key. The next queued write waits here.
         try {
-          if (localStorage.getItem(key) === writtenRaw) {
-            const deleted = profile === state.currentProfile && targetThread && !state.chatThreads.some(thread => thread.id === threadId);
+          const currentRaw = localStorage.getItem(key);
+          const deleted = profile === state.currentProfile && !state.chatThreads.some(item => item.id === threadId);
+          if (currentRaw === writtenRaw) {
             if (previousRaw === null || deleted) localStorage.removeItem(key);
             else localStorage.setItem(key, previousRaw);
-          } else throw new Error('Conversation changed during rollback');
+          } else if (!(deleted && currentRaw === null)) {
+            throw new Error('Conversation changed during rollback');
+          }
         } catch {
           blockChatHistoryWrites(key);
           if (isCurrent()) notifyChatHistoryBlocked(key);
@@ -226,6 +242,7 @@ export async function clearChatHistory() {
     if (clearingHistoryKeys.has(clearKey)) return false;
     clearingHistoryKeys.add(clearKey);
     try {
+      stopChatGenerationRuntime();
       const pending = pendingHistoryWrites.get(clearKey);
       if (pending) await pending;
       if (!isCurrent()) return false;
