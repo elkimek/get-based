@@ -624,7 +624,7 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
     expect(state.importedData.wearableCardOrder).not.toContain('hrv_rmssd');
   });
 
-  it('clears bpPaired and _manualSyncAt[metric] on partial BP delete', async () => {
+  it('clears bpPaired and rejects pairing on partial BP delete while preserving LWW sync clocks', async () => {
     const today = isoDay();
     await logManualBP(TEST_PROFILE, { date: today, systolic: 122, diastolic: 78 });
     const before = await getDaily(TEST_PROFILE, 'manual', today);
@@ -636,7 +636,7 @@ describe('P2: Vendor fetchers, Apple Health parsing, AI context, reports, trend/
     expect(after?.bp_systolic).toBe(122);
     expect(after?.bp_diastolic).toBeUndefined();
     expect(after?.bpPaired).toBeUndefined();
-    expect((after?._manualSyncAt as Record<string, unknown> | undefined)?.bp_diastolic).toBeUndefined();
+    expect(typeof (after?._manualSyncAt as Record<string, unknown> | undefined)?.bp_diastolic).toBe('number');
     expect(hasPairedBloodPressure(after!)).toBe(false);
   });
 });

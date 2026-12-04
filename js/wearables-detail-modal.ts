@@ -512,7 +512,7 @@ function _buildEMFSleepHint(metricId: string, m: DetailMetricReader):WearableDet
   return {kind:'emfHint'};
 }
 
-const _wearableRenderTokens = new WeakMap<HTMLCanvasElement, string>();
+const _wearableRenderTokens: WeakMap<HTMLCanvasElement, string> = new WeakMap();
 
 function renderWearableChartWhenReady(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
   if (!hasWearableDetailChartRuntime() || !isChartDateAdapterReady()) {

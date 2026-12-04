@@ -11,6 +11,10 @@ export function sameBloodPressureObservation(
 }
 
 export function hasPairedBloodPressure(row: Record<string, unknown>) {
+  if (typeof row.bp_systolic !== 'number' || !Number.isFinite(row.bp_systolic)
+    || typeof row.bp_diastolic !== 'number' || !Number.isFinite(row.bp_diastolic)) {
+    return false;
+  }
   if (row.source === 'manual' && row._manualSyncAt && typeof row._manualSyncAt === 'object') {
     const clocks = row._manualSyncAt as Record<string, unknown>;
     if (clocks.bp_systolic || clocks.bp_diastolic) return !!clocks.bp_systolic && clocks.bp_systolic === clocks.bp_diastolic;

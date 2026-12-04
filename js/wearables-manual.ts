@@ -58,7 +58,6 @@ async function _mergeManualRow(profileId: string, date: string, patch: Record<st
       if (isManualMetricTombstoned(metric, date, imported)) {
         delete base[metric];
         if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete base.bpPaired;
-        if (base._manualSyncAt && typeof base._manualSyncAt === 'object') delete (base._manualSyncAt as Record<string, unknown>)[metric];
       }
     }
     const clocks = base._manualSyncAt && typeof base._manualSyncAt === 'object' ? {...base._manualSyncAt as Record<string, unknown>} : {};
@@ -223,11 +222,6 @@ export async function reconcileManualMetricTombstones(profileId: string, importe
         if (isManualMetricTombstoned(metric, row.date, imported) && next[metric] != null) {
           delete next[metric];
           if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete next.bpPaired;
-          if (next._manualSyncAt && typeof next._manualSyncAt === 'object') {
-            const clocks = { ...(next._manualSyncAt as Record<string, unknown>) };
-            delete clocks[metric];
-            next._manualSyncAt = clocks;
-          }
           changed = true;
         }
       }
@@ -578,11 +572,6 @@ async function deleteManualMetricUnlocked(profileId: string, metric: string, dat
     const { source, date: _d, importedAt, ...rest } = existing;
     delete rest[metric];
     if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete rest.bpPaired;
-    if (rest._manualSyncAt && typeof rest._manualSyncAt === 'object') {
-      const clocks = { ...(rest._manualSyncAt as Record<string, unknown>) };
-      delete clocks[metric];
-      rest._manualSyncAt = clocks;
-    }
     // Any metric field left? If so, write updated row. If nothing measurable
     // remains, delete the row outright (not a stub) so IDB quota + summary
     // coverageDays stay accurate. Tags are also stripped — they annotated a
