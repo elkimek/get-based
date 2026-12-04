@@ -701,17 +701,38 @@ describe('P2-7: discussion abort remainingPersonas & CLI cross-persona thread is
       agentTarget: 'local',
     });
 
-    // Switching to Persona B must NOT reuse Persona A's agentThreadId
+    // Switching to Persona B must NOT reuse Persona A's agentThreadId, and persists agentPersonaId = 'p2'
     const reqB = await buildDiscussionRoundRequest({ msgText: 'q2', roundHistory: [], personalityId: 'p2' });
     await callDiscussionRoundAssistant({ request: reqB, thread, profileId: 'p' });
     expect(callCodexAgent).toHaveBeenNthCalledWith(2, expect.objectContaining({ threadId: undefined }));
     expect(thread.agentThreadId).toBe('cli-sess-b');
+    expect(thread.agentPersonaId).toBe('p2');
 
-    // Direct API turn must mark thread.chatBackend = 'direct'
+    // Simulate reload: normalize persisted thread (with restored original personality = 'p1'), then continue as Persona A.
+    // Must NOT resume Persona B's CLI session even after reload!
+    const { normalizeChatThreads } = await import('../js/chat-storage-safety.js');
+    const [reloaded] = normalizeChatThreads([{
+      ...thread,
+      name: 'Discussion',
+      createdAt: '2026-10-20T00:00:00Z',
+      updatedAt: '2026-10-20T00:00:00Z',
+      messageCount: 2,
+      personality: 'p1',
+      discussionPersonas: [{ id: 'p1', name: 'Persona A' }, { id: 'p2', name: 'Persona B' }],
+    }]);
+    expect(reloaded!.agentPersonaId).toBe('p2');
+    callCodexAgent.mockResolvedValueOnce({ text: 'A after reload', threadId: 'cli-sess-a2', model: 'gpt-5', toolCalls: [], webSearches: [] });
+    const reqAReload = await buildDiscussionRoundRequest({ msgText: 'q2b', roundHistory: [], personalityId: 'p1' });
+    await callDiscussionRoundAssistant({ request: reqAReload, thread: reloaded, profileId: 'p' });
+    expect(callCodexAgent).toHaveBeenNthCalledWith(3, expect.objectContaining({ threadId: undefined }));
+    expect(reloaded!.agentPersonaId).toBe('p1');
+
+    // Direct API turn must mark thread.chatBackend = 'direct' and clear agentPersonaId
     route = { adapter: 'direct' };
     const reqDirect = await buildDiscussionRoundRequest({ msgText: 'q3', roundHistory: [], personalityId: 'p1' });
     await callDiscussionRoundAssistant({ request: reqDirect, thread, profileId: 'p' });
     expect(thread.chatBackend).toBe('direct');
+    expect(thread.agentPersonaId).toBeUndefined();
   });
 });
 
@@ -878,6 +899,21 @@ describe('P2-8 & P3-11: CLI timeouts, SIGKILL escalation, cancel grace, and boun
     stream2.end();
     for await (const line of reader) collected.push(line);
     expect(collected).toEqual(['short', 'after']);
+
+    // Backpressure: readBoundedLines pauses stream when queued lines reach maxQueuedLines and resumes on drain
+    const stream3 = new PassThrough();
+    const pauseSpy = vi.spyOn(stream3, 'pause');
+    const resumeSpy = vi.spyOn(stream3, 'resume');
+    const reader3 = readBoundedLines(stream3, { maxQueuedLines: 2 });
+    stream3.emit('data', Buffer.from('one\ntwo\nthree\n'));
+    expect(pauseSpy).toHaveBeenCalled();
+    const iter = reader3[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toBe('one');
+    expect((await iter.next()).value).toBe('two');
+    expect(resumeSpy).toHaveBeenCalled();
+    expect((await iter.next()).value).toBe('three');
+    stream3.end();
+    expect((await iter.next()).done).toBe(true);
   });
 
   it('P3-11: CodexAppServerClient bounds stderr diagnostics and emits protocolError on oversized stdout line', async () => {

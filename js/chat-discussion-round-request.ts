@@ -35,18 +35,19 @@ interface RoundAssistantInput {
   request: DiscussionRoundRequest;
   thread?: {
     agentThreadId?: unknown;
+    agentPersonaId?: unknown;
     chatBackend?: unknown;
     agentModel?: unknown;
     agentProvider?: unknown;
     agentTarget?: unknown;
     personality?: unknown;
+    discussionPersonas?: unknown;
   } | null | undefined;
   profileId: string;
   signal?: AbortSignal | undefined;
   onToolActivity?: Parameters<typeof callCodexAgent>[0]['onToolActivity'];
   onStream?: Parameters<typeof callCodexAgent>[0]['onStream'];
 }
-const lastAgentPersonaByThread = new WeakMap<object, string>();
 export interface DiscussionAssistantMessage extends Partial<SerializedLensSources> {
   role: 'assistant'; discussion: true; content: unknown; context: DiscussionRoundRequest['context'];
   personalityName: DiscussionRoundRequest['personality']['name']; personalityIcon: DiscussionRoundRequest['personality']['icon'];
@@ -151,7 +152,7 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
     signal?.throwIfAborted();
     if (thread) {
       thread.chatBackend = 'direct';
-      lastAgentPersonaByThread.delete(thread);
+      delete thread.agentPersonaId;
     }
     request.context = mergeAgentContextReceipts(result.toolCalls, request.context);
     return result;
@@ -166,10 +167,16 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
   }
 
   const requestedPersona = String(request.personalityId || request.personality.name || '');
-  const previousPersona = thread
-    ? (lastAgentPersonaByThread.get(thread) ?? (request.personalityId && typeof thread.personality === 'string' ? thread.personality : ''))
+  const ownerPersona = typeof thread?.agentPersonaId === 'string' && thread.agentPersonaId
+    ? thread.agentPersonaId
     : '';
-  const samePersona = !previousPersona || previousPersona === requestedPersona;
+  const isDiscussion = Boolean(
+    (Array.isArray(thread?.discussionPersonas) && thread.discussionPersonas.length >= 2)
+    || request.personalityId,
+  );
+  const samePersona = ownerPersona
+    ? ownerPersona === requestedPersona
+    : !isDiscussion;
   const resumeAgentThread = thread?.chatBackend === 'codex'
     && Boolean(currentRoute.model)
     && thread.agentModel === currentRoute.model
@@ -198,7 +205,8 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
     thread.agentModel = result.model;
     thread.agentProvider = request.agentId;
     thread.agentTarget = request.target;
-    if (requestedPersona) lastAgentPersonaByThread.set(thread, requestedPersona);
+    if (requestedPersona) thread.agentPersonaId = requestedPersona;
+    else delete thread.agentPersonaId;
   }
   if (result.model) {
     request.modelId = result.model;

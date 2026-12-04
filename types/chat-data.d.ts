@@ -58,6 +58,7 @@ export interface ChatThread {
   projectName?: string;
   chatBackend?: string;
   agentThreadId?: string;
+  agentPersonaId?: string;
   agentModel?: string;
   agentProvider?: string;
   agentTarget?: string;

@@ -1,9 +1,11 @@
 // Bounded UTF-8 newline splitter for CLI stdio streams.
 
 export const DEFAULT_MAX_LINE_BYTES = 4 * 1024 * 1024;
+export const DEFAULT_MAX_QUEUED_LINES = 16;
 
 export interface BoundedLineReaderOptions {
   maxLineBytes?: number;
+  maxQueuedLines?: number;
   onOverflow?: () => void;
 }
 
@@ -108,18 +110,32 @@ export function readBoundedLines(
   stream: NodeJS.ReadableStream,
   options: BoundedLineReaderOptions = {},
 ): BoundedLineIterable {
+  const maxQueuedLines = options.maxQueuedLines && options.maxQueuedLines > 0
+    ? options.maxQueuedLines
+    : DEFAULT_MAX_QUEUED_LINES;
+  const resumeThreshold = Math.max(0, Math.floor(maxQueuedLines / 2));
   const queue: string[] = [];
+  let paused = false;
   let ended = false;
   let failure: unknown = null;
   let hasFailure = false;
   let waiter: { resolve: (result: IteratorResult<string>) => void; reject: (error: unknown) => void } | null = null;
+
+  const maybeResume = () => {
+    if (paused && !ended && queue.length <= resumeThreshold) {
+      paused = false;
+      if (typeof stream.resume === 'function') stream.resume();
+    }
+  };
 
   const wake = () => {
     if (!waiter) return;
     if (queue.length > 0) {
       const next = waiter;
       waiter = null;
-      next.resolve({ value: queue.shift()!, done: false });
+      const value = queue.shift()!;
+      maybeResume();
+      next.resolve({ value, done: false });
       return;
     }
     if (hasFailure) {
@@ -139,12 +155,23 @@ export function readBoundedLines(
   };
 
   const reader = attachBoundedLineReader(stream, line => {
+    if (waiter && queue.length === 0) {
+      const next = waiter;
+      waiter = null;
+      next.resolve({ value: line, done: false });
+      return;
+    }
     queue.push(line);
+    if (!paused && queue.length >= maxQueuedLines && typeof stream.pause === 'function') {
+      paused = true;
+      stream.pause();
+    }
     wake();
   }, options);
 
   const onDone = () => {
     ended = true;
+    paused = false;
     wake();
   };
   const onError = (error: unknown) => {
@@ -153,6 +180,7 @@ export function readBoundedLines(
       hasFailure = true;
     }
     ended = true;
+    paused = false;
     wake();
   };
 
@@ -166,6 +194,7 @@ export function readBoundedLines(
     stream.off('close', onDone);
     stream.off('error', onError);
     queue.length = 0;
+    paused = false;
     ended = true;
     wake();
   };
@@ -175,7 +204,11 @@ export function readBoundedLines(
     [Symbol.asyncIterator](): AsyncIterator<string> {
       return {
         next(): Promise<IteratorResult<string>> {
-          if (queue.length > 0) return Promise.resolve({ value: queue.shift()!, done: false });
+          if (queue.length > 0) {
+            const value = queue.shift()!;
+            maybeResume();
+            return Promise.resolve({ value, done: false });
+          }
           if (hasFailure) {
             const err = failure;
             failure = null;
@@ -183,6 +216,7 @@ export function readBoundedLines(
             return Promise.reject(err);
           }
           if (ended) return Promise.resolve({ value: undefined, done: true });
+          maybeResume();
           return new Promise<IteratorResult<string>>((resolve, reject) => {
             waiter = { resolve, reject };
           });

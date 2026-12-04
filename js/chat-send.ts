@@ -484,10 +484,14 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       const currentThread = state.chatThreads.find(thread => thread.id === state.currentThreadId);
       const selectedRoute = getAssistantExecutionRoute();
       const selectedAgentModel = selectedRoute.model;
+      const requestedPersona = String(state.currentChatPersonality || personality.name || '');
+      const ownerPersona = typeof currentThread?.agentPersonaId === 'string' && currentThread.agentPersonaId ? currentThread.agentPersonaId : '';
+      const samePersona = ownerPersona ? ownerPersona === requestedPersona : !(Array.isArray(currentThread?.discussionPersonas) && currentThread.discussionPersonas.length >= 2);
       // A native backend may pin its session model. Keep the saved transcript,
-      // but start a fresh backend session when the selected model changed.
+      // but start a fresh backend session when the selected model or persona changed.
       const resumeAgentThread = currentThread?.chatBackend === 'codex' && selectedAgentModel && currentThread.agentModel === selectedAgentModel
         && currentThread.agentProvider === selectedRoute.provider && currentThread.agentTarget === selectedRoute.target
+        && samePersona
         ? currentThread.agentThreadId : undefined;
       // The native sender serializes historical roles without validating their values.
       aiResult = await (callCodexAgent as RawAgentCaller)({
@@ -515,6 +519,8 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
         currentThread.agentModel = aiResult.model;
         currentThread.agentProvider = _msgAgentId;
         currentThread.agentTarget = _msgAgentTarget;
+        if (requestedPersona) currentThread.agentPersonaId = requestedPersona;
+        else delete currentThread.agentPersonaId;
       }
       const agentToolCalls = Array.isArray(aiResult.toolCalls) ? aiResult.toolCalls : [];
       contextSnapshot = mergeAgentContextReceipts(agentToolCalls, contextSnapshot);
@@ -539,7 +545,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       // An intervening API reply is part of the browser transcript, but not an
       // old CLI session. The next CLI turn must rehydrate the full history.
       const currentThread = state.chatThreads.find(thread => thread.id === state.currentThreadId);
-      if (currentThread) currentThread.chatBackend = 'direct';
+      if (currentThread) { currentThread.chatBackend = 'direct'; delete currentThread.agentPersonaId; }
     }
     if (!useCodexAgent) contextSnapshot = mergeAgentContextReceipts(aiResult.toolCalls, contextSnapshot);
     if (useCodexAgent && 'model' in aiResult && aiResult.model) {

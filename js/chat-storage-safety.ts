@@ -380,12 +380,15 @@ export function normalizeChatThreads(value: unknown) {
       setOptionalChatField(normalized, 'agentProvider', boundedString(thread.agentProvider, 40).trim());
       const agentTarget = boundedString(thread.agentTarget, 80).trim();
       setOptionalChatField(normalized, 'agentTarget', /^[a-z0-9-]{1,80}$/.test(agentTarget) ? agentTarget : '');
+      const agentPersonaId = boundedString(thread.agentPersonaId, 120).trim();
+      setOptionalChatField(normalized, 'agentPersonaId', agentPersonaId);
     } else {
       delete normalized.chatBackend;
       delete normalized.agentThreadId;
       delete normalized.agentModel;
       delete normalized.agentProvider;
       delete normalized.agentTarget;
+      delete normalized.agentPersonaId;
     }
     threads.push(normalized);
     if (threads.length >= MAX_THREADS) break;
