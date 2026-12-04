@@ -138,20 +138,22 @@ async function applyRawObservationCounts(mc: unknown, profileId: string, sourceH
   let rawRows;
   if (rawRowsOverride) rawRows = rawRowsOverride;
   else rawRows = await getAllCycleObservationsRaw(profileId);
-  const rawBySource = new Map<string, { count: number; firstDate: string; lastDate: string }>();
+  const rawBySource = new Map<string, { dates: Set<string>; firstDate: string; lastDate: string }>();
   for (const row of rawRows) {
     if (!row?.source || !row?.date) continue;
-    const stats = rawBySource.get(row.source) || { count: 0, firstDate: row.date, lastDate: row.date };
-    stats.count++;
+    const stats = rawBySource.get(row.source) || { dates: new Set<string>(), firstDate: row.date, lastDate: row.date };
+    stats.dates.add(row.date);
     if (row.date < stats.firstDate) stats.firstDate = row.date;
     if (row.date > stats.lastDate) stats.lastDate = row.date;
     rawBySource.set(row.source, stats);
   }
   const sources = new Set([...Object.keys(upgraded.coverage.sources || {}), ...rawBySource.keys()]);
   if (sourceHint) sources.add(sourceHint);
+  let totalUniqueObservations = 0;
   for (const source of sources) {
     const raw = rawBySource.get(source);
-    const count = raw?.count || 0;
+    const count = raw?.dates.size || 0;
+    totalUniqueObservations += count;
     const periods = upgraded.coverage.sources[source]?.periods || 0;
     if (count > 0 || periods > 0) {
       upgraded.coverage.sources[source] = {
@@ -169,7 +171,7 @@ async function applyRawObservationCounts(mc: unknown, profileId: string, sourceH
   ].filter(Boolean).sort();
   upgraded.coverage.firstDate = coverageDates[0] || null;
   upgraded.coverage.lastDate = coverageDates[coverageDates.length - 1] || null;
-  upgraded.coverage.observationCount = rawRows.length;
+  upgraded.coverage.observationCount = totalUniqueObservations;
   return upgraded;
 }
 

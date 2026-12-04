@@ -49,8 +49,8 @@ export function askAIAboutMarker(markerId:unknown) {
     .map((v, i) => {
       if (v === null) return null;
       let text = `${dates[i]}: ${(formatValue as PromptValueReader)(v)} ${marker.unit}`;
-      if (marker.phaseLabels && marker.phaseLabels[i]) {
-        const pr = marker.phaseRefRanges![i] as MarkerPromptRange;
+      if (marker.phaseLabels && marker.phaseLabels[i] && marker.phaseRefRanges?.[i]) {
+        const pr = marker.phaseRefRanges[i] as MarkerPromptRange;
         const phaseLabel = marker.phaseDisplayLabels?.[i] || marker.phaseLabels[i];
         const cycleDay = marker.phaseCycleDays?.[i];
         const source = marker.phaseSources?.[i] === 'recorded' ? 'recorded' : 'predicted';

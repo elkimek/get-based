@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { CONTEXT_SOURCE_IDS, getContextSourceSlug, isContextSourceEnabled } from './context-source-registry.js';
 import { sortHealthGoalsByPriority } from './health-goals-utils.js';
 import { getCurrentSupplements } from './supplement-medication-domain.js';
+import { isHormonalContraception } from './cycle-summary.js';
 
 import type { AppState } from '../types/app-state.js';
 import type { DietContext, ExerciseContext, SleepContext, StressContext, LoveLifeContext, EnvironmentContext, LightCircadianContext } from '../types/profile-context-data.js';
@@ -77,12 +78,6 @@ const ACUTE_PATTERNS = [
   /\bsick\b/, /\brecent\s+(?:injury|surgery)\b/,
 ];
 const HARD_TRAINING_TERMS = ['overtraining', 'hard training', 'intense training', 'training block', 'recent workout', 'trained yesterday', 'post-exercise'];
-const HORMONAL_CONTRACEPTION_PATTERNS = [
-  /\bocp\b/, /\b(?:birth\s+control|contraceptive)\s+pill\b/, /\bpill\b/, /\bcontraceptive\s+patch\b/,
-  /\b(?:nuva|annovera|vaginal)\s*ring\b/, /\bcontraceptive\s+implant\b/, /\bnexplanon\b/,
-  /\bmirena\b/, /\bkyleena\b/, /\bhormonal\s+iud\b/, /\bdepo\b/, /\bdepo-provera\b/,
-];
-const NON_HORMONAL_CONTRACEPTION_TERMS = ['copper', 'copper iud', 'non-hormonal', 'non hormonal'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function textMatchesAny(text: unknown, terms: string[]) { const value = String(text || '').toLowerCase(); return terms.some(term => value.includes(term)); }
@@ -97,14 +92,6 @@ function hasMeaningfulSnp(stored: GeneticSnpContext | null | undefined) {
   const effect = String(stored?.effect || '').toLowerCase();
   const valence = String(stored?.valence || '').toLowerCase();
   return !!stored && ((effect !== 'none' && effect !== '') || valence === 'protective');
-}
-
-function isHormonalContraception(value: unknown) {
-  if (value === true) return true;
-  const text = String(value || '').toLowerCase();
-  if (!text) return false;
-  if (NON_HORMONAL_CONTRACEPTION_TERMS.some(term => text.includes(term))) return false;
-  return HORMONAL_CONTRACEPTION_PATTERNS.some(pattern => pattern.test(text));
 }
 
 function collectGeneticModifiers(data: ContextProfileData, options: ProfileContextOptions = {}) {

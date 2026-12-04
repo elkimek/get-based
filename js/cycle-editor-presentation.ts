@@ -37,17 +37,29 @@ export interface CycleEditorPresentationView {
 }
 const literal = (value: unknown): string => value == null ? '' : String(value);
 const regularityLabels: Record<string, string> = {regular: 'Regular', irregular: 'Irregular', very_irregular: 'Very Irregular'};
-const flowLabels: Record<string, string> = {light: 'Light', moderate: 'Moderate', heavy: 'Heavy'};
-const knownContraceptives = ['OCP', 'Hormonal IUD (Mirena)', 'Implant', 'Patch', 'Ring', 'Depo injection', 'Copper IUD', 'Barrier', 'FAM'];
+const flowLabels: Record<string, string> = {spotting: 'Spotting', light: 'Light', moderate: 'Moderate', heavy: 'Heavy'};
 
 /** Projects prepared facts only; calculations, ordering, dates and writes stay with the controller. */
 export function projectCycleEditorPresentation(input: CycleEditorPresentationInput): CycleEditorPresentationView {
   const {profile, stats} = input;
-  // Preserve the original optional includes calls and independent selected flags.
   const contraceptive = profile.contraceptive as string | null | undefined;
   const option = (value: string, label: string, selected: unknown): CycleEditorOptionView => ({value, label, selected: Boolean(selected)});
   const autoField = (title: string, id: string, value: unknown, label: () => string, fallback: () => string, hint: string): CycleEditorAutoFieldView =>
     value != null ? {title, id, value: String(value), label: label(), hint: null} : {title, id: null, value: null, label: fallback(), hint};
+  const hormonalOptions: readonly CycleEditorOptionView[] = [
+    option('OCP', 'OCP (birth control pill)', contraceptive === 'OCP'),
+    option('Hormonal IUD (Mirena)', 'Hormonal IUD (Mirena/Kyleena)', contraceptive?.includes('Mirena')),
+    option('Implant', 'Implant (Nexplanon)', contraceptive === 'Implant'),
+    option('Patch', 'Patch', contraceptive === 'Patch'),
+    option('Ring', 'Ring (NuvaRing)', contraceptive === 'Ring'),
+    option('Depo injection', 'Depo injection', contraceptive?.includes('Depo')),
+  ];
+  const nonHormonalOptions: readonly CycleEditorOptionView[] = [
+    option('Copper IUD', 'Copper IUD', contraceptive === 'Copper IUD'),
+    option('Barrier', 'Barrier (condom/diaphragm)', contraceptive === 'Barrier'),
+    option('FAM', 'Fertility awareness', contraceptive === 'FAM'),
+  ];
+  const anyKnownSelected = [...hormonalOptions, ...nonHormonalOptions].some(item => item.selected);
   return {
     statusOptions: [
       option('regular', 'Active - regular cycling', profile.cycleStatus === 'regular' || !profile.cycleStatus),
@@ -60,26 +72,15 @@ export function projectCycleEditorPresentation(input: CycleEditorPresentationInp
     autoFields: [
       autoField('Average Cycle Length', 'mc-cycle-length-auto', stats.cycleLength, () => `${stats.cycleLength} days`, () => `${profile.cycleLength || 28} days`, 'default - log 2+ periods to auto-calculate'),
       autoField('Average Period Length', 'mc-period-length-auto', stats.periodLength, () => `${stats.periodLength} days`, () => `${profile.periodLength || 5} days`, 'default - log periods with end dates to auto-calculate'),
-      autoField('Regularity', 'mc-regularity-auto', stats.regularity, () => String(regularityLabels[stats.regularity as string]), () => String(regularityLabels[profile.regularity as string] || 'Regular'), 'default - log 3+ periods to auto-calculate'),
-      autoField('Typical Flow', 'mc-flow-auto', stats.flow, () => String(flowLabels[stats.flow as string]), () => String(flowLabels[profile.flow as string] || 'Moderate'), 'default - log 1+ period to auto-calculate'),
+      autoField('Regularity', 'mc-regularity-auto', stats.regularity, () => String(regularityLabels[stats.regularity as string] || stats.regularity || 'Regular'), () => String(regularityLabels[profile.regularity as string] || 'Regular'), 'default - log 3+ periods to auto-calculate'),
+      autoField('Typical Flow', 'mc-flow-auto', stats.flow, () => String(flowLabels[stats.flow as string] || stats.flow || 'Moderate'), () => String(flowLabels[profile.flow as string] || 'Moderate'), 'default - log 1+ period to auto-calculate'),
     ],
     contraceptiveNone: option('', 'None', !contraceptive),
     contraceptiveGroups: [
-      {label: 'Hormonal', options: [
-        option('OCP', 'OCP (birth control pill)', contraceptive === 'OCP'),
-        option('Hormonal IUD (Mirena)', 'Hormonal IUD (Mirena/Kyleena)', contraceptive?.includes('Mirena')),
-        option('Implant', 'Implant (Nexplanon)', contraceptive === 'Implant'),
-        option('Patch', 'Patch', contraceptive === 'Patch'),
-        option('Ring', 'Ring (NuvaRing)', contraceptive === 'Ring'),
-        option('Depo injection', 'Depo injection', contraceptive?.includes('Depo')),
-      ]},
-      {label: 'Non-hormonal', options: [
-        option('Copper IUD', 'Copper IUD', contraceptive === 'Copper IUD'),
-        option('Barrier', 'Barrier (condom/diaphragm)', contraceptive === 'Barrier'),
-        option('FAM', 'Fertility awareness', contraceptive === 'FAM'),
-      ]},
+      {label: 'Hormonal', options: hormonalOptions},
+      {label: 'Non-hormonal', options: nonHormonalOptions},
     ],
-    contraceptiveOther: option('other', 'Other', contraceptive && !knownContraceptives.includes(contraceptive) && contraceptive !== ''),
+    contraceptiveOther: option('other', 'Other', Boolean(contraceptive) && !anyKnownSelected),
     conditions: literal(profile.conditions || ''), activeCycle: input.activeCycle,
     periods: input.periods.map(period => ({
       startDate: period.startDate, dateLabel: period.dateLabel, deleteAriaLabel: period.deleteAriaLabel,

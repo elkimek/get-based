@@ -1,7 +1,7 @@
 // cycle-import-adapters.ts - source-specific cycle export parsers.
 
 import type { CycleFlow } from './cycle-summary.js';
-import { normalizeCycleFlow, stitchCyclePeriodsFromObservations } from './cycle-summary.js';
+import { normalizeCycleFlow, safeCycleISODate, stitchCyclePeriodsFromObservations } from './cycle-summary.js';
 
 export interface CycleImportObservation extends Record<string, unknown> {
   source: string;
@@ -15,11 +15,17 @@ export interface CycleImportObservation extends Record<string, unknown> {
   ovulationTest?: string;
   importId?: string;
 }
-interface RawClueDay extends Record<string, unknown> { note?: { value?: unknown } | null }
+interface RawClueDay extends Record<string, unknown> { note?: { value?: unknown; text?: unknown } | string | null }
 type RawClueRoot = Record<string, unknown>;
 
 const TRUE_VALUES = new Set(['true', '1', 'yes', 'y', 'positive', 'present', 'period']);
 const FALSE_VALUES = new Set(['false', '0', 'no', 'n', 'negative', 'none', '']);
+const IGNORED_OVULATION_TOKENS = new Set(['', 'false', '0', 'no', 'n', 'none', 'not_taken', 'n_a', 'na', 'null', 'undefined']);
+const MONTH_NAMES: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
 
 function normalizeKey(value: unknown) {
   return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -37,26 +43,62 @@ function booleanValue(value: unknown) {
   return null;
 }
 
-function isoDate(value: unknown) {
+function inferSlashDateOrder(values: readonly unknown[]): 'dmy' | 'mdy' {
+  let dmyEvidence = 0;
+  let mdyEvidence = 0;
+  for (const value of values) {
+    const raw = String(value ?? '').trim();
+    const match = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (!match) continue;
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (first > 12 && second >= 1 && second <= 12) dmyEvidence++;
+    else if (second > 12 && first >= 1 && first <= 12) mdyEvidence++;
+  }
+  return mdyEvidence > dmyEvidence ? 'mdy' : 'dmy';
+}
+
+function isoDate(value: unknown, dateOrder: 'dmy' | 'mdy' = 'dmy') {
   if (value == null || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value)) {
     const ms = value > 1e12 ? value : value * 1000;
     const parsed = new Date(ms);
-    return Number.isFinite(parsed.getTime()) ? parsed.toISOString().slice(0, 10) : null;
+    return Number.isFinite(parsed.getTime()) ? safeCycleISODate(parsed.toISOString().slice(0, 10)) : null;
   }
   const raw = String(value).trim();
-  const iso = raw.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const dayFirst = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-  if (dayFirst) {
-    const first = Number(dayFirst[1]);
-    const second = Number(dayFirst[2]);
-    const day = first > 12 ? first : second > 12 ? second : first;
-    const month = first > 12 ? second : second > 12 ? first : second;
-    return `${dayFirst[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const iso = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[\sT])/);
+  if (iso) {
+    return safeCycleISODate(`${iso[1]}-${String(Number(iso[2])).padStart(2, '0')}-${String(Number(iso[3])).padStart(2, '0')}`);
   }
-  const parsed = new Date(raw);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString().slice(0, 10) : null;
+  const slash = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (slash) {
+    const first = Number(slash[1]);
+    const second = Number(slash[2]);
+    let day: number;
+    let month: number;
+    if (first > 12) { day = first; month = second; }
+    else if (second > 12) { month = first; day = second; }
+    else if (dateOrder === 'mdy') { month = first; day = second; }
+    else { day = first; month = second; }
+    return safeCycleISODate(`${slash[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+  }
+  const monthFirst = raw.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (monthFirst) {
+    const month = MONTH_NAMES[monthFirst[1]!.toLowerCase()];
+    if (!month) return null;
+    return safeCycleISODate(`${monthFirst[3]}-${String(month).padStart(2, '0')}-${String(Number(monthFirst[2])).padStart(2, '0')}`);
+  }
+  const dayFirstNamed = raw.match(/^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$/);
+  if (dayFirstNamed) {
+    const month = MONTH_NAMES[dayFirstNamed[2]!.toLowerCase()];
+    if (!month) return null;
+    return safeCycleISODate(`${dayFirstNamed[3]}-${String(month).padStart(2, '0')}-${String(Number(dayFirstNamed[1])).padStart(2, '0')}`);
+  }
+  if (/(?:Z|[+-]\d{2}:?\d{2}|GMT|UTC)\s*$/i.test(raw)) {
+    const parsed = new Date(raw);
+    return Number.isFinite(parsed.getTime()) ? safeCycleISODate(parsed.toISOString().slice(0, 10)) : null;
+  }
+  return null;
 }
 
 function parseTemperature(value: unknown) {
@@ -79,13 +121,15 @@ function flowValue(value: unknown, fallbackForTrue: CycleFlow = 'moderate') {
   return normalizeCycleFlow(raw) || (raw.includes('bleed') || raw.includes('menstru') ? fallbackForTrue : null);
 }
 
-export function resultImportId(source: string, fileName: string) {
-  const base = String(fileName || source || 'cycle-import')
+export function resultImportId(source: string, _fileName = '') {
+  const prefix = String(source || 'cycle')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 48) || source;
-  return `${source}-${Date.now()}-${base}`;
+    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/^-|-$/g, '') || 'cycle';
+  const nonce = typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : Math.random().toString(36).slice(2, 14);
+  return `${prefix}-${Date.now()}-${nonce}`;
 }
 
 function addUnique(values: string[], next: unknown) {
@@ -204,13 +248,22 @@ const DRIP_SYMPTOM_LABELS: Record<string, string> = {
   'mood other': 'Other mood',
 };
 
-function parseDripFlow(value: unknown, nativeDripScale = false) {
+function parseDripFlow(value: unknown, nativeDripScale = false, booleanPeriodColumn = false) {
   const raw = String(value || '').trim().toLowerCase();
   if (!raw || raw === 'false' || raw === 'no') return null;
   if (nativeDripScale && /^[0-3]$/.test(raw)) return (['spotting', 'light', 'moderate', 'heavy'] as const)[Number(raw)]!;
   if (raw === '0') return null;
+  if (booleanPeriodColumn && raw === '1') return 'moderate';
   if (/^[1-4]$/.test(raw)) return (['spotting', 'light', 'moderate', 'heavy'] as const)[Number(raw) - 1]!;
   return flowValue(raw);
+}
+
+function normalizeOvulationToken(value: unknown): string {
+  const token = normalizeToken(value);
+  if (!token || IGNORED_OVULATION_TOKENS.has(token)) return '';
+  if (token.includes('positive') || token === 'peak') return 'positive';
+  if (token.includes('negative')) return 'negative';
+  return token;
 }
 
 /** Recognize the existing Drip schema without importing or mutating observations. */
@@ -248,11 +301,16 @@ export function parseDripCycleCsv(text: string, fileName = 'drip.csv') {
     : findHeader(headers, [/^note$/, /^comment$/]);
   if (dateIdx === -1 || flowIdx === -1) return null;
 
+  const dataRows = csv.slice(1);
+  const dateOrder = inferSlashDateOrder(dataRows.map(cols => cols[dateIdx]));
+  const hasMultiLevelFlow = dataRows.some(cols => /^[2-4]$/.test(String(cols[flowIdx] || '').trim()));
+  const booleanPeriodColumn = !nativeDripSchema && headers[flowIdx] === 'period' && !hasMultiLevelFlow;
+
   const observations: CycleImportObservation[] = [];
-  for (const cols of csv.slice(1)) {
-    const date = isoDate(cols[dateIdx]);
+  for (const cols of dataRows) {
+    const date = isoDate(cols[dateIdx], dateOrder);
     if (!date) continue;
-    const flow = parseDripFlow(cols[flowIdx], nativeDripSchema);
+    const flow = parseDripFlow(cols[flowIdx], nativeDripSchema, booleanPeriodColumn);
     const bleedingExcluded = bleedingExcludeIdx >= 0 && booleanValue(cols[bleedingExcludeIdx]) === true;
     const temperature = tempIdx >= 0 ? parseTemperature(cols[tempIdx]) : null;
     const temperatureExcluded = tempExcludeIdx >= 0 && booleanValue(cols[tempExcludeIdx]) === true;
@@ -268,6 +326,7 @@ export function parseDripCycleCsv(text: string, fileName = 'drip.csv') {
       .filter(Boolean);
     const mucusQuality = mucusParts.join(' / ');
     const mucusExcluded = mucusExcludeIdx >= 0 && booleanValue(cols[mucusExcludeIdx]) === true;
+    const ovulationTest = ovulationIdx >= 0 ? normalizeOvulationToken(cols[ovulationIdx]) : '';
     const row: CycleImportObservation = {
       source: 'drip',
       date,
@@ -275,7 +334,7 @@ export function parseDripCycleCsv(text: string, fileName = 'drip.csv') {
       ...(symptoms.length ? { symptoms } : {}),
       ...(temperature != null ? { bbtC: temperature, ...(temperatureExcluded ? { bbtExcluded: true } : {}) } : {}),
       ...(mucusQuality ? { cervicalMucus: { quality: mucusQuality, ...(mucusExcluded ? { excluded: true } : {}) } } : {}),
-      ...(ovulationIdx >= 0 && cols[ovulationIdx] ? { ovulationTest: String(cols[ovulationIdx]).trim().toLowerCase() } : {}),
+      ...(ovulationTest ? { ovulationTest } : {}),
       ...(noteIdx >= 0 && cols[noteIdx] ? { note: String(cols[noteIdx]).trim() } : {}),
     };
     if (row.bleeding || row.symptoms?.length || row.bbtC != null || row.cervicalMucus || row.ovulationTest || row.note) observations.push(row);
@@ -330,10 +389,12 @@ export function parseNaturalCyclesCsv(text: string, fileName = 'tracking_data.cs
   const ovulationIdx = findHeader(headers, [/^lh test$/, /^lh result$/, /^ovulation test$/, /^ovulation test result$/]);
   const symptomsIdx = findHeader(headers, [/^symptoms?$/, /^trackers?$/]);
   const noteIdx = findHeader(headers, [/^notes?$/, /^comment$/]);
+  const dataRows = rows.slice(1);
+  const dateOrder = inferSlashDateOrder(dataRows.map(cols => cols[dateIdx]));
   const observations: CycleImportObservation[] = [];
 
-  for (const cols of rows.slice(1)) {
-    const date = isoDate(cols[dateIdx]);
+  for (const cols of dataRows) {
+    const date = isoDate(cols[dateIdx], dateOrder);
     if (!date) continue;
     const periodFlow = periodIdx >= 0 ? flowValue(cols[periodIdx]) : null;
     const separateFlow = flowIdx >= 0 ? flowValue(cols[flowIdx]) : null;
@@ -352,7 +413,7 @@ export function parseNaturalCyclesCsv(text: string, fileName = 'tracking_data.cs
       if (label && booleanValue(cols[idx]) === true) addUnique(symptoms, label);
     });
     const mucus = mucusIdx >= 0 ? String(cols[mucusIdx] || '').trim() : '';
-    const ovulation = ovulationIdx >= 0 ? normalizeToken(cols[ovulationIdx]) : '';
+    const ovulation = ovulationIdx >= 0 ? normalizeOvulationToken(cols[ovulationIdx]) : '';
     const note = noteIdx >= 0 ? String(cols[noteIdx] || '').trim() : '';
     const observation: CycleImportObservation = {
       source: 'natural_cycles',
@@ -361,7 +422,7 @@ export function parseNaturalCyclesCsv(text: string, fileName = 'tracking_data.cs
       ...(temperature != null ? { bbtC: temperature, ...(temperatureExcluded ? { bbtExcluded: true } : {}) } : {}),
       ...(symptoms.length ? { symptoms } : {}),
       ...(mucus ? { cervicalMucus: { quality: mucus } } : {}),
-      ...(ovulation ? { ovulationTest: ovulation.includes('positive') || ovulation === 'peak' ? 'positive' : ovulation.includes('negative') ? 'negative' : ovulation } : {}),
+      ...(ovulation ? { ovulationTest: ovulation } : {}),
       ...(note ? { note } : {}),
     };
     if (observation.bleeding || observation.bbtC != null || observation.symptoms || observation.cervicalMucus || observation.ovulationTest || observation.note) {
@@ -394,10 +455,9 @@ export function parseNaturalCyclesCsvBundle(files: readonly { text: string; name
   );
 }
 
-const CLUE_DAILY_KEYS = new Set([
-  'period', 'pain', 'mood', 'energy', 'sleep', 'cravings', 'digestion', 'skin',
-  'hair', 'exercise', 'social', 'motivation', 'sex', 'temperature', 'bbt',
-  'cervical_fluid', 'cervical_mucus', 'mucus', 'ovulation_test', 'lh_test', 'note',
+const CLUE_CYCLE_SPECIFIC_KEYS = new Set([
+  'period', 'bleeding', 'menstrual_flow', 'cervical_fluid', 'cervical_mucus',
+  'ovulation_test', 'lh_test', 'spotting',
 ]);
 
 function clueDailyRows(root: unknown) {
@@ -416,7 +476,7 @@ export function looksLikeClueCycleJson(value: unknown) {
   const rows = clueDailyRows(root);
   return rows.some(row => {
     if (!row || typeof row !== 'object' || !isoDate(row.day ?? row.date ?? row.timestamp)) return false;
-    return Object.keys(row).some(key => CLUE_DAILY_KEYS.has(normalizeToken(key)));
+    return Object.keys(row).some(key => CLUE_CYCLE_SPECIFIC_KEYS.has(normalizeToken(key)));
   });
 }
 
@@ -464,6 +524,17 @@ function clueSymptoms(day: RawClueDay) {
   return symptoms;
 }
 
+function clueNoteText(day: RawClueDay): string {
+  const raw = day.note ?? day.notes;
+  if (typeof raw === 'string') return raw.trim();
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as { value?: unknown; text?: unknown };
+    const candidate = obj.value ?? obj.text;
+    return typeof candidate === 'string' ? candidate.trim() : '';
+  }
+  return '';
+}
+
 function clueDailyObservation(day: RawClueDay) {
   const date = isoDate(day?.day ?? day?.date ?? day?.timestamp ?? day?.created_at ?? day?.startDate);
   if (!date) return null;
@@ -474,8 +545,8 @@ function clueDailyObservation(day: RawClueDay) {
   const mucusRaw = day.cervical_fluid ?? day.cervical_mucus ?? day.mucus ?? day.discharge;
   const mucus = clueValues(mucusRaw).map(value => String(value)).join(' / ');
   const ovulationRaw = day.ovulation_test ?? day.lh_test ?? day.ovulationTest;
-  const ovulation = clueValues(ovulationRaw).map(normalizeToken).find(Boolean) || '';
-  const note = String(day.note?.value ?? day.note ?? day.notes ?? '').trim();
+  const ovulation = clueValues(ovulationRaw).map(normalizeOvulationToken).find(Boolean) || '';
+  const note = clueNoteText(day);
   const observation: CycleImportObservation = {
     source: 'clue',
     date,
@@ -483,7 +554,7 @@ function clueDailyObservation(day: RawClueDay) {
     ...(temperature != null ? { bbtC: temperature } : {}),
     ...(symptoms.length ? { symptoms } : {}),
     ...(mucus ? { cervicalMucus: { quality: mucus } } : {}),
-    ...(ovulation ? { ovulationTest: ovulation.includes('positive') ? 'positive' : ovulation.includes('negative') ? 'negative' : ovulation } : {}),
+    ...(ovulation ? { ovulationTest: ovulation } : {}),
     ...(note ? { note } : {}),
   };
   return observation.bleeding || observation.bbtC != null || observation.symptoms || observation.cervicalMucus || observation.ovulationTest || observation.note

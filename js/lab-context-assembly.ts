@@ -473,22 +473,23 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     }
     const _isActiveCycleCtx = !mc.cycleStatus || mc.cycleStatus === 'regular' || mc.cycleStatus === 'perimenopause';
     const _isHormonalBCCtx = isHormonalContraception(mc.contraceptive);
-    if (_isActiveCycleCtx && !_isHormonalBCCtx) {
-      if (data.dates.length > 0) {
-        const phases = getBloodDrawPhases(mc, data.dates, data.entryContextByDate);
-        const phaseDates = Object.entries(phases);
-        if (phaseDates.length > 0) {
-          ctx += `\nBlood draw cycle context:\n`;
-          for (const [date, p] of phaseDates) {
-            const basis = p.basedOnStartDate ? `, based on period ${p.basedOnStartDate}` : '';
-            const confidence = p.source === 'recorded'
-              ? ', recorded with the blood draw'
-              : p.confidence ? `, predicted with ${p.confidence} confidence` : ', predicted';
-            const day = p.cycleDay ? `day ${p.cycleDay}, ` : '';
-            ctx += `- ${fmtDate(date)}: ${day}${(p.phaseDetailName || p.phaseName).toLowerCase()} phase${confidence}${basis}\n`;
-          }
+    if (data.dates.length > 0) {
+      const _allowPredictedCtx = _isActiveCycleCtx && !_isHormonalBCCtx && (!mc.regularity || mc.regularity === 'regular');
+      const phases = getBloodDrawPhases(mc, data.dates, data.entryContextByDate, data.labCollections, { allowPredicted: _allowPredictedCtx });
+      const phaseDates = Object.entries(phases);
+      if (phaseDates.length > 0) {
+        ctx += `\nBlood draw cycle context:\n`;
+        for (const [date, p] of phaseDates) {
+          const basis = p.basedOnStartDate ? `, based on period ${p.basedOnStartDate}` : '';
+          const confidence = p.source === 'recorded'
+            ? ', recorded with the blood draw'
+            : p.confidence ? `, predicted with ${p.confidence} confidence` : ', predicted';
+          const day = p.cycleDay ? `day ${p.cycleDay}, ` : '';
+          ctx += `- ${fmtDate(date)}: ${day}${(p.phaseDetailName || p.phaseName).toLowerCase()} phase${confidence}${basis}\n`;
         }
       }
+    }
+    if (_isActiveCycleCtx && !_isHormonalBCCtx) {
       const drawRec = getNextBestDrawDate(mc);
       if (drawRec) {
         ctx += `\nNext optimal blood draw window: ${drawRec.description}\n`;

@@ -5,6 +5,7 @@ import type { ImportBodyOperations, ImportedDataOperations, ImportProfileOperati
 import { mergeLabOrdering } from './lab-ordering-core.js';
 import { mergeRestoredDisplayMetadata } from './lab-display-import.js';
 import { mergeBiologyScoreAIRecords } from './biology-score-persistence.js';
+import { mergeMenstrualCycleImport } from './cycle-summary.js';
 import { getErrorMessage } from './caught-error.js';
 import { mergeImportedEMFAssessment } from './emf-model.js';
 import { state } from './state.js';
@@ -323,27 +324,14 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
           if (!(state.importedData as ImportedDataOperations).markerLabels) (state.importedData as ImportedDataOperations).markerLabels = {};
           assignSafeRecord((state.importedData as ImportedDataOperations).markerLabels!, json.markerLabels);
         }
-        // Import menstrual cycle
-        if (json.menstrualCycle && typeof json.menstrualCycle === 'object') {
-          if (!(state.importedData as ImportedDataOperations).menstrualCycle) {
-            (state.importedData as ImportedDataOperations).menstrualCycle = json.menstrualCycle;
-          } else {
-            // Merge: overwrite profile fields, merge periods by startDate
-            const mc = (state.importedData as ImportedDataOperations).menstrualCycle!;
-            mc.cycleLength = json.menstrualCycle.cycleLength || mc.cycleLength;
-            mc.periodLength = json.menstrualCycle.periodLength || mc.periodLength;
-            mc.regularity = json.menstrualCycle.regularity || mc.regularity;
-            mc.flow = json.menstrualCycle.flow || mc.flow;
-            if (json.menstrualCycle.contraceptive) mc.contraceptive = json.menstrualCycle.contraceptive;
-            if (json.menstrualCycle.conditions) mc.conditions = json.menstrualCycle.conditions;
-            if (json.menstrualCycle.periods && Array.isArray(json.menstrualCycle.periods)) {
-              if (!mc.periods) mc.periods = [];
-              for (const p of json.menstrualCycle.periods) {
-                if (!p.startDate) continue;
-                const exists = mc.periods.some(x => x.startDate === p.startDate);
-                if (!exists) mc.periods.push(p);
-              }
-            }
+        // Import menstrual cycle (preserve cycleStatus, note, and existing period history)
+        if (json.menstrualCycle && typeof json.menstrualCycle === 'object' && !Array.isArray(json.menstrualCycle)) {
+          const mergedMc = mergeMenstrualCycleImport(
+            (state.importedData as ImportedDataOperations).menstrualCycle,
+            json.menstrualCycle,
+          );
+          if (mergedMc) {
+            (state.importedData as ImportedDataOperations).menstrualCycle = mergedMc as NonNullable<ImportedDataOperations['menstrualCycle']>;
           }
         }
         // Import EMF assessment
@@ -678,9 +666,13 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
             if (!healthGoals.some(x => x.text === g.text)) appendImportedArrayItem(current, 'healthGoals', g);
           }
         }
-        // Context fields: replace if present in bundle
-        for (const field of ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'menstrualCycle', 'emfAssessment', 'genetics', 'biometrics']) {
+        // Context fields: replace if present in bundle (menstrualCycle merges to preserve history)
+        for (const field of ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'emfAssessment', 'genetics', 'biometrics']) {
           if (importData[field] != null) current[field] = importData[field];
+        }
+        if (importData.menstrualCycle && typeof importData.menstrualCycle === 'object' && !Array.isArray(importData.menstrualCycle)) {
+          const mergedMc = mergeMenstrualCycleImport(current.menstrualCycle, importData.menstrualCycle);
+          if (mergedMc) current.menstrualCycle = mergedMc as NonNullable<typeof current.menstrualCycle>;
         }
         if (importData.contextSourceSettings && typeof importData.contextSourceSettings === 'object' && !Array.isArray(importData.contextSourceSettings)) {
           current.contextSourceSettings = importData.contextSourceSettings;

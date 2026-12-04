@@ -229,16 +229,17 @@ const { phaseBandPlugin } = await import('../js/charts.js');
   // ── Section 14: detectCycleIronAlerts with heavy flow ──
   console.log('Section 14: detectCycleIronAlerts with heavy flow');
   {
+    const daysAgoIso = (days: number) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
     const mc2 = {
       periods: [
-        { startDate: '2025-01-01', endDate: '2025-01-05', flow: 'heavy' },
-        { startDate: '2025-02-01', endDate: '2025-02-05', flow: 'heavy' }
+        { startDate: daysAgoIso(45), endDate: daysAgoIso(41), flow: 'heavy' },
+        { startDate: daysAgoIso(15), endDate: daysAgoIso(11), flow: 'heavy' }
       ]
     };
     // Build data that has no iron markers → should get info alert
     const { state } = await import('../js/state.js');
     const origEntries = state.importedData!.entries;
-    state.importedData!.entries = [{ date: '2025-01-10', markers: { 'biochemistry.glucose': 5.0 } }];
+    state.importedData!.entries = [{ date: daysAgoIso(10), markers: { 'biochemistry.glucose': 5.0 } }];
     const data2 = dataModule.getActiveData();
     const alerts2 = cycle.detectCycleIronAlerts(mc2, data2);
     assert('Info alert when no iron panel + heavy flow', alerts2.some(a => a.severity === 'info'), `got ${JSON.stringify(alerts2.map(a=>a.severity))}`);
@@ -385,11 +386,12 @@ const { phaseBandPlugin } = await import('../js/charts.js');
   {
     const { detectCycleIronAlerts } = await import('../js/cycle.js');
     const { isHormonalContraception } = await import('../js/cycle-summary.js');
+    const daysAgoIso = (days: number) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
     const ironAlerts = detectCycleIronAlerts(
       {
         periods: [
-          { startDate: '2025-03-01', flow: 'heavy' },
-          { startDate: '2025-04-01', flow: 'heavy' },
+          { startDate: daysAgoIso(45), flow: 'heavy' },
+          { startDate: daysAgoIso(15), flow: 'heavy' },
         ],
       } as Parameters<typeof detectCycleIronAlerts>[0],
       {
