@@ -716,14 +716,13 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
         mergeRestoredDisplayMetadata(current, importData);
         current.customMarkerLifecycle = markerRestore.lifecycle;
         reconcileCustomMarkerLifecycle(current);
-        if (importData.manualMetricTombstones && typeof importData.manualMetricTombstones === 'object'
-            && !Array.isArray(importData.manualMetricTombstones)) {
-          if (!current.manualMetricTombstones) current.manualMetricTombstones = {};
-          for (const [key, deletedAt] of Object.entries(importData.manualMetricTombstones)) {
-            const incoming = Number(deletedAt) || 0;
-            const existing = Number(current.manualMetricTombstones[key]) || 0;
-            if (incoming > existing) current.manualMetricTombstones[key] = incoming;
-          }
+        if (importData.manualBodyReadings || importData.manualMetricTombstones) {
+          const { mergePortableManualReadings } = await import('./wearables-manual.js');
+          mergePortableManualReadings(
+            current as Parameters<typeof mergePortableManualReadings>[0],
+            importData.manualBodyReadings,
+            importData.manualMetricTombstones,
+          );
         }
         // Save
         const persisted = await (saveImportedDataForProfile as RawSaveProfile)(existing.id, current, {

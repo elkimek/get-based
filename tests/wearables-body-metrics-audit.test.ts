@@ -699,6 +699,19 @@ describe('P3: Validation and polish fixes', () => {
     expect(target.manualMetricTombstones?.['bp_systolic.2026-04-19']).toBe(6000);
     expect(target.manualBodyReadings?.['waist_seated_navel.2026-04-18']).toEqual({ value: 91, updatedAt: 2000 });
     expect(target.manualMetricTombstones?.['waist_seated_navel.2026-04-18']).toBe(0);
+
+    // Importing an older backup whose deletion (exact or .all) predates a newer local re-added reading must NOT hide it
+    mergePortableManualReadings(
+      target,
+      { 'waist_seated_navel.2026-04-18': { value: null, updatedAt: 1000 } },
+      { 'waist_seated_navel.2026-04-18': 1000, 'waist_standing_midpoint.all': 1500, 'weight.2026-04-20': 2500 },
+    );
+    expect(target.manualBodyReadings?.['waist_seated_navel.2026-04-18']).toEqual({ value: 91, updatedAt: 2000 });
+    expect(target.manualMetricTombstones?.['waist_seated_navel.2026-04-18']).toBe(0);
+    expect(target.manualMetricTombstones?.['waist_standing_midpoint.all']).toBe(1500);
+    expect(target.manualMetricTombstones?.['waist_standing_midpoint.2026-04-20']).toBe(0);
+    // Newer deletion (2500 > 2000) still wins and hides weight.2026-04-20
+    expect(target.manualMetricTombstones?.['weight.2026-04-20']).toBe(2500);
   });
 
   it('guards BodyMeasurement.svelte hip hint and ratio against null/non-positive values', () => {

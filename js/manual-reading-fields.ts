@@ -35,6 +35,16 @@ export function hasManualBodyReadings(value: unknown): boolean {
     });
 }
 
+function isValidManualTombstoneKey(key: string) {
+  const dot = key.indexOf('.');
+  if (dot < 1) return false;
+  const field = key.slice(0, dot), suffix = key.slice(dot + 1);
+  if (!MANUAL_MIRROR_FIELDS.includes(field)) return false;
+  if (suffix === 'all') return true;
+  return ISO_DAY_RE.test(suffix) && Number.isFinite(Date.parse(suffix))
+    && new Date(suffix).toISOString().slice(0, 10) === suffix;
+}
+
 /** Merge portable manual readings & tombstones by newer clock without resurrecting deleted entries. */
 export function mergePortableManualReadings(
   target: { manualBodyReadings?: Record<string, ManualBodyReading>; manualMetricTombstones?: Record<string, number> },
@@ -44,7 +54,9 @@ export function mergePortableManualReadings(
   if (incomingTombstones && typeof incomingTombstones === 'object' && !Array.isArray(incomingTombstones)) {
     const tombstones = target.manualMetricTombstones || (target.manualMetricTombstones = {});
     for (const [key, deletedAt] of Object.entries(incomingTombstones)) {
-      const incoming = Number(deletedAt) || 0;
+      if (!isValidManualTombstoneKey(key)) continue;
+      const incoming = Number(deletedAt);
+      if (!Number.isFinite(incoming) || incoming < 0) continue;
       const current = Number(tombstones[key]) || 0;
       if (incoming > current) tombstones[key] = incoming;
     }
@@ -58,11 +70,18 @@ export function mergePortableManualReadings(
       const existing = parseManualMirrorEntry(key, mirror[key]);
       if (existing && entry.updatedAt <= existing.updatedAt) continue;
       const deletedAt = manualReadingDeletionClock(entry.field, entry.date, tombstones);
-      if (entry.value !== null && deletedAt > entry.updatedAt) continue;
+      if (entry.value !== null && deletedAt > 0 && deletedAt >= entry.updatedAt) continue;
       mirror[key] = { value: entry.value, updatedAt: entry.updatedAt };
-      if (entry.value !== null && (deletedAt > 0 || Object.hasOwn(tombstones, key))) {
-        const targetTombstones = target.manualMetricTombstones || (target.manualMetricTombstones = {});
-        targetTombstones[key] = 0;
+    }
+  }
+  if (target.manualBodyReadings && target.manualMetricTombstones) {
+    const tombstones = target.manualMetricTombstones;
+    for (const [key, raw] of Object.entries(target.manualBodyReadings)) {
+      const entry = parseManualMirrorEntry(key, raw);
+      if (!entry || entry.value === null) continue;
+      const deletedAt = manualReadingDeletionClock(entry.field, entry.date, tombstones);
+      if (deletedAt > 0 && entry.updatedAt > deletedAt) {
+        tombstones[key] = 0;
       }
     }
   }
