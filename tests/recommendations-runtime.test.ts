@@ -110,7 +110,7 @@ it('retains recommendations runtime adapter behavior', async () => {
         calls.some(call => call[0] === 'close') &&
         calls.some(call => call[0] === 'emf' && call[1] === true) &&
         calls.some(call => call[0] === 'location' && call[1] === true) &&
-        calls.some(call => call[0] === 'settings' && call[1] === 'privacy'));
+        calls.some(call => call[0] === 'settings' && call[1] === 'display'));
     assert('recommendations runtime delegates timers with browser binding',
       timerId === 17 &&
         calls.some(call => call[0] === 'timeout' && call[1] === 125 && call[2] === true) &&

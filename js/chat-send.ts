@@ -48,6 +48,7 @@ import {
   getChatSendProviderAttestation,
   getChatSendRecommendationRuntime,
   isChatSendEMFRelevant,
+  isChatSendProductRecsEnabled,
 } from './chat-send-runtime.js';
 import { maybeAutoReadAssistantMessage } from './voice-loader.js';
 import {
@@ -546,6 +547,14 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     }
     (state.chatHistory.push as (...messages:unknown[])=>number)(assistantMsg);
 
+    // Ensure recommendation catalog is loaded before slot detection so cold-start
+    // chat turns can match slots on the very first message.
+    const recommendationRuntime = getChatSendRecommendationRuntime();
+    if (recommendationRuntime && isChatSendProductRecsEnabled()) {
+      try { await recommendationRuntime.loadCatalog(); } catch {}
+      if (!scopeIsCurrent()) return;
+    }
+
     // Detect supplement slots from AI text — persist on message for re-rendering
     const _recSlots = (detectChatSendSupplementSlots as (...args:Parameters<typeof detectChatSendSupplementSlots>)=>unknown[])(fullText);
     if (_recSlots.length) {
@@ -589,7 +598,6 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     if (!scopeIsCurrent()) return;
     renderChatMessages({ preserveScroll: true, attentionMessage: assistantMsg, disposeLiveMessage: liveMessage.dispose });
     const msgIndex = state.chatHistory.length - 1;
-    const recommendationRuntime = getChatSendRecommendationRuntime();
     if (_recSlots.length && recommendationRuntime) {
       const messageHistory = state.chatHistory;
       void recommendationRuntime.loadCatalog().then(() => {

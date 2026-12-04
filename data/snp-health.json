@@ -1,7 +1,7 @@
 {
   "_meta": {
     "version": "2.1.0",
-    "description": "Curated wellness SNP lookup table for DNA raw data import. Forward (+) strand alleles. Evidence strength and personal relevance are graded separately; legacy effect fields remain for compatibility and are not scientific evidence grades. snpHints connect genetics to supplement recommendation slots.",
+    "description": "Curated wellness SNP lookup table for DNA raw data import. Forward (+) strand alleles. Evidence strength and personal relevance are graded separately; legacy effect fields remain for compatibility and are not scientific evidence grades. snpHints connect genetics to general-information tip slots.",
     "snpCount": 89,
     "categories": [
       "alcohol",
@@ -3440,7 +3440,7 @@
     ],
     "strandNote": "Minus-strand gene. Forward (+) strand (GRCh38): A (ref, literature -1131T) / G (alt, literature -1131C, triglyceride-raising risk allele). Particularly common in East Asian populations (~25–30%).",
     "references": [
-      "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+      "https://pubmed.ncbi.nlm.nih.gov/20452521/"
     ],
     "evidence": {
       "level": "strong",
@@ -3474,13 +3474,13 @@
         "slotKey": "lipids.triglycerides",
         "direction": "form",
         "text": "Your APOA5 -1131T>C genotype is associated with higher fasting triglycerides; track triglycerides and TG/HDL alongside carbohydrate, alcohol, activity, and omega-3 intake.",
-        "ref": "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/20452521/"
       },
       "GG": {
         "slotKey": "lipids.triglycerides",
         "direction": "form",
         "text": "Your APOA5 -1131T>C homozygous genotype is strongly associated with elevated fasting triglycerides; measured triglycerides and metabolic habits should guide diet and clinician follow-up.",
-        "ref": "https://pubmed.ncbi.nlm.nih.gov/20466732/"
+        "ref": "https://pubmed.ncbi.nlm.nih.gov/20452521/"
       }
     }
   },

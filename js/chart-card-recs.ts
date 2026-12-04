@@ -2,22 +2,27 @@
 
 import { showNotification } from './utils.js';
 import { showDetailModal } from './marker-detail-modal.js';
-import { isRecommendationsProductRecsEnabled, loadRecommendationsCatalogRuntime } from './recommendations-runtime.js';
+import {
+  isRecommendationsProductRecsEnabled,
+  loadRecommendationsCatalogRuntime,
+  resolveCatalogSlotKey,
+} from './recommendations-runtime.js';
 import { state } from './state.js';
 import { getMarkerStorageDotKey } from './marker-placement.js';
 
 export async function loadChartCardRecs() {
   if (!isRecommendationsProductRecsEnabled()) return;
-  const catalog = await loadRecommendationsCatalogRuntime() as {slots?:unknown}|null|undefined;
+  const catalog = await loadRecommendationsCatalogRuntime() as {slots?:Record<string, unknown>}|null|undefined;
   if (!catalog || !catalog.slots) return;
 
   const els = document.querySelectorAll('[id^="chart-rec-"]');
   for (const el of els) {
     if (el.children.length > 0) continue;
     const id = el.id.replace('chart-rec-', '');
-    const slotKey = getMarkerStorageDotKey(state.markerRegistry[id], id);
-    if (!slotKey) continue;
-    const slot = (catalog.slots as Record<string,unknown>)[slotKey];
+    const rawSlotKey = getMarkerStorageDotKey(state.markerRegistry[id], id);
+    if (!rawSlotKey) continue;
+    const slotKey = resolveCatalogSlotKey(catalog as Parameters<typeof resolveCatalogSlotKey>[0], rawSlotKey);
+    const slot = catalog.slots[slotKey];
     if (!slot) continue;
     const badge = document.createElement('button');
     badge.type = 'button';
@@ -30,14 +35,6 @@ export async function loadChartCardRecs() {
       showDetailModal(id, { scrollToRec: true });
     };
     el.appendChild(badge);
-  }
-
-  // Reorder chart cards: those with tips badges first (within each grid)
-  for (const grid of document.querySelectorAll('.charts-grid')) {
-    const cards = Array.from(grid.querySelectorAll('.chart-card'));
-    const withRec = cards.filter(c => c.querySelector('.ctx-tips-badge'));
-    const without = cards.filter(c => !c.querySelector('.ctx-tips-badge'));
-    for (const c of [...withRec, ...without]) grid.appendChild(c);
   }
 
   // One-time nudge (must query after badges are added)

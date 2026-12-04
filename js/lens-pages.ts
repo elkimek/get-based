@@ -219,10 +219,10 @@ export function createLensPageHandlers(deps: unknown) {
     if (top.length) {
       widgets.push({ id: 'recommendations-top', title: 'Tips to Explore', description: 'Ideas selected from the context currently available', content: projectRecommendationList(top), size: 'full', opts: { source: 'Insight', dashboardId: 'recommendations' } });
     }
-    for (const source of ['Labs', 'Body', 'Light', 'Genome', 'Insight']) {
+    for (const source of ['Labs', 'Biology Scores', 'Body', 'Light', 'Genome', 'Insight']) {
       const rows = (bySource.get(source) || []).filter(c => !top.includes(c));
       if (!rows.length) continue;
-      widgets.push({ id: `recommendations-${source.toLowerCase()}`, title: `${source} Context`, description: `General-information tips surfaced from ${source}`, content: projectRecommendationList(rows), size: 'full', opts: { source: 'Tips', dashboardId: '' } });
+      widgets.push({ id: `recommendations-${source.toLowerCase().replace(/\s+/g, '-')}`, title: `${source} Context`, description: `General-information tips surfaced from ${source}`, content: projectRecommendationList(rows), size: 'full', opts: { source: 'Tips', dashboardId: '' } });
     }
     if (saved.length) {
       widgets.push({ id: 'recommendations-bookmarks', title: 'Bookmarks', description: 'Tips bookmarked for later review', content: projectRecommendationList(saved), size: 'full', opts: { source: 'Tips', dashboardId: '' } });

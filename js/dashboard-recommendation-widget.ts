@@ -13,7 +13,9 @@ import {
   getRecommendationModuleFunction,
   getRecommendationsCatalogCache,
   getRecommendationsSnpTable,
+  resolveCatalogSlotKey,
   setRecommendationsCatalogCache,
+  slotMatchesMarkerStatus,
 } from './recommendations-runtime.js';
 import { getLoadedRollingChannelTotals } from './light-sun-loader.js';
 import { getMarkerStorageDotKey } from './marker-placement.js';
@@ -80,7 +82,7 @@ function handleDashboardRecommendationClick(event: Event) {
   } else if (action === 'navigate') {
     callDashboardRecommendationRuntime('navigate', actionEl.dataset.dashboardRecRoute || '');
   } else if (action === 'open-privacy-settings') {
-    callDashboardRecommendationRuntime('openSettingsModal', 'privacy');
+    callDashboardRecommendationRuntime('openSettingsModal', 'display');
   }
 }
 
@@ -190,9 +192,11 @@ export function createDashboardRecommendationWidget({
       for (const [markerKey, marker] of Object.entries(category.markers || {})) {
         if (!marker || marker.hidden || !(markerHasData as (marker:unknown)=>unknown)(marker)) continue;
         const markerId = `${catKey}_${markerKey}`;
-        const slotKey = getMarkerStorageDotKey(marker, markerId);
-        if (!slotKey) continue;
-        if (!(catalog as RecCatalogReader).slots![slotKey]) continue;
+        const rawSlotKey = getMarkerStorageDotKey(marker, markerId);
+        if (!rawSlotKey) continue;
+        const slotKey = resolveCatalogSlotKey(catalog as RecCatalogReader, rawSlotKey);
+        const slot = (catalog as RecCatalogReader).slots![slotKey];
+        if (!slot) continue;
         const latestIdx = (getLatestValueIndex as (values:unknown)=>number)(marker.values || []);
         if (latestIdx < 0) continue;
         const range = (getEffectiveRangeForDate as (marker:unknown,index:number)=>{min:unknown;max:unknown})(marker, latestIdx);
@@ -200,6 +204,7 @@ export function createDashboardRecommendationWidget({
         const status = (getStatus as (value:unknown,min:unknown,max:unknown)=>ReturnType<typeof getStatus>)(value, range.min, range.max);
         const alert = trendById.get(markerId);
         if (status === 'normal' && !alert && !criticalIds.has(markerId)) continue;
+        if (!slotMatchesMarkerStatus(slot, status)) continue;
         (state.markerRegistry as Record<string,unknown>)[markerId] = marker;
         add({
           id: `labs:${slotKey}:${markerId}`,
@@ -225,8 +230,8 @@ export function createDashboardRecommendationWidget({
         id: `biology:${score.id}:${coreGap.path}`,
         source: 'Biology Scores',
         slotKey: coreGap.path,
-        score: 86 + Math.round((score.coherenceWeight || 1) * 4),
-        reason: `Shown because ${coreGap.label} is missing from the inputs used for ${score.title} context and Biological Coherence coverage.`,
+        score: 58 + Math.round((score.coherenceWeight || 1) * 3),
+        reason: `Not tested yet: ${coreGap.label} is a core input for ${score.title} context and Biological Coherence coverage.`,
         meta: `${Math.round((score.coverage || 0) * 100)}% ${score.title} coverage`,
       });
     }

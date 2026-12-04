@@ -76,24 +76,42 @@ export function getUserRegion() {
 }
 
 // A product is visible to a user if any of its regions[] tags appear in
-// the user's region lookup chain. So a product tagged ["INTL"] is visible
-// to everyone (INTL is in every chain), a product tagged ["EU"] is visible
-// to CZ/SK/EU/DE/AT users, and a product tagged ["CZ"] is only visible to
-// CZ + CZSK users. Single hierarchy shared with _pickRegional.
+// the user's region lookup chain. Most-specific regional matches are ordered
+// ahead of broader fallbacks (e.g. CZ before EU before INTL), preserving
+// catalog order within the same specificity tier.
 export function getProductsForSlot(catalog: CatalogInput, slotKey: string, region: Region) {
   if (!catalog || !catalog.products) return [];
   const products = catalog.products[slotKey];
   if (!products || !products.length) return [];
-  const chain = new Set(regionLookupChain(region));
-  return products.filter(p => p.regions && p.regions.some(r => chain.has(r)));
+  const chain = regionLookupChain(region);
+  const rankByRegion = new Map(chain.map((code, index) => [code, index]));
+  const matched: Array<{ product: RecommendationProduct; rank: number; index: number }> = [];
+  for (let index = 0; index < products.length; index++) {
+    const p = products[index]!;
+    if (!p.regions) continue;
+    let bestRank = Infinity;
+    for (const r of p.regions) {
+      const rank = rankByRegion.get(r);
+      if (rank !== undefined && rank < bestRank) bestRank = rank;
+    }
+    if (bestRank < Infinity) matched.push({ product: p, rank: bestRank, index });
+  }
+  matched.sort((a, b) => (a.rank - b.rank) || (a.index - b.index));
+  return matched.map(entry => entry.product);
 }
 
 export function regionLabel(region: Region) {
   return formatRegionLabel(region as string);
 }
 
-export function getEMFMeters(catalog: CatalogInput, types?: string[] | null) {
-  const products = catalog?.products?.['_internal.emfMeters'] || [];
+function matchesProductRegion(product: RecommendationProduct, region: Region): boolean {
+  if (!Array.isArray(product.regions) || !product.regions.length) return true;
+  const chain = new Set(regionLookupChain(region));
+  return product.regions.some(r => chain.has(r));
+}
+
+export function getEMFMeters(catalog: CatalogInput, types?: string[] | null, region: Region = getUserRegion()) {
+  const products = (catalog?.products?.['_internal.emfMeters'] || []).filter(m => matchesProductRegion(m, region));
   if (!types || !types.length) return products;
   const wanted = new Set(types);
   return products.filter(m => (m.matchTypes || []).some(t => wanted.has(t)));
@@ -155,7 +173,9 @@ export function getLightDeviceAffiliateView(catalog: CatalogInput, slug: unknown
   const vendorName = String(product.vendor || product.brand || 'vendor');
   const slug_ = _eventSlug(product.key || product.name || slug);
   const evtName = `light-device-rec-${slug_}`.slice(0, 50).replace(/-+$/, '');
-  const url = _addUTMParams(rawUrl, `light-device-${slug_}`, 'light-devices');
+  const url = product.affiliateUrl === null
+    ? rawUrl
+    : _addUTMParams(rawUrl, `light-device-${slug_}`, 'light-devices');
   return { href: url == null ? '' : String(url), event: evtName,
     label: `View ${productName} on ${vendorName}, opens in new tab`, vendor: vendorName };
 }
@@ -164,7 +184,7 @@ export function renderLightDeviceAffiliateRow(catalog: CatalogInput, slug: unkno
   return view ? renderDeviceAffiliate({ view }) : '';
 }
 
-export function getEMFProductsForMitigations(catalog: CatalogInput, tags: string[] | null | undefined) {
+export function getEMFProductsForMitigations(catalog: CatalogInput, tags: string[] | null | undefined, region: Region = getUserRegion()) {
   if (!catalog?.products) return [];
   const out: RecommendationProduct[] = [];
   const seen = new Set<unknown>();
@@ -174,6 +194,7 @@ export function getEMFProductsForMitigations(catalog: CatalogInput, tags: string
     const products = catalog.products[slotKey];
     if (!products) continue;
     for (const p of products) {
+      if (!matchesProductRegion(p, region)) continue;
       // Dedup key - name + vendorKey is more stable than the URL since URL
       // can be a per-region map (no canonical string for the key).
       const key = (p.vendorKey || '') + '|' + (p.name || '');
@@ -228,8 +249,9 @@ export function _pickRegional<T>(map: Record<string, T> | null | undefined, cata
       if (map[part]) return map[part];
     }
   }
-  // Final fallbacks for legacy keys.
-  return map.EN || map.WORLDWIDE || Object.values(map)[0] || null;
+  // Final fallbacks for legacy worldwide keys only — never silently leak a
+  // different country's storefront URL/coupon to an unmatched region.
+  return map.EN || map.WORLDWIDE || null;
 }
 
 // Discriminator: a Coupon has a `code` field; a per-region map does not.
@@ -324,6 +346,7 @@ const _STATIC_AFFILIATE_ALLOWLIST = [
   'safelivingtechnologies.com',
   'easylight.sk',
   'mitochondriak.com',
+  'mitochondriak.sk',
   'getchroma.co',
   'emr-tek.com',
   'powerlogy.cz',
@@ -351,6 +374,9 @@ function _isTrustedAffiliateUrl(url: unknown, catalog: CatalogInput) {
     if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     if (_STATIC_AFFILIATE_ALLOWLIST.some(d => host === d || host.endsWith('.' + d))) return true;
+    // Catalog-derived: vendor.homepage entries authorize their domains.
+    // Never self-approve arbitrary catalog.products URLs, which would defeat
+    // poisoned-catalog protection.
     for (const allowed of _vendorHomepageHosts(catalog)) {
       if (host === allowed || host.endsWith('.' + allowed)) return true;
     }
@@ -452,7 +478,7 @@ export function renderEMFMitigationRecs(catalog: CatalogInput, tags: string[] | 
   return view ? renderTipsSectionHTML({view}) : '';
 }
 
-export function getProductRowView(product: RecommendationProduct, region: Region, slotKey?: string | null): TipsProductView {
+export function getProductRowView(product: RecommendationProduct, region: Region, slotKey?: string | null, catalog?: CatalogInput): TipsProductView {
   const brand = product.brand ? tipsText(product.brand) : null;
   const name = product.name ? tipsText(product.name) : null;
   const meta: string[] = [];
@@ -460,11 +486,16 @@ export function getProductRowView(product: RecommendationProduct, region: Region
   if (product.priceCZK) meta.push(`~${String(product.priceCZK)} CZK`);
   else if (product.priceEUR) meta.push(`~€${String(product.priceEUR)}`);
   const rawUrl = _resolveProductUrlForRegion(product, region);
-  const isValid = rawUrl && typeof rawUrl === 'string' && /^https?:\/\//.test(rawUrl);
+  const isValid = Boolean(
+    rawUrl && typeof rawUrl === 'string' && /^https?:\/\//.test(rawUrl)
+    && (!catalog || _isTrustedAffiliateUrl(rawUrl, catalog))
+  );
   const campaign = slotKey ? slotKey.split('.')[0] : 'rec';
   const productSlug = _eventSlug(product.key || `${product.brand || ''}-${product.name || ''}`);
   const utmContent = slotKey ? `${slotKey.replace('.', '-')}-${productSlug}` : productSlug;
-  const url = isValid ? _addUTMParams(rawUrl, utmContent, campaign!) : rawUrl;
+  const url = isValid
+    ? (product.affiliateUrl === null ? rawUrl : _addUTMParams(rawUrl, utmContent, campaign!))
+    : rawUrl;
   const evtName = `rec-${campaign}-${productSlug}`.slice(0, 50).replace(/-+$/, '');
   const ariaTarget = [product.brand, product.name].filter(Boolean).join(' ');
   return {brand, name, meta, link: isValid ? {href: tipsText(url), event: evtName, label: `View ${ariaTarget}, opens in new tab`} : null};
@@ -549,7 +580,9 @@ export function renderChannelDeficitDeviceRecs(catalog: CatalogInput, channelKey
     if (!_isTrustedAffiliateUrl(rawUrl, catalog)) continue;
     const slug_ = _eventSlug(product.key || product.name || '');
     const evtName = `light-deficit-rec-${slug_}`.slice(0, 50).replace(/-+$/, '');
-    const url = _addUTMParams(rawUrl, `light-deficit-${slug_}`, 'light-devices');
+    const url = product.affiliateUrl === null
+      ? rawUrl
+      : _addUTMParams(rawUrl, `light-deficit-${slug_}`, 'light-devices');
     rows.push({ href: url == null ? '' : String(url), event: evtName,
       name: product.name || product.key, vendor: product.vendor || product.brand || 'vendor',
       blurb: product.blurb || '' });

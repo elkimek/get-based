@@ -10,12 +10,35 @@ import type { GenotypeEntry } from './dna-genotype.js';
 export interface RecommendationCatalogSlot {
   label?: string;
   card?: string;
+  directions?: Array<'low' | 'high'> | null;
   forms?: string[];
   freeActions?: string[] | null;
   foodForms?: string[] | null;
   productForms?: string[] | null;
   formRefs?: Record<string, string> | null;
   [key: string]: unknown;
+}
+
+export function resolveCatalogSlotKey(
+  catalog: { slots?: Record<string, unknown> | null | undefined } | null | undefined,
+  slotKey: string,
+): string {
+  const slots = catalog?.slots;
+  if (!slots || !slotKey) return slotKey;
+  if (slots[slotKey]) return slotKey;
+  if (slotKey.endsWith('.omega3Index') && slots['fattyAcids.omega3Index']) {
+    return 'fattyAcids.omega3Index';
+  }
+  return slotKey;
+}
+
+export function slotMatchesMarkerStatus(
+  slot: { directions?: Array<'low' | 'high'> | null } | null | undefined,
+  markerStatus: unknown,
+): boolean {
+  if (markerStatus !== 'low' && markerStatus !== 'high') return true;
+  if (!Array.isArray(slot?.directions) || slot.directions.length === 0) return true;
+  return slot.directions.includes(markerStatus);
 }
 export interface RecommendationCatalog extends ProductCatalog {
   slots: Record<string, RecommendationCatalogSlot>;
@@ -174,7 +197,7 @@ export function openRecommendationsLocationEditor() {
 export function openRecommendationsPrivacySettings() {
   const openSettingsModal = recommendationsRuntimeDeps.openSettingsModal;
   if (!openSettingsModal) return false;
-  openSettingsModal('privacy');
+  openSettingsModal('display');
   return true;
 }
 
