@@ -24,7 +24,7 @@ export const GLOBAL_SETTINGS_KEYS = [
 ];
 
 export const PER_PROFILE_PREF_SUFFIXES = [
-  'units', 'rangeMode', 'suppOverlay', 'noteOverlay', 'phaseOverlay',
+  'units', 'showAltUnits', 'rangeMode', 'suppOverlay', 'noteOverlay', 'phaseOverlay',
   'correlation-workspace', 'chatPersonality', 'chatPersonalityCustom', 'chatPersonalityDeleted', 'chatRailOpen'
 ];
 
@@ -188,4 +188,97 @@ export function prepareBackupRestore(backup: BackupRestoreView, isCredentialKey:
     }
   }
   return { values, profileIds: [...ids] };
+}
+
+const ORPHAN_LOCAL_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction(?:-pending)?|chat|chat-threads|units|showAltUnits|rangeMode|suppOverlay|noteOverlay|phaseOverlay|correlation-workspace|chatPersonality|chatPersonalityCustom|chatPersonalityDeleted|chatRailOpen)$/;
+const ORPHAN_BLOB_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
+const ORPHAN_DB_NAME_RE = /^(?:labcharts-(?:wearables|cycle)|getbased-nutrition)-([A-Za-z0-9_-]{1,128})$/;
+const ORPHAN_ALT_PREFIXES = [
+  'labcharts-onboard-provider-skipped-', 'labcharts-onboard-extras-done-',
+  'labcharts-onboard-context-cards-skipped-', 'labcharts-onboard-context-cards-done-',
+  'labcharts-chat-nudge-dismissed-', 'labcharts-wearable-stub-dismissed-',
+];
+
+export function collectOrphanedProfileIds(
+  restoredIds: readonly string[],
+  existingProfileListRaw: string | null,
+  blobKeys: readonly string[],
+  dbNames: readonly string[],
+): string[] {
+  const restored = new Set(restoredIds);
+  const found = new Set<string>();
+  const add = (id: unknown) => { if (validProfileId(id) && !restored.has(id)) found.add(id); };
+  if (existingProfileListRaw && !isEncryptedValue(existingProfileListRaw)) {
+    try {
+      const parsed: unknown = JSON.parse(existingProfileListRaw);
+      if (Array.isArray(parsed)) for (const p of parsed) if (plainRecord(p)) add(p.id);
+    } catch {}
+  }
+  for (let i = 0; i < localStorage.length; i++) {
+    const m = localStorage.key(i)?.match(ORPHAN_LOCAL_KEY_RE);
+    if (m) add(m[1]);
+  }
+  for (const key of blobKeys) { const m = key.match(ORPHAN_BLOB_KEY_RE); if (m) add(m[1]); }
+  for (const name of dbNames) { const m = name.match(ORPHAN_DB_NAME_RE); if (m) add(m[1]); }
+  return [...found];
+}
+
+export function clearOrphanedProfileLocalKeys(profileId: string) {
+  const prefix = `labcharts-${profileId}-`;
+  const alt = new Set(ORPHAN_ALT_PREFIXES.map(p => `${p}${profileId}`));
+  const toRemove: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith(prefix) || alt.has(key))) toRemove.push(key);
+  }
+  for (const key of toRemove) localStorage.removeItem(key);
+  if (typeof sessionStorage !== 'undefined') {
+    const sessionRemove: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith('chat-onboard-') && key.endsWith(`-${profileId}`)) sessionRemove.push(key);
+    }
+    for (const key of sessionRemove) sessionStorage.removeItem(key);
+  }
+}
+
+export async function clearNutritionCachesAfterRestore(profileIds: readonly string[]) {
+  if (typeof indexedDB === 'undefined') return;
+  const names = new Set<string>(profileIds.map(id => `getbased-nutrition-${String(id || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default'}`));
+  try {
+    if (typeof indexedDB.databases === 'function') {
+      for (const db of await indexedDB.databases()) {
+        if (db?.name?.startsWith('getbased-nutrition-')) names.add(db.name);
+      }
+    }
+  } catch {}
+  await Promise.allSettled([...names].map(name => new Promise<void>(resolve => {
+    try {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch { resolve(); }
+  })));
+}
+
+export async function listExistingDatabaseNames(): Promise<string[]> {
+  if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') return [];
+  try {
+    return (await indexedDB.databases()).map(d => d?.name).filter((n): n is string => typeof n === 'string');
+  } catch {
+    return [];
+  }
+}
+
+export async function cleanupOrphanedProfileStorage(
+  profileIds: readonly string[],
+  deps: { deleteBlob: (key: string) => Promise<unknown>; deleteWearablesDB: (id: string) => Promise<unknown>; deleteCycleDB: (id: string) => Promise<unknown> },
+) {
+  if (!profileIds.length) return;
+  await Promise.allSettled(profileIds.flatMap(id => {
+    clearOrphanedProfileLocalKeys(id);
+    const blobs = ['imported', 'imported-corrupt', 'agent-draft-claims', 'persona-transaction'].map(s => deps.deleteBlob(profileStorageKey(id, s)));
+    return [...blobs, ...(typeof indexedDB !== 'undefined' ? [deps.deleteWearablesDB(id), deps.deleteCycleDB(id)] : [])];
+  }));
 }

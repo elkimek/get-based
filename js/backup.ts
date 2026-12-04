@@ -6,14 +6,14 @@ import { configureRuntimeFunctions } from './runtime-callbacks.js';
 import { getErrorMessage, getErrorName } from './caught-error.js';
 import { showNotification, showConfirmDialog } from './utils.js';
 import { profileStorageKey } from './profile-storage-key.js';
-import { getBlob, setBlob, deleteBlob, shouldUseBlob } from './blob-storage.js';
+import { getBlob, setBlob, deleteBlob, getBlobKeys, shouldUseBlob } from './blob-storage.js';
 import { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
 import { LENS_CONFIG_STORAGE_KEY, replaceLensConfigRaw } from './lens-config-store.js';
 import { collectRawChatBackup, collectRawPersonaBackup } from './backup-chat-storage.js';
 import { personaJournalFence, recoverAllPersonaStorage } from './persona-storage-transaction.js';
 import { prepareRestoredProfilesForSync } from './sync-backup-restore-state.js';
-import { getDailyRangeRaw, replaceWearableBackupRows } from './wearables-store.js';
-import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson } from './backup-restore-plan.js';
+import { getDailyRangeRaw, replaceWearableBackupRows, deleteWearablesDB } from './wearables-store.js';
+import { BACKUP_WEARABLE_SOURCES, GLOBAL_SETTINGS_KEYS, PER_PROFILE_PREF_SUFFIXES, prepareBackupRestore, isEncryptedValue, stripAgentAccessSecretsFromImportedJson, collectOrphanedProfileIds, clearNutritionCachesAfterRestore, listExistingDatabaseNames, cleanupOrphanedProfileStorage } from './backup-restore-plan.js';
 import { getFolderBackupSnapshot } from './settings-protection-view.js';
 import { refreshFolderBackupPresentation } from './backup-folder-presentation.js';
 export { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
@@ -248,30 +248,14 @@ function withRestoreLock<T>(run: () => Promise<T>) {
 }
 export function recoverPendingBackupRestore() { return withRestoreLock(rollbackPendingRestore); }
 
-async function clearNutritionCachesAfterRestore(profileIds: readonly string[]) {
-  if (typeof indexedDB === 'undefined') return;
-  const names = new Set<string>(profileIds.map(id => `getbased-nutrition-${String(id || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default'}`));
-  try {
-    if (typeof indexedDB.databases === 'function') {
-      for (const db of await indexedDB.databases()) {
-        if (db?.name?.startsWith('getbased-nutrition-')) names.add(db.name);
-      }
-    }
-  } catch {}
-  await Promise.allSettled([...names].map(name => new Promise<void>(resolve => {
-    try {
-      const req = indexedDB.deleteDatabase(name);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      req.onblocked = () => resolve();
-    } catch { resolve(); }
-  })));
-}
-
 async function applyFullBackup(backup: BackupRestoreView) {
   return withRestoreLock(async () => {
     await rollbackPendingRestore();
     const { values, profileIds } = prepareBackupRestore(backup, getBackupRuntimeDeps().isCredentialKey);
+    const existingListRaw = isEncryptedValue(localStorage.getItem('labcharts-profiles'))
+      ? await getBackupRuntimeDeps().encryptedGetItem('labcharts-profiles').catch(() => null)
+      : localStorage.getItem('labcharts-profiles');
+    const orphanedProfileIds = collectOrphanedProfileIds(profileIds, existingListRaw, await getBlobKeys().catch(() => [] as string[]), await listExistingDatabaseNames());
     const before: RestoreRollback = { profileIds, values: {}, wearableIDB: null, cycleIDB: null, cycleImportMeta: null };
     for (const key of [...Object.keys(values), 'labcharts-profiles','labcharts-encryption-enabled','labcharts-encryption-salt']) before.values[key] = await readRawStoredItem(key);
     if (backup.wearableIDB) before.wearableIDB = await collectWearableIDB(profileIds);
@@ -291,7 +275,11 @@ async function applyFullBackup(backup: BackupRestoreView) {
       localStorage.setItem('labcharts-profiles', backup.profileList as string);
       prepareRestoredProfilesForSync(backup);
       localStorage.removeItem(RESTORE_FENCE);
-      await clearNutritionCachesAfterRestore(profileIds);
+      await clearNutritionCachesAfterRestore([...profileIds, ...orphanedProfileIds]);
+      if (orphanedProfileIds.length) {
+        const { deleteCycleDB } = await loadBackupCycleModule();
+        await cleanupOrphanedProfileStorage(orphanedProfileIds, { deleteBlob, deleteWearablesDB, deleteCycleDB });
+      }
     } catch (error) {
       try { await rollbackPendingRestore(); }
       catch { throw new Error('Backup recovery is pending. Reopen getbased to retry before editing.'); }
@@ -436,7 +424,12 @@ export async function exportEncryptedBackup() {
   showNotification('Backup exported successfully', 'success');
 }
 
+const MAX_BACKUP_FILE_BYTES = 512 * 1024 * 1024;
 export function importEncryptedBackup(file: Blob): Promise<void> {
+  if (Number(file?.size || 0) > MAX_BACKUP_FILE_BYTES) {
+    showNotification('This backup is too large to import safely in the browser.', 'error');
+    return Promise.resolve();
+  }
   return new Promise(resolve => {
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -494,6 +487,14 @@ let _autoBackupTimer: ReturnType<typeof setTimeout> | null = null;
 let _folderHandle: BackupDirectory | null = null;
 let _folderPermissionLost = false;
 let _folderWriteInProgress = false;
+let _folderReauthListener: (() => void) | null = null;
+
+function detachFolderReauthListeners() {
+  if (!_folderReauthListener || typeof document === 'undefined') return;
+  document.removeEventListener('click', _folderReauthListener);
+  document.removeEventListener('keydown', _folderReauthListener);
+  _folderReauthListener = null;
+}
 
 async function performAutoBackup() {
   try {
@@ -635,6 +636,7 @@ export async function initFolderBackup() {
     const handle = await loadFolderHandle();
     if (!handle) return;
     const perm = await handle.queryPermission({ mode: 'readwrite' });
+    detachFolderReauthListeners();
     if (perm === 'granted') {
       _folderHandle = handle;
       _folderPermissionLost = false;
@@ -642,16 +644,17 @@ export async function initFolderBackup() {
       _folderHandle = handle;
       _folderPermissionLost = true;
       const reauth = async () => {
-        document.removeEventListener('click', reauth);
-        document.removeEventListener('keydown', reauth);
+        detachFolderReauthListeners();
+        if (_folderHandle !== handle) return;
         try {
           const p = await handle.requestPermission({ mode: 'readwrite' });
-          if (p === 'granted') {
+          if (_folderHandle === handle && p === 'granted') {
             _folderPermissionLost = false;
             refreshFolderBackupUI();
           }
         } catch { /* user denied or browser blocked */ }
       };
+      _folderReauthListener = reauth;
       document.addEventListener('click', reauth);
       document.addEventListener('keydown', reauth);
     }
@@ -672,6 +675,7 @@ export async function pickFolderForBackup() {
       await writable.close();
     }
     await saveFolderHandle(handle);
+    detachFolderReauthListeners();
     _folderHandle = handle;
     _folderPermissionLost = false;
     localStorage.setItem('labcharts-folder-backup-last', new Date().toISOString());
@@ -688,6 +692,7 @@ export async function reauthorizeFolderBackup() {
   try {
     const perm = await _folderHandle.requestPermission({ mode: 'readwrite' });
     if (perm === 'granted') {
+      detachFolderReauthListeners();
       _folderPermissionLost = false;
       showNotification('Folder access restored', 'success');
       refreshFolderBackupUI();
@@ -701,6 +706,7 @@ export async function reauthorizeFolderBackup() {
 
 export async function removeFolderBackup() {
   if (await showConfirmDialog('Stop backing up to this folder?')) {
+    detachFolderReauthListeners();
     _folderHandle = null;
     _folderPermissionLost = false;
     await clearFolderHandle();

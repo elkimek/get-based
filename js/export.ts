@@ -224,6 +224,7 @@ export async function buildClientExportObject(profileId: string, includeChat = f
   const data = projectPortableProfileData(storedProfile) as ClientDataReader;
   (migrateCustomMarkerIdentities as (value:unknown)=>ReturnType<typeof migrateCustomMarkerIdentities>)(data?.customMarkers);
   if (data) (migrateMarkerPlacements as (data: unknown)=>ReturnType<typeof migrateMarkerPlacements>)(data);
+  if (!includeChat) delete data.chatSummaries;
   const chat = includeChat ? await _exportChatData(profileId) : null;
   if (!hasPortableProfileContent(data) && !nutrition?.meals?.length && !chat) throw new Error('No data to export for this client');
 
@@ -254,7 +255,7 @@ export async function buildClientExportObject(profileId: string, includeChat = f
     manualMetricTombstones: data.manualMetricTombstones || {},
     manualBodyReadings: data.manualBodyReadings || {},
     changeHistory: data.changeHistory || [],
-    chatSummaries: data.chatSummaries || [],
+    ...(includeChat ? { chatSummaries: data.chatSummaries || [] } : {}),
     // Wearable layer (added v1.27.1). Only the synced surfaces — explicit manual readings, L2 summary
     // + user preferences. Raw L1 IDB rows are deliberately excluded; they
     // stay per-device. OAuth tokens are stripped via the same path the

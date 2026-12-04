@@ -147,7 +147,8 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
   const renderOptions = { ...reportOptions, sections: options.detailed ? reportOptions.sections : reportOptions.appendixSections };
   const includesLabs = reportOptions.sections.some(section => REPORT_LAB_SECTION_IDS.includes(section));
   if (!includesLabs) { data = { ...data, dates: [], categories: {} }; flags = []; }
-  const now = new Date(portableReport?.generatedAt || Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const parsedGenerated = new Date(portableReport?.generatedAt || Date.now());
+  const now = (Number.isFinite(parsedGenerated.getTime()) ? parsedGenerated : new Date()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const rangeMode = portableReport?.scope?.rangeMode || reportOptions.rangeMode;
   if (includesLabs && options.rangeMode) flags = (getAllFlaggedMarkers as unknown as (data: ReportHTMLData, rangeMode?: string) => ReportHTMLFlag[])(data, rangeMode);
   const unitLabel = getUnitProfileLabel(portableReport?.scope?.unitSystem || state.unitSystem);

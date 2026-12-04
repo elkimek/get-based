@@ -679,10 +679,11 @@ async function handleGet(req: Request, options: StoreOptions | null) {
       }
       return jsonResponse(req, 404, { error: 'Shared profile not found.' });
     }
-    if (Date.parse((record.expiresAt || '') as string) <= Date.now()) {
+    const expiresAtMs = Date.parse((record.expiresAt || '') as string);
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
       try {
-        const paths = path.startsWith(SHARE_PREFIX)
-          ? [path, shareExpiryPath(id, Date.parse((record.expiresAt || '') as string))]
+        const paths = path.startsWith(SHARE_PREFIX) && Number.isFinite(expiresAtMs)
+          ? [path, shareExpiryPath(id, expiresAtMs)]
           : [path];
         await deleteBlobs(paths, options);
         await writeShareTombstone(id, 'expired', options);
@@ -725,8 +726,9 @@ async function handleDelete(req: Request, options: StoreOptions | null) {
     }
   }
   try {
-    const paths = path.startsWith(SHARE_PREFIX)
-      ? [path, shareExpiryPath(id, Date.parse((record.expiresAt || '') as string))]
+    const deleteExpiresAtMs = Date.parse((record.expiresAt || '') as string);
+    const paths = path.startsWith(SHARE_PREFIX) && Number.isFinite(deleteExpiresAtMs)
+      ? [path, shareExpiryPath(id, deleteExpiresAtMs)]
       : [path];
     await deleteBlobs(paths, options);
     await writeShareTombstone(id, 'deleted', options);
