@@ -110,7 +110,7 @@ test('static Category seven owners first construct offline and survive two zero-
    if(phase){expect(context.pages()).toHaveLength(0);page=await context.newPage();await ready(page,server.origin);const restored=await stateReceipt(page,artifact.state);expect(restored.route).toBe(categoryRoutes.snapshot);expect(restored.savedRoute).toBe(categoryRoutes.snapshot);expect(restored.range).toBe('optimal');expect(restored.savedRange).toBe('optimal');expect(await profile(page,artifact.state)).toEqual(baseline);await expect(page.locator('#view-content .fa-card')).toHaveCount(2);expect(await page.locator('#view-content').evaluate(categoryPresentationReceipt)).toEqual(oracle.presentations[categoryRoutes.snapshot+':optimal:charts']);await info.attach('category-phase-'+phase+'-cold-restored-route-raw',{body:JSON.stringify({restored,profile:await profile(page,artifact.state),charts:await charts(page,artifact.state,oracle.charts[categoryRoutes.snapshot+':optimal:charts']!)},null,2),contentType:'application/json'});}
    const steps:unknown[]=[];const check=async(route:string,mode:CategoryRangeMode,view:CategoryViewMode)=>{
     const key=route+':'+mode+':'+view;await expect.poll(async()=>{const state=await stateReceipt(page,artifact.state);return [state.route,state.range,state.view];}).toEqual([route,mode,view]);
-    await expect.poll(()=>page.locator('#view-content').evaluate(categoryPresentationReceipt)).toEqual(oracle.presentations[key]);const actual=await page.locator('#view-content').evaluate(categoryPresentationReceipt),state=await stateReceipt(page,artifact.state),protectedProfile=await profile(page,artifact.state);expect(protectedProfile).toEqual(baseline);expect(state.current).toBe('default');expect(state.filter).toBe('all');expect(state.savedRoute).toBe(route);expect(state.savedRange).toBe(mode);
+    await expect.poll(()=>page.locator('#view-content').evaluate(categoryPresentationReceipt)).toEqual(qualifyUnratedCategoryCells(oracle.presentations[key],view));const actual=await page.locator('#view-content').evaluate(categoryPresentationReceipt),state=await stateReceipt(page,artifact.state),protectedProfile=await profile(page,artifact.state);expect(protectedProfile).toEqual(baseline);expect(state.current).toBe('default');expect(state.filter).toBe('all');expect(state.savedRoute).toBe(route);expect(state.savedRange).toBe(mode);
     if(route===categoryRoutes.series)for(const marker of ['ranged','unrated','sparse'])expect(state.registry[route+'_'+marker]).toEqual((oracle.data.categories[route] as {markers:Record<string,unknown>}).markers[marker]);
     const actualCharts=await charts(page,artifact.state,oracle.charts[key]!,mode);expect(await cacheReceipt(page,artifact)).toEqual(cache);const raw=await page.locator('#view-content').evaluate(element=>element.outerHTML);expect(raw).not.toContain('gb-category-');expect(raw).not.toContain('data-category-port');const record={key,actual,state,charts:actualCharts,profile:protectedProfile,raw};steps.push(record);await info.attach('category-phase-'+phase+'-'+key.replaceAll(':','-')+'-raw',{body:JSON.stringify(record,null,2),contentType:'application/json'});
    };
@@ -134,6 +134,40 @@ const categoryChromeAuthored=['js/category-page-presentation.js','js/components/
 const categoryChromeOwners=['js/category-page-presentation.js','js/components/CategoryMarkerDataGaps.svelte','js/components/CategoryPageChrome.svelte.html.js','js/components/CategoryPageRangeEmptyState.svelte','js/components/CategoryPageViewBody.svelte.html.js'] as const;
 interface CategoryChromeEvent {type:string;action:string|null;view:string|null;range:string|null;marker:string|null;key:string|null;trusted:boolean}
 interface CategoryChromeObservedWindow extends Window {categoryChromePwaEvent(event:CategoryChromeEvent):Promise<void>;categoryChromePwaCsp(directive:string):Promise<void>}
+/** Expected-tree change for the reviewed unrated-marker table/heatmap fix.
+ * Markers with no reference range bounds (`categoryPilot_unrated`) now use
+ * `val-unrated` / `heatmap-unrated` instead of misleadingly showing `normal`.
+ * Immutable native fixtures remain untouched; every other cell stays exact. */
+function qualifyUnratedCategoryCells<T>(tree:T,view:string):T {
+ if(view!=='table'&&view!=='heatmap')return tree;
+ const clone=structuredClone(tree);
+ const oldClass=view==='table'?'value-cell val-normal':'heatmap-normal';
+ const newClass=view==='table'?'value-cell val-unrated':'heatmap-unrated';
+ interface AnyNode {name?:string;attributes?:Array<Array<string|null>>;children?:unknown[]}
+ const hasUnratedId=(node:AnyNode)=>node.attributes?.some(a=>a[a.length-2]==='data-marker-detail-id'&&a[a.length-1]==='categoryPilot_unrated')??false;
+ const isUnratedRow=(row:AnyNode)=>hasUnratedId(row)||(row.children||[]).some(c=>!!c&&typeof c==='object'&&hasUnratedId(c as AnyNode));
+ const visit=(value:unknown):void=>{
+  if(!value||typeof value!=='object')return;
+  if(Array.isArray(value)){value.forEach(visit);return;}
+  const node=value as AnyNode;
+  if(node.name==='tr'&&isUnratedRow(node)){
+   for(const child of node.children||[]){
+    if(!child||typeof child!=='object')continue;
+    const cell=child as AnyNode;
+    if(cell.name!=='td'||!Array.isArray(cell.attributes))continue;
+    for(const attr of cell.attributes){
+     if(attr[attr.length-2]==='class'&&attr[attr.length-1]===oldClass)attr[attr.length-1]=newClass;
+    }
+   }
+   return;
+  }
+  if(Array.isArray(node.children))node.children.forEach(visit);
+  else for(const entry of Object.values(node))if(entry&&typeof entry==='object')visit(entry);
+ };
+ visit(clone);
+ return clone;
+}
+
 /** Expected-tree change for the reviewed native selector accessibility fix.
  * Only the original switched Layers receiver loses its two erroneous tab fields.
  * The actual receipt remains complete, ordered and unchanged. */
@@ -150,7 +184,7 @@ function categoryTabScopeExpectedTree(native:CategoryChromeNativeCase) {
   expect(attributes.filter(attribute=>attribute[1]==='aria-selected'||attribute[1]==='tabindex')).toHaveLength(2);
   attributes.splice(-2,2);
  } else expect(attributes.filter(attribute=>attribute[1]==='aria-selected'||attribute[1]==='tabindex')).toEqual([]);
- return expected;
+ return qualifyUnratedCategoryCells(expected,native.view);
 }
 
 async function categoryChromeLayout(page:Page){
