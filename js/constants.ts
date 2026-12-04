@@ -158,7 +158,7 @@ export const EMF_METER_PRESETS = [
   { name: 'Gigahertz ME3830B', types: ['acElectric', 'acMagnetic'] },
   { name: 'Gigahertz ME3840B', types: ['acElectric', 'acMagnetic'] },
   { name: 'Gigahertz ME3951A', types: ['acElectric', 'acMagnetic'] },
-  { name: 'Alpha Lab UHS2', types: ['rfMicrowave'] },
+  { name: 'Alpha Lab UHS2', types: ['acMagnetic'] },
   { name: 'Safe Living Technologies Safe and Sound Pro II', types: ['rfMicrowave'] },
   { name: 'Safe Living Technologies Body Voltage Kit', types: ['acElectric'] },
   { name: 'Safe Living Technologies EM3', types: ['acElectric', 'acMagnetic'] },

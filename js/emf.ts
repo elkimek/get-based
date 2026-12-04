@@ -33,7 +33,10 @@ import {
   showEMFImportPreview,
 } from './emf-editor.js';
 import {
-  SLEEPING_ROOMS,
+  isLikelySleepingRoom,
+  localEMFDateString,
+  extractEMFParserJSON,
+  normalizeParsedEMFImport,
   ensureEMFAssessments as ensureAssessments,
   safeEMFMediaType as safeMediaType,
 } from './emf-model.js';
@@ -71,11 +74,12 @@ export function configureEMFRuntimeDeps(deps: unknown = {}) {
 export { openEMFAssessmentEditor };
 
 function newRoom(name: unknown): RoomMutationOperations {
+  const roomName = (typeof name === 'string' ? name.trim() : name) || 'Bedroom';
   return {
     id: createUniqueId('emfr_'),
-    name: name || 'Bedroom',
+    name: roomName,
     location: '',
-    sleeping: SLEEPING_ROOMS.has((name || 'Bedroom') as string),
+    sleeping: isLikelySleepingRoom(roomName),
     measurements: {},
     sources: [],
     mitigations: [],
@@ -86,7 +90,7 @@ function newRoom(name: unknown): RoomMutationOperations {
 function newAssessment(): AssessmentMutationOperations {
   return {
     id: createUniqueId('emf_'),
-    date: new Date().toISOString().slice(0, 10),
+    date: localEMFDateString(),
     label: '',
     consultant: '',
     rooms: [newRoom('Bedroom')],
@@ -131,8 +135,9 @@ export async function handleEMFRoomDropdown(assessmentId: unknown, currentRoomId
   let name: unknown;
   if (value.startsWith('_new_')) name = value.slice(5);
   else if (value === '_custom') name = await showPromptDialog('Room name:', { placeholder: 'e.g. Master Bedroom', okLabel: 'Create' });
-  if (!name || !isEMFNativeOwnerCurrent(owner)) { if (isEMFNativeOwnerCurrent(owner)) selectEl.value = `_room_${currentRoomIdx}`; return false; }
-  return change(data => { const row = assessment(data, assessmentId); if (!Array.isArray(row.rooms)) throw new Error('Review this room collection first.'); row.rooms.push(newRoom(name)); }, 'add-room', owner, () => { emfEditorState.activeRoomIdx = (assessment(state.importedData, assessmentId).rooms as unknown[]).length - 1; });
+  const trimmedName = typeof name === 'string' ? name.trim() : '';
+  if (!trimmedName || !isEMFNativeOwnerCurrent(owner)) { if (isEMFNativeOwnerCurrent(owner)) selectEl.value = `_room_${currentRoomIdx}`; return false; }
+  return change(data => { const row = assessment(data, assessmentId); if (!Array.isArray(row.rooms)) throw new Error('Review this room collection first.'); row.rooms.push(newRoom(trimmedName)); }, 'add-room', owner, () => { emfEditorState.activeRoomIdx = (assessment(state.importedData, assessmentId).rooms as unknown[]).length - 1; });
 }
 export async function addEMFRoom(assessmentId: unknown) {
   return change(data => { const row = assessment(data, assessmentId); if (!Array.isArray(row.rooms)) throw new Error('Review this room collection first.'); row.rooms.push(newRoom('')); }, 'add-room', undefined, () => { emfEditorState.activeRoomIdx = (assessment(state.importedData, assessmentId).rooms as unknown[]).length - 1; });
@@ -202,14 +207,17 @@ Reference measurement types and their standard units:
 ${JSON.stringify(Object.fromEntries(Object.entries(SBM_2015_THRESHOLDS).map(([k, v]) => [k, { name: v.name, unit: v.unit }])))}
 
 Unit conversions to apply when needed:
-- AC Magnetic: 1 mG = 100 nT (always return nT)
-- RF: 1 mW/m² = 1000 µW/m² (always return µW/m²)
-- RF: convert from V/m using P = E²/377 if needed
+- AC Electric: 1 mV/m = 0.001 V/m, 1 kV/m = 1000 V/m (always return V/m). Do NOT convert body voltage (mV or V to ground) into V/m; keep body voltage as mV or omit it.
+- AC Magnetic: 1 mG = 100 nT, 1 µT = 1000 nT (always return nT)
+- RF: 1 mW/m² = 1000 µW/m², 1 W/m² = 1000000 µW/m², 1 µW/cm² = 10000 µW/m² (always return µW/m²)
+- RF from electric field: P (µW/m²) = (E_Vm² / 377) * 1000000 for V/m, or E_mVm² / 377 for mV/m
+- Dirty Electricity: return GS (Graham-Stetzer units). Do NOT convert mV (e.g. Line EMI / Greenwave) to GS.
+- DC Magnetic: 1 mG = 0.1 µT, 1 nT = 0.001 µT (always return µT)
 
 Your task:
 1. Find the assessment date (YYYY-MM-DD)
 2. Identify the consultant name if present
-3. For each room/location measured, extract all available readings
+3. For each room/location measured, extract all available readings and set "sleeping" to true if the report indicates a sleeping area, false for daytime-only areas, or null if unreported
 4. Map measurements to the types above (acElectric, acMagnetic, rfMicrowave, dirtyElectricity, dcMagnetic)
 5. List identified EMF sources per room
 6. List recommended or completed mitigations per room
@@ -222,6 +230,7 @@ Return ONLY valid JSON:
     {
       "name": "Bedroom",
       "location": "bed pillow area",
+      "sleeping": true,
       "measurements": {
         "acElectric": { "value": 28, "unit": "V/m", "meter": "NFA1000" }
       },
@@ -304,9 +313,9 @@ export async function handleEMFPDF(file: Parameters<typeof extractPDFText>[0]) {
     }) as PDFResponseOperations;
 
     if (!current()) return;
-    const jsonMatch = (text as MatchOperations).match(/\{[\s\S]*\}/);
-    if (!jsonMatch) throw new Error('No JSON in AI response');
-    const parsed: unknown = JSON.parse(jsonMatch[0]!);
+    const rawJson = typeof text === 'string' ? extractEMFParserJSON(text) : (text as MatchOperations).match(/\{[\s\S]*\}/)?.[0] ?? null;
+    if (!rawJson) throw new Error('No JSON in AI response');
+    const parsed: unknown = normalizeParsedEMFImport(JSON.parse(rawJson));
 
     if (!(parsed as {rooms?: unknown}).rooms || !Array.isArray((parsed as {rooms?: unknown}).rooms) || ((parsed as {rooms?: unknown}).rooms as {length: number}).length === 0) {
       showNotification('AI could not find EMF measurements in this report', 'error');

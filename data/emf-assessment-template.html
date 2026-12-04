@@ -70,6 +70,12 @@
 <div class="room-section">
 <h2>Room 1: <input type="text" value="Bedroom" style="border:none;border-bottom:1px solid var(--border);font-size:15px;font-weight:600;width:200px"></h2>
 <div class="field"><label>Location:</label><input type="text" placeholder="e.g. bed pillow area, center of room"></div>
+<div class="field"><label>Room use:</label>
+  <div class="severity-check">
+    <label><input type="radio" name="r1-use" checked> Sleeping area</label>
+    <label><input type="radio" name="r1-use"> Daytime area</label>
+  </div>
+</div>
 
 <table>
   <thead>
@@ -77,7 +83,7 @@
   </thead>
   <tbody>
     <tr>
-      <td>AC Electric Fields (body voltage)</td>
+      <td>AC Electric Fields (field strength, potential-free)</td>
       <td><input type="number" step="any"></td>
       <td>V/m</td>
       <td><input type="text"></td>
@@ -183,13 +189,19 @@
 <div class="room-section">
 <h2>Room 2: <input type="text" placeholder="Room name" style="border:none;border-bottom:1px solid var(--border);font-size:15px;font-weight:600;width:200px"></h2>
 <div class="field"><label>Location:</label><input type="text" placeholder="e.g. desk area, center of room"></div>
+<div class="field"><label>Room use:</label>
+  <div class="severity-check">
+    <label><input type="radio" name="r2-use"> Sleeping area</label>
+    <label><input type="radio" name="r2-use"> Daytime area</label>
+  </div>
+</div>
 
 <table>
   <thead>
     <tr><th>Measurement</th><th style="width:80px">Value</th><th style="width:60px">Unit</th><th style="width:140px">Meter</th><th>SBM-2015 Rating</th></tr>
   </thead>
   <tbody>
-    <tr><td>AC Electric Fields (body voltage)</td><td><input type="number" step="any"></td><td>V/m</td><td><input type="text"></td>
+    <tr><td>AC Electric Fields (field strength, potential-free)</td><td><input type="number" step="any"></td><td>V/m</td><td><input type="text"></td>
       <td><div class="severity-check"><label><input type="radio" name="r2-ace"><span class="dot dot-green"></span></label><label><input type="radio" name="r2-ace"><span class="dot dot-yellow"></span></label><label><input type="radio" name="r2-ace"><span class="dot dot-orange"></span></label><label><input type="radio" name="r2-ace"><span class="dot dot-red"></span></label></div></td></tr>
     <tr><td>AC Magnetic Fields</td><td><input type="number" step="any"></td><td>nT</td><td><input type="text"></td>
       <td><div class="severity-check"><label><input type="radio" name="r2-acm"><span class="dot dot-green"></span></label><label><input type="radio" name="r2-acm"><span class="dot dot-yellow"></span></label><label><input type="radio" name="r2-acm"><span class="dot dot-orange"></span></label><label><input type="radio" name="r2-acm"><span class="dot dot-red"></span></label></div></td></tr>
@@ -228,14 +240,14 @@
     <tr><td>AC Electric Fields</td><td>V/m</td><td>&lt; 1</td><td>1 – 5</td><td>5 – 50</td><td>&gt; 50</td></tr>
     <tr><td>AC Magnetic Fields</td><td>nT</td><td>&lt; 20</td><td>20 – 100</td><td>100 – 500</td><td>&gt; 500</td></tr>
     <tr><td>RF / Microwave</td><td>µW/m²</td><td>&lt; 0.1</td><td>0.1 – 10</td><td>10 – 1,000</td><td>&gt; 1,000</td></tr>
-    <tr><td>Dirty Electricity</td><td>GS</td><td>&lt; 25</td><td>25 – 50</td><td>50 – 200</td><td>&gt; 200</td></tr>
+    <tr><td>Dirty Electricity*</td><td>GS</td><td>&lt; 25</td><td>25 – 50</td><td>50 – 200</td><td>&gt; 200</td></tr>
     <tr><td>DC Magnetic Deviation</td><td>µT</td><td>&lt; 1</td><td>1 – 5</td><td>5 – 20</td><td>&gt; 20</td></tr>
   </tbody>
 </table>
 
 <div class="footer">
-  This template follows the SBM-2015 Standard der Baubiologischen Messtechnik (IBN Rosenheim).<br>
-  Compatible with <strong>getbased</strong> (getbased.com) — drop this report as PDF to auto-import measurements.
+  This template follows the SBM-2015 Standard der Baubiologischen Messtechnik (IBN Rosenheim) for sleeping areas. AC Electric readings are potential-free field strength (V/m); body voltage (mV) is a separate metric and should not be entered as V/m. *Dirty Electricity (GS) follows Graham-Stetzer precautionary guidance.<br>
+  Compatible with <strong>getbased</strong> (getbased.health) — import this PDF in the EMF Assessment dialog to parse measurements.
 </div>
 
 </body>

@@ -499,11 +499,15 @@ function _buildEMFSleepHint(metricId: string, m: DetailMetricReader):WearableDet
   if (typeof d7 !== 'number' || typeof baseline !== 'number') return null;
   const regressing = d7 < baseline && (typeof p25 !== 'number' || d7 < p25);
   if (!regressing) return null;
-  const assessments = state.importedData?.emfAssessment?.assessments || [];
+  const rawAssessments: unknown[] = Array.isArray(state.importedData?.emfAssessment?.assessments)
+    ? state.importedData.emfAssessment.assessments
+    : [];
+  const assessments = rawAssessments.filter((a): a is { date: string } =>
+    !!a && typeof a === 'object' && typeof (a as { date?: unknown }).date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test((a as { date: string }).date));
   if (assessments.length) {
-    const latest = assessments.reduce((a: {date: string}, b: {date: string}) => (a.date > b.date ? a : b));
+    const latest = assessments.reduce((a, b) => (a.date > b.date ? a : b));
     const ageDays = (Date.now() - new Date(latest.date + 'T00:00:00').getTime()) / 86400000;
-    if (ageDays < 120) return null;
+    if (Number.isFinite(ageDays) && ageDays < 120) return null;
   }
   return {kind:'emfHint'};
 }

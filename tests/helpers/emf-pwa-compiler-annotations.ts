@@ -38,6 +38,10 @@ export function qualifyEMFPWACompilerAnnotations(nativeHTML:string,candidateHTML
   const nativeRaw=native.innerHTML,nativeReceipt=receipt(native),headings=[...native.querySelectorAll('label.emf-tags-label')];
   assert.ok(headings.length===0||headings.length===3,'Only the three reviewed non-control EMF tag headings');
   if(headings.length){assert.deepEqual(headings.map(node=>node.textContent),['Sources identified','Mitigations applied','Photos']);for(const label of headings){assert.deepEqual([...label.attributes].map(a=>[a.name,a.value]),[['class','emf-tags-label']]);const heading=dom.window.document.createElement('div');for(const attribute of label.attributes)heading.setAttribute(attribute.name,attribute.value);heading.append(...label.childNodes);label.replaceWith(heading);}}
+  // Reviewed hardware fix: Alpha Lab UHS2 is a 3-axis AC magnetic gaussmeter (acMagnetic), not an RF meter.
+  const rfMeters=native.querySelector('#emf-meters-rfMicrowave'),acMagMeters=native.querySelector('#emf-meters-acMagnetic');
+  const uhs2=rfMeters?.querySelector('option[value="Alpha Lab UHS2"]');
+  if(uhs2&&acMagMeters){const sltEm3=acMagMeters.querySelector('option[value="Safe Living Technologies EM3"]');assert.ok(sltEm3,'Expected Alpha Lab UHS2 anchor in AC magnetic meter preset list');acMagMeters.insertBefore(uhs2,sltEm3);}
   assert.equal(markerSignature(native).length,0,'Immutable native EMF state has no compiler comments');
   assert.ok(markers.length>0,'Reviewed genuine EMF owner must contribute compiler annotations');
   for(const[,value]of markers)assert.ok(value!==null&&['','[',']','[0','[1','[2','[-1'].includes(value),'Only reviewed EMF branch/fragment comment values');

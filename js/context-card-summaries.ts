@@ -173,6 +173,7 @@ export function getLoveLifeSummary(d: LoveLifeContext | null | undefined) {
 
 export function getEnvironmentSummary(d: EnvironmentContext | null | undefined) {
   const parts: string[] = [];
+  const emfSummary = getEMFSummary();
   if (d) {
     if (d.setting) parts.push(d.setting);
     if (d.climate) parts.push(d.climate);
@@ -181,15 +182,14 @@ export function getEnvironmentSummary(d: EnvironmentContext | null | undefined) 
     if (d.occupationalExposures && d.occupationalExposures.length) parts.push(d.occupationalExposures.join(', '));
     if (d.water) parts.push(d.water);
     if (d.waterConcerns && d.waterConcerns.length) parts.push(d.waterConcerns.join(', '));
-    if (d.emf && d.emf.length) parts.push(d.emf.length + ' EMF source' + (d.emf.length > 1 ? 's' : ''));
-    if (d.emfMitigation && d.emfMitigation.length) parts.push(d.emfMitigation.length + ' EMF mitigation');
+    if (!emfSummary && d.emf && d.emf.length) parts.push(d.emf.length + ' EMF source' + (d.emf.length > 1 ? 's' : ''));
+    if (!emfSummary && d.emfMitigation && d.emfMitigation.length) parts.push(d.emfMitigation.length + ' EMF mitigation');
     if (d.homeLight) parts.push(d.homeLight);
     if (d.air && d.air.length) parts.push(d.air.join(', '));
     if (d.toxins && d.toxins.length) parts.push(d.toxins.length + ' toxin exposure' + (d.toxins.length > 1 ? 's' : ''));
     if (d.building) parts.push(d.building);
     if (d.note) parts.push(d.note);
   }
-  const emfSummary = getEMFSummary();
   if (emfSummary) parts.push(emfSummary);
   return parts.join(', ');
 }
