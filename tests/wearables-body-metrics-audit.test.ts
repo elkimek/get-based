@@ -763,7 +763,7 @@ describe('P3: Validation and polish fixes', () => {
     expect(section).toContain('54');
 
     const modalSrc = readFileSync(path.join(process.cwd(), 'js/wearables-detail-modal.ts'), 'utf8');
-    expect(modalSrc).toContain('canvas.dataset.wearableRenderToken = retryToken');
-    expect(modalSrc).toContain('currentCanvas === canvas && canvas.isConnected && canvas.dataset.wearableRenderToken === retryToken');
+    expect(modalSrc).toContain('_wearableRenderTokens.set(canvas, retryToken)');
+    expect(modalSrc).toContain('currentCanvas === canvas && canvas.isConnected && _wearableRenderTokens.get(canvas) === retryToken');
   });
 });

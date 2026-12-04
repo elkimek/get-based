@@ -512,18 +512,22 @@ function _buildEMFSleepHint(metricId: string, m: DetailMetricReader):WearableDet
   return {kind:'emfHint'};
 }
 
+const _wearableRenderTokens = new WeakMap<HTMLCanvasElement, string>();
+
 function renderWearableChartWhenReady(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
   if (!hasWearableDetailChartRuntime() || !isChartDateAdapterReady()) {
     const retryToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    canvas.dataset.wearableRenderToken = retryToken;
+    _wearableRenderTokens.set(canvas, retryToken);
     ensureChartJs().then(() => {
       const currentCanvas = document.getElementById(canvas.id);
-      if (currentCanvas === canvas && canvas.isConnected && canvas.dataset.wearableRenderToken === retryToken) {
+      if (currentCanvas === canvas && canvas.isConnected && _wearableRenderTokens.get(canvas) === retryToken) {
+        _wearableRenderTokens.delete(canvas);
         renderWearableChart(canvas, canon, m, series, manualSeries);
       }
     }).catch(() => {});
     return;
   }
+  _wearableRenderTokens.delete(canvas);
   renderWearableChart(canvas, canon, m, series, manualSeries);
 }
 
