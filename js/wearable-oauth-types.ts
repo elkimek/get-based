@@ -11,6 +11,7 @@ export interface OAuthBeginOptions {
   profileId?: string | null;
 }
 export interface OAuthRefreshOptions { clientId: string | null; refreshToken: unknown }
+export interface OAuthRefreshCallOptions { forceRefresh?: boolean; rejectedAccessToken?: unknown }
 export interface OAuthPendingState {
   state?: unknown; redirectUri?: unknown; startedAt?: unknown;
   clientId?: unknown; profileId?: unknown; codeVerifier?: unknown;

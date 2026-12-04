@@ -29,7 +29,10 @@ interface WhoopRecord {
   cycle_id?: string | number;
   sleep_id?: string | number;
   start?: string;
+  end?: string;
   created_at?: string;
+  timezone_offset?: string;
+  nap?: boolean;
   score?: WhoopScore | null;
 }
 interface WhoopPage { records?: WhoopRecord[]; next_token?: string | null }
@@ -82,14 +85,35 @@ export async function fetchWhoopPersonalInfo(accessToken: string) {
   }
 }
 
-// WHOOP keys time windows as ISO timestamps, not dates. Convert YYYY-MM-DD
-// to ISO boundaries in UTC so the bracket matches day-granularity reads.
-function isoFloor(dayStr: string) { return dayStr + 'T00:00:00.000Z'; }
-function isoCeil(dayStr: string)  { return dayStr + 'T23:59:59.999Z'; }
+function shiftIsoDay(dayStr: string, deltaDays: number) {
+  const ms = Date.parse(`${dayStr}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return dayStr;
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+}
 
-// WHOOP cycles/recoveries are keyed by `start` (ISO). Map to the calendar
-// day in UTC for canonical-row alignment; caller can re-bucket if needed.
-function dayFromIso(iso: string | undefined) { return (iso || '').slice(0, 10); }
+// WHOOP keys time windows as ISO timestamps, not dates. Pad by ±1 day in UTC
+// so non-UTC local days at range edges are included, then filter back to [startDate, endDate].
+function isoFloor(dayStr: string) { return shiftIsoDay(dayStr, -1) + 'T00:00:00.000Z'; }
+function isoCeil(dayStr: string)  { return shiftIsoDay(dayStr, 1) + 'T23:59:59.999Z'; }
+
+// WHOOP cycles/sleeps carry UTC timestamps plus a `timezone_offset` (e.g. "-05:00").
+// Derive the user's local calendar day from `timezone_offset` when present.
+function dayFromIso(iso: string | undefined, tzOffset?: string | null) {
+  if (!iso) return '';
+  if (typeof tzOffset === 'string' && tzOffset) {
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) {
+      if (tzOffset === 'Z') return new Date(ms).toISOString().slice(0, 10);
+      const m = /^([+-])(\d{2}):?(\d{2})$/.exec(tzOffset.trim());
+      if (m) {
+        const sign = m[1] === '-' ? -1 : 1;
+        const offsetMin = sign * (Number(m[2]) * 60 + Number(m[3]));
+        return new Date(ms + offsetMin * 60_000).toISOString().slice(0, 10);
+      }
+    }
+  }
+  return iso.slice(0, 10);
+}
 
 export async function fetchWhoopDailyRange(accessToken: string, startDate: string, endDate: string) {
   const requests = createWearableFetchScope();
@@ -104,18 +128,19 @@ export async function fetchWhoopDailyRange(accessToken: string, startDate: strin
 
   // v2 flattens relationships to bare IDs: a recovery record carries
   // `cycle_id`/`sleep_id` instead of the v1 embedded `cycle`/`sleep` objects.
-  // Join against the fetched collections to recover the onset timestamps
-  // used for day attribution below.
-  const cycleStartById = new Map<string | number | undefined, string>();
+  // Join against the fetched collections to recover the onset timestamps and
+  // timezone_offset used for local day attribution below.
+  const cycleById = new Map<string | number | undefined, { start: string; tz?: string | undefined }>();
   for (const c of cycles) {
-    if (c?.id != null && c?.start) cycleStartById.set(c.id, c.start);
+    if (c?.id != null && c?.start) cycleById.set(c.id, { start: c.start, tz: c.timezone_offset });
   }
-  const sleepStartById = new Map<string | number | undefined, string>();
+  const sleepById = new Map<string | number | undefined, { start: string; tz?: string | undefined }>();
   for (const s of sleeps) {
-    if (s?.id != null && s?.start) sleepStartById.set(s.id, s.start);
+    if (s?.id != null && s?.start) sleepById.set(s.id, { start: s.start, tz: s.timezone_offset });
   }
 
   const byDate = new Map<string, WhoopDailyRow>();
+  const withinRange = (day: string) => Boolean(day && day >= startDate && day <= endDate);
   function ensureRow(day: string): WhoopDailyRow {
     if (!byDate.has(day)) {
       byDate.set(day, {
@@ -133,17 +158,12 @@ export async function fetchWhoopDailyRange(accessToken: string, startDate: strin
   }
 
   for (const r of recoveries) {
-    // Attribute by the cycle/sleep the recovery describes, not by
-    // `created_at`: created_at is when WHOOP's pipeline finished writing the
-    // score, typically the morning AFTER the sleep cycle ended, so using it
-    // mis-attributes the row by one day. v2 flattened the v1 embedded
-    // `cycle`/`sleep` objects into bare `cycle_id`/`sleep_id` IDs, so the
-    // onset timestamps come from the ID-keyed maps built above; created_at
-    // stays only as a last resort for malformed records.
-    const day = dayFromIso(cycleStartById.get(r?.cycle_id))
-      || dayFromIso(sleepStartById.get(r?.sleep_id))
-      || dayFromIso(r?.created_at);
-    if (!day) continue;
+    const cyc = cycleById.get(r?.cycle_id);
+    const slp = sleepById.get(r?.sleep_id);
+    const day = (cyc ? dayFromIso(cyc.start, cyc.tz) : '')
+      || (slp ? dayFromIso(slp.start, slp.tz) : '')
+      || dayFromIso(r?.created_at, r?.timezone_offset);
+    if (!withinRange(day)) continue;
     const s = r?.score || {};
     const row = ensureRow(day);
     if (typeof s.hrv_rmssd_milli === 'number') row.hrv_rmssd = s.hrv_rmssd_milli;
@@ -151,8 +171,8 @@ export async function fetchWhoopDailyRange(accessToken: string, startDate: strin
     if (typeof s.recovery_score === 'number') row.readiness_score = s.recovery_score;
   }
   for (const c of cycles) {
-    const day = dayFromIso(c?.start);
-    if (!day) continue;
+    const day = dayFromIso(c?.start, c?.timezone_offset);
+    if (!withinRange(day)) continue;
     const s = c?.score || {};
     const row = ensureRow(day);
     if (typeof s.strain === 'number') row.strain = s.strain;
@@ -160,12 +180,18 @@ export async function fetchWhoopDailyRange(accessToken: string, startDate: strin
     // WHOOP doesn't surface daytime rMSSD via v1, so hrv_day stays null.
     if (typeof s.average_heart_rate === 'number') row.hr_day = s.average_heart_rate;
   }
+  const sleepDurByDay = new Map<string, number>();
   for (const sl of sleeps) {
-    const day = dayFromIso(sl?.start);
-    if (!day) continue;
+    if (sl?.nap === true) continue;
+    const day = dayFromIso(sl?.start, sl?.timezone_offset);
+    if (!withinRange(day)) continue;
     const s = sl?.score || {};
-    const row = ensureRow(day);
-    if (typeof s.sleep_performance_percentage === 'number') row.sleep_score = s.sleep_performance_percentage;
+    if (typeof s.sleep_performance_percentage !== 'number') continue;
+    const dur = (sl.start && sl.end) ? Math.max(0, Date.parse(sl.end) - Date.parse(sl.start)) : 0;
+    const prevDur = sleepDurByDay.get(day);
+    if (prevDur !== undefined && dur < prevDur) continue;
+    sleepDurByDay.set(day, dur);
+    ensureRow(day).sleep_score = s.sleep_performance_percentage;
   }
 
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));

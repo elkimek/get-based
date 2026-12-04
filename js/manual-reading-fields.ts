@@ -34,3 +34,32 @@ export function hasManualBodyReadings(value: unknown): boolean {
       return !!entry && MANUAL_METRICS.includes(entry.field);
     });
 }
+
+/** Merge portable manual readings & tombstones by newer clock without resurrecting deleted entries. */
+export function mergePortableManualReadings(
+  target: { manualBodyReadings?: Record<string, ManualBodyReading>; manualMetricTombstones?: Record<string, number> },
+  incomingReadings: unknown,
+  incomingTombstones: unknown,
+) {
+  if (incomingTombstones && typeof incomingTombstones === 'object' && !Array.isArray(incomingTombstones)) {
+    const tombstones = target.manualMetricTombstones || (target.manualMetricTombstones = {});
+    for (const [key, deletedAt] of Object.entries(incomingTombstones)) {
+      const incoming = Number(deletedAt) || 0;
+      const current = Number(tombstones[key]) || 0;
+      if (incoming > current) tombstones[key] = incoming;
+    }
+  }
+  if (incomingReadings && typeof incomingReadings === 'object' && !Array.isArray(incomingReadings)) {
+    const mirror = target.manualBodyReadings || (target.manualBodyReadings = {});
+    const tombstones = target.manualMetricTombstones || {};
+    for (const [key, raw] of Object.entries(incomingReadings)) {
+      const entry = parseManualMirrorEntry(key, raw);
+      if (!entry) continue;
+      const existing = parseManualMirrorEntry(key, mirror[key]);
+      if (existing && entry.updatedAt <= existing.updatedAt) continue;
+      const deletedAt = manualReadingDeletionClock(entry.field, entry.date, tombstones);
+      if (entry.value !== null && deletedAt > entry.updatedAt) continue;
+      mirror[key] = { value: entry.value, updatedAt: entry.updatedAt };
+    }
+  }
+}

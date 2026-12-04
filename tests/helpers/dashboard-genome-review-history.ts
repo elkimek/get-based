@@ -46,6 +46,15 @@ export function historicalGenomeRows(alter:(html:string)=>string):(view:unknown)
 /** Later quick-marker injection changes only its three owned boundary spans;
  * reconstruct the independently pinned complete Genome controller exactly. */
 export function restoreReviewedGenomeQuickMarkerBoundary(source:string):string {
+ // Qualify the reviewed wearables/biometrics audit fixes before the earlier preference/waist controller proof.
+ assert.equal(sha(source),'a36b02863b83f9183e8afe0837d543bab3eeb73238cdb2d314d242bc82958dfc','Complete reviewed biometric-audit controller');
+ const biometricAuditEdits=[
+  ["import { sameBloodPressureObservation, wearableDisplayUnit } from './wearables-formatters.js';", "import { wearableDisplayUnit } from './wearables-formatters.js';"],
+  ["    const sources = Object.entries(connections)\n      .filter(([id, conn]) => id !== 'manual' && id !== 'apple_health' && conn?.connectedAt && (conn?.accessToken || conn?.hasStoredCredentials) && !conn.needsReauth)\n      .map(([, conn]) => conn);", "    const sources = Object.values(connections).filter(conn => conn?.connectedAt && conn?.accessToken && !conn.needsReauth);"],
+  ["      const unit = state.unitSystem === 'US' ? 'in' : 'cm';\n      if (!latest) return allowEmptyManual ? {id: metricId, label, value: '—', unit, change: '+ Log', empty: true} : null;", "      if (!latest) return allowEmptyManual ? {id: metricId, label, value: '—', unit: 'cm', change: '+ Log', empty: true} : null;\n      const unit = state.unitSystem === 'US' ? 'in' : 'cm';"],
+  ["label: metricId === 'bp_systolic' && sameBloodPressureObservation(metric, summary?.metrics?.bp_diastolic) ? 'Blood pressure' : canon.label,", "label: metricId === 'bp_systolic' && summary?.metrics?.bp_diastolic ? 'Blood pressure' : canon.label,"],
+ ] as const;
+ for(const [current,previous] of biometricAuditEdits){assert.equal(source.split(current).length,2,'Exactly one reviewed biometric-audit span');source=source.replace(current,previous);}
  // Qualify the four exact shared-preference substitutions before the immutable controller proof.
  const preferenceEdits=[["import { DASHBOARD_MANUAL_BIOMETRIC_METRICS } from './dashboard-widgets.js';", "import { dashboardBiometricSelectionKey, DASHBOARD_MANUAL_BIOMETRIC_METRICS } from './dashboard-widgets.js';"], ["import { readDashboardPreferenceRaw, writeDashboardPreferenceRaw } from './dashboard-preference-store.js';\n", ""], ["readDashboardPreferenceRaw('biometrics')", "localStorage.getItem(dashboardBiometricSelectionKey())"], ["writeDashboardPreferenceRaw('biometrics', JSON.stringify(normalizeDashboardBiometricSelection(ids)))", "localStorage.setItem(dashboardBiometricSelectionKey(), JSON.stringify(normalizeDashboardBiometricSelection(ids)))"]] as const;
  for(const [current,previous] of preferenceEdits){assert.equal(source.split(current).length,2,'Exactly one reviewed preference owner span');source=source.replace(current,previous);}

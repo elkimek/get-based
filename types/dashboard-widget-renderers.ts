@@ -17,7 +17,7 @@ export interface WidgetRendererDependencies extends DashboardLightProjectorPorts
  rerenderDashboardFromWidgetChange():unknown;renderLightTodayHero?:(()=>unknown)|undefined;showRecommendations?:unknown;
 }
 export interface BiometricTile {id:unknown;label:unknown;value:unknown;unit:unknown;change:unknown;empty:boolean}
-export interface WearableConnectionReader {connectedAt?:unknown;accessToken?:unknown;needsReauth?:unknown;lastSyncAt?:unknown}
+export interface WearableConnectionReader {connectedAt?:unknown;accessToken?:unknown;hasStoredCredentials?:unknown;needsReauth?:unknown;lastSyncAt?:unknown}
 export interface GenomeStored {gene?:unknown;variant?:unknown;genotype?:unknown;note?:unknown;category?:unknown;effect?:unknown;valence?:unknown;references?:unknown;[key:string]:unknown}
 export interface GenomeProfile {evidenceShortLabel?:unknown;relevanceShortLabel?:unknown;scope?:unknown;context?:unknown}
 export interface GenomeEvidence {

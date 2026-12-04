@@ -349,10 +349,10 @@ function buildWearableDetailHtml(canon: CanonicalWearableMetric, m: DetailMetric
     }
   }
 
-  const DAY_COMPANION = { hrv_rmssd: 'hrv_day', rhr: 'hr_day' };
+  const DAY_COMPANION = { hrv_rmssd: 'hrv_day', hrv_sdnn: 'hrv_day', rhr: 'hr_day' };
   const companionId = (DAY_COMPANION as Record<string, unknown>)[metricId] as string | undefined;
   const companion = companionId ? state.importedData?.wearableSummary?.metrics?.[companionId] : null;
-  const companionLabel = metricId === 'hrv_rmssd' ? 'Daytime HRV'
+  const companionLabel = (metricId === 'hrv_rmssd' || metricId === 'hrv_sdnn') ? 'Daytime HRV'
                        : metricId === 'rhr'       ? 'Daytime HR'
                        : null;
   const companionUnitSpaced = companion ? unitSpaced : '';
@@ -444,7 +444,7 @@ function buildWearableDetailHtml(canon: CanonicalWearableMetric, m: DetailMetric
     const adapter2 = adapterById(primary);
     const sourceDisplay = adapter2?.displayName || primary || 'this source';
     const tooltip = (() => {
-      if (metricId === 'hrv_rmssd') {
+      if (metricId === 'hrv_rmssd' || metricId === 'hrv_sdnn') {
         if (primary === 'oura' || primary === 'whoop') {
           return `${sourceDisplay} v2 API exposes overnight HRV only. To see daytime HRV, connect Apple Health, Fitbit, or Polar (workout-tracked HRV).`;
         }
@@ -514,9 +514,13 @@ function _buildEMFSleepHint(metricId: string, m: DetailMetricReader):WearableDet
 
 function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearableMetric, m: DetailMetricReader, series: readonly WearableSeriesPoint[], manualSeries: readonly ManualDetailPoint[] = []) {
   if (!hasWearableDetailChartRuntime() || !isChartDateAdapterReady()) {
+    const retryToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    canvas.dataset.wearableRenderToken = retryToken;
     ensureChartJs().then(() => {
       const currentCanvas = document.getElementById(canvas.id);
-      if (currentCanvas) renderWearableChart(currentCanvas as HTMLCanvasElement, canon, m, series, manualSeries);
+      if (currentCanvas === canvas && canvas.isConnected && canvas.dataset.wearableRenderToken === retryToken) {
+        renderWearableChart(canvas, canon, m, series, manualSeries);
+      }
     }).catch(() => {});
     return;
   }

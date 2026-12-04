@@ -108,7 +108,7 @@ export function summarizeWearables(records: ReportWearableRecord[], scope: { uni
     const fmt = (value: number) => formatWearableMetricValue(id, value, metric.unit, scope.unitSystem);
     const latest = dated[dated.length - 1];
     const first = dated[0];
-    rows.push([`${metric.label} ${metric.sub || ''}`.trim(), adapterById(source)?.label || source || 'Not specified',
+    rows.push([`${metric.label} ${metric.sub || ''}`.trim(), adapterById(source)?.displayName || adapterById(source)?.label || source || 'Not specified',
       latest ? `${fmt(latest.value)} (${latest.date})` : 'No dated reading',
       first && days.length > 1 ? `${fmt(first.value)} (${first.date})` : 'No earlier day',
       values.length ? `${fmt(mean(values))}; ${fmt(Math.min(...values))}–${fmt(Math.max(...values))}` : 'Not available',

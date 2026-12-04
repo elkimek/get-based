@@ -1,4 +1,4 @@
-import type { OAuthBeginOptions, OAuthCallbackResult, OAuthQuery, OAuthError } from './wearable-oauth-types.js';
+import type { OAuthBeginOptions, OAuthCallbackResult, OAuthQuery, OAuthError, OAuthRefreshCallOptions } from './wearable-oauth-types.js';
 import { summarizeWearableConnections } from './wearables-connection-summaries.js';
 import type { WearableAdapter } from './wearable-adapters.js';
 import type { StoredWearableRow } from './wearable-storage-types.js';
@@ -437,26 +437,26 @@ async function callWithRefresh<T>(adapter: WearableAdapter, fetcher: (token: str
   if (!disp) throw new Error(`No auth dispatch for ${adapter.id}`);
   const wft = disp.withFreshToken;
 
-  conn = await wft(conn, getOAuthClientId(adapter), async (updated) => {
-    await saveConnectionWithCredentials(adapter.id, updated, profileId);
-  }, () => latestHydratedConnection(adapter.id, conn!, profileId)).catch(async (e: unknown) => {
+  const refresh = (target: WearableConnection, opts?: OAuthRefreshCallOptions) => wft(
+    target, getOAuthClientId(adapter),
+    async (updated) => { await saveConnectionWithCredentials(adapter.id, updated, profileId); },
+    () => latestHydratedConnection(adapter.id, target, profileId),
+    opts,
+  ).catch(async (e: unknown) => {
     if ((e as { code?: unknown } | null)?.code === 'needs-reauth' || (e as { status?: unknown } | null)?.status === 400 || (e as { status?: unknown } | null)?.status === 401) {
-      if (getActiveProfileId() === profileId) {
-        saveConnection(adapter.id, { ...conn, needsReauth: true });
-      }
+      if (getActiveProfileId() === profileId) saveConnection(adapter.id, { ...conn, needsReauth: true });
       const wrap: OAuthError = new Error('Reconnect required'); wrap.code = 'needs-reauth'; throw wrap;
     }
     throw e;
   });
 
+  conn = await refresh(conn);
+
   try {
     return await fetcher(conn.accessToken as string);
   } catch (e) {
     if (getErrorStatus(e) !== 401) throw e;
-    const forced = { ...conn, expiresAt: 0 };
-    const refreshed = await wft(forced, getOAuthClientId(adapter), async (updated) => {
-      await saveConnectionWithCredentials(adapter.id, updated, profileId);
-    }, () => latestHydratedConnection(adapter.id, forced, profileId));
+    const refreshed = await refresh({ ...conn, expiresAt: 0 }, { forceRefresh: true, rejectedAccessToken: conn.accessToken });
     return fetcher(refreshed.accessToken as string);
   }
 }

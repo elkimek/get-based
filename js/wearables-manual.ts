@@ -39,7 +39,7 @@ import { syncWearableSummary } from './wearables-summary.js';
 import { queueManualRowWrite } from './wearables-manual-lock.js';
 import { queueManualOperation } from './manual-operation-lock.js';
 import { parseManualMirrorEntry, MANUAL_METRICS, MANUAL_TAGS, MANUAL_HISTORY_START, MANUAL_HISTORY_END, MANUAL_MIRROR_FIELDS, manualReadingDeletionClock } from './manual-reading-fields.js';
-export { parseManualMirrorEntry, hasManualBodyReadings, MANUAL_METRICS, MANUAL_TAGS, MANUAL_HISTORY_START, MANUAL_HISTORY_END, MANUAL_MIRROR_FIELDS } from './manual-reading-fields.js';
+export { parseManualMirrorEntry, hasManualBodyReadings, mergePortableManualReadings, MANUAL_METRICS, MANUAL_TAGS, MANUAL_HISTORY_START, MANUAL_HISTORY_END, MANUAL_MIRROR_FIELDS } from './manual-reading-fields.js';
 import { BODY_MEASUREMENT_FIELDS, bodyMeasurementRecords, measurementPatch, validMeasurementDate, type BodyMeasurementDraft } from './body-measurement-model.js';
 
 // Merge helper — read the existing manual row for `date` (if any), shallow-merge
@@ -55,7 +55,11 @@ async function _mergeManualRow(profileId: string, date: string, patch: Record<st
     // device-local row. Explicitly re-added fields have their marker cleared
     // before this helper runs and therefore survive.
     for (const metric of MANUAL_METRICS) {
-      if (isManualMetricTombstoned(metric, date, imported)) delete base[metric];
+      if (isManualMetricTombstoned(metric, date, imported)) {
+        delete base[metric];
+        if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete base.bpPaired;
+        if (base._manualSyncAt && typeof base._manualSyncAt === 'object') delete (base._manualSyncAt as Record<string, unknown>)[metric];
+      }
     }
     const clocks = base._manualSyncAt && typeof base._manualSyncAt === 'object' ? {...base._manualSyncAt as Record<string, unknown>} : {};
     const updatedAt = Date.now();
@@ -218,6 +222,12 @@ export async function reconcileManualMetricTombstones(profileId: string, importe
       for (const metric of MANUAL_METRICS) {
         if (isManualMetricTombstoned(metric, row.date, imported) && next[metric] != null) {
           delete next[metric];
+          if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete next.bpPaired;
+          if (next._manualSyncAt && typeof next._manualSyncAt === 'object') {
+            const clocks = { ...(next._manualSyncAt as Record<string, unknown>) };
+            delete clocks[metric];
+            next._manualSyncAt = clocks;
+          }
           changed = true;
         }
       }
@@ -328,13 +338,16 @@ async function logManualMetricUnlocked(profileId: string, metric: string, { date
   if (!MANUAL_METRICS.includes(metric as string)) {
     throw new Error(`logManualMetric: unknown metric "${metric}"`);
   }
-  if (value == null || !isFinite(value as number)) {
-    throw new Error('logManualMetric: value must be a finite number');
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new Error('logManualMetric: value must be a finite positive number');
+  }
+  const d = date || isoDay();
+  if (!validMeasurementDate(d) || d > isoDay()) {
+    throw new Error('Choose today or an earlier date.');
   }
   const { imported, baseData } = captureManualMutation(profileId);
-  const d = date || isoDay();
   _clearManualMetricTombstone(metric, d, imported);
-  const canonicalValue = metric === 'weight' ? weightToKilograms(value as number, unit) : value;
+  const canonicalValue = metric === 'weight' ? weightToKilograms(value, unit) : value;
   const patch: Record<string, unknown> = { [metric]: canonicalValue };
   if (Array.isArray(tags) && tags.length) patch.tags = _sanitizeTags(tags);
   const noteClean = _sanitizeNote(note);
@@ -372,18 +385,24 @@ async function logBodyMeasurementUnlocked(profileId: string, draft: BodyMeasurem
  * (+ optional pulse) in a single reading. One row per date.
  */
 async function logManualBPUnlocked(profileId: string, { date, systolic, diastolic, pulse, tags, note }: ManualBloodPressure) {
-  const { imported, baseData } = captureManualMutation(profileId);
   const d = date || isoDay();
+  if (!validMeasurementDate(d) || d > isoDay()) {
+    throw new Error('Choose today or an earlier date.');
+  }
+  if (pulse != null && (typeof pulse !== 'number' || !Number.isFinite(pulse) || pulse <= 0 || pulse > 250)) {
+    throw new Error('Pulse should be between 1 and 250 bpm.');
+  }
+  const { imported, baseData } = captureManualMutation(profileId);
   const row: StoredWearableRow = { source: 'manual', date: d };
-  if (systolic != null && isFinite(systolic as number)) {
+  if (typeof systolic === 'number' && Number.isFinite(systolic) && systolic > 0) {
     _clearManualMetricTombstone('bp_systolic', d, imported);
     row.bp_systolic = systolic;
   }
-  if (diastolic != null && isFinite(diastolic as number)) {
+  if (typeof diastolic === 'number' && Number.isFinite(diastolic) && diastolic > 0) {
     _clearManualMetricTombstone('bp_diastolic', d, imported);
     row.bp_diastolic = diastolic;
   }
-  if (pulse != null && isFinite(pulse as number)) {
+  if (typeof pulse === 'number' && Number.isFinite(pulse) && pulse > 0) {
     _clearManualMetricTombstone('rhr', d, imported);
     row.rhr = pulse;
   }
@@ -558,6 +577,12 @@ async function deleteManualMetricUnlocked(profileId: string, metric: string, dat
     if (!existing) return;
     const { source, date: _d, importedAt, ...rest } = existing;
     delete rest[metric];
+    if (metric === 'bp_systolic' || metric === 'bp_diastolic') delete rest.bpPaired;
+    if (rest._manualSyncAt && typeof rest._manualSyncAt === 'object') {
+      const clocks = { ...(rest._manualSyncAt as Record<string, unknown>) };
+      delete clocks[metric];
+      rest._manualSyncAt = clocks;
+    }
     // Any metric field left? If so, write updated row. If nothing measurable
     // remains, delete the row outright (not a stub) so IDB quota + summary
     // coverageDays stay accurate. Tags are also stripped — they annotated a

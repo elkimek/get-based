@@ -43,6 +43,7 @@ import { buildLabCollectionContextSection, buildLabSampleResultsSection } from '
 import { createLabContextDisclosure } from './lab-context-disclosure.js';
 import { labContextDeps } from './lab-context-runtime.js';
 import { weightToKilograms } from './wearables-formatters.js';
+import { bodyMeasurementRecords, bodyPositionLabel, measurementNumber, waistToHeightRatio } from './body-measurement-model.js';
 import { getUnitProfileLabel } from './unit-profiles.js';
 
 import type { LabContextOptions } from "./lab-context-runtime.js";
@@ -347,43 +348,90 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   const bio = state.importedData.biometrics;
   const _profileHeight = getProfileHeight(state.currentProfile);
   const profileHeightCm = Number(_profileHeight.height) || 0;
-  if (includeInsightCards && (profileHeightCm || (bio && (bio.weight?.length || bio.bp?.length || bio.pulse?.length)))) {
-    ctx += `[section:biometrics]\n## Biometrics\n`;
-    if (profileHeightCm) {
-      const htCm = profileHeightCm;
-      const htLabel = state.unitSystem === 'US'
-        ? `${Math.floor(htCm / 2.54 / 12)}' ${Math.round(htCm / 2.54 % 12)}"`
-        : `${htCm} cm`;
-      ctx += `Height (date not recorded): ${htLabel}\n`;
-    }
-    if (bio?.weight?.length) {
-      const sorted = [...bio.weight].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-      const latest = sorted[0]!;
-      const latestKg = weightToKilograms(latest.value, latest.unit || 'kg');
-      const latestDate = latest.date || 'date not recorded';
-      ctx += `Weight (latest recorded ${latestDate}): ${latest.value} ${latest.unit}`;
-      ctx += '\n';
+  if (includeInsightCards) {
+    const wearableWeight = state.importedData.wearableSummary?.metrics?.weight;
+    const allowWearableWeight = !!wearableWeight && typeof wearableWeight.latest === 'number'
+      && Number.isFinite(wearableWeight.latest) && wearableWeight.latest > 0
+      && (ignoreContextToggles || isWearableContextEnabled() || wearableWeight.primarySource === 'manual');
+    const waistRecords = bodyMeasurementRecords(state.importedData, 'waist');
+    const sadRecords = bodyMeasurementRecords(state.importedData, 'abdominal_depth');
+    if (profileHeightCm || allowWearableWeight || waistRecords.length || sadRecords.length
+        || (bio && (bio.weight?.length || bio.bp?.length || bio.pulse?.length))) {
+      ctx += `[section:biometrics]\n## Biometrics\n`;
       if (profileHeightCm) {
-        const htM = profileHeightCm / 100;
-        const bmi = (latestKg / (htM * htM)).toFixed(1);
-        ctx += `BMI (derived from ${latestDate} weight): ${bmi}\n`;
+        const htCm = profileHeightCm;
+        const totalIn = Math.round(htCm / 2.54);
+        const htLabel = state.unitSystem === 'US'
+          ? `${Math.floor(totalIn / 12)}' ${totalIn % 12}"`
+          : `${htCm} cm`;
+        ctx += `Height (date not recorded): ${htLabel}\n`;
       }
+      let latestWeightKg = 0, latestWeightDate = '', latestWeightText = '';
+      if (bio?.weight?.length) {
+        const sorted = [...bio.weight].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const latest = sorted.find(entry => typeof entry?.value === 'number' && Number.isFinite(entry.value) && entry.value > 0);
+        if (latest) {
+          latestWeightKg = weightToKilograms(latest.value, latest.unit || 'kg');
+          latestWeightDate = latest.date || '';
+          latestWeightText = `${latest.value} ${latest.unit || 'kg'}`;
+        }
+      }
+      if (allowWearableWeight) {
+        const wDate = typeof wearableWeight.latestDate === 'string' ? wearableWeight.latestDate : '';
+        if (!latestWeightKg || (wDate && wDate >= latestWeightDate)) {
+          latestWeightKg = wearableWeight.latest;
+          latestWeightDate = wDate;
+          latestWeightText = state.unitSystem === 'US'
+            ? `${(wearableWeight.latest * 2.2046226218).toFixed(1)} lb`
+            : `${wearableWeight.latest} kg`;
+        }
+      }
+      if (latestWeightKg > 0) {
+        const dateLabel = latestWeightDate || 'date not recorded';
+        ctx += `Weight (latest recorded ${dateLabel}): ${latestWeightText}\n`;
+        if (profileHeightCm) {
+          const htM = profileHeightCm / 100;
+          const bmi = (latestWeightKg / (htM * htM)).toFixed(1);
+          ctx += `BMI (derived from ${dateLabel} weight): ${bmi}\n`;
+        }
+      }
+      if (bio?.bp?.length) {
+        const sorted = [...bio.bp].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        for (const entry of sorted) {
+          const bp = entry as { systolic?: unknown; diastolic?: unknown; sys?: unknown; dia?: unknown; date?: string };
+          const sys = bp.systolic ?? bp.sys;
+          const dia = bp.diastolic ?? bp.dia;
+          if (typeof sys === 'number' && Number.isFinite(sys) && sys > 0
+              && typeof dia === 'number' && Number.isFinite(dia) && dia > 0) {
+            const latestDate = bp.date || 'date not recorded';
+            ctx += `Blood Pressure (latest recorded ${latestDate}): ${sys}/${dia} mmHg\n`;
+            break;
+          }
+        }
+      }
+      if (bio?.pulse?.length) {
+        const sorted = [...bio.pulse].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const latest = sorted[0]!;
+        const latestDate = latest.date || 'date not recorded';
+        ctx += `Resting Pulse (latest recorded ${latestDate}): ${latest.value} bpm\n`;
+      }
+      const bodyUnit = state.unitSystem === 'US' ? 'in' : 'cm';
+      if (waistRecords.length) {
+        const w = waistRecords[0]!;
+        const details: string[] = [`${measurementNumber(w.valueCm, bodyUnit)} ${bodyUnit}`];
+        if (w.hipCm !== null) {
+          details.push(`hips ${measurementNumber(w.hipCm, bodyUnit)} ${bodyUnit}`, `WHR ${(w.valueCm / w.hipCm).toFixed(2)}`);
+        }
+        const whtr = profileHeightCm ? waistToHeightRatio(w.valueCm, profileHeightCm) : null;
+        if (whtr !== null) details.push(`WHtR ${whtr.toFixed(2)}`);
+        ctx += `Waist (latest recorded ${w.date}, ${bodyPositionLabel(w.position)}): ${details.join(', ')}\n`;
+      }
+      if (sadRecords.length) {
+        const s = sadRecords[0]!;
+        ctx += `Abdominal Depth / SAD (latest recorded ${s.date}, ${bodyPositionLabel(s.position)}): ${measurementNumber(s.valueCm, bodyUnit)} ${bodyUnit}\n`;
+      }
+      ctx += `[/section:biometrics]\n\n`;
     }
-    if (bio?.bp?.length) {
-      const sorted = [...bio.bp].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-      const latest = sorted[0]!;
-      const latestDate = latest.date || 'date not recorded';
-      ctx += `Blood Pressure (latest recorded ${latestDate}): ${latest.sys}/${latest.dia} mmHg`;
-      ctx += '\n';
-    }
-    if (bio?.pulse?.length) {
-      const sorted = [...bio.pulse].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-      const latest = sorted[0]!;
-      const latestDate = latest.date || 'date not recorded';
-      ctx += `Resting Pulse (latest recorded ${latestDate}): ${latest.value} bpm`;
-      ctx += '\n';
-    }
-    ctx += `[/section:biometrics]\n\n`;
   }
 
   // ── 8. Genetics ──

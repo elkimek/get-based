@@ -24,7 +24,7 @@ import { detectMtDNAMismatch, ensureHaplogroupTable, ensureSNPTable, findGenotyp
 import { getDnaModuleFunction } from './dna-runtime-bridge.js';
 import { safeMarkerId } from './utils.js';
 import { renderBiologyScoresWidget, renderDashboardBiologyScoreWidget, renderDashboardBiologicalCoherenceWidget } from './biology-score-dashboard.js';
-import { wearableDisplayUnit } from './wearables-formatters.js';
+import { sameBloodPressureObservation, wearableDisplayUnit } from './wearables-formatters.js';
 import {bodyMeasurementRecords, bodyPositionLabel, isBodyMeasurementId, measurementDateLabel, measurementNumber, waistToHeightRatio} from './body-measurement-model.js';
 import {getProfileHeight} from './profile.js';
 
@@ -269,7 +269,9 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
 
   function getDashboardBiometricSyncState() {
     const connections = (state.importedData?.wearableConnections || {}) as Record<string,WearableConnectionReader>;
-    const sources = Object.values(connections).filter(conn => conn?.connectedAt && conn?.accessToken && !conn.needsReauth);
+    const sources = Object.entries(connections)
+      .filter(([id, conn]) => id !== 'manual' && id !== 'apple_health' && conn?.connectedAt && (conn?.accessToken || conn?.hasStoredCredentials) && !conn.needsReauth)
+      .map(([, conn]) => conn);
     if (!sources.length) return { showSync: false, lastSyncAt: 0 };
     const now = Date.now();
     const lastSyncAt = Math.max(0, ...sources.map(conn => Number(conn.lastSyncAt) || 0));
@@ -288,8 +290,8 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
     if (isBodyMeasurementId(metricId)) {
       const latest = bodyMeasurementRecords(state.importedData, metricId)[0];
       const label = metricId === 'waist' ? 'Waist' : 'Abdominal depth';
-      if (!latest) return allowEmptyManual ? {id: metricId, label, value: '—', unit: 'cm', change: '+ Log', empty: true} : null;
       const unit = state.unitSystem === 'US' ? 'in' : 'cm';
+      if (!latest) return allowEmptyManual ? {id: metricId, label, value: '—', unit, change: '+ Log', empty: true} : null;
       const heightRatio = metricId === 'waist' ? waistToHeightRatio(latest.valueCm, getProfileHeight(state.currentProfile).height) : null;
       return {id: metricId, label, value: measurementNumber(latest.valueCm, unit), unit,
         change: `${bodyPositionLabel(latest.position)} · ${measurementDateLabel(latest.date)}${heightRatio !== null ? ` · Waist/height ${heightRatio.toFixed(2)}` : ''}`, empty: false};
@@ -313,7 +315,7 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
     }
     return {
       id: metricId,
-      label: metricId === 'bp_systolic' && summary?.metrics?.bp_diastolic ? 'Blood pressure' : canon.label,
+      label: metricId === 'bp_systolic' && sameBloodPressureObservation(metric, summary?.metrics?.bp_diastolic) ? 'Blood pressure' : canon.label,
       value: formatMobileWearableValue(metricId, metric, summary),
       unit: metricId === 'bp_systolic'
         ? 'mmHg'

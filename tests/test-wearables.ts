@@ -450,12 +450,13 @@ assert('Oura adapter maps VO2max',
   reg.adapterSupportsMetric('oura', 'vo2max'));
 assert('Oura adapter maps breathing disturbance index',
   reg.adapterSupportsMetric('oura', 'sleep_breath_disturb'));
-// Total canonicals: 14 (pre-#143) + 8 Body Scan body-comp + 6
-// additional /measure (fat_mass, spo2, body_temp, skin_temp,
-// vascular_age, cardio_fitness) + 9 sleep-arch + 1 (vo2max from
-// Apple Health) = 37. Each new canonical metric bumps this
-// assertion intentionally so count drift surfaces in code review.
-assert('DEFAULT_METRIC_ORDER is 37 metrics (Withings + Apple VO₂max)', reg.DEFAULT_METRIC_ORDER.length === 37);
+// Total canonicals: 37 (Withings + Apple VO₂max) + 5 (hrv_sdnn, strain,
+// spo2_avg, body_temp_delta, glucose_avg) = 42. Each new canonical metric
+// bumps this assertion intentionally so count drift surfaces in code review.
+assert('DEFAULT_METRIC_ORDER is 42 metrics (Withings + Apple VO₂max + 5 canonicals)', reg.DEFAULT_METRIC_ORDER.length === 42);
+for (const mid of ['hrv_sdnn', 'strain', 'spo2_avg', 'body_temp_delta', 'glucose_avg']) {
+  assert(`DEFAULT_METRIC_ORDER includes ${mid}`, reg.DEFAULT_METRIC_ORDER.includes(mid));
+}
 // Biometric metrics must be in the default order so the summary pipeline
 // iterates them for manual / Withings / Fitbit rows.
 assert('DEFAULT_METRIC_ORDER includes weight', reg.DEFAULT_METRIC_ORDER.includes('weight'));

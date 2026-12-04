@@ -7,7 +7,7 @@ export interface MobileDataReader { categories?:Record<string,{markers?:Record<s
 export interface MobileContextReader { data:MobileDataReader;filteredData:MobileDataReader;keyMarkers?:Iterable<{cat:unknown;key:unknown}>|null;trendAlerts:{id:unknown;name?:unknown;concern:unknown;spark?:{join(separator:string):unknown}|null}[];criticalFlags:{id:unknown;status?:unknown;name?:unknown;rawValue?:unknown;unit?:unknown}[] }
 export interface MobileSummary {id:string;name:unknown;category:unknown;value:unknown;unit:unknown;date:unknown;status:ReturnType<typeof getStatus>;statusLabel:string;tone:string;trend:ReturnType<typeof getTrend>;values:unknown}
 export interface MobileInsight {id?:unknown;tone:string;eyebrow:string;title:unknown;body:unknown;meta:unknown}
-export interface MobileMetricReader {latest?:unknown;baseline?:unknown}
+export interface MobileMetricReader {latest?:unknown;baseline?:unknown;latestDate?:unknown;primarySource?:unknown;latestBpPaired?:boolean}
 export interface MobileWearableReader {metrics?:Record<string,MobileMetricReader>|null;sources?:unknown}
 export interface MobileCanonReader {sub?:unknown;unit?:unknown}
 // Existing callback invocation operations, not guarantees on Object.assign snapshots.

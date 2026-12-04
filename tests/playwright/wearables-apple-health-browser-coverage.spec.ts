@@ -42,13 +42,14 @@ test('Apple Health browser coverage parses streams and imports XML and ZIP files
       date.setUTCDate(date.getUTCDate() + offset);
       return date.toISOString().slice(0, 10);
     };
+    const dayPrevDate = isoDayOffset(-3);
     const dayOneDate = isoDayOffset(-2);
     const dayTwoDate = isoDayOffset(-1);
     const zipDate = isoDayOffset(0);
 
     const richXml = `<?xml version="1.0" encoding="UTF-8"?>
 <HealthData>
-  <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" unit="ms" sourceName="Watch" startDate="${dayOneDate} 23:10:00 +0200" value="50"/>
+  <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" unit="ms" sourceName="Watch" startDate="${dayPrevDate} 23:10:00 +0200" value="50"/>
   <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" unit="ms" sourceName="Watch" startDate="${dayOneDate} 01:10:00 +0200" value="70"/>
   <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" unit="ms" sourceName="Watch" startDate="${dayOneDate} 10:00:00 +0200" value="30"/>
   <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" unit="ms" sourceName="Watch" startDate="${dayTwoDate}" value="40"/>

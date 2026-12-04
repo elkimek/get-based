@@ -7,7 +7,7 @@ import {
 } from './wearable-oauth-state.js';
 import { normalizeOAuthTokenResponse, refreshWearableConnection } from './wearable-oauth-tokens.js';
 import type {
-  OAuthAuthorizeOptions, OAuthBeginOptions, OAuthRefreshOptions,
+  OAuthAuthorizeOptions, OAuthBeginOptions, OAuthRefreshCallOptions, OAuthRefreshOptions,
   OAuthTokenBody, OAuthConnection, OAuthCallbackResult,
   OAuthQuery, OAuthLocation, OAuthError,
 } from './wearable-oauth-types.js';
@@ -179,10 +179,11 @@ export async function withFreshToken(
   connection: OAuthConnection, clientId: string | null,
   refreshedWrite: (updated: OAuthConnection) => Promise<unknown> | unknown,
   readLatest?: (() => OAuthConnection | null | undefined),
+  options: OAuthRefreshCallOptions = {},
 ) {
   return refreshWearableConnection(connection, clientId, refreshedWrite, readLatest, {
     lockKey: REFRESH_LOCK_KEY, refreshTokens, updateUserId: true,
-  });
+  }, options);
 }
 
 exposeWearableAuthDebug('_withingsAuth', { buildAuthorizeUrl, completeOAuthCallback, isWithingsCallback, refreshTokens, withFreshToken }, Boolean(isDebugMode?.()));

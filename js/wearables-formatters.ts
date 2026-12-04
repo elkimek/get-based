@@ -23,18 +23,22 @@ export function weightToKilograms(value: number, unit = 'kg') {
 }
 
 export function wearableDisplayUnit(metricId: string, canonicalUnit: string, unitSystem: string) {
-  return metricId === 'weight' ? (unitSystem === 'US' ? 'lb' : 'kg') : canonicalUnit;
+  if (metricId === 'weight') return unitSystem === 'US' ? 'lb' : 'kg';
+  if (metricId === 'waist' || metricId === 'abdominal_depth') return unitSystem === 'US' ? 'in' : 'cm';
+  return canonicalUnit;
 }
 
 export function wearableDisplayValue(metricId: string, value: number, unitSystem: string) {
-  return metricId === 'weight' && unitSystem === 'US' ? value * LB_PER_KG : value;
+  if (metricId === 'weight' && unitSystem === 'US') return value * LB_PER_KG;
+  if ((metricId === 'waist' || metricId === 'abdominal_depth') && unitSystem === 'US') return value / 2.54;
+  return value;
 }
 
 // Single formatter used by the strip cards and detail modals so a number
 // renders identically everywhere.
 export function formatValue(latest: number | null | undefined, unit: string) {
   if (latest == null || !isFinite(latest)) return '—';
-  const intUnits = ['ms', 'bpm', '%', 'min', ''];
+  const intUnits = ['ms', 'bpm', '%', 'min'];
   if (intUnits.includes(unit) || Number.isInteger(latest)) return String(Math.round(latest));
   return latest.toFixed(1);
 }

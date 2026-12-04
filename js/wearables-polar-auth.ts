@@ -7,7 +7,7 @@ import {
 } from './wearable-oauth-state.js';
 import { normalizeOAuthTokenResponse, refreshWearableConnection, createWearableTokenRefresh } from './wearable-oauth-tokens.js';
 import type {
-  OAuthAuthorizeOptions, OAuthBeginOptions,
+  OAuthAuthorizeOptions, OAuthBeginOptions, OAuthRefreshCallOptions,
   OAuthTokenBody, OAuthConnection, OAuthCallbackResult,
   OAuthQuery, OAuthLocation,
 } from './wearable-oauth-types.js';
@@ -99,10 +99,11 @@ export async function withFreshToken(
   connection: OAuthConnection, clientId: string | null,
   refreshedWrite: (updated: OAuthConnection) => Promise<unknown> | unknown,
   readLatest?: (() => OAuthConnection | null | undefined),
+  options: OAuthRefreshCallOptions = {},
 ) {
   return refreshWearableConnection(connection, clientId, refreshedWrite, readLatest, {
     lockKey: REFRESH_LOCK_KEY, refreshTokens, updateUserId: true, allowWithoutRefresh: true,
-  });
+  }, options);
 }
 
 // Exposed for test pinning — mirrors the sha256-based PKCE export in the

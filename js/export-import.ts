@@ -387,23 +387,11 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
           assignSafeRecord((state.importedData as ImportedDataOperations).manualValues!, json.manualValues);
         }
         // Manual wearable deletions are privacy state. Merge by the newest
-        // deletion clock so importing an older backup cannot resurrect a
-        // reading that was deleted later on this or another device.
-        if (json.manualBodyReadings && typeof json.manualBodyReadings === 'object' && !Array.isArray(json.manualBodyReadings)) {
-          const target = state.importedData.manualBodyReadings || (state.importedData.manualBodyReadings = {});
-          for (const [key, value] of Object.entries(json.manualBodyReadings)) {
-            const entry = manual?.parseManualMirrorEntry(key, value);
-            if (entry && !Object.hasOwn(target, key)) target[key] = {value: entry.value, updatedAt: entry.updatedAt};
-          }
-        }
-        if (json.manualMetricTombstones && typeof json.manualMetricTombstones === 'object'
-            && !Array.isArray(json.manualMetricTombstones)) {
-          if (!(state.importedData as ImportedDataOperations).manualMetricTombstones) (state.importedData as ImportedDataOperations).manualMetricTombstones = {};
-          for (const [key, deletedAt] of Object.entries(json.manualMetricTombstones)) {
-            const incoming = Number(deletedAt) || 0;
-            const current = Number((state.importedData as ImportedDataOperations).manualMetricTombstones![key]) || 0;
-            if (incoming > current) (state.importedData as ImportedDataOperations).manualMetricTombstones![key] = incoming;
-          }
+        // clock so importing an older backup cannot resurrect a deleted
+        // reading while newer edits still apply cleanly.
+        if (json.manualBodyReadings || json.manualMetricTombstones) {
+          const { mergePortableManualReadings } = manual || await import('./wearables-manual.js');
+          mergePortableManualReadings(state.importedData, json.manualBodyReadings, json.manualMetricTombstones);
         }
         // Import Light & Sun stack (added v1.6.x; was missing from importDataJSON
         // entirely so demo + JSON imports silently dropped sun sessions, devices,

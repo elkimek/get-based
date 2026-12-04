@@ -14,6 +14,7 @@ import { getProfiles } from './profile.js';
 import { canonicalMetric, metricsForSources } from './wearable-adapters.js';
 import {
   formatWearableMetricValue,
+  sameBloodPressureObservation,
   wearableDisplayUnit,
 } from './wearables-formatters.js';
 import { loadContextHealthDots } from './health-data-loader.js';
@@ -332,7 +333,7 @@ export function getMobileWearablePriority() {
 }
 
 export function formatMobileWearableValue(metricId: string, metric: MobileMetricReader | null | undefined, summary?: MobileWearableReader | null) {
-  if (metricId === 'bp_systolic' && summary?.metrics?.bp_diastolic?.latest != null) {
+  if (metricId === 'bp_systolic' && sameBloodPressureObservation(metric, summary?.metrics?.bp_diastolic) && summary?.metrics?.bp_diastolic?.latest != null) {
     return `${(formatValue as (value:unknown)=>unknown)(metric!.latest)}/${(formatValue as (value:unknown)=>unknown)(summary.metrics.bp_diastolic.latest)}`;
   }
   const value = Number(metric?.latest);
@@ -378,7 +379,7 @@ export function getMobileWearableTiles() {
   for (const metricId of ordered) {
     if (seen.has(metricId)) continue;
     seen.add(metricId);
-    if (metricId === 'bp_diastolic' && summary.metrics.bp_systolic) continue;
+    if (metricId === 'bp_diastolic' && sameBloodPressureObservation(summary.metrics.bp_systolic, summary.metrics.bp_diastolic)) continue;
     const metric = summary.metrics[metricId];
     const canon = canonicalMetric(metricId);
     if (!metric || !canon || metric.latest == null) continue;
