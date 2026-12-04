@@ -57,7 +57,7 @@ export function renderConciseReportBody(report: ReportDataSnapshot | JSONDetache
       const referenceStatus = reference?.min != null || reference?.max != null ? getStatus(latest.value, reference.min, reference.max) : 'unrated';
       const status = options.rangeMode === 'both' ? `Reference: ${referenceStatus}\nSelected status: ${latest.status} (${latest.ranges.judging.label})` : `${latest.status} (${latest.ranges.judging.label})`;
       statuses.push(latest.status);
-      rows.push([`${marker.name}\n${category.label}${marker.calculated ? ' · calculated' : ''}`, `${latest.displayValue} ${marker.unit}\n${latest.date || 'Undated'}${latest.sampleLabel ? ' · ' + latest.sampleLabel : ''}${latest.note ? '\n' + excerpt(latest.note, 150) : ''}`,
+      rows.push([`${marker.name}\n${category.label}${marker.calculated ? ' · calculated' : ''}`, `${latest.displayValue} ${marker.unit}\n${latest.date || 'Undated'}${latest.sampleLabel ? ' · ' + latest.sampleLabel : ''}${selected('notes') && latest.note ? '\n' + excerpt(latest.note, 150) : ''}`,
         previous ? `${previous.displayValue} ${marker.unit}\n${previous.date}${previous.sampleLabel ? ' · ' + previous.sampleLabel : ''}` : 'No earlier dated result',
         ranges.map(range => `${range.label}: ${bounds(range)} (${sourceLabels[range.source] || 'Source not specified'})`).join('\n'), status]);
     }

@@ -253,10 +253,12 @@ export function bindDetailModalSyncRefresh(kind: string, refresh: (context: Moda
 }
 
 export function getStatus(value: number | null | undefined, refMin?: number | null, refMax?: number | null): MarkerStatus {
-  if (value === null || value === undefined) return "missing";
-  if (refMin == null && refMax == null) return "normal";
-  if (refMin != null && value < refMin) return "low";
-  if (refMax != null && value > refMax) return "high";
+  if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) return "missing";
+  const min = refMin == null || (typeof refMin === 'number' && !Number.isFinite(refMin)) ? null : refMin;
+  const max = refMax == null || (typeof refMax === 'number' && !Number.isFinite(refMax)) ? null : refMax;
+  if (min == null && max == null) return "normal";
+  if (min != null && value < min) return "low";
+  if (max != null && value > max) return "high";
   return "normal";
 }
 
@@ -296,7 +298,7 @@ export function getTrend(values: readonly (number | null | undefined)[], refMin?
 }
 
 export function formatValue(v: number | null | undefined): string {
-  if (v===null||v===undefined) return "\u2014";
+  if (v===null||v===undefined||(typeof v==='number'&&!Number.isFinite(v))) return "\u2014";
   if (Number.isInteger(v)) return v.toString();
   if (Math.abs(v)>=100) return v.toFixed(0);
   if (Math.abs(v)>=10) return v.toFixed(1);

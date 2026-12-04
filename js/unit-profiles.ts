@@ -209,6 +209,9 @@ function conversionForInputUnit(dotKey: string, unit: unknown) {
 
 export function convertUnitInputToCanonical(dotKey: string, value: number, inputUnit: string, unitProfile: unknown, canonicalUnit: string | null = null) {
   const resolved = resolveMarkerUnitProfile(dotKey, unitProfile, canonicalUnit);
+  if (!inputUnit && resolved.unit === '' && resolved.canonicalUnit === '' && resolved.conversion && !resolved.isIdentity) {
+    return convertDisplayWithDefinition(value, resolved.conversion);
+  }
   if (!inputUnit || comparableUnit(inputUnit) === comparableUnit(resolved.canonicalUnit)) return value;
   if (comparableUnit(inputUnit) === comparableUnit(resolved.unit)) {
     return convertDisplayWithDefinition(value, resolved.conversion);
@@ -220,6 +223,9 @@ export function convertUnitInputToCanonical(dotKey: string, value: number, input
 
 export function convertCanonicalToInputUnit(dotKey: string, value: number, targetUnit: string, unitProfile: unknown, canonicalUnit: string | null = null) {
   const resolved = resolveMarkerUnitProfile(dotKey, unitProfile, canonicalUnit);
+  if (!targetUnit && resolved.unit === '' && resolved.canonicalUnit === '' && resolved.conversion && !resolved.isIdentity) {
+    return convertCanonicalWithDefinition(value, resolved.conversion);
+  }
   if (!targetUnit || comparableUnit(targetUnit) === comparableUnit(resolved.canonicalUnit)) return value;
   if (comparableUnit(targetUnit) === comparableUnit(resolved.unit)) {
     return convertCanonicalWithDefinition(value, resolved.conversion);

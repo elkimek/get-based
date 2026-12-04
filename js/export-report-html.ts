@@ -62,7 +62,7 @@ export interface ReportHTMLGenetics extends Omit<NativeOrDetachedFields<ReportGe
   findings?: ReportHTMLGenomeFinding[];
 }
 export interface ReportHTMLPortableData extends Omit<NativeOrDetachedFields<ReportDataSnapshot>, 'labs' | 'scope' | 'genetics' | 'notes'> {
-  scope?: Pick<Partial<ReportDataSnapshot['scope']>, 'rangeMode' | 'unitSystem'>;
+  scope?: Pick<Partial<ReportDataSnapshot['scope']>, 'rangeMode' | 'unitSystem' | 'sections'>;
   genetics?: ReportHTMLGenetics | null;
   notes?: ReportHTMLNote[];
   labs?: { categories: Array<{ markers: ReportHTMLPortableMarker[] }>; collectionContextByDate?: unknown } | null;
@@ -158,6 +158,7 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
   const reportDates = new Set(data.dates || []);
   for (const category of Object.values(data.categories || {})) {
     for (const marker of Object.values(category.markers || {})) {
+      if (marker.hidden) continue;
       if ((marker.singlePoint || category.singlePoint) && marker.values?.some(value => value != null)) {
         const date = marker.singleDate || category.singleDate;
         if (date) reportDates.add(date as string);
@@ -276,9 +277,10 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
             ? (column.date === (marker.singleDate || cat.singleDate || null) ? 0 : -1) : column.index,
         }));
         const rangeStr = renderMarkerRanges(marker, markerColumns);
+        const includeNotes = !portableReport?.scope?.sections || portableReport.scope.sections.includes('notes');
         const portableMarker = portableMarkers.get(marker.storageDotKey || `${catKey}.${markerKey}`)
           || [...portableMarkers.values()].find(item => item.id === marker.markerId);
-        const markerNote = portableMarker?.note
+        const markerNote = includeNotes && portableMarker?.note
           ? `<div class="report-marker-note">${esc(portableMarker.note)}</div>`
           : '';
         body += `<tr><td>${esc(marker.name)}${markerNote}</td><td class="muted">${esc(marker.unit)}</td><td class="muted">${rangeStr}</td>`;
@@ -293,7 +295,7 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
           const portableResult = portableMarker?.results?.find(result =>
             result.date === resultDate || (!resultDate && result.dateIndex === column.index)
           );
-          const resultNote = portableResult?.note
+          const resultNote = includeNotes && portableResult?.note
             ? `<div class="report-value-note">${esc(portableResult.note)}</div>`
             : '';
           body += `<td class="val-${s}">${v !== null ? sPrefix + esc(formatValue(v)) : '\u2014'}${resultNote}</td>`;
@@ -452,13 +454,15 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
     const items: string[] = [];
     for (const cat of Object.values(data.categories)) {
       for (const marker of Object.values(cat.markers)) {
+        if (marker.hidden) continue;
         const nonNull = marker.values.map((v,i) => ({v,i})).filter(x => hasReportValue(x.v));
         if (nonNull.length < 2) continue;
         const first = nonNull[0]!, last = nonNull[nonNull.length - 1]!;
         if (first.v === 0) continue;
-        const pctChange = ((last.v! - first.v!) / first.v!) * 100;
+        const delta = last.v! - first.v!;
+        const pctChange = (delta / Math.abs(first.v!)) * 100;
         if (Math.abs(pctChange) > 10) {
-          const dir = pctChange > 0 ? 'increased' : 'decreased';
+          const dir = delta > 0 ? 'increased' : 'decreased';
           const firstDate = fullDateLabels[first.i] || '';
           const lastDate = fullDateLabels[last.i] || '';
           items.push(`<li><strong>${esc(marker.name)}</strong> ${dir} ${Math.abs(pctChange).toFixed(0)}% (${esc(formatValue(first.v))} \u2192 ${esc(formatValue(last.v))} ${esc(marker.unit)}, ${firstDate} to ${lastDate})</li>`);
@@ -531,6 +535,7 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
     for (const cat of Object.values(data.categories)) {
       let categoryHasData = false;
       for (const marker of Object.values(cat.markers)) {
+        if (marker.hidden) continue;
         const li = getLatestReportValueIndex(marker.values);
         if (li !== -1) {
           categoryHasData = true;
@@ -557,7 +562,7 @@ export function buildReportHTML(profileName: string, sexLabel: string, data: Rep
       for (const f of summaryFlags) {
         const boundary = f.status === 'high' ? f.effectiveMax : f.effectiveMin;
         const diff = f.status === 'high' ? (f.rawValue as number) - (boundary as number) : (boundary as number) - (f.rawValue as number);
-        const pctBeyond = boundary !== 0 ? ((diff / (boundary as number)) * 100).toFixed(0) : '?';
+        const pctBeyond = boundary != null && boundary !== 0 ? ((diff / Math.abs(boundary as number)) * 100).toFixed(0) : '?';
         summary += `<li><strong>${esc(f.name)}</strong>: ${esc(f.value)} ${esc(f.unit)} \u2014 <span class="val-${f.status === 'high' ? 'high' : 'low'}">${esc(f.status.toUpperCase())}</span> (${pctBeyond}% beyond ${f.status === 'high' ? 'upper' : 'lower'} limit; ${esc(f.effectiveLabel || 'range')}: ${formatRangeBounds(f)})</li>`;
       }
       summary += `</ul>`;

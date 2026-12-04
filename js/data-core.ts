@@ -30,7 +30,11 @@ export function createDataCore(ports: DataCorePorts) {
   const _shortMonthYearFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }), _dateLabelCache = new Map<string, string>();
   function _formatShortMonthYear(dateStr: string): string {
     let label = _dateLabelCache.get(dateStr);
-    if (label === undefined) { label = _shortMonthYearFmt.format(new Date(dateStr + 'T00:00:00')); if (_dateLabelCache.size < 2048) _dateLabelCache.set(dateStr, label); }
+    if (label === undefined) {
+      const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr + 'T00:00:00' : dateStr);
+      label = Number.isFinite(d.getTime()) ? _shortMonthYearFmt.format(d) : String(dateStr || '');
+      if (_dateLabelCache.size < 2048) _dateLabelCache.set(dateStr, label);
+    }
     return label;
   }
   function _getCyclePhase(dateStr: string, mc: CycleMetadata | null | undefined): DrawPhase | null {
@@ -442,13 +446,12 @@ export function createDataCore(ports: DataCorePorts) {
     // Populate values for each category
     for (const [catKey, cat] of Object.entries(data.categories)) {
       if (cat.singlePoint) {
-        // Find the latest entry that has any marker in this category
+        // Find the latest-dated entry that has any marker in this category
         let singleDate: string | null = null;
-        for (let ei = entries.length - 1; ei >= 0; ei--) {
-          for (const key of Object.keys(entries[ei]!.markers || {})) {
-            if (key.startsWith(catKey + '.')) { singleDate = entries[ei]!.date; break; }
-          }
-          if (singleDate) break;
+        for (const entry of entries) {
+          if (typeof entry.date !== 'string' || !entry.date) continue;
+          if (!Object.keys(entry.markers || {}).some(key => key.startsWith(catKey + '.') && entry.markers![key] != null)) continue;
+          if (!singleDate || entry.date > singleDate) singleDate = entry.date;
         }
         cat.singleDate = singleDate;
         const singleDateLabel = singleDate ? _formatShortMonthYear(singleDate) : null;

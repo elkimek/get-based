@@ -1,6 +1,6 @@
 // Read-only preparation shared by correlation charts, tables and AI prompts.
 import { CORRELATION_LAGS, getSupplementDailyDoses, getSupplementPeriods, getSupplementRecordId, localDateKey, normalizeSupplementUnit, parseSupplementQuantity } from './supplement-medication-domain.js';
-import { getMarkerStorageDotKey } from './marker-placement.js';
+import { getMarkerStorageDotKey, resolveActiveMarkerPath } from './marker-placement.js';
 import { getLabDateRangeBounds } from './lab-date-range.js';
 
 import type { SupplementDomainRecord } from './supplement-medication-domain.js';
@@ -252,7 +252,7 @@ export function prepareCorrelationSelection(data: CorrelationData, importedData:
   }
   const markers = markerKeys.flatMap(key => {
     const [category, name] = key.split('.');
-    const original = data.categories?.[category!]?.markers?.[name!];
+    const original = resolveActiveMarkerPath(data.categories, category!, name!)?.marker;
     if (!original || original.singlePoint) return [];
     const marker = { ...original, values: indexes.map(i => original.values[i]) };
     const emptyHistory = prepareTherapyHistory({ periods: [] });

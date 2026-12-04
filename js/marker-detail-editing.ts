@@ -70,6 +70,26 @@ function closeModal() {
   return markerDetailDeps.closeModal();
 }
 
+function resolveMarkerPathInCategories<T extends { markers?: Record<string, unknown> }>(categories: Record<string, T> | null | undefined, id: string) {
+  if (!categories || !id) return null;
+  for (const [catKey, cat] of Object.entries(categories)) {
+    if (!id.startsWith(catKey + '_')) continue;
+    const mKey = id.slice(catKey.length + 1);
+    if (cat?.markers && Object.prototype.hasOwnProperty.call(cat.markers, mKey)) {
+      return { categoryKey: catKey, markerKey: mKey, marker: cat.markers[mKey] };
+    }
+  }
+  for (const [catKey, cat] of Object.entries(categories)) {
+    for (const [mKey, candidate] of Object.entries(cat?.markers || {})) {
+      const dotKey = (candidate as PlacementViewMarker | null | undefined)?.storageDotKey;
+      if (typeof dotKey === 'string' && dotKey.replace('.', '_') === id) {
+        return { categoryKey: catKey, markerKey: mKey, marker: candidate };
+      }
+    }
+  }
+  return null;
+}
+
 function storageDotKeyForId(id: string, marker: PlacementViewMarker | null | undefined = state.markerRegistry[id] as PlacementViewMarker | null | undefined) {
   return getMarkerStorageDotKey(marker, id);
 }
@@ -111,11 +131,9 @@ export async function saveManualEntry(id: string, opts: {keepOpen?: unknown} = {
   // Always re-resolve marker from getActiveData (not state.markerRegistry):
   // the registry may hold a marker.unit captured under a different unit-system
   // mode, which would break the unit-picker comparison below.
-  const _meIdx = id.indexOf('_');
-  const marker = _meIdx > 0
-    ? getActiveData().categories[id.slice(0, _meIdx)]?.markers[id.slice(_meIdx + 1)]
-    : null;
-  const dotKey = storageDotKeyForId(id, marker);
+  const resolvedEntry = resolveMarkerPathInCategories(getActiveData().categories, id);
+  const marker = (resolvedEntry?.marker ?? null) as ReturnType<typeof getActiveData>['categories'][string]['markers'][string] | null;
+  const dotKey = storageDotKeyForId(id, marker) || (resolvedEntry ? `${resolvedEntry.categoryKey}.${resolvedEntry.markerKey}` : null);
   if (!dotKey) return;
   // Unit-picker integration: if the user selected the alternate unit, the
   // range sanity check needs alt-unit-space refs (otherwise typing "90 mg/dL"
@@ -156,7 +174,11 @@ export async function saveManualEntry(id: string, opts: {keepOpen?: unknown} = {
   // Range sanity check: catches decimal/unit slips (e.g. typing 100 mg/dL when SI ref is 4–6 mmol/L).
   if (marker) {
     let warn: string | null = null;
-    if (value < 0) warn = `${value} is negative — values are usually 0 or positive.`;
+    const allowsNegative = (checkRefMin != null && checkRefMin < 0)
+      || (marker.optimalMin != null && marker.optimalMin < 0)
+      || dotKey === 'calculatedRatios.atherogenicIndexPlasma'
+      || dotKey === 'calculatedRatios.freeWaterDeficit';
+    if (!allowsNegative && value < 0) warn = `${value} is negative — values are usually 0 or positive.`;
     else if (checkRefMax != null && checkRefMax > 0 && value > checkRefMax * 10) warn = `${value} is much higher than the reference range (${checkRefMin ?? '?'}–${checkRefMax} ${checkUnit}). Did you enter the right unit?`;
     else if (checkRefMin != null && checkRefMin > 0 && value < checkRefMin / 10) warn = `${value} is much lower than the reference range (${checkRefMin}–${checkRefMax ?? '?'} ${checkUnit}). Did you enter the right unit?`;
     if (warn && !await showConfirmDialog(`${warn}\n\nSave anyway?`)) return;
@@ -197,9 +219,8 @@ export async function saveManualEntry(id: string, opts: {keepOpen?: unknown} = {
   try { sessionStorage.setItem('labcharts-last-manual-date', date); } catch (_) {}
   buildSidebar();
   updateHeaderDates();
-  const targetCat = id.indexOf('_') !== -1 ? id.slice(0, id.indexOf('_')) : null;
   const data = getActiveData();
-  const navCat = (targetCat && data.categories?.[targetCat]) ? targetCat : "dashboard";
+  const navCat = resolveMarkerPathInCategories(data.categories, id)?.categoryKey || "dashboard";
   showNotification(`Added ${state.markerRegistry[id]?.name || id}: ${value} on ${date}`, 'success');
   if (keepOpen) {
     // Rebuild page underneath, re-open the manual-entry form with the same id + date.
@@ -366,7 +387,7 @@ export async function saveRefRange(id: string, type: string) {
   let newMax = maxEl.value.trim() !== '' ? Number(maxEl.value) : null;
 
   // If user is in US mode, convert back to SI for storage (overrides are applied before unit conversion)
-  if (newMin != null) newMin = convertDisplayToSI(dotKey, newMin);
+  if (newMin != null) newMin = dotKey === 'diabetes.hba1c' && state.unitSystem === 'US' && newMin === 0 ? null : convertDisplayToSI(dotKey, newMin);
   if (newMax != null) newMax = convertDisplayToSI(dotKey, newMax);
   try { validateMarkerRange(newMin, newMax); }
   catch (error) { showNotification(error instanceof Error ? error.message : 'Review the range bounds.', 'error'); return; }

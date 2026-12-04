@@ -8,7 +8,7 @@ import { baselineForDate, projectMarkerBaseline } from './marker-baseline.js';
 import type { ActiveMarker, ActiveData, MarkerValues } from './data-view-types.js';
 interface AnalysisRange { min?: number | null | undefined; max?: number | null | undefined; label?: string }
 interface RangeDescriptor { min: number | null; max: number | null; label: string; kind: string; source: string; usedForStatus: boolean }
-interface TrendAlert { id: string; name: string | undefined; category: string; concern: string; spark: string[]; direction: string }
+interface TrendAlert { id: string; categoryKey: string; markerKey: string; name: string | undefined; category: string; concern: string; spark: string[]; direction: string }
 
 interface FlaggedMarker {
   categoryKey: string; markerKey: string; id: string;
@@ -211,7 +211,8 @@ export function getPhaseRefEnvelope(marker: ActiveMarker) {
     if (r.min != null && r.min < min) min = r.min;
     if (r.max != null && r.max > max) max = r.max;
   }
-  return min === Infinity || max === -Infinity ? null : { min, max };
+  if (min === Infinity && max === -Infinity) return null;
+  return { min: min === Infinity ? null : min, max: max === -Infinity ? null : max };
 }
 
 function contextRangeEnvelope(ranges: NonNullable<ActiveMarker['contextRefRanges']>) {
@@ -221,7 +222,8 @@ function contextRangeEnvelope(ranges: NonNullable<ActiveMarker['contextRefRanges
     if (r.min != null && r.min < min) min = r.min;
     if (r.max != null && r.max > max) max = r.max;
   }
-  return min === Infinity || max === -Infinity ? null : { min, max };
+  if (min === Infinity && max === -Infinity) return null;
+  return { min: min === Infinity ? null : min, max: max === -Infinity ? null : max };
 }
 
 export function getContextRefEnvelope(marker: ActiveMarker) {
@@ -309,7 +311,7 @@ export function detectTrendAlerts(data: ActiveData) {
     if (cat.singlePoint) continue;
     for (const [mKey, marker] of Object.entries(cat.markers)) {
       if (marker.singlePoint) continue;
-      const nonNull = marker.values.map((v, i) => ({ v, i })).filter(x => x.v !== null);
+      const nonNull = marker.values.map((v, i) => ({ v, i })).filter((x): x is { v: number; i: number } => typeof x.v === 'number' && Number.isFinite(x.v));
       if (nonNull.length < 2) continue;
       const r = getEffectiveRange(marker); // aggregate range for normalization width
       if (r.min == null || r.max == null) continue;
@@ -326,13 +328,13 @@ export function detectTrendAlerts(data: ActiveData) {
       // Sudden change detection (2+ values)
       const jump = Math.abs(latestVal - prevVal);
       if (jump > range * TREND_SUDDEN_JUMP_FRAC) {
-        if (lr.max != null && latestVal > lr.max) {
-          alerts.push({ id, name: marker.name, category: cat.label, concern: 'sudden_high',
+        if (lr.max != null && latestVal > lr.max && latestVal > prevVal) {
+          alerts.push({ id, categoryKey: catKey, markerKey: mKey, name: marker.name, category: cat.label, concern: 'sudden_high',
             spark: sparkVals.map(x => formatValue(x.v)), direction: 'rising' });
           continue;
         }
-        if (lr.min != null && latestVal < lr.min) {
-          alerts.push({ id, name: marker.name, category: cat.label, concern: 'sudden_low',
+        if (lr.min != null && latestVal < lr.min && latestVal < prevVal) {
+          alerts.push({ id, categoryKey: catKey, markerKey: mKey, name: marker.name, category: cat.label, concern: 'sudden_low',
             spark: sparkVals.map(x => formatValue(x.v)), direction: 'falling' });
           continue;
         }
@@ -353,7 +355,7 @@ export function detectTrendAlerts(data: ActiveData) {
       else if (rising && lr.max != null && latestVal >= lr.max - range * TREND_APPROACH_BAND) concern = 'approaching_high';
       else if (!rising && lr.min != null && latestVal <= lr.min + range * TREND_APPROACH_BAND) concern = 'approaching_low';
       if (!concern) continue;
-      alerts.push({ id, name: marker.name, category: cat.label, concern,
+      alerts.push({ id, categoryKey: catKey, markerKey: mKey, name: marker.name, category: cat.label, concern,
         spark: sparkVals.map(x => formatValue(x.v)), direction: rising ? 'rising' : 'falling' });
     }
   }
@@ -385,8 +387,7 @@ export function getKeyTrendMarkers(filteredData: ActiveData, profileSex = state.
   // Tier 1: Trend alerts (sudden > past > approaching — already sorted)
   const alerts = detectTrendAlerts(filteredData);
   for (const a of alerts) {
-    const dot = a.id.indexOf('_');
-    add(a.id.substring(0, dot), a.id.substring(dot + 1));
+    add(a.categoryKey, a.markerKey);
   }
 
   // Tier 2: Flagged (out-of-range) markers

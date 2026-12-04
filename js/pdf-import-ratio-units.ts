@@ -1,7 +1,8 @@
 export interface ImportedRatioMarker {
   mappedKey?: string | null;
+  rawName?: string | null;
   unit?: unknown;
-  ratioUnitConvention?: 'si' | 'conventional';
+  ratioUnitConvention?: 'si' | 'conventional' | 'molar' | 'whole-urea';
 }
 
 // pdf-import-ratio-units.js — reportable ratios and unit-convention inference
@@ -63,6 +64,22 @@ export function annotateImportedRatioUnitConventions(markers: Array<ImportedRati
       delete ftRatio.ratioUnitConvention;
       if (ft3Unit === 'pg/ml' && ft4Unit === 'ng/dl') ftRatio.ratioUnitConvention = 'conventional';
       else if (ft3Unit === 'pmol/l' && ft4Unit === 'pmol/l') ftRatio.ratioUnitConvention = 'si';
+    }
+  }
+
+  // AIP is defined in molar mmol/mmol even on reports whose TG/HDL rows are printed in mg/dL.
+  // Never overwrite an explicit convention or guess 'conventional' from component units alone;
+  // leave ambiguous reported AIP unverified so components recompute canonically when present.
+  const bunCreat = markers.find(marker => marker?.mappedKey === 'calculatedRatios.bunCreatRatio');
+  if (bunCreat && !bunCreat.ratioUnitConvention) {
+    const unit = normalizedUnit(bunCreat.unit);
+    const name = String(bunCreat.rawName || '');
+    const isBun = /\bbun\b|urea[ -]+nitrogen|močovinový dusík/i.test(name);
+    const isWholeUrea = /urea|urée|močovina|harnstoff/i.test(name) && !isBun;
+    if (unit === 'mmol/mmol' || unit === 'mol/mol') {
+      bunCreat.ratioUnitConvention = 'molar';
+    } else if (isWholeUrea && (unit === 'mg/mg' || unit === 'g/g' || unit === 'mg/dl')) {
+      bunCreat.ratioUnitConvention = 'whole-urea';
     }
   }
 }

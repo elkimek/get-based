@@ -17,6 +17,7 @@ import { CORRELATION_PRESETS, CHIP_COLORS, MARKER_SCHEMA } from './schema.js';
 import { escapeHTML, escapeAttr, getStatus } from './utils.js';
 import { getActiveData } from './data.js';
 import { getEffectiveRangeForDate, resolveMarkerRangeContext } from './marker-analysis.js';
+import { getMarkerStorageDotKey, resolveActiveMarkerPath } from './marker-placement.js';
 import { ensureChartJs } from './health-data-loader.js';
 import { hasChartRuntime } from './charts-runtime.js';
 import { prepareCorrelationSelection } from './therapy-correlations.js';
@@ -273,6 +274,12 @@ function normalizedDistanceOutsideRange(value: number | null | undefined, range:
   return value > max! ? (value - max!) / Math.max(Math.abs(max!), 1) : 0;
 }
 
+function compareValueStatus(value: number | null | undefined, range: CompareRange | null | undefined) {
+  if (value == null) return 'missing';
+  if (range?.min == null && range?.max == null) return 'unrated';
+  return getStatus(value, range.min, range.max);
+}
+
 function compareDirectionClass(v1: number | null | undefined, range1: CompareRange, v2: number | null | undefined, range2: CompareRange) {
   const distance1 = normalizedDistanceOutsideRange(v1, range1);
   const distance2 = normalizedDistanceOutsideRange(v2, range2);
@@ -303,12 +310,12 @@ export function renderCompareTable(data: CompareData, idx1: number, idx2: number
       const mr2 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx2);
       const rangeContext1 = (resolveMarkerRangeContext as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof resolveMarkerRangeContext>)(marker, idx1);
       const rangeContext2 = (resolveMarkerRangeContext as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof resolveMarkerRangeContext>)(marker, idx2);
-      const s1 = v1 !== null ? getStatus(v1, mr1.min, mr1.max) : 'missing';
-      const s2 = v2 !== null ? getStatus(v2, mr2.min, mr2.max) : 'missing';
+      const s1 = compareValueStatus(v1, mr1);
+      const s2 = compareValueStatus(v2, mr2);
       let delta: number | null = null, pctChange: number | null = null, directionClass = 'compare-neutral';
       if (v1 !== null && v2 !== null) {
         delta = v2 - v1;
-        pctChange = v1 !== 0 ? (delta / v1) * 100 : null;
+        pctChange = v1 !== 0 ? (delta / Math.abs(v1)) * 100 : null;
         directionClass = compareDirectionClass(v1, mr1, v2, mr2);
       }
       const rangeCell = projectCompareRangeCell(rangeContext1, rangeContext2, d1Label, d2Label);
@@ -371,12 +378,12 @@ function renderLegacyCompareTable(data: CompareData, idx1: number, idx2: number)
       const mr2 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx2);
       const rangeContext1 = (resolveMarkerRangeContext as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof resolveMarkerRangeContext>)(marker, idx1);
       const rangeContext2 = (resolveMarkerRangeContext as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof resolveMarkerRangeContext>)(marker, idx2);
-      const s1 = v1 !== null ? getStatus(v1, mr1.min, mr1.max) : 'missing';
-      const s2 = v2 !== null ? getStatus(v2, mr2.min, mr2.max) : 'missing';
+      const s1 = compareValueStatus(v1, mr1);
+      const s2 = compareValueStatus(v2, mr2);
       let delta: number | null = null, pctChange: number | null = null, directionClass = 'compare-neutral';
       if (v1 !== null && v2 !== null) {
         delta = v2 - v1;
-        pctChange = v1 !== 0 ? (delta / v1) * 100 : null;
+        pctChange = v1 !== 0 ? (delta / Math.abs(v1)) * 100 : null;
         directionClass = compareDirectionClass(v1, mr1, v2, mr2);
       }
       const rangeCell = renderLegacyCompareRangeCell(rangeContext1, rangeContext2, d1Label, d2Label);
@@ -392,14 +399,69 @@ function renderLegacyCompareTable(data: CompareData, idx1: number, idx2: number)
 
 // Correlations
 
+function canonicalCorrelationKey(marker: CompareMarker, categoryKey: string, markerKey: string): string {
+  return getMarkerStorageDotKey(marker as unknown as Parameters<typeof getMarkerStorageDotKey>[0], `${categoryKey}_${markerKey}`, `${categoryKey}.${markerKey}`) || `${categoryKey}.${markerKey}`;
+}
+
 export function showCorrelations(data?: CompareData | null) {
   const main = document.getElementById("main-content");
   if (!main) return;
   if (!data) data = getActiveData();
-  const before = JSON.stringify([state.selectedCorrelationMarkers, state.selectedCorrelationSupplements]);
-  state.selectedCorrelationMarkers = state.selectedCorrelationMarkers.filter(key => { const [category, marker] = key.split('.') as [string, string]; return !!data.categories[category]?.markers[marker]; });
-  state.selectedCorrelationSupplements = state.selectedCorrelationSupplements.filter(id => (state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id));
-  if (JSON.stringify([state.selectedCorrelationMarkers, state.selectedCorrelationSupplements]) !== before) void saveCorrelationWorkspace();
+  const before = JSON.stringify([
+    state.selectedCorrelationMarkers,
+    state.selectedCorrelationSupplements,
+    state.correlationView.hidden || [],
+    state.correlationView.pairKey || '',
+  ]);
+  const changedKeys = new Map<string, string>();
+  const removedKeys = new Set<string>();
+  const resolvedSelected: string[] = [];
+  for (const key of state.selectedCorrelationMarkers) {
+    const [category, marker] = key.split('.') as [string, string];
+    const resolved = resolveActiveMarkerPath(data.categories, category, marker);
+    if (!resolved) { removedKeys.add(key); continue; }
+    const canonicalKey = canonicalCorrelationKey(resolved.marker, resolved.categoryKey, marker);
+    if (canonicalKey !== key) changedKeys.set(key, canonicalKey);
+    if (!resolvedSelected.includes(canonicalKey)) resolvedSelected.push(canonicalKey);
+  }
+  state.selectedCorrelationMarkers = resolvedSelected;
+  const resolvedSupplements: string[] = [];
+  for (const id of state.selectedCorrelationSupplements) {
+    if ((state.importedData.supplements || []).some(record => getSupplementRecordId(record) === id)) {
+      resolvedSupplements.push(id);
+    } else {
+      removedKeys.add(id);
+    }
+  }
+  state.selectedCorrelationSupplements = resolvedSupplements;
+  if (changedKeys.size > 0 || removedKeys.size > 0) {
+    if (Array.isArray(state.correlationView.hidden)) {
+      const remappedHidden: string[] = [];
+      for (const id of state.correlationView.hidden) {
+        if (removedKeys.has(id)) continue;
+        const mapped = changedKeys.get(id) ?? id;
+        if (!remappedHidden.includes(mapped)) remappedHidden.push(mapped);
+      }
+      state.correlationView.hidden = remappedHidden;
+    }
+    if (changedKeys.size > 0 && typeof state.correlationView.pairKey === 'string') {
+      try {
+        const parsed = JSON.parse(state.correlationView.pairKey);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => typeof item === 'string')) {
+          state.correlationView.pairKey = JSON.stringify([
+            changedKeys.get(parsed[0]!) ?? parsed[0]!,
+            changedKeys.get(parsed[1]!) ?? parsed[1]!,
+          ]);
+        }
+      } catch { /* preserve non-JSON pairKey */ }
+    }
+  }
+  if (JSON.stringify([
+    state.selectedCorrelationMarkers,
+    state.selectedCorrelationSupplements,
+    state.correlationView.hidden || [],
+    state.correlationView.pairKey || '',
+  ]) !== before) void saveCorrelationWorkspace();
   const presets:CorrelationPresetView[]=[];
   for (let i = 0; i < CORRELATION_PRESETS.length; i++) {
     const preset = CORRELATION_PRESETS[i]!;
@@ -424,7 +486,7 @@ export function populateCorrelationOptions(data?: CompareData | null) {
       if (marker.singlePoint) continue;
       const count = marker.values.filter(v => typeof v === 'number' && Number.isFinite(v)).length;
       if (!count) continue;
-      const fullKey = `${catKey}.${markerKey}`;
+      const fullKey = canonicalCorrelationKey(marker, catKey, markerKey);
       const selected = state.selectedCorrelationMarkers.includes(fullKey);
       options.push(projectCorrelationMarkerOption(selected,fullKey,marker,cat,count));
     }
@@ -484,11 +546,16 @@ export function toggleCorrelationMarker(key: string) {
 }
 
 function availablePresetMarkers(preset: (typeof CORRELATION_PRESETS)[number], data: CompareData) {
-  return preset.markers.filter(key => {
+  const resolvedKeys: string[] = [];
+  for (const key of preset.markers) {
     const [cat, name] = key.split('.') as [string, string];
-    const marker = data.categories[cat]?.markers[name];
-    return !marker?.singlePoint && marker?.values.some(v => typeof v === 'number' && Number.isFinite(v));
-  });
+    const resolved = resolveActiveMarkerPath(data.categories, cat, name);
+    const marker = resolved?.marker;
+    if (!resolved || marker?.singlePoint || !marker?.values.some(v => typeof v === 'number' && Number.isFinite(v))) continue;
+    const canonicalKey = canonicalCorrelationKey(marker, resolved.categoryKey, name);
+    if (!resolvedKeys.includes(canonicalKey)) resolvedKeys.push(canonicalKey);
+  }
+  return resolvedKeys;
 }
 
 export function applyCorrelationPreset(idx: number) {
@@ -514,7 +581,7 @@ export function renderCorrelationChips() {
   const chips:CorrelationChipView[]=[];
   state.selectedCorrelationMarkers.forEach((key, i) => {
     const [catKey, markerKey] = key.split('.') as [string, string];
-    const marker = data.categories[catKey]?.markers[markerKey];
+    const marker = resolveActiveMarkerPath(data.categories, catKey, markerKey)?.marker;
     if (!marker) return;
     const color = CHIP_COLORS[i % CHIP_COLORS.length];
     chips.push(projectCorrelationMarkerChip(marker,color,key));

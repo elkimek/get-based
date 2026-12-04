@@ -20,6 +20,8 @@ export interface MarkerViewDefinition {
   custom?: boolean;
   contextRefRanges?: Array<MarkerViewRange | null | undefined>;
   contextRangeLabels?: Array<string | null | undefined>;
+  contextOptimalRanges?: Array<MarkerViewRange | null | undefined>;
+  contextOptimalRangeLabels?: Array<string | null | undefined>;
   specimen?: unknown;
   method?: unknown;
   referenceSampleTime?: unknown;
