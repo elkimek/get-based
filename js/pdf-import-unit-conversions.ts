@@ -53,12 +53,50 @@ export interface ImportUnitConversionContext {
   rawName?: string | null | undefined;
 }
 
+export interface ParseClinicalNumberOptions {
+  decimalSeparator?: 'dot' | 'comma' | null | undefined;
+}
+
 /**
- * Parses a clinical numeric string or number: handles EU decimal commas ("4,5"),
- * US/EU thousands separators ("1,250", "1,250.5", "1.250,5", "1 250,5"), and
+ * Infers whether a lab report uses dot or comma as its decimal separator from
+ * unambiguous decimal tokens (1-2 decimal places or leading 0.) across parsed
+ * marker strings and raw report text (ignoring DD.MM.YYYY dates).
+ */
+export function inferClinicalDecimalSeparator(
+  sourceText = '',
+  markers: ReadonlyArray<{ value?: unknown; refMin?: unknown; refMax?: unknown }> = [],
+): 'dot' | 'comma' | null {
+  let dotCount = 0;
+  let commaCount = 0;
+  const scanString = (raw: string) => {
+    const cleaned = raw
+      .replace(/\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/g, ' ')
+      .replace(/\b\d{4}\.\d{1,2}\.\d{1,2}\b/g, ' ');
+    for (const _ of cleaned.matchAll(/(?<![.\d])(?:0\.\d+|\d+\.\d{1,2})(?![.\d])/g)) dotCount++;
+    for (const _ of cleaned.matchAll(/(?<![,\d])(?:0,\d+|\d+,\d{1,2})(?![,\d])/g)) commaCount++;
+    for (const _ of cleaned.matchAll(/(?<![.\d])\d{1,3}(?:,\d{3})+\.\d+(?![.\d])/g)) dotCount += 2;
+    for (const _ of cleaned.matchAll(/(?<![,\d])\d{1,3}(?:\.\d{3})+,\d+(?![,\d])/g)) commaCount += 2;
+  };
+  for (const m of markers) {
+    for (const v of [m.value, m.refMin, m.refMax]) {
+      if (typeof v === 'string') scanString(v);
+    }
+  }
+  if (dotCount === 0 && commaCount === 0 && sourceText) {
+    scanString(sourceText);
+  }
+  if (dotCount > 0 && commaCount === 0) return 'dot';
+  if (commaCount > 0 && dotCount === 0) return 'comma';
+  return null;
+}
+
+/**
+ * Parses a clinical numeric string or number: handles EU decimal commas ("4,5", "1,234"),
+ * unambiguous US/EU thousands separators ("1,250,000", "1,250.5", "1.250,5", "1 250,5"),
+ * report-aware US thousands ("1,250" when decimalSeparator === 'dot'), and
  * censored inequality prefixes ("< 0.5", ">= 60", "≤0,04"). Rejects NaN/Infinity.
  */
-export function parseClinicalNumber(raw: unknown): number | null {
+export function parseClinicalNumber(raw: unknown, options: ParseClinicalNumberOptions = {}): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   if (typeof raw !== 'string') return null;
   let s = raw.trim().replace(/^(?:<=|>=|<|>|≤|≥)\s*/, '').trim();
@@ -78,9 +116,14 @@ export function parseClinicalNumber(raw: unknown): number | null {
       s = s.replace(/,/g, '');
     }
   } else if (hasComma) {
-    // US thousands ("1,250" or "1,250,000") vs EU decimal ("4,5", "0,125", "12,34")
-    if (/^[+-]?[1-9]\d{0,2}(?:,\d{3})+$/.test(s)) {
+    // Unambiguous multi-group US thousands ("1,250,000") always strip commas.
+    // Single-comma 3-digit strings ("1,234") are ambiguous between EU 3-decimal
+    // values (1.234) and US thousands (1234): only treat as thousands when the
+    // report demonstrably uses dot decimals; otherwise preserve decimal comma.
+    if (/^[+-]?[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(s)) {
       s = s.replace(/,/g, '');
+    } else if (options.decimalSeparator === 'dot' && /^[+-]?[1-9]\d{0,2},\d{3}$/.test(s)) {
+      s = s.replace(',', '');
     } else {
       s = s.replace(',', '.');
     }

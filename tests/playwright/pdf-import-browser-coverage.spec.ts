@@ -382,7 +382,7 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
         const text = requestText(body as PdfRequestReader);
         fetchCalls.push({ stream: (body as PdfRequestReader).stream === true, text });
         if (text.includes('What type of lab test')) return jsonResponse('{"testType":"blood"}');
-        if ((body as PdfRequestReader).stream && text.includes('fallback-stream.pdf') && fallbackStreamAborts === 0) {
+        if ((body as PdfRequestReader).stream && text.includes('fallback-stream-marker') && fallbackStreamAborts === 0) {
           fallbackStreamAborts += 1;
           throw new Error('bodyStreamBuffer was aborted by user');
         }
@@ -390,7 +390,7 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
       };
 
       const fallbackParsed = await pdfImport.parseLabPDFWithAI(
-        labText,
+        `${labText} fallback-stream-marker`,
         'fallback-stream.pdf',
         () => {},
       );
@@ -539,7 +539,8 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
 
       outcomes.fetchMockCoveredClassificationStreamAndRetry = fetchCalls.some(call => !call.stream && call.text.includes('What type of lab test'))
         && fetchCalls.filter(call => call.stream).length >= 3
-        && fetchCalls.some(call => !call.stream && call.text.includes('fallback-stream.pdf'));
+        && fetchCalls.some(call => !call.stream && call.text.includes('fallback-stream-marker'))
+        && !fetchCalls.some(call => call.text.includes('fallback-stream.pdf'));
     } finally {
       window.fetch = original.fetch;
       (state as unknown as {importedData:unknown}).importedData = original.importedData;

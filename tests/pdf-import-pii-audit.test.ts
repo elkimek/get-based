@@ -203,10 +203,12 @@ describe('P0 #2: deterministic PII redaction bypass fixes', () => {
       'BSN: 1234.56.789',
       'Unlabeled BSN 9876.54.321',
       'UK NHS 943 476 5919',
+      'NHS: 943 476 5919',
       'Space SSN 123 45 6789',
+      'SSN: 123 45 6789',
       'Glucose 5.2 mmol/L',
     ].join('\n'));
-    expect(eu).not.toMatch(/Müller|Weber|Dupont|Laurent|Kowalski|Nowak|85011512345|1234\.56\.789|9876\.54\.321|943 476 5919|123 45 6789/u);
+    expect(eu).not.toMatch(/Müller|Weber|Dupont|Laurent|Kowalski|Nowak|85011512345|1234\.56\.789|9876\.54\.321|943|476|5919|123 45 6789|45 6789/u);
     expect(eu).not.toMatch(/15\.01\.1985|15\/01\/1985/);
     expect(eu).toContain('Glucose 5.2 mmol/L');
   });
@@ -261,6 +263,7 @@ describe('P0 #3: biomarker mapping, specimen safety, and prototype key guards', 
       { rawName: 'F-T4', value: 15.2, unit: 'pmol/l', mappedKey: null, matched: false },
       { rawName: 'F-Testosterone', value: 120, unit: 'pmol/l', mappedKey: null, matched: false },
       { rawName: 'B-12', value: 450, unit: 'pmol/l', mappedKey: null, matched: false },
+      { rawName: 'CRP (high sensitivity, mg/l)', value: 0.7, unit: 'mg/l', mappedKey: null, matched: false },
     ];
     reconcileImportMarkerMappings(markers, { testType: 'blood' });
     expect(markers[0]!.mappedKey).not.toBe('hormones.testosterone');
@@ -269,6 +272,7 @@ describe('P0 #3: biomarker mapping, specimen safety, and prototype key guards', 
     expect(markers[3]!.mappedKey).not.toBe('thyroid.t4total');
     expect(markers[4]!.mappedKey).not.toBe('hormones.testosterone');
     expect(markers[5]!.mappedKey).not.toBe('vitamins.vitaminB1');
+    expect(markers[6]!.mappedKey).toBe('proteins.hsCRP');
   });
 
   it('detects non-serum specimens anywhere in rawName and maps Czech G/L differential counts to absolute keys', () => {
@@ -306,18 +310,40 @@ describe('P0 #3: biomarker mapping, specimen safety, and prototype key guards', 
 });
 
 describe('P1 #6 & P2 #12: clinical number parsing, range validation, and suggestedGroup parity', () => {
-  it('parses EU decimals, thousands separators, censored values, and rejects non-finite inputs', () => {
+  it('parses EU decimals, report-aware thousands separators, censored values, and rejects non-finite inputs', () => {
     expect(parseClinicalNumber('4,5')).toBe(4.5);
     expect(parseClinicalNumber('0,125')).toBe(0.125);
-    expect(parseClinicalNumber('1,250')).toBe(1250);
+    // Ambiguous 3-decimal single-comma string preserves decimal-comma by default
+    expect(parseClinicalNumber('1,234')).toBe(1.234);
+    expect(parseClinicalNumber('1,250', { decimalSeparator: 'dot' })).toBe(1250);
+    expect(parseClinicalNumber('1,250,000')).toBe(1250000);
     expect(parseClinicalNumber('1,250.5')).toBe(1250.5);
     expect(parseClinicalNumber('1.250,5')).toBe(1250.5);
     expect(parseClinicalNumber('< 0.5')).toBe(0.5);
     expect(parseClinicalNumber('<= 0,04')).toBe(0.04);
-    expect(parseClinicalNumber('> 1,250')).toBe(1250);
+    expect(parseClinicalNumber('> 1,250', { decimalSeparator: 'dot' })).toBe(1250);
     expect(parseClinicalNumber(Infinity)).toBeNull();
     expect(parseClinicalNumber('Infinity')).toBeNull();
     expect(parseClinicalNumber(NaN)).toBeNull();
+
+    // Report-level decimal format disambiguates "1,234" vs "1,250"
+    const euParsed = normalizeParsedImportMarkers({
+      testType: 'blood',
+      markers: [
+        { rawName: 'Glucose', value: '5,4', unit: 'mmol/l', mappedKey: 'biochemistry.glucose' },
+        { rawName: 'TSH', value: '1,234', unit: 'mIU/l', mappedKey: 'thyroid.tsh' },
+      ],
+    }, { mode: 'text', sourceText: 'Glukóza 5,4 mmol/l\nTSH 1,234 mIU/l' });
+    expect(euParsed.markers[1]!.value).toBe(1.234);
+
+    const usParsed = normalizeParsedImportMarkers({
+      testType: 'blood',
+      markers: [
+        { rawName: 'Glucose', value: '5.4', unit: 'mmol/l', mappedKey: 'biochemistry.glucose' },
+        { rawName: 'Vitamin B12', value: '1,250', unit: 'pg/ml', mappedKey: 'vitamins.vitaminB12' },
+      ],
+    }, { mode: 'text', sourceText: 'Glucose 5.4 mmol/L\nVitamin B12 1,250 pg/mL' });
+    expect(usParsed.markers[1]!.value).toBe(1250);
   });
 
   it('uses parseClinicalNumber and preserves suggestedGroup/group in both text and image modes', () => {

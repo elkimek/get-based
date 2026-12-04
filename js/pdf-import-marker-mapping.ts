@@ -32,6 +32,7 @@ export {
   convertSIToImportUnit,
   GENERIC_IMPORT_UNITS,
   getValidUnitsForMarker,
+  inferClinicalDecimalSeparator,
   parseClinicalNumber,
 } from './pdf-import-unit-conversions.js';
 
@@ -86,10 +87,22 @@ function _stripImportSpecimenPrefix(value: unknown) {
   return str.replace(/^\s*(?:used|xxx|fs|fw|s|p|b|u|f)(?=$|[\s._:-])[\s._:-]*/i, '');
 }
 
+const DISTINGUISHING_PARENTHETICAL_RE = /\b(?:free|bioavailable|bioactive|active|hs|high[- ]?sensitivity|1[,.]25|direct|indirect|conjugated|unconjugated|ionized|ionised|rbc|whole[- ]?blood|urine|urinary|saliva|salivary|stool|fecal|faecal|hdl|ldl|total|reverse|holo[- ]?tc|holotranscobalamin|intact)\b/i;
+const INNER_PAREN_UNIT_RE = /(?:(?:^|[,;:/\s])(?:u?kat|mmol|umol|nmol|pmol|mol|mg|ug|ng|pg|g\s*\/\s*l|m\s*u|iu\s*\/\s*l|u\s*\/\s*l|10\s*\^?\s*\d+|arb\.?\s*j\.?|fl)(?:\s*\/\s*[a-z0-9^]+)?(?=$|[,;:\s])|%)/gi;
+
 function _stripImportLabelUnits(value: unknown) {
   return _stripImportAccents(value)
     .replace(/[\u00b5\u03bc]/g, 'u')
-    .replace(/\s*[\(\[]\s*[^)\]]*(?:u?kat|mmol|umol|nmol|pmol|mol|mg|ug|ng|pg|g\s*\/\s*l|m\s*u|iu\s*\/\s*l|u\s*\/\s*l|10\s*\^?\s*\d+|arb\.?\s*j\.?|fl|%)[^)\]]*[\)\]]\s*/gi, ' ')
+    .replace(/\s*[\(\[]([^)\]]*)[\)\]]\s*/g, (match, inner: string) => {
+      if (!/(?:u?kat|mmol|umol|nmol|pmol|mol|mg|ug|ng|pg|g\s*\/\s*l|m\s*u|iu\s*\/\s*l|u\s*\/\s*l|10\s*\^?\s*\d+|arb\.?\s*j\.?|fl|%)/i.test(inner)) {
+        return match;
+      }
+      if (DISTINGUISHING_PARENTHETICAL_RE.test(inner)) {
+        const cleaned = inner.replace(INNER_PAREN_UNIT_RE, ' ').replace(/[,;:/\s]+/g, ' ').trim();
+        return cleaned ? ` (${cleaned}) ` : ' ';
+      }
+      return ' ';
+    })
     .replace(/\s+(?:u?kat|mmol|umol|nmol|pmol|mol|mg|ug|ng|pg|g|m\s*u|iu|u|10\s*\^?\s*\d+|arb\.?\s*j\.?|fl|%)\s*(?:\/\s*[a-z0-9^]+)?\s*$/i, ' ');
 }
 
@@ -105,8 +118,6 @@ function _normalizeImportLabel(value: unknown) {
 function _compactImportLabel(value: unknown) {
   return _normalizeImportLabel(value).replace(/[^a-z0-9#]/g, '');
 }
-
-const DISTINGUISHING_PARENTHETICAL_RE = /\b(?:free|bioavailable|bioactive|active|hs|high[- ]?sensitivity|1[,.]25|direct|indirect|conjugated|unconjugated|ionized|ionised|rbc|whole[- ]?blood|urine|urinary|saliva|salivary|stool|fecal|faecal|hdl|ldl|total|reverse|holo[- ]?tc|holotranscobalamin|intact)\b/i;
 
 function _compactImportLabelVariants(value: unknown) {
   const str = String(value || '');
@@ -321,7 +332,7 @@ const BLOOD_IMPORT_ALIASES = new Map([
   ['systemicimmuneinflammationindex', 'calculatedRatios.systemicImmuneInflammationIndex'], ['sii', 'calculatedRatios.systemicImmuneInflammationIndex'], ['aniongap', 'calculatedRatios.anionGap'],
   ['zelezo', 'iron.iron'], ['ferritin', 'iron.ferritin'], ['transferin', 'iron.transferrin'],
   ['solubilnitransferinovyreceptor', 'iron.solubleTransferrinReceptor'], ['solubletransferrinreceptor', 'iron.solubleTransferrinReceptor'], ['stfr', 'iron.solubleTransferrinReceptor'],
-  ['crp', 'proteins.crp'], ['hscrp', 'proteins.hsCRP'], ['neurofilamentlight', 'proteins.neurofilamentLight'], ['nfl', 'proteins.neurofilamentLight'],
+  ['crp', 'proteins.crp'], ['hscrp', 'proteins.hsCRP'], ['crphs', 'proteins.hsCRP'], ['crphighsensitivity', 'proteins.hsCRP'], ['highsensitivitycrp', 'proteins.hsCRP'], ['neurofilamentlight', 'proteins.neurofilamentLight'], ['nfl', 'proteins.neurofilamentLight'],
   ['calprotectin', 'stool.calprotectin'], ['fecalcalprotectin', 'stool.calprotectin'], ['stoolcalprotectin', 'stool.calprotectin'],
   ['zonulin', 'stool.zonulin'], ['secretoryiga', 'stool.secretoryIgA'], ['siga', 'stool.secretoryIgA'],
   ['celkbilkovina', 'proteins.totalProtein'], ['celkovabilkovina', 'proteins.totalProtein'], ['albumin', 'proteins.albumin'], ['globulin', 'proteins.globulin'],
