@@ -113,6 +113,7 @@ async function run(mode) {
     createLabContextDisclosure: () => ({project: data => data, entries: rows => rows, allows: () => true}),
     bodyMeasurementRecords: () => [], bodyPositionLabel: value => String(value),
     measurementNumber: value => Number(value).toFixed(1), waistToHeightRatio: () => null,
+    healthGoalList: value => Array.isArray(value) ? value : (value && typeof value === 'object' && value.goals ? [{ ...value, text: String(value.goals).trim(), severity: 'mild' }] : []),
   });
   const context = vm.createContext({Date: Clock, console});
   function load(url) {
@@ -126,6 +127,7 @@ async function run(mode) {
     } else {
       const names = file === 'lab-context-disclosure.js' ? ['createLabContextDisclosure']
         : file === 'body-measurement-model.js' ? ['bodyMeasurementRecords', 'bodyPositionLabel', 'measurementNumber', 'waistToHeightRatio']
+        : file === 'health-goals-utils.js' ? ['healthGoalList']
         : file === 'lab-context-collection.js' ? [...frozen.imports['./' + file], 'buildLabSampleResultsSection'] : frozen.imports['./' + file];
       if (!names) throw Error('Unexpected candidate dependency ' + file);
       module = new vm.SyntheticModule(names, function() {

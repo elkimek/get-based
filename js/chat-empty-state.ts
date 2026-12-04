@@ -21,6 +21,7 @@ import { triggerContextCardDNAFilePickerRuntime } from './context-cards-runtime.
 import { openMenstrualCycleEditor } from './cycle.js';
 import { openSupplementsEditor } from './supplements.js';
 import { hasCardContent } from './utils.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { getActivePersonality } from './chat-personalities.js';
 import { getDnaModuleFunction } from './dna-runtime-bridge.js';
 import { getSettingsModuleFunction } from './settings-runtime-bridge.js';
@@ -173,7 +174,7 @@ export function _getNoDataPrompts() {
   if (hasLabs) return null;
   const cardKeys = ['healthGoals', 'diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment'];
   const filledCount = cardKeys.filter(k => {
-    if (k === 'healthGoals') return ((state.importedData as EmptyDataOperations).healthGoals || []).length > 0;
+    if (k === 'healthGoals') return healthGoalList((state.importedData as EmptyDataOperations).healthGoals).length > 0;
     return hasCardContent((state.importedData as EmptyDataOperations)[k]);
   }).length;
   if (filledCount === 0) {

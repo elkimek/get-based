@@ -3,6 +3,7 @@
 import { state } from './state.js';
 import { SBM_2015_THRESHOLDS, getEMFSeverity } from './schema.js';
 import { getStatus, hasCardContent } from './utils.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { formatTime } from './theme.js';
 import { getActiveData } from './data.js';
 import { getDnaModuleFunction } from './dna-runtime-bridge.js';
@@ -54,9 +55,6 @@ function markerNameForStorageDotKey(data: LabContextData, dotKey: string) {
   return resolveActiveMarkerPath(data.categories, categoryKey!, markerKey!)?.marker?.name || dotKey;
 }
 
-
-
-
 const MS_PER_DAY = 86_400_000;
 const localDateKey = (now: number) => {
   const date = new Date(now);
@@ -99,11 +97,13 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   const includeInsightCards = ignoreContextToggles || isInsightContextCardsEnabled();
   const includeSupplementsMeds = ignoreContextToggles || isSupplementsMedsContextEnabled();
   const now = Date.now();
-  const fmtDate = (d: string | undefined) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const parseCtxDate = (d: string | null | undefined) => { const p = !d ? null : /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d); return p && !Number.isNaN(p.getTime()) ? p : null; };
+  const fmtDate = (d: string | undefined) => { const p = parseCtxDate(d); return p ? p.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : (d ? String(d) : 'date unknown'); };
   const daysSinceDate = (d: string) => calendarDaysSince(d, now);
   const relativeAge = (d: string) => formatLabDateAge(d, now);
   const sexLabel = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : 'not specified';
-  const age = state.profileDob ? Math.floor((now - new Date(state.profileDob).getTime()) / (365.25 * MS_PER_DAY)) : null;
+  const rawAge = state.profileDob ? Math.floor((now - new Date(state.profileDob).getTime()) / (365.25 * MS_PER_DAY)) : null;
+  const age = rawAge !== null && Number.isFinite(rawAge) ? rawAge : null;
   const today = localDateKey(now);
   const unitLabel = getUnitProfileLabel(state.unitSystem);
 
@@ -140,7 +140,7 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   }
 
   // ── 1. Health Goals (top priority — "what are you trying to solve?") ──
-  const healthGoals = state.importedData.healthGoals || [];
+  const healthGoals = healthGoalList(state.importedData.healthGoals);
   if (includeInsightCards && healthGoals.length > 0) {
     ctx += `[section:healthGoals]\n## Health Goals (Things to Solve)\n`;
     const byPriority: Record<string, string[]> = { major: [], mild: [], minor: [] };
@@ -446,13 +446,11 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
       Object.entries(cat.markers).filter(([_, m]) => m.values.some(v => v !== null)).map(([key]) => `${catKey}.${key}`)
     ) : [];
     const buildGeneticsContext = getDnaModuleFunction('buildGeneticsContext');
-    const geneticsCtx = buildGeneticsContext
-      ? buildGeneticsContext(genetics, activeMarkerKeys, {
-        includeGenomeSummary: includeGeneticsSummary,
-        includePriorityFindings: includeGeneticsPriority,
-        includeSnpInventory,
-      })
-      : '';
+    const geneticsCtx = buildGeneticsContext ? buildGeneticsContext(genetics, activeMarkerKeys, {
+      includeGenomeSummary: includeGeneticsSummary, includePriorityFindings: includeGeneticsPriority, includeSnpInventory,
+      ignoreContextToggles: !!ignoreContextToggles,
+      ...(ignoreContextToggles ? { activeContextCards: ['lightCircadian', 'diet', 'sleepRest', 'stress', 'exercise', 'diagnoses'] } : {}),
+    }) : '';
     if (geneticsCtx) {
       ctx += `[section:genetics]\n${geneticsCtx}\n[/section:genetics]\n\n`;
     }
@@ -511,14 +509,18 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     }
     const periods = recentCyclePeriods(mc, 12);
     if (periods.length > 0) {
-      const fmtD = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const fmtD = (d: string | null | undefined) => { const parsed = parseCtxDate(d); return parsed ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
       ctx += `Recent periods: ${periods.map(p => {
-        let desc = `${fmtD(p.startDate)}-${p.endDateKnown === false ? 'end not reported' : fmtD(p.endDate)} (${p.flowKnown === false ? 'flow not reported' : p.flow})`;
+        const startLabel = fmtD(p.startDate) || (p.startDate ? String(p.startDate) : 'date unknown');
+        const endLabel = p.endDateKnown === false ? 'end not reported' : (fmtD(p.endDate) || 'end not reported');
+        let desc = `${startLabel}-${endLabel} (${p.flowKnown === false ? 'flow not reported' : p.flow})`;
         if (p.symptoms?.length) desc += ` [${p.symptoms.join(', ')}]`;
+        if (typeof p.notes === 'string' && p.notes.trim()) desc += ` note: ${p.notes.trim()}`;
         if (p.source && p.source !== 'manual') desc += ` source:${p.source}`;
         return desc;
       }).join(', ')}\n`;
     }
+    if (typeof mc.note === 'string' && mc.note.trim()) ctx += `Notes: ${mc.note.trim()}\n`;
     const _isActiveCycleCtx = !mc.cycleStatus || mc.cycleStatus === 'regular' || mc.cycleStatus === 'perimenopause';
     const _isHormonalBCCtx = isHormonalContraception(mc.contraceptive);
     if (data.dates.length > 0) {
@@ -561,7 +563,7 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   const nutritionWindow = state.nutritionSummary?.windows?.[`d${nutritionDays}`];
   const detailedNutritionOverridesMeals = !!state.nutritionSummary?.totalMeals
     && nutritionSourceEnabled
-    && (ignoreContextToggles || !!nutritionHistoryLabel || Number(nutritionWindow?.meals || 0) > 0);
+    && (!!nutritionHistoryLabel || Number(nutritionWindow?.meals || 0) > 0);
   if (includeInsightCards && hasCardContent(diet)) {
     ctx += `[section:diet]\n## Diet & Digestion\n`;
     const parts: string[] = [];
@@ -651,7 +653,8 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
   // ── 12. Light & Circadian ──
   const lc = state.importedData.lightCircadian;
   const autoLat = getLatitudeFromLocation();
-  if ((ignoreContextToggles || isLightSunContextEnabled()) && (lc || autoLat)) {
+  const loc = getProfileLocation();
+  if ((ignoreContextToggles || isLightSunContextEnabled()) && (hasCardContent(lc) || autoLat || loc.country)) {
     ctx += `[section:lightCircadian]\n## Light & Circadian\n`;
     const parts: string[] = [];
     if (lc) {
@@ -667,7 +670,6 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
       if (lc.mealTiming && lc.mealTiming.length) parts.push(`Meal timing: ${lc.mealTiming.join(', ')}`);
     }
     if (autoLat) parts.push(`Latitude: ${autoLat}`);
-    const loc = getProfileLocation();
     if (loc.country) parts.push(`Location: ${loc.country}${loc.zip ? ' ' + loc.zip : ''}`);
     ctx += parts.join('. ') + '\n';
     if (lc && lc.note) ctx += `Notes: ${lc.note}\n`;
@@ -742,13 +744,15 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     for (const room of Array.isArray(latest.rooms) ? latest.rooms : []) {
       const sleeping = room.sleeping !== false;
       ctx += `  ${room.name}${room.location ? ' (' + room.location + ')' : ''}${sleeping ? ' [sleeping area]' : ' [daytime area]'}:\n`;
-      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown } | null>)) {
+      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown; meter?: string | null } | null>)) {
         const def = SBM_2015_THRESHOLDS[type];
-        if (!def || !m || m.value == null) continue;
+        if (!def || !m) continue;
+        const meter = typeof m.meter === 'string' && m.meter.trim() ? m.meter.trim() : '';
+        if (m.value == null) { if (meter) ctx += `    ${def.name}: value not recorded (meter: ${meter})\n`; continue; }
         const canonicalUnit = m.unit == null || m.unit === def.unit;
         const sev = canonicalUnit ? getEMFSeverity(type, m.value, sleeping) : null;
         const displayUnit = typeof m.unit === 'string' && m.unit.trim() ? m.unit : def.unit;
-        ctx += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' — ' + sev.label : ''}\n`;
+        ctx += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' — ' + sev.label : ''}${meter ? ' (meter: ' + meter + ')' : ''}\n`;
       }
       if (room.sources && room.sources.length) ctx += `    Sources: ${room.sources.join(', ')}\n`;
       if (room.mitigations && room.mitigations.length) ctx += `    Mitigations: ${room.mitigations.join(', ')}\n`;
@@ -757,7 +761,8 @@ function _buildLabContextInner({ skipGroupFilter, ignoreContextToggles, nutritio
     if (latest.note) ctx += `Notes: ${latest.note}\n`;
     if (sorted.length > 1) ctx += `(${sorted.length - 1} earlier assessment${sorted.length > 2 ? 's' : ''} also on file)\n`;
     if (latest.interpretation && latest.interpretation.text) {
-      ctx += `\nAI Interpretation (${latest.interpretation.date ? new Date(latest.interpretation.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\n${latest.interpretation.text}\n`;
+      const interpParsed = parseCtxDate(latest.interpretation.date);
+      ctx += `\nAI Interpretation (${interpParsed ? interpParsed.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\n${latest.interpretation.text}\n`;
     }
     ctx += '[/section:emfAssessment]\n\n';
   }

@@ -576,7 +576,10 @@ export async function setProfileLocation(profileId: string, country: string, zip
   const changed = await mutateProfiles(profileEdit(resolvedProfileId, profile => {
     profile.location = { country: (country || '').trim(), zip: (zip || '').trim() };
   }));
-  if (changed) queueProfileSync(resolvedProfileId);
+  if (changed) {
+    await invalidateProfileContextCache();
+    queueProfileSync(resolvedProfileId);
+  }
   return changed;
 }
 
@@ -592,7 +595,10 @@ export async function setProfileHeight(profileId: string, height: number | strin
     profile.height = height;
     profile.heightUnit = unit || 'cm';
   }));
-  if (changed) queueProfileSync(resolvedProfileId);
+  if (changed) {
+    await invalidateProfileContextCache();
+    queueProfileSync(resolvedProfileId);
+  }
   return changed;
 }
 

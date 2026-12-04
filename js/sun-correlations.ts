@@ -8,9 +8,12 @@
 
 import { state } from './state.js';
 import { getSessions } from './sun.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
+import { getContextDisclosureFingerprint, isLabMarkersContextEnabled } from './lab-context-settings.js';
 
 import type { SunSessionRecord } from './sun-sessions-store.js';
 import type { DeviceSessionRecord } from './light-devices-store.js';
+import type { LabEntry } from '../types/lab-data.js';
 
 export interface SunCorrelationPair {
   channel: string; biomarker: string; biomarkerKey: string; r: number; n: number; lag: number;
@@ -99,9 +102,14 @@ function weeklyChannelSeries(sessions: readonly DoseSession[] | null | undefined
   return series;
 }
 
-// Pull weekly biomarker values from importedData.entries aligned to `now`.
-function weeklyBiomarkerValues(catKey: string, mKey: string, weeks = 26, now = Date.now()) {
-  const entries = state.importedData?.entries || [];
+function disclosedEntries(ignoreContextToggles = false): LabEntry[] {
+  if (!ignoreContextToggles && !isLabMarkersContextEnabled()) return [];
+  const disclosure = createLabContextDisclosure({ ignoreContextToggles });
+  return disclosure.entries(state.importedData?.entries || []);
+}
+
+// Pull weekly biomarker values from disclosed, non-tombstoned entries aligned to `now`.
+function weeklyBiomarkerValues(entries: readonly LabEntry[], catKey: string, mKey: string, weeks = 26, now = Date.now()) {
   const flatKey = `${catKey}.${mKey}`;
   const count = Math.max(4, Math.min(104, Math.floor(Number(weeks) || 26)));
   const values: (number | null)[] = [];
@@ -122,11 +130,15 @@ function weeklyBiomarkerValues(catKey: string, mKey: string, weeks = 26, now = D
 
 // Compute correlation pairs (channel × biomarker). Skips pairs with <4
 // overlapping logged weeks and never treats unlogged weeks as zero dose.
-export function computeSunCorrelations({ weeks = 26 }: {weeks?: unknown} = {}): SunCorrelations {
+export function computeSunCorrelations({ weeks = 26, ignoreContextToggles = false }: {weeks?: unknown; ignoreContextToggles?: boolean} = {}): SunCorrelations {
   const now = Date.now();
+  const ignoreToggles = !!ignoreContextToggles;
+  if (!ignoreToggles && !isLabMarkersContextEnabled()) return { pairs: [], computedAt: now };
   const sessions = getSessions();
   const devSessions = state.importedData?.deviceSessions || [];
   if (sessions.length === 0 && devSessions.length === 0) return { pairs: [], computedAt: now };
+  const entries = disclosedEntries(ignoreToggles);
+  if (entries.length === 0) return { pairs: [], computedAt: now };
   const resolvedWeeks = Math.max(4, Math.min(104, Math.floor(Number(weeks) || 26)));
   const series = weeklyChannelSeries(sessions, devSessions, resolvedWeeks, now);
   const channels = ['vitamin_d', 'pomc', 'no_cv', 'violet_eye', 'circadian', 'nir_solar', 'pbm_red', 'pbm_nir'];
@@ -135,7 +147,7 @@ export function computeSunCorrelations({ weeks = 26 }: {weeks?: unknown} = {}): 
   for (const ch of channels) {
     const xs = series.map(s => s.channels[ch] || 0);
     for (const m of TARGET_BIOMARKERS) {
-      const ys = weeklyBiomarkerValues(m.cat, m.key, resolvedWeeks, now);
+      const ys = weeklyBiomarkerValues(entries, m.cat, m.key, resolvedWeeks, now);
       // Filter to weeks where both a lab entry and at least one logged light session exist
       const x: number[] = [], y: number[] = [];
       for (let i = 0; i < xs.length; i++) {
@@ -154,11 +166,11 @@ export function computeSunCorrelations({ weeks = 26 }: {weeks?: unknown} = {}): 
 // Cache helpers — include lightweight content checksums so in-place edits
 // or replacements invalidate the cache, not just array length changes.
 let _cache: {key: string; value: SunCorrelations; computedAt: number} | null = null;
-function cacheKey() {
+function cacheKey(ignoreContextToggles = false) {
   const p = state.currentProfile || 'default';
   const sun = state.importedData?.sunSessions || [];
   const dev = state.importedData?.deviceSessions || [];
-  const entries = state.importedData?.entries || [];
+  const entries = disclosedEntries(ignoreContextToggles);
   const doseSig = (doses: Record<string, unknown> | null | undefined) => doses
     ? Object.entries(doses).map(([k, v]) => `${k}=${v ?? ''}`).join(';')
     : '';
@@ -172,15 +184,17 @@ function cacheKey() {
     }).join(':');
     return `${e?.date || ''}=${vals}`;
   }).join(',');
-  return `${p}|${sun.length}|${dev.length}|${entries.length}|${sunSig}|${devSig}|${entrySig}`;
+  const disclosureSig = ignoreContextToggles ? 'ignore-toggles' : getContextDisclosureFingerprint();
+  return `${p}|${disclosureSig}|${sun.length}|${dev.length}|${entries.length}|${sunSig}|${devSig}|${entrySig}`;
 }
 
-export function getSunCorrelations() {
-  const key = cacheKey();
+export function getSunCorrelations({ ignoreContextToggles = false }: { ignoreContextToggles?: boolean } = {}) {
+  const ignoreToggles = !!ignoreContextToggles;
+  const key = cacheKey(ignoreToggles);
   if (_cache && _cache.key === key && Date.now() - _cache.computedAt < 60_000 * 60) {
     return _cache.value;
   }
-  const value = computeSunCorrelations();
+  const value = computeSunCorrelations({ ignoreContextToggles: ignoreToggles });
   _cache = { key, value, computedAt: Date.now() };
   // The in-memory _cache covers the session lifetime. The previous code
   // also wrote `state.importedData.sunCorrelations = value` without

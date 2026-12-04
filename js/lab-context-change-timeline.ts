@@ -22,7 +22,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 export function buildContextChangeTimeline(changeHistory: readonly ContextChange[], { includeInsightCards, includeLightContext, fmtDate }: TimelineOptions) {
-  if (!includeInsightCards || changeHistory.length === 0) return '';
+  if ((!includeInsightCards && !includeLightContext) || changeHistory.length === 0) return '';
 
   // Defensive against legacy entries without dates: sorting on undefined used
   // to take down the complete model-context assembly after any profile save.
@@ -35,8 +35,12 @@ export function buildContextChangeTimeline(changeHistory: readonly ContextChange
 
   const lines: string[] = [];
   for (const entry of sorted) {
-    if (!INSIGHT_CONTEXT_CHANGE_FIELDS.includes(entry.field)) continue;
-    if (entry.field === 'lightCircadian' && !includeLightContext) continue;
+    const isLightEntry = entry.field === 'lightCircadian';
+    if (isLightEntry) {
+      if (!includeLightContext) continue;
+    } else if (!includeInsightCards || !INSIGHT_CONTEXT_CHANGE_FIELDS.includes(entry.field)) {
+      continue;
+    }
     const fieldEntries = byField[entry.field]!;
     const index = fieldEntries.indexOf(entry);
     const previous = index > 0 ? fieldEntries[index - 1]!.snapshot : null;

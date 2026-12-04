@@ -5,6 +5,7 @@ import { isHormonalContraception } from './cycle-summary.js';
 import { computeCyclePhase, getRecordedDrawPhase, getRecordedDrawPhaseForDate, isNonCyclingOrHormonalContext } from './cycle-draw-phases.js';
 // Canonical data projection and serialized profile saves, with explicit service ports.
 import { buildMarkerBaselines } from './marker-baseline.js';
+import { healthGoalList } from './health-goals-utils.js';
 import type { LabViewCollections } from './lab-view-collections.js';
 import type { ProfileData as ImportedDataRecord } from '../types/app-state.js';
 import type { LabEntry, LabCollectionContext } from '../types/lab-data.js';
@@ -319,7 +320,7 @@ export function createDataCore(ports: DataCorePorts) {
       ports.state.profileSex || '',
       ports.state.profileDob || '',
       JSON.stringify(ports.state.importedData.diagnoses || null),
-      (ports.state.importedData.healthGoals || []).map(g => g.severity + ':' + g.text).join(','),
+      healthGoalList(ports.state.importedData.healthGoals).map(g => g.severity + ':' + g.text).join(','),
       ports.state.importedData.interpretiveLens || '',
       ports.state.importedData.contextNotes || '',
       JSON.stringify(ports.state.importedData.supplements || []),

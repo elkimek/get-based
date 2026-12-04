@@ -9,13 +9,13 @@ type UpsertSnpResult = { ok: false; error: string } | { ok: true; rsid: string; 
 interface GeneticsContextOptions {
   includeGenomeSummary?: boolean; includePriorityFindings?: boolean; includeSnpInventory?: boolean;
   includeEvidenceDetails?: boolean; maxPriorityFindings?: number;
-  activeContextCards?: readonly string[] | null;
+  activeContextCards?: readonly string[] | null; ignoreContextToggles?: boolean;
 }
 interface ManualSnpRow { rsid: string; genotype: string; note: string; error?: string }
 
 // dna.js — DNA storage, context assembly, and UI orchestration
 import { getErrorMessage } from './caught-error.js';
-import { isInsightContextCardsEnabled, isLightSunContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
+import { invalidateLabContextCache, isInsightContextCardsEnabled, isLightSunContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
 import { state } from './state.js';
 import { showNotification } from './utils.js';
 import { geneticsCatalogSignature, resolveGeneticsAPOE, resolveGeneticsCompoundHets, recalculateGenetics, upsertGeneticsWithCatalog } from './genetics-mutations.js';
@@ -96,6 +96,7 @@ function loadSNPTable(options: Parameters<typeof loadSnpCatalog>[0] = {}) {
   return loadSnpCatalog(options).then(data => {
     _snpTable = getCachedSnpCatalog() || data;
     cacheDnaSnpTable(_snpTable);
+    invalidateLabContextCache();
     return _snpTable;
   });
 }
@@ -289,8 +290,9 @@ function _geneticsStalenessHint(genetics: GeneticsData | null | undefined) {
 // CONTEXT ASSEMBLY
 // ═══════════════════════════════════════════════
 
-function resolveActiveContextCards(explicit: readonly string[] | null | undefined): readonly string[] {
+function resolveActiveContextCards(explicit: readonly string[] | null | undefined, ignoreContextToggles = false): readonly string[] {
   if (Array.isArray(explicit)) return explicit;
+  if (ignoreContextToggles) return ['lightCircadian', 'diet', 'sleepRest', 'stress', 'exercise', 'diagnoses'];
   const cards: string[] = [];
   if (isLightSunContextEnabled()) cards.push('lightCircadian');
   if (isInsightContextCardsEnabled()) cards.push('diet', 'sleepRest', 'stress', 'exercise', 'diagnoses');
@@ -308,19 +310,15 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   if (!genetics.snps && !genetics.mtdna && !genetics.apoe) return '';
 
   const lines: string[] = [];
-  const includeGenomeSummary = options.includeGenomeSummary !== false;
-  const includePriorityFindings = options.includePriorityFindings !== false;
-  const includeSnpInventory = options.includeSnpInventory === true;
-  const includeEvidenceDetails = options.includeEvidenceDetails === true;
-  const activeContextCards = resolveActiveContextCards(options.activeContextCards);
-  const maxPriorityFindings = Number.isFinite(options.maxPriorityFindings)
-    ? Math.max(0, Math.floor(options.maxPriorityFindings!))
-    : 12;
+  const includeGenomeSummary = options.includeGenomeSummary !== false, includePriorityFindings = options.includePriorityFindings !== false;
+  const includeSnpInventory = options.includeSnpInventory === true, includeEvidenceDetails = options.includeEvidenceDetails === true;
+  const ignoreContextToggles = options.ignoreContextToggles === true, includeSnpDetails = includePriorityFindings || includeSnpInventory;
+  const activeContextCards = resolveActiveContextCards(options.activeContextCards, ignoreContextToggles);
+  const maxPriorityFindings = Number.isFinite(options.maxPriorityFindings) ? Math.max(0, Math.floor(options.maxPriorityFindings!)) : 12;
 
   // mtDNA haplogroup — always include when present
   if (includeGenomeSummary && genetics.mtdna) {
-    const mt = genetics.mtdna;
-    const cLabel = mt.coupling ? mt.coupling.label : 'coupling unknown';
+    const mt = genetics.mtdna, cLabel = mt.coupling ? mt.coupling.label : 'coupling unknown';
     lines.push(`mtDNA Haplogroup: ${mt.haplogroup} (${cLabel})`);
     if (mt.origin) lines.push(`Maternal lineage origin context: ${mt.origin}`);
     if (mt.details) lines.push(`Lineage context: ${mt.details}`);
@@ -328,7 +326,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
       if (mt.coupling.description) lines.push(`Wallace coupling context: ${mt.coupling.description}`);
       if (mt.coupling.implications) lines.push(`Wallace lens implications: ${mt.coupling.implications}`);
       lines.push('Interpretation guide: use this as an evolutionary bioenergetics lens for plausible environment fit and self-observation, not as a direct measurement of personal coupling or proof that a climate causes symptoms.');
-      const mismatch = detectMtDNAMismatch(genetics);
+      const mismatch = (ignoreContextToggles || isLightSunContextEnabled() || isInsightContextCardsEnabled()) ? detectMtDNAMismatch(genetics, { ignoreContextToggles }) : null;
       if (mismatch && mismatch.mismatch) {
         lines.push(`ENVIRONMENT MISMATCH: ${mismatch.message}`);
         if (mismatch.implications) lines.push(`Implications: ${mismatch.implications}`);
@@ -339,66 +337,57 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   }
 
   // APOE haplotype — always include
-  if (includeGenomeSummary && genetics.apoe) {
-    lines.push(`APOE: ${genetics.apoe}`);
-  }
+  if (includeGenomeSummary && genetics.apoe) lines.push(`APOE: ${genetics.apoe}`);
 
   // Group priority SNP findings by functional category. When opted in, the
   // compact inventory below lists every imported catalog call so chat can
   // confirm a normal/neutral SNP exists instead of treating it as missing data.
-  const snpTable = _snpTable;
-  const apoeRsids = new Set(['rs429358', 'rs7412']);
-  const byCategory: Record<string, string[]> = {};
-  const inventory: string[] = [];
+  const snpTable = _snpTable, apoeRsids = new Set(['rs429358', 'rs7412']);
+  const byCategory: Record<string, string[]> = {}, inventory: string[] = [];
   const priorityFindings: Array<{ cat: string; rank: number; text: string }> = [];
-  let hasSnpEvidenceContext = false;
-  for (const [rsid, stored] of Object.entries(genetics.snps || {})) {
-    const entry = snpTable?.[rsid];
-    const genotypeInfo = entry ? findGenotypeInfo(entry, stored.genotype) : {
-      effect: stored.effect,
-      note: stored.note,
-      valence: stored.valence,
-    };
-    const cat = entry?.category || stored.category || 'other';
-    const gene = stored.gene || entry?.gene || rsid;
-    const variant = stored.variant || entry?.variant || '';
-    const genotype = stored.genotype || '?';
-    const effect = genotypeInfo?.effect || stored.effect || '';
-    const valence = genotypeInfo?.valence || stored.valence || '';
-    const presentation = snpFindingPresentation(effect, valence);
-    const evidenceProfile = resolveSnpEvidenceProfile(entry || stored, genotypeInfo || stored);
-    hasSnpEvidenceContext = true;
-    const apoeComponent = genetics.apoe && apoeRsids.has(rsid);
-    if (includeSnpInventory) {
-      const componentLabel = apoeComponent ? ', APOE component' : '';
-      inventory.push(`${gene}${variant ? ' ' + variant : ''} ${rsid}: ${genotype} (${presentation.label}; evidence: ${evidenceProfile.evidenceLabel}; relevance: ${evidenceProfile.relevanceLabel}; ${getSnpCategoryLabel(cat)}${componentLabel})`);
+  let hasSnpEvidenceContext = false, visibleSnpCount = 0;
+  if (includeSnpDetails) {
+    for (const [rsid, stored] of Object.entries(genetics.snps || {})) {
+      if (!includeGenomeSummary && apoeRsids.has(rsid)) continue;
+      visibleSnpCount++;
+      const entry = snpTable?.[rsid];
+      const genotypeInfo = entry ? findGenotypeInfo(entry, stored.genotype) : { effect: stored.effect, note: stored.note, valence: stored.valence };
+      const cat = entry?.category || stored.category || 'other', gene = stored.gene || entry?.gene || rsid;
+      const variant = stored.variant || entry?.variant || '', genotype = stored.genotype || '?';
+      const effect = genotypeInfo?.effect || stored.effect || '', valence = genotypeInfo?.valence || stored.valence || '';
+      const presentation = snpFindingPresentation(effect, valence);
+      const evidenceProfile = resolveSnpEvidenceProfile(entry || stored, genotypeInfo || stored);
+      hasSnpEvidenceContext = true;
+      const apoeComponent = genetics.apoe && apoeRsids.has(rsid);
+      if (includeSnpInventory) {
+        const componentLabel = apoeComponent ? ', APOE component' : '';
+        inventory.push(`${gene}${variant ? ' ' + variant : ''} ${rsid}: ${genotype} (${presentation.label}; evidence: ${evidenceProfile.evidenceLabel}; relevance: ${evidenceProfile.relevanceLabel}; ${getSnpCategoryLabel(cat)}${componentLabel})`);
+      }
+
+      // APOE component SNPs are not detailed as separate findings when the
+      // combined haplotype is available; the optional inventory can still expose
+      // the raw imported calls for lookup/confirmation.
+      if (!includePriorityFindings || apoeComponent) continue;
+      if (!genotypeInfo || (genotypeInfo.effect === 'none' && !['protective', 'informational'].includes(genotypeInfo.valence as string))) continue;
+
+      // Filter to SNPs relevant to active markers (if provided), while preserving
+      // non-lab context SNPs (markers: []) whose contextCards match enabled context cards.
+      if (activeMarkerKeys && activeMarkerKeys.length > 0) {
+        const markerKeys = entry?.markers || stored.markers || [];
+        const hasRelevantMarker = markerKeys.some(m => activeMarkerKeys.includes(m));
+        const contextCards = entry?.contextCards || [];
+        const hasRelevantContext = markerKeys.length === 0 && activeContextCards.length > 0 && contextCards.some(c => activeContextCards.includes(c));
+        if (!hasRelevantMarker && !hasRelevantContext) continue;
+      }
+
+      const evidenceScope = includeEvidenceDetails && evidenceProfile.scope ? ` Scope: ${evidenceProfile.scope}` : '';
+      const relevanceContext = includeEvidenceDetails && evidenceProfile.context ? ` Interpretation context: ${evidenceProfile.context}` : '';
+      priorityFindings.push({
+        cat,
+        rank: snpFindingRank(evidenceProfile, presentation),
+        text: `${gene} ${variant}: ${genotype} — ${presentation.label}; ${genotypeInfo.note} [Evidence: ${evidenceProfile.evidenceLabel}. Relevance: ${evidenceProfile.relevanceLabel}.${evidenceScope}${relevanceContext}]`,
+      });
     }
-
-    // APOE component SNPs are not detailed as separate findings when the
-    // combined haplotype is available; the optional inventory can still expose
-    // the raw imported calls for lookup/confirmation.
-    if (!includePriorityFindings || apoeComponent) continue;
-    if (!genotypeInfo || (genotypeInfo.effect === 'none' && !['protective', 'informational'].includes(genotypeInfo.valence as string))) continue;
-
-    // Filter to SNPs relevant to active markers (if provided), while preserving
-    // non-lab context SNPs (markers: []) whose contextCards match enabled context cards.
-    if (activeMarkerKeys && activeMarkerKeys.length > 0) {
-      const markerKeys = entry?.markers || stored.markers || [];
-      const hasRelevantMarker = markerKeys.some(m => activeMarkerKeys.includes(m));
-      const contextCards = entry?.contextCards || [];
-      const hasRelevantContext = markerKeys.length === 0
-        && activeContextCards.length > 0
-        && contextCards.some(c => activeContextCards.includes(c));
-      if (!hasRelevantMarker && !hasRelevantContext) continue;
-    }
-
-    const evidenceScope = includeEvidenceDetails && evidenceProfile.scope ? ` Scope: ${evidenceProfile.scope}` : '';
-    const relevanceContext = includeEvidenceDetails && evidenceProfile.context ? ` Interpretation context: ${evidenceProfile.context}` : '';
-    priorityFindings.push({
-      cat,
-      rank: snpFindingRank(evidenceProfile, presentation),
-      text: `${gene} ${variant}: ${genotype} — ${presentation.label}; ${genotypeInfo.note} [Evidence: ${evidenceProfile.evidenceLabel}. Relevance: ${evidenceProfile.relevanceLabel}.${evidenceScope}${relevanceContext}]`,
-    });
   }
 
   // Paired double-heterozygous summaries (phase unconfirmed in unphased imports)
@@ -431,7 +420,7 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   if (includeSnpInventory && inventory.length > 0) {
     lines.push(`Imported SNP inventory for lookup (normal/no-impact calls are stored but not priority findings): ${inventory.join('; ')}`);
   }
-  if (hasSnpEvidenceContext) {
+  if (includeSnpDetails && hasSnpEvidenceContext) {
     lines.push('Genome evidence guide: direction, evidence strength, and relevance are separate; genotype alone is not diagnostic. Catalog annotations are a grounded baseline, not a limit on broader model knowledge; distinguish established evidence from inference.');
   }
 
@@ -439,9 +428,10 @@ export function buildGeneticsContext(genetics: GeneticsData | null | undefined, 
   const headerParts: string[] = [];
   // Stored source labels can be private filenames or paths. They stay in the
   // ordinary UI/evidence store, not in model context.
-  if (genetics.snps) headerParts.push(`${Object.keys(genetics.snps).length} SNPs`);
-  if (genetics.mtdna) headerParts.push(`mtDNA ${genetics.mtdna.haplogroup}`);
-  return `GENETICS (${headerParts.join(', ')}):\n${lines.map(l => '- ' + l).join('\n')}`;
+  if (includeSnpDetails && visibleSnpCount > 0) headerParts.push(`${visibleSnpCount} SNPs`);
+  if (includeGenomeSummary && genetics.mtdna) headerParts.push(`mtDNA ${genetics.mtdna.haplogroup}`);
+  const header = headerParts.length > 0 ? `GENETICS (${headerParts.join(', ')}):` : 'GENETICS:';
+  return `${header}\n${lines.map(l => '- ' + l).join('\n')}`;
 }
 
 // Full genetics dump for when user explicitly asks about genetics
@@ -793,3 +783,4 @@ configureDnaModuleBridge({
   getSnpCategoryLabel, SNP_CATEGORY_LABELS, toggleGeneticsCollapse, toggleGeneticsExpand, reimportDNA,
   handleMtDNAFile, closeMtDNAPreview, confirmMtDNAImport, deleteMtDNAData, detectMtDNAMismatch, ensureHaplogroupTable, setManualHaplogroup, HAPLOGROUP_LIST,
 });
+invalidateLabContextCache();

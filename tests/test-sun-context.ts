@@ -233,17 +233,22 @@ labCtxMod.setLightSunContextEnabled(true);
       bodyExposure: { preset: 'face_hands', fraction: 0.05, regions: ['face', 'hands'] },
     }],
   });
-  // Direct session APIs are agent-callable and stay independent from the
-  // broader in-app Light & Sun source toggle.
+  // Direct session APIs honor the Light & Sun source toggle unless the caller
+  // explicitly opts into ignoreContextToggles (e.g. local UI / explicit override).
   labCtxMod.setLightSunContextEnabled(false);
   const detail = getSunSessionDetail('locked');
   const offSlice = getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location'] });
-  assert('getSunSessionsSlice remains agent-visible when Light & Sun context is off',
-    Array.isArray(offSlice) && offSlice.length === 1 && offSlice[0]!.id === 'locked');
-  assert('getSunSessionsSlice body regions remain visible to agent helpers when Light & Sun context is off',
-    Array.isArray(offSlice[0]!.body!.regions) && offSlice[0]!.body!.regions.includes('face'));
-  assert('getSunSessionDetail remains agent-visible when Light & Sun context is off',
-    detail && detail.id === 'locked' && Array.isArray(detail.body!.regions) && detail.body!.regions.includes('hands'));
+  assert('getSunSessionsSlice returns empty when Light & Sun context is off',
+    Array.isArray(offSlice) && offSlice.length === 0);
+  assert('getSunSessionDetail returns null when Light & Sun context is off',
+    detail === null);
+  const overrideSlice = getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location'], ignoreContextToggles: true });
+  const overrideDetail = getSunSessionDetail('locked', { ignoreContextToggles: true });
+  assert('getSunSessionsSlice honors ignoreContextToggles when Light & Sun context is off',
+    Array.isArray(overrideSlice) && overrideSlice.length === 1 && overrideSlice[0]!.id === 'locked'
+      && Array.isArray(overrideSlice[0]!.body!.regions) && overrideSlice[0]!.body!.regions.includes('face'));
+  assert('getSunSessionDetail honors ignoreContextToggles when Light & Sun context is off',
+    overrideDetail && overrideDetail.id === 'locked' && Array.isArray(overrideDetail.body!.regions) && overrideDetail.body!.regions.includes('hands'));
   assert('buildSunContext returns empty when Light & Sun context is off',
     buildSunContext({ tier: 'standard' }) === '');
 

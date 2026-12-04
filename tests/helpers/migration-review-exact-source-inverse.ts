@@ -1,3 +1,4 @@
+import auditContextCardsEdits from '../fixtures/audit-context-cards-ai-assembly-inverse.json' with { type: 'json' };
 import auditCompareCorrelationsEdits from '../fixtures/audit-compare-correlations-inverse.json' with { type: 'json' };
 import auditLabsEdits from '../fixtures/audit-labs-biomarkers-charts-inverse.json' with { type: 'json' };
 import sampleAuthority from '../fixtures/marker-detail-sample-authority-inverse.json' with { type: 'json' };
@@ -474,6 +475,15 @@ const records = [
 ] as const;
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
 export function restoreReviewedMigrationSource(file: string, source: string): string {
+  const auditContextCards = auditContextCardsEdits.find(row => row.file === file);
+  if (auditContextCards) {
+    assert.equal(sha(source), auditContextCards.currentSHA256, 'Exact source with reviewed context cards / AI assembly audit fixes: ' + file);
+    for (const edit of [...auditContextCards.edits].reverse()) {
+      assert.equal(source.slice(edit.start, edit.start + edit.before.length), edit.before, 'Exact context cards / AI assembly audit anchor: ' + file);
+      source = source.slice(0, edit.start) + edit.after + source.slice(edit.start + edit.before.length);
+    }
+    assert.equal(sha(source), auditContextCards.restoredSHA256, 'Context cards / AI assembly audit inverse retains prior controller bytes: ' + file);
+  }
   const auditCompare = auditCompareCorrelationsEdits.find(row => row.file === file);
   if (auditCompare) {
     assert.equal(sha(source), auditCompare.currentSHA256, 'Exact source with reviewed compare/correlations audit fixes: ' + file);

@@ -2,7 +2,7 @@
 
 import { state } from './state.js';
 import { CONTEXT_SOURCE_IDS, getContextSourceSlug, isContextSourceEnabled } from './context-source-registry.js';
-import { sortHealthGoalsByPriority } from './health-goals-utils.js';
+import { healthGoalList, sortHealthGoalsByPriority } from './health-goals-utils.js';
 import { getCurrentSupplements } from './supplement-medication-domain.js';
 import { isHormonalContraception } from './cycle-summary.js';
 
@@ -110,15 +110,21 @@ function collectGeneticModifiers(data: ContextProfileData, options: ProfileConte
       lipidRisk: false, fattyAcidRisk: false, bilirubinRisk: false, hormoneRisk: false, flags,
     };
   }
-  for (const stored of Object.values(snps)) {
-    if (!hasMeaningfulSnp(stored)) continue;
+  const apoeRsids = new Set(['rs429358', 'rs7412']);
+  let visibleSnpCount = 0;
+  for (const [rsid, stored] of Object.entries(snps)) {
     const gene = String(stored?.gene || '').toUpperCase();
+    if (!includeSummary && (apoeRsids.has(rsid) || gene === 'APOE')) continue;
+    visibleSnpCount++;
+    if (!hasMeaningfulSnp(stored)) continue;
     const category = String(stored?.category || '').trim();
     if (gene) genes.add(gene);
     if (category) categories.add(category);
     for (const marker of stored?.markers || []) markerLinks.add(marker);
   }
-  const apoe = (includeSummary && genetics?.apoe) || (includePriority && genes.has('APOE') ? 'APOE variant present' : '');
+  const apoe = includeSummary
+    ? (genetics?.apoe || (includePriority && genes.has('APOE') ? 'APOE variant present' : ''))
+    : '';
   const methylationRisk = ['MTHFR', 'MTR', 'MTRR', 'CBS'].some(g => genes.has(g)) || categories.has('methylation');
   const b12Risk = ['TCN2', 'FUT2', 'MTR', 'MTRR'].some(g => genes.has(g)) || categories.has('vitaminB12');
   const vitaminDRisk = ['CYP2R1', 'GC', 'VDR', 'DHCR7', 'CYP24A1'].some(g => genes.has(g)) || categories.has('vitaminD');
@@ -137,8 +143,8 @@ function collectGeneticModifiers(data: ContextProfileData, options: ProfileConte
   if (fattyAcidRisk) flags.push('Genetic context: fatty-acid desaturase/elongation variants may affect omega-3/omega-6 marker interpretation.');
   if (bilirubinRisk) flags.push('Genetic context: bilirubin-handling variants may explain isolated bilirubin elevation without treating it as generic liver strain.');
   if (hormoneRisk) flags.push('Genetic context: sex-hormone pathway variants may affect SHBG/androgen/estrogen interpretation.');
-  const hasGenetics = !!genetics && (includeSummary || Object.keys(snps).length > 0);
-  return { includeSummary, includePriority, hasGenetics, snpCount: Object.keys(snps).length, genes, categories, markerLinks, apoe, methylationRisk, b12Risk, vitaminDRisk, ironRisk, lipidRisk, fattyAcidRisk, bilirubinRisk, hormoneRisk, flags };
+  const hasGenetics = !!genetics && (includeSummary || visibleSnpCount > 0);
+  return { includeSummary, includePriority, hasGenetics, snpCount: visibleSnpCount, genes, categories, markerLinks, apoe, methylationRisk, b12Risk, vitaminDRisk, ironRisk, lipidRisk, fattyAcidRisk, bilirubinRisk, hormoneRisk, flags };
 }
 
 function latestMetricValue(metric: WearableMetricContext | undefined, field = 'd7') {
@@ -247,7 +253,7 @@ export function buildBiologyProfileContext(profile: Pick<AppState, 'importedData
   const environment: EnvironmentContext = includeInsightCards ? (data.environment || {}) : {};
   const light = collectLightModifiers(data, options);
   const lightCircadian: LightCircadianContext = light.includeLight ? (data.lightCircadian || {}) : {};
-  const healthGoalsText = includeInsightCards && Array.isArray(data.healthGoals) ? sortHealthGoalsByPriority(data.healthGoals).map(g => typeof g === 'object' ? `${g?.text || g?.goal || g?.name || ''} ${g?.severity || g?.priority || ''} ${g?.note || ''}` : String(g || '')).join(' ') : '';
+  const healthGoalsText = includeInsightCards ? sortHealthGoalsByPriority(healthGoalList(data.healthGoals)).map(g => typeof g === 'object' ? `${g?.text || g?.goal || g?.name || ''} ${g?.severity || g?.priority || ''} ${g?.note || ''}` : String(g || '')).join(' ') : '';
   const exerciseText = `${exercise.frequency || ''} ${exercise.intensity || ''} ${exercise.duration || ''} ${exercise.dailyMovement || ''} ${exercise.muscleContext || ''} ${exercise.activityLevel || ''} ${exercise.trainingLoad || ''} ${(exercise.types || []).join(' ')} ${(exercise.limitations || []).join(' ')} ${exercise.note || exercise.notes || ''}`;
   const sleepText = `${sleepRest.quality || ''} ${sleepRest.duration || ''} ${sleepRest.daytimeSleepiness || ''} ${sleepRest.apneaStatus || ''} ${sleepRest.papUse || ''} ${sleepRest.naps || ''} ${sleepRest.schedule || ''} ${sleepRest.roomTemp || ''} ${(sleepRest.issues || []).join(' ')} ${(sleepRest.environment || []).join(' ')} ${(sleepRest.practices || []).join(' ')} ${sleepRest.notes || sleepRest.note || ''}`;
   const lightText = `${lightCircadian.amLight || lightCircadian.morningLight || ''} ${lightCircadian.daytime || lightCircadian.daylight || ''} ${lightCircadian.uvExposure || ''} ${(lightCircadian.evening || []).join(' ')} ${lightCircadian.eveningLight || ''} ${lightCircadian.screenTime || lightCircadian.screenUse || ''} ${(lightCircadian.techEnv || []).join(' ')} ${lightCircadian.cold || ''} ${lightCircadian.grounding || ''} ${(lightCircadian.mealTiming || []).join(' ')} ${lightCircadian.notes || lightCircadian.note || ''}`;

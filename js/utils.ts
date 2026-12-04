@@ -625,14 +625,23 @@ export function showPromptDialog(message: string, { defaultValue = '', okLabel =
   });
 }
 
-export function hasCardContent<T>(obj: T): obj is NonNullable<T> {
-  if (!obj) return false;
-  for (const [key, val] of Object.entries(obj as Record<string, unknown>)) {
-    if (key === 'note') { if ((val as { trim(): unknown } | null | undefined)?.trim()) return true; }
-    else if (Array.isArray(val)) { if (val.length > 0) return true; }
-    else if (val != null && val !== '') return true;
+function hasCardValueContent(val: unknown): boolean {
+  if (val == null || val === false) return false;
+  if (typeof val === 'string') return val.trim().length > 0;
+  if (typeof val === 'number') return Number.isFinite(val);
+  if (typeof val === 'boolean') return val === true;
+  if (Array.isArray(val)) return val.some(item => hasCardValueContent(item));
+  if (typeof val === 'object') {
+    const proto = Object.getPrototypeOf(val);
+    if (proto !== Object.prototype && proto !== null) return true;
+    return Object.values(val as Record<string, unknown>).some(item => hasCardValueContent(item));
   }
   return false;
+}
+
+export function hasCardContent<T>(obj: T): obj is NonNullable<T> {
+  if (!obj || typeof obj !== 'object') return false;
+  return hasCardValueContent(obj);
 }
 
 /// Historical alias: escapeAttr used to add an extra `'` encoding on top

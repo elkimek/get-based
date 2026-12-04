@@ -2,6 +2,7 @@
 
 import { state } from './state.js';
 import { hashString } from './utils.js';
+import * as profileModule from './profile.js';
 import {
   CONTEXT_SOURCE_IDS,
   getLabGroupContextSourceSlug,
@@ -89,12 +90,24 @@ export function getLabContextFingerprint() {
   const cardPart = ['healthGoals', 'diagnoses', 'supplements', 'biometrics', 'genetics',
     'menstrualCycle', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress',
     'loveLife', 'environment', 'emfAssessment', 'changeHistory', 'wearableSummary',
-    'manualBodyReadings', 'manualMetricTombstones'
+    'manualBodyReadings', 'manualMetricTombstones',
+    'sunSessions', 'deviceSessions', 'lightDevices', 'lightEnvironment',
+    'lightMeasurements', 'lightAudits', 'sunDefaults',
   ].map(key => hashString(JSON.stringify(data[key] || ''))).join(',');
+  const profileHeight = typeof profileModule.getProfileHeight === 'function'
+    ? profileModule.getProfileHeight(state.currentProfile)
+    : null;
+  const profileLocation = typeof profileModule.getProfileLocation === 'function'
+    ? profileModule.getProfileLocation(state.currentProfile)
+    : null;
+  const profileLatitude = typeof profileModule.getLatitudeFromLocation === 'function'
+    ? profileModule.getLatitudeFromLocation()
+    : null;
   return hashString([
     entryPart, cardPart,
     hashString(JSON.stringify(state.nutritionSummary || '')),
     state.profileSex || '', state.profileDob || '',
+    JSON.stringify(profileHeight || ''), JSON.stringify(profileLocation || ''), profileLatitude || '',
     state.unitSystem || '', state.rangeMode || '',
     data.interpretiveLens || '', data.contextNotes || '',
     JSON.stringify(data.notes || []), JSON.stringify(data.markerNotes || {}), JSON.stringify(data.markerValueNotes || {}),

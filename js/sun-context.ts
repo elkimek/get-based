@@ -20,7 +20,13 @@ import {
   _safeText,
 } from './sun-context-runtime.js';
 import { lightEnvironmentBlock } from './sun-context-environment.js';
-import { isLightSunContextEnabled } from './lab-context-settings.js';
+import {
+  isGeneticsPriorityInAIContext,
+  isLabMarkersContextEnabled,
+  isLightSunContextEnabled,
+} from './lab-context-settings.js';
+import { isWearableContextEnabled } from './lab-context-wearables.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
 
 import type { SunSessionRecord } from './sun-sessions-store.js';
 import type { DeviceSessionRecord } from './light-devices-store.js';
@@ -59,7 +65,8 @@ export function setBodyRegionsInAIContext(on: unknown) {
 // ─── Public API ────────────────────────────────────────────────────────
 
 export function buildSunContext({ tier = 'always', ignoreContextToggles = false }: {tier?: unknown; ignoreContextToggles?: unknown} = {}) {
-  if (!ignoreContextToggles && !isLightSunContextEnabled()) return '';
+  const ignoreToggles = !!ignoreContextToggles;
+  if (!ignoreToggles && !isLightSunContextEnabled()) return '';
   const sessions = state.importedData?.sunSessions || [];
   const deviceSessions = state.importedData?.deviceSessions || [];
   // A user with only device sessions (winter PBM users, indoor SAD-
@@ -82,10 +89,10 @@ export function buildSunContext({ tier = 'always', ignoreContextToggles = false 
   // sessions + light environment + device sessions + audits — 'sun' is
   // the umbrella key for the whole Light & Sun lens.
   let ctx = '[section:sun]\n## Light & Sun lens\n\n';
-  ctx += alwaysTierBlock(sessions);
+  ctx += alwaysTierBlock(sessions, { ignoreContextToggles: ignoreToggles });
 
   if (tier === 'standard' || tier === 'deep') {
-    ctx += standardTierBlock(sessions);
+    ctx += standardTierBlock(sessions, { ignoreContextToggles: ignoreToggles });
   }
 
   ctx += '[/section:sun]\n\n';
@@ -178,7 +185,7 @@ function _trimToBudget(ctx: string, budget: number, aggressive = false) {
 
 // ─── Tier: always (~520 tok) ───────────────────────────────────────────
 
-function alwaysTierBlock(sessions: readonly SunSessionRecord[]) {
+function alwaysTierBlock(sessions: readonly SunSessionRecord[], { ignoreContextToggles = false }: { ignoreContextToggles?: boolean } = {}) {
   // Keep sunlight and devices separate. These totals describe recorded light
   // inputs, not biological completion or a single combined light score.
   const sunTot7 = (typeof sunContextDeps.rollingChannelTotals === 'function' ? (sunContextDeps.rollingChannelTotals as (days: number) => unknown)(7) : null) || {};
@@ -261,7 +268,7 @@ ${activeSession ? `- ACTIVE SESSION in progress (started ${formatRelative(active
   // and sleep so the AI can reality-check its own estimates instead of
   // running blind on the model. One line, only when we have at least
   // one of the two data points.
-  block += calibrationLine();
+  block += calibrationLine({ ignoreContextToggles });
 
   return block;
 }
@@ -270,7 +277,7 @@ ${activeSession ? `- ACTIVE SESSION in progress (started ${formatRelative(active
 // the schema) plus the wearable-summary sleep_score rolling state.
 // Returns '' when neither is present so users on day 1 don't get a noisy
 // "no calibration available" line in every prompt.
-function calibrationLine() {
+function calibrationLine({ ignoreContextToggles = false }: { ignoreContextToggles?: boolean } = {}) {
   // Latest 25-OH-D — entries store markers as a flat object keyed by
   // `category.markerKey`, NOT nested by category. Earlier draft used
   // `e?.vitamins?.vitaminD` which never resolved against real data —
@@ -278,22 +285,27 @@ function calibrationLine() {
   // logged. Same bug class sun-correlations.js carried until v1.7.20.
   let vitD: number | null = null;
   let vitDDate: unknown = null;
-  const entries = state.importedData?.entries || [];
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    const v = e?.markers?.['vitamins.vitaminD'];
-    if (typeof v === 'number' && isFinite(v) && v > 0) {
-      vitD = v;
-      vitDDate = e!.date || null;
-      break;
+  if (ignoreContextToggles || isLabMarkersContextEnabled()) {
+    const disclosure = createLabContextDisclosure({ ignoreContextToggles });
+    const entries = disclosure.entries(state.importedData?.entries || []);
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      const v = e?.markers?.['vitamins.vitaminD'];
+      if (typeof v === 'number' && isFinite(v) && v > 0) {
+        vitD = v;
+        vitDDate = e!.date || null;
+        break;
+      }
     }
   }
 
   // Sleep — wearable summary, if computed and recent.
   let sleep: SleepOperations | null = null;
-  const sleepMetric = state.importedData?.wearableSummary?.metrics?.sleep_score;
-  if (sleepMetric && typeof sleepMetric.rolling?.d7 === 'number') {
-    sleep = sleepMetric as SleepOperations;
+  if (ignoreContextToggles || isWearableContextEnabled()) {
+    const sleepMetric = state.importedData?.wearableSummary?.metrics?.sleep_score;
+    if (sleepMetric && typeof sleepMetric.rolling?.d7 === 'number') {
+      sleep = sleepMetric as SleepOperations;
+    }
   }
 
   if (vitD == null && sleep == null) return '';
@@ -333,12 +345,12 @@ function calibrationLine() {
 // loading every session into every prompt. Net savings on a typical
 // active user: ~1,200–1,500 chars (~300–375 tok) per chat turn.
 
-function standardTierBlock(sessions: readonly SunSessionRecord[]) {
+function standardTierBlock(sessions: readonly SunSessionRecord[], { ignoreContextToggles = false }: { ignoreContextToggles?: boolean } = {}) {
   const sun = sessions.filter(s => s.endedAt);
   const dev = (state.importedData?.deviceSessions || []).filter(s => s.endedAt);
   if (sun.length === 0 && dev.length === 0) {
     // No session history — just the correlation table if any (rare).
-    return _correlationsBlock();
+    return _correlationsBlock({ ignoreContextToggles });
   }
 
   // 6-week trend per channel. Keep outdoor and device records in separate
@@ -352,7 +364,7 @@ function standardTierBlock(sessions: readonly SunSessionRecord[]) {
   // Same per-session cap path the always-tier 7d rollup uses, so the
   // weekly trend integrates correctly for high-output device sessions
   // (without this, raw channel-au sums to nonsense for vit-D).
-  const _genetics = state.importedData?.genetics || null;
+  const _genetics = (ignoreContextToggles || isGeneticsPriorityInAIContext()) ? (state.importedData?.genetics || null) : null;
   const _fitzForDevice = state.importedData?.sunDefaults?.fitzpatrick || 'III';
   const _perSession = (typeof sunContextDeps.vitaminDIUPerSession === 'function' ? sunContextDeps.vitaminDIUPerSession : null) as VitaminDSessionReader | null;
   const _fracByKey = _bodyRegionFractionByKey();
@@ -463,16 +475,17 @@ function standardTierBlock(sessions: readonly SunSessionRecord[]) {
     block += `### Session cadence\n- Last 7d: ${sun7} outdoor + ${dev7} device (prior 7d: ${sunPrev7} outdoor + ${devPrev7} device)\n- Per-session detail: agent can call \`getSunSessionsSlice({days: 30})\` or \`getSunSessionDetail(id)\` for forensics\n\n`;
   }
 
-  block += _correlationsBlock();
+  block += _correlationsBlock({ ignoreContextToggles });
   return block;
 }
 
 // Correlation table is already aggregate (per-channel × per-biomarker
 // Pearson over 26-week rolling windows). Always compute via getSunCorrelations()
 // (which maintains a profile/content-keyed in-memory cache).
-function _correlationsBlock() {
+function _correlationsBlock({ ignoreContextToggles = false }: { ignoreContextToggles?: boolean } = {}) {
+  if (!ignoreContextToggles && !isLabMarkersContextEnabled()) return '';
   let corr: unknown = null;
-  try { corr = getSunCorrelations(); } catch (e) {
+  try { corr = getSunCorrelations({ ignoreContextToggles }); } catch (e) {
     _debugWarn('[sun-context] getSunCorrelations failed', e);
   }
   if (corr && (corr as {pairs?: unknown}).pairs) {

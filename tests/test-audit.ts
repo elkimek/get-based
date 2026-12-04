@@ -1379,7 +1379,8 @@ assert('buildLabContext has age computation',
 assert('buildLabContext uses a local calendar date key', labCtxSrc.includes('const today = localDateKey(now)'));
 assert('buildLabContext cache refreshes on each local calendar day', labCtxSrc.includes(":day-${localDateKey(Date.now())}"));
 assert('buildLabContext has unit system label', labCtxSrc.includes("unit system: ${unitLabel}"));
-assert('buildLabContext has fmtDate helper', sourceFunctionHasInitializer(labCtxSrc, '_buildLabContextInner', 'fmtDate', "d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })"));
+assert('buildLabContext has guarded fmtDate helper',
+  labCtxSrc.includes('const fmtDate =') && labCtxSrc.includes('parseCtxDate(d)') && labCtxSrc.includes("toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })"));
 
 assert('Health Goals section before Diet section', labCtxSrc.indexOf('## Health Goals') < labCtxSrc.indexOf('## Diet'));
 assert('Interpretive Lens before lab values', labCtxSrc.indexOf('Interpretive Lens') < labCtxSrc.indexOf('${cat.label}'));
@@ -1400,7 +1401,7 @@ assert('Sleep uses hasCardContent', labCtxSrc.includes('hasCardContent(sl)'));
 assert('Stress uses hasCardContent', labCtxSrc.includes('hasCardContent(st)'));
 assert('LoveLife uses hasCardContent', labCtxSrc.includes('hasCardContent(ll)'));
 assert('Environment uses hasCardContent', labCtxSrc.includes('hasCardContent(env)'));
-assert('Light still uses lc || autoLat gate', labCtxSrc.includes('lc || autoLat'));
+assert('Light uses hasCardContent(lc) || autoLat gate', labCtxSrc.includes('hasCardContent(lc) || autoLat'));
 const utilsSrc3 = read('js/utils.js');
 assert('hasCardContent exported from utils.js', utilsSrc3.includes('export function hasCardContent'));
 

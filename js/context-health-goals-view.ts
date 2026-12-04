@@ -6,12 +6,13 @@ import { prepareContextFormDialog, releaseContextFormDialog } from './context-fo
 import { closeModalOverlay, openModalOverlay } from './modal-lifecycle.js';
 import { closeLifestyleContextModalAndNavigateRuntime } from './context-card-lifestyle-runtime.js';
 import { showConfirmDialog, showNotification } from './utils.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { createHealthGoalsSession } from './context-health-goals-session.js';
 import type { HealthGoalMutation } from './context-health-goals-session.js';
 interface View {
   modal: HTMLElement; overlay: HTMLElement; root: HTMLElement; component: ReturnType<typeof Goals>;
   session: ReturnType<typeof createHealthGoalsSession>; observer: MutationObserver;
-  observed: unknown; busy: boolean; confirming: boolean;
+  observed: unknown; busy: boolean; confirming: boolean; dirty: boolean;
 }
 const TITLE = 'Health Goals', TITLE_ID = 'context-health-goals-title';
 const activeCategory = () => document.querySelector<HTMLElement>('.nav-item.active')?.dataset.category || 'dashboard';
@@ -25,7 +26,14 @@ function dispose(owned: View): void {
   if (view === owned) view = null;
   void unmount(owned.component); flushSync();
 }
-function close(owned: View): void { if (current(owned)) { closeModalOverlay(owned.overlay); dispose(owned); } }
+function close(owned: View): void {
+  if (!current(owned)) return;
+  const shouldRefresh = owned.dirty;
+  owned.dirty = false;
+  closeModalOverlay(owned.overlay);
+  dispose(owned);
+  if (shouldRefresh) closeLifestyleContextModalAndNavigateRuntime(activeCategory());
+}
 function refresh(owned: View): void {
   if (!current(owned)) return;
   owned.observed = structuredClone(state.importedData.healthGoals);
@@ -33,6 +41,7 @@ function refresh(owned: View): void {
 }
 function finish(owned: View, message: string): void {
   if (!current(owned) || owned.busy) return;
+  owned.dirty = false;
   close(owned);
   closeLifestyleContextModalAndNavigateRuntime(activeCategory());
   if (message) showNotification(message, message.endsWith('cleared') ? 'info' : 'success');
@@ -45,6 +54,7 @@ async function mutate(owned: View, intent: HealthGoalMutation, observed = owned.
   owned.busy = false;
   if (!current(owned)) return;
   if (result === 'saved' || result === 'unchanged') {
+    if (result === 'saved') owned.dirty = true;
     refresh(owned); owned.component.report('Saved', false, intent.kind === 'add'); flushSync();
     if (intent.kind === 'add') owned.component.focusInput();
     if (intent.kind === 'priority' && focusedPriority && (document.activeElement === focusedPriority || document.activeElement === document.body)) owned.component.focusPriority(intent.index);
@@ -62,7 +72,7 @@ export function addHealthGoal(): Promise<void> | undefined {
 }
 export function deleteHealthGoal(index: number): Promise<void> | undefined { if (view && current(view)) return mutate(view, { kind: 'remove', index }); return undefined; }
 export function clearHealthGoals(): Promise<void> | undefined { if (view && current(view)) return mutate(view, { kind: 'clear' }); return undefined; }
-export function closeHealthGoals(): void { if (view) finish(view, state.importedData.healthGoals?.length ? 'Health goals saved' : ''); }
+export function closeHealthGoals(): void { if (view) finish(view, healthGoalList(state.importedData.healthGoals).length ? 'Health goals saved' : ''); }
 async function confirmClear(owned: View): Promise<void> {
   if (!current(owned) || owned.busy || owned.confirming) return;
   owned.confirming = true;
@@ -98,10 +108,13 @@ export function openHealthGoalsEditor(): void | Promise<unknown> {
     const root = modal.querySelector<HTMLElement>('[data-context-goals-view]')!;
     const observer = new MutationObserver(() => {
       if (current(owned)) return;
+      const shouldRefresh = owned.dirty && owned.session.current();
+      owned.dirty = false;
       if (modal.contains(root)) closeModalOverlay(overlay);
       dispose(owned);
+      if (shouldRefresh) closeLifestyleContextModalAndNavigateRuntime(activeCategory());
     });
-    owned = { modal, overlay, root, component, observer, session: createHealthGoalsSession(), observed: structuredClone(origin.healthGoals), busy: false, confirming: false };
+    owned = { modal, overlay, root, component, observer, session: createHealthGoalsSession(), observed: structuredClone(origin.healthGoals), busy: false, confirming: false, dirty: false };
     // This editor owns synchronous focus; a delayed generic focus must not
     // take the keyboard away while an immediate priority save disables its control.
     view = owned; openModalOverlay(overlay, { autoFocus: false });
@@ -112,5 +125,5 @@ export function openHealthGoalsEditor(): void | Promise<unknown> {
 }
 if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('labcharts-sync-applied', () => { if (view) refresh(view); });
-  globalThis.addEventListener('labcharts-profile-switched', () => { ++request; if (view) { closeModalOverlay(view.overlay); dispose(view); } });
+  globalThis.addEventListener('labcharts-profile-switched', () => { ++request; if (view) { view.dirty = false; closeModalOverlay(view.overlay); dispose(view); } });
 }

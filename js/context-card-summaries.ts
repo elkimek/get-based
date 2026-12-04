@@ -5,8 +5,9 @@ import { state } from './state.js';
 import { renderHTML as renderEMFLauncherHTML } from './components/ContextEMFLauncher.svelte.html.js';
 import { emfAssessmentLauncherView, emfAssessmentSummary } from './context-emf-launcher-model.js';
 import type { SummaryEMFAssessment } from './context-emf-launcher-model.js';
-import { sortHealthGoalsByPriority } from './health-goals-utils.js';
+import { healthGoalList, sortHealthGoalsByPriority } from './health-goals-utils.js';
 import { getNutritionContextDays, isNutritionContextEnabled } from './lab-context-settings.js';
+import { hasCardContent } from './utils.js';
 
 export function doesNutritionContextOverrideTypicalMeals(summary: typeof state.nutritionSummary = state.nutritionSummary, profileData: typeof state.importedData = state.importedData) {
   if (!summary?.totalMeals || !isNutritionContextEnabled()) return false;
@@ -38,6 +39,14 @@ export function renderEMFAssessmentLauncher({ inModal = false, surface = 'enviro
   return renderEMFLauncherHTML({ view: emfAssessmentLauncherView(getEMFAssessments()), inModal, surface });
 }
 
+const INTERPRETATION_FLAG_LABELS: Record<string, string> = {
+  lowMuscleMass: 'Low muscle mass',
+  hormoneTherapy: 'Hormone therapy / TRT',
+  postmenopause: 'Postmenopause',
+  intenseTrainingRecent: 'Recent intense training',
+  acuteIllnessNearDraw: 'Acute illness near draw',
+};
+
 export function getConditionsSummary(d: Diagnoses | null | undefined) {
   if (!d) return '';
   const parts: string[] = [];
@@ -58,6 +67,12 @@ export function getConditionsSummary(d: Diagnoses | null | undefined) {
     parts.push(`Family: ${fh}`);
   }
   if (d.proceduresNote) parts.push(`Procedures: ${d.proceduresNote}`);
+  if (d.flags && typeof d.flags === 'object') {
+    const activeFlags = Object.entries(d.flags)
+      .filter(([, active]) => active === true)
+      .map(([key]) => INTERPRETATION_FLAG_LABELS[key] || key);
+    if (activeFlags.length) parts.push(`Flags: ${activeFlags.join(', ')}`);
+  }
   if (d.note) parts.push(d.note);
   return parts.join(' \u2014 ');
 }
@@ -195,7 +210,7 @@ export function getEnvironmentSummary(d: EnvironmentContext | null | undefined) 
 }
 
 export function getGoalsSummary() {
-  const healthGoals = state.importedData.healthGoals || [];
+  const healthGoals = healthGoalList(state.importedData.healthGoals);
   if (healthGoals.length === 0) return '';
   const texts = sortHealthGoalsByPriority(healthGoals).slice(0, 3).map(g => g.text);
   const summary = texts.join(', ');
@@ -204,9 +219,9 @@ export function getGoalsSummary() {
 }
 
 export function isContextFilled(key: string) {
-  if (key === 'healthGoals') return (state.importedData.healthGoals || []).length > 0;
-  if (key === 'environment') return state.importedData.environment != null || getEMFAssessments().length > 0;
-  return state.importedData[key] != null;
+  if (key === 'healthGoals') return healthGoalList(state.importedData.healthGoals).length > 0;
+  if (key === 'environment') return hasCardContent(state.importedData.environment) || getEMFAssessments().length > 0;
+  return hasCardContent(state.importedData[key]);
 }
 
 export function getContextCardDefs() {
