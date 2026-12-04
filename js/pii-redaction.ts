@@ -92,11 +92,6 @@ const NON_NAME_WORDS = new Set([
   'unknown', 'none', 'n/a', 'provided', 'available', 'redacted', 'anonymous', 'withheld', 'on', 'file', 'is', 'to', 'be',
   'pohlaví', 'pohlavi', 'věk', 'vek', 'datum', 'narození', 'narozeni', 'adresa', 'lékař', 'lekar', 'pacient', 'pacientka', 'jméno', 'jmeno', 'příjmení', 'prijmeni',
   'meno', 'priezvisko', 'pohlavie', 'dátum', 'narodenia', 'narodenie', 'lekár', 'bydlisko', 'pacienta',
-  'geburtsdatum', 'patientenname', 'vorname', 'nachname', 'familienname', 'arzt', 'ärztin', 'einsender', 'anschrift', 'wohnort', 'geschlecht',
-  'naissance', 'nom', 'prénom', 'prenom', 'médecin', 'medecin', 'docteur', 'adresse', 'sexe',
-  'urodzenia', 'imię', 'imie', 'nazwisko', 'pacjent', 'pacjentka', 'lekarz', 'adres', 'pesel', 'płeć', 'plec',
-  'geboortedatum', 'achternaam', 'voornaam', 'naam', 'patiënt', 'arts', 'huisarts', 'bsn', 'geslacht',
-  'nacimiento', 'nombre', 'apellidos', 'paciente', 'médico', 'medico', 'dirección', 'direccion', 'sexo',
 ]);
 // Real first names that are also common report words: replaced only inside full-name forms, never standalone.
 const STANDALONE_DENY = new Set([
@@ -113,7 +108,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const US_STATES = 'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR';
 const STREET_SUFFIX = 'Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Parkway|Pkwy|Place|Pl|Circle|Cir|Highway|Hwy|Terrace|Ter|Trail|Trl|Square|Sq|Loop|Pike|Plaza|Plz';
 const UNIT_KEYWORDS = /(?<![A-Za-z])(mmol|[µμu]mol|[µμu]kat|g\/l|mg\/l|ng\/l|[µμu]g|mU\/l|pmol|nmol|ml\/s|fL|pg|×10|10\^|u\/l|iu\/l|sec|s\/1|mg\/dL|ng\/dL|ng\/mL|mIU\/mL|mEq\/L|mcg|cells\/uL|thou\/uL|mill\/uL|x10E\d)\b|%/i;
-const NEXT_LABEL_RE = /\s{2,}|\t|\s+(?:DOB|D\.O\.B|Date|Sex|Gender|Age|Phone|Tel|Fax|Email|Patient|Account|Acct|Specimen|Accession|Control|MRN|ID|NPI|NHS|BSN|PESEL|Address|Physician|Ordering|Referring|Doctor|Provider|Collected|Received|Reported|Pohlav(?:[ií]|ie)|V[ěe]k|D[áa]tum|Adresa|Bydlisko|Rodn[ée]|L[ée]k[áa][řr]|Jm[ée]no|P[řr][íi]jmen[íi]|Meno|Priezvisko|Pacientka|Geburtsdatum|Patientenname|Vorname|Nachname|Arzt|[ÄA]rztin|Anschrift|Geschlecht|Nom|Pr[ée]nom|M[ée]decin|Adresse|Sexe|Imi[ęe]|Nazwisko|Lekarz|Adres|Geboortedatum|Achternaam|Voornaam|Naam|Arts|Fecha|Nombre|Apellidos|M[ée]dico|Direcci[óo]n|Sexo)(?!\p{L})[^:\n]{0,20}:/iu;
+const NEXT_LABEL_RE = /\s{2,}|\t|\s+(?:DOB|D\.O\.B\.?|Sex|Gender|Age|Phone|Tel\.?|Fax|Email|MRN|NPI|NHS|BSN|PESEL|Address|Doctor|Provider|Collected|Received|Reported|Pohlav(?:[ií]|ie)|V[ěe]k|Adresa|Bydlisko|L[ée]k[áa][řr]|Pacientka|Geburtsdatum|Patientenname|Vorname|Nachname|Familienname|Arzt|[ÄA]rztin|Einsender|Anschrift|Wohnort|Geschlecht|Pr[ée]nom|M[ée]decin|Docteur|Adresse|Sexe|Pacjent(?:ka)?|Lekarz|Adres|Geboortedatum|Achternaam|Voornaam|Naam|Pati[ëe]nt|Huisarts|Arts|Apellidos|Paciente|M[ée]dico|Direcci[óo]n|Sexo)[ \t]*:|\s+(?:Date|Patient|Account|Acct\.?|Specimen|Accession|Control|ID|Physician|Ordering|Referring|D[áa]tum|Rodn[ée]|Jm[ée]no|P[řr][íi]jmen[íi]|Meno|Priezvisko|Nom|Imi[ęe]|Nazwisko|Fecha|Nombre)(?!\p{L})(?:[ \t][\p{L}.'/-]{1,15}){0,2}[ \t]*:/iu;
 const COLLECTION_LABEL_RE = /(?:collect|odb[ěe]r|received|reported|report[ \t]+date|specimen[ \t]+date|sample[ \t]+date|drawn|d[áa]tum|date)/i;
 const COMPACT_DATE_LABEL_RE = new RegExp(`(?:^|[^\\p{L}])${COLLECTION_LABEL_RE.source}\\p{L}*(?:[ \\t]+(?:date|on|at|odb[ěe]ru))?[ \\t]*:?[ \\t]*$`, 'iu');
 const MAX_SPANS = 0xF8FF - 0xE100;
@@ -124,7 +119,7 @@ const DATE_SOURCE = String.raw`(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}\.\s?\d{1
 const DOB_LABEL_SOURCE = String.raw`(?:DOB|D\.O\.B\.?|date[ \t]+of[ \t]+birth|birth[ \t]*date|datum[ \t]+narozen[ií]|narozen[ií]?|(?:d[áa]tum[ \t]+)?naroden(?:ia|ie)|nar\.|geburtsdatum|geb\.?[ \t]*datum|date[ \t]+de[ \t]+naissance|data[ \t]+urodzenia|geboortedatum|fecha[ \t]+de[ \t]+nacimiento)`;
 const DOB_FIELD_END_RE = new RegExp(`(?:^|[^\\p{L}])${DOB_LABEL_SOURCE}[ \\t]*:?[ \\t]*$`, 'iu');
 const PATIENT_LABEL_RE = /(?:^|[^\p{L}])(?:(?:patient|full|legal)[ \t]+name|(?<!(?:physician|doctor|provider|clinician|facility|lab|laboratory|test|company|practice|clinic|hospital|ordering|referring|plan|insurance|file|user)[ \t]+)name|patient|surname|last[ \t]+name|first[ \t]+name|jm[ée]no(?:[ \t]+(?:a[ \t]+p[řr][íi]jmen[íi]|pacienta))?|p[řr][íi]jmen[íi](?:[ \t]+a[ \t]+jm[ée]no)?|meno(?:[ \t]+(?:a[ \t]+priezvisko|pacienta))?|priezvisko(?:[ \t]+a[ \t]+meno)?|pacientka|pacient|patientenname|vorname|nachname|familienname|nom[ \t]+et[ \t]+pr[ée]nom|nom[ \t]+du[ \t]+patient|pr[ée]nom|(?<!(?:test|labo|analyse|m[ée]decin|docteur)[ \t]+)nom|imi[ęe](?:[ \t]+i[ \t]+nazwisko)?|nazwisko(?:[ \t]+i[ \t]+imi[ęe])?|pacjentka|pacjent|achternaam|voornaam|pati[ëe]nt|(?<!(?:test|lab|arts|huisarts)[ \t]+)naam|nombre[ \t]+del[ \t]+paciente|apellidos|paciente|(?<!(?:test|an[áa]lisis|m[ée]dico|doctor)[ \t]+)nombre)[ \t]*:[ \t]*/giu;
-const LINE_STARTS_WITH_LABEL_RE = /^\s*(?:[\p{L}][\p{L}\s.'/-]{0,30}:|(?:DOB|D\.O\.B|Date|Sex|Gender|Age|Phone|Tel|Fax|Email|Patient|Account|Acct|Specimen|Accession|Control|MRN|NPI|NHS|BSN|PESEL|Address|Physician|Ordering|Referring|Doctor|Provider|Collected|Received|Reported|Pohlav(?:[ií]|ie)|V[ěe]k|D[áa]tum|Adresa|Bydlisko|Rodn[ée]|L[ée]k[áa][řr]|Jm[ée]no|P[řr][íi]jmen[íi]|Meno|Priezvisko|Pacientka|Geburtsdatum|Patientenname|Vorname|Nachname|Arzt|[ÄA]rztin|Anschrift|Geschlecht|Nom|Pr[ée]nom|M[ée]decin|Adresse|Sexe|Imi[ęe]|Nazwisko|Lekarz|Adres|Geboortedatum|Achternaam|Voornaam|Naam|Arts|Fecha|Nombre|Apellidos|M[ée]dico|Direcci[óo]n|Sexo)(?!\p{L}))/iu;
+const LINE_STARTS_WITH_LABEL_RE = /^\s*(?:[\p{L}][\p{L}\s.'/-]{0,30}:|(?:DOB|D\.O\.B|Date|Sex|Gender|Age|Phone|Tel|Fax|Email|Patient|Account|Acct|Specimen|Accession|Control|MRN|NPI|NHS|BSN|PESEL|Address|Physician|Ordering|Referring|Doctor|Provider|Collected|Received|Reported|Pohlav(?:[ií]|ie)|V[ěe]k|D[áa]tum|Adresa|Bydlisko|Rodn[ée]|L[ée]k[áa][řr]|Jm[ée]no|P[řr][íi]jmen[íi]|Meno|Priezvisko|Pacientka|Geburtsdatum|Patientenname|Vorname|Nachname|Familienname|Arzt|[ÄA]rztin|Einsender|Anschrift|Wohnort|Geschlecht|Nom|Pr[ée]nom|M[ée]decin|Docteur|Adresse|Sexe|Imi[ęe]|Nazwisko|Pacjent(?:ka)?|Lekarz|Adres|Geboortedatum|Achternaam|Voornaam|Naam|Pati[ëe]nt|Huisarts|Arts|Fecha|Nombre|Apellidos|Paciente|M[ée]dico|Direcci[óo]n|Sexo)(?!\p{L}))/iu;
 const ADDRESS_CONTINUATION_RE = new RegExp(
   String.raw`(?:(?:\b\d{3}[ \t]\d{2}\b|\b\d{5}(?:-\d{4})?\b|\b\d{2}-\d{3}\b|\b\d{4}[ \t]?[A-Z]{2}\b|\b[A-Z]{1,2}\d[A-Z\d]?[ \t]\d[A-Z]{2}\b)|,\s*(?:${US_STATES})\b|\b(?:Apt|Apartment|Suite|Ste|Unit|Bldg|Fl|Floor|Czech Republic|Czechia|Slovakia|Germany|Deutschland|France|Poland|Polska|Netherlands|Nederland|Spain|Espa[ñn]a|United Kingdom|UK|USA|United States)\b)`,
   'iu',
@@ -257,8 +252,8 @@ function personForms(person: Person, allowStandaloneFirst: boolean): string[] {
     forms.push(`${word(last)}[ \\t]+${word(first)}`);
   }
   const standalone = (value: string) => value.length >= 3 && !NON_NAME_WORDS.has(value.toLowerCase()) && !STANDALONE_DENY.has(value.toLowerCase());
-  if (last && standalone(last)) forms.push(word(last));
-  if (allowStandaloneFirst && first && standalone(first)) forms.push(word(first));
+  if (last && standalone(last)) forms.push(`${word(last)}(?![ \\t]*:)`);
+  if (allowStandaloneFirst && first && standalone(first)) forms.push(`${word(first)}(?![ \\t]*:)`);
   return forms;
 }
 
@@ -388,7 +383,7 @@ export function redactReportText(input: string, context: RedactionContext): Reda
   }
 
   const physicians: Person[] = [];
-  const physicianLabel = /(?:^|[^\p{L}])(?:(?:(?:ordering|referring|attending|treating|primary)[ \t]+)?(?:physician|doctor|provider|clinician)(?:[ \t]+name)?|ordering|referring|l[ée]k[áa][řr]|o[šs]et[řr]uj[íiú]c[íi](?:[ \t]+l[ée]k[áa][řr])?|behandelnder[ \t]+arzt|arzt|[äa]rztin|einsender|m[ée]decin(?:[ \t]+prescripteur)?|docteur|lekarz(?:[ \t]+zlecaj[ąa]cy)?|huisarts|arts|aanvrager|m[ée]dico)(?:[ \t]*:[ \t]*|[ \t]+(?=\p{L}))/giu;
+  const physicianLabel = /(?:^|[^\p{L}])(?:(?:(?:(?:ordering|referring|attending|treating|primary)[ \t]+)?(?:physician|doctor|provider|clinician)(?:[ \t]+name)?|ordering|referring|l[ée]k[áa][řr]|o[šs]et[řr]uj[íiú]c[íi](?:[ \t]+l[ée]k[áa][řr])?)(?:[ \t]*:[ \t]*|[ \t]+(?=\p{L}))|(?:behandelnder[ \t]+arzt|arzt|[äa]rztin|einsender|m[ée]decin(?:[ \t]+prescripteur)?|docteur|lekarz(?:[ \t]+zlecaj[ąa]cy)?|huisarts|arts|aanvrager|m[ée]dico)[ \t]*:[ \t]*)/giu;
   const physicianOptions = (label: string, rest: string) => ({
     allowLowercase: true,
     minTokens: label.includes(':') || TITLE_RE.test(rest.trim().split(/\s+/)[0] || '') ? 1 : 2,

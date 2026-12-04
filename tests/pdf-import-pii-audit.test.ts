@@ -211,6 +211,12 @@ describe('P0 #2: deterministic PII redaction bypass fixes', () => {
     expect(eu).not.toMatch(/Müller|Weber|Dupont|Laurent|Kowalski|Nowak|85011512345|1234\.56\.789|9876\.54\.321|943|476|5919|123 45 6789|45 6789/u);
     expect(eu).not.toMatch(/15\.01\.1985|15\/01\/1985/);
     expect(eu).toContain('Glucose 5.2 mmol/L');
+
+    // Surnames matching EU label words (e.g. Dutch surname "Arts") must still be redacted
+    const dutchSurname = run('Patient: John Arts\nNaam: Jan Arts  Arts: Dr. Bakker\nGlucose 5.2 mmol/L');
+    expect(dutchSurname).not.toMatch(/John|Jan|Bakker|Arts(?!:)/);
+    expect(dutchSurname).toContain('Arts:');
+    expect(dutchSurname).toContain('Glucose 5.2 mmol/L');
   });
 
   it('redacts unlabeled European and UK phone numbers even when followed by adjacent numbers', () => {
