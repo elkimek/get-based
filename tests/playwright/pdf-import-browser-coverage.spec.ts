@@ -519,7 +519,7 @@ test('PDF import runtime handlers cover AI parse fallback text and image routes'
       review.closeImportModal();
 
       // Genuine 1x1 PNG so canvas EXIF-stripping re-encoding runs in Chromium.
-      const tinyPngBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII='), ch => ch.charCodeAt(0));
+      const tinyPngBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC'), ch => ch.charCodeAt(0));
       const imageHandlePromise = pdfImport.handleImageFile(new File([tinyPngBytes], 'scan.png', { type: 'image/png' }));
       for (let i = 0; i < 80 && !document.getElementById('confirm-ok'); i += 1) await new Promise(resolve => setTimeout(resolve, 25));
       document.getElementById('confirm-ok')?.click();
