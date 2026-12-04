@@ -212,9 +212,17 @@ describe('P0 #2: deterministic PII redaction bypass fixes', () => {
     expect(eu).not.toMatch(/15\.01\.1985|15\/01\/1985/);
     expect(eu).toContain('Glucose 5.2 mmol/L');
 
-    // Surnames matching EU label words (e.g. Dutch surname "Arts") must still be redacted
-    const dutchSurname = run('Patient: John Arts\nNaam: Jan Arts  Arts: Dr. Bakker\nGlucose 5.2 mmol/L');
-    expect(dutchSurname).not.toMatch(/John|Jan|Bakker|Arts(?!:)/);
+    // Surnames matching EU label words (e.g. Dutch surname "Arts") must still be redacted,
+    // while both colon- and space-separated EU clinician fields still redact doctor names
+    const dutchSurname = run([
+      'Patient: John Arts',
+      'Naam: Jan Arts  Arts: Dr. Bakker',
+      'Arzt Dr. Weber',
+      'Médecin Dr. Laurent',
+      'Huisarts Dr. Jansen',
+      'Glucose 5.2 mmol/L',
+    ].join('\n'));
+    expect(dutchSurname).not.toMatch(/John|Jan|Bakker|Weber|Laurent|Jansen|Arts(?!:)/);
     expect(dutchSurname).toContain('Arts:');
     expect(dutchSurname).toContain('Glucose 5.2 mmol/L');
   });

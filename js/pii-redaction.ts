@@ -383,7 +383,11 @@ export function redactReportText(input: string, context: RedactionContext): Reda
   }
 
   const physicians: Person[] = [];
-  const physicianLabel = /(?:^|[^\p{L}])(?:(?:(?:(?:ordering|referring|attending|treating|primary)[ \t]+)?(?:physician|doctor|provider|clinician)(?:[ \t]+name)?|ordering|referring|l[ée]k[áa][řr]|o[šs]et[řr]uj[íiú]c[íi](?:[ \t]+l[ée]k[áa][řr])?)(?:[ \t]*:[ \t]*|[ \t]+(?=\p{L}))|(?:behandelnder[ \t]+arzt|arzt|[äa]rztin|einsender|m[ée]decin(?:[ \t]+prescripteur)?|docteur|lekarz(?:[ \t]+zlecaj[ąa]cy)?|huisarts|arts|aanvrager|m[ée]dico)[ \t]*:[ \t]*)/giu;
+  const euClinicianLabel = String.raw`(?:behandelnder[ \t]+arzt|arzt|[äa]rztin|einsender|m[ée]decin(?:[ \t]+prescripteur)?|docteur|lekarz(?:[ \t]+zlecaj[ąa]cy)?|huisarts|arts|aanvrager|m[ée]dico)`;
+  const physicianLabel = new RegExp(
+    `(?:^|[^\\p{L}])(?:(?:(?:(?:ordering|referring|attending|treating|primary)[ \\t]+)?(?:physician|doctor|provider|clinician)(?:[ \\t]+name)?|ordering|referring|l[ée]k[áa][řr]|o[šs]et[řr]uj[íiú]c[íi](?:[ \\t]+l[ée]k[áa][řr])?)(?:[ \\t]*:[ \\t]*|[ \\t]+(?=\\p{L}))|${euClinicianLabel}[ \\t]*:[ \\t]*)|(?:^|\\n|\\t|[ ]{2,})${euClinicianLabel}[ \\t]+(?=\\p{L})`,
+    'giu',
+  );
   const physicianOptions = (label: string, rest: string) => ({
     allowLowercase: true,
     minTokens: label.includes(':') || TITLE_RE.test(rest.trim().split(/\s+/)[0] || '') ? 1 : 2,
