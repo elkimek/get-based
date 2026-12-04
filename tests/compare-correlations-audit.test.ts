@@ -669,19 +669,23 @@ describe('Tier 2.3 Compare Dates & Correlations audit fixes', () => {
         id: 'eod-invalid',
         name: 'Overlapping EOD',
         periods: [
-          { start: '2024-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
-          { start: '2025-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
+          { start: '2010-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
+          { start: '2011-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
         ],
       };
       const invalidSelection = prepareCorrelationSelection(
         {
-          dates: ['2024-01-01', '2026-01-01'],
+          dates: ['2010-01-01', '2026-01-01'],
           categories: { test: { markers: { m: { name: 'M', unit: 'u', values: [1, 2] } } } },
         },
         { supplements: [invalidLongRecord], entries: [] },
         ['test.m'],
         ['eod-invalid'],
       );
+      const invalidHistory = prepareTherapyHistory(invalidLongRecord, '2026-01-01');
+      expect(invalidHistory.invalid).toBe(true);
+      const invalidSegments = therapySegments(invalidHistory, '2010-01-01', '2026-01-01');
+      expect((invalidSegments[0] as { truncated?: boolean } | undefined)?.truncated).toBe(true);
       const invalidContainer = document.createElement('div');
       document.body.appendChild(invalidContainer);
       renderCorrelationWorkspace(invalidSelection as never, invalidContainer, () => {});
