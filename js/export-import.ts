@@ -6,7 +6,6 @@ import { mergeLabOrdering } from './lab-ordering-core.js';
 import { mergeRestoredDisplayMetadata } from './lab-display-import.js';
 import { mergeBiologyScoreAIRecords } from './biology-score-persistence.js';
 import { mergeMenstrualCycleImport } from './cycle-summary.js';
-import { recordContextCardChangeRuntime } from './context-cards-runtime.js';
 import { getErrorMessage } from './caught-error.js';
 import { mergeImportedEMFAssessment } from './emf-model.js';
 import { state } from './state.js';
@@ -333,7 +332,6 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
           );
           if (mergedMc) {
             (state.importedData as ImportedDataOperations).menstrualCycle = mergedMc as NonNullable<ImportedDataOperations['menstrualCycle']>;
-            recordContextCardChangeRuntime('menstrualCycle');
           }
         }
         // Import EMF assessment

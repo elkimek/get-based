@@ -73,7 +73,7 @@ export function askAIAboutMarker(markerId:unknown) {
     ? (lr.min != null || lr.max != null ? (getStatus as (value:unknown,min:unknown,max:unknown)=>ReturnType<typeof getStatus>)(marker.values[latestIdx], lr.min, lr.max) : 'unrated')
     : 'no data';
   const latestRangeText = lr.min != null || lr.max != null
-    ? `${lr.min != null ? (formatValue as PromptValueReader)(lr.min) : '–'}\u2013${lr.max != null ? (formatValue as PromptValueReader)(lr.max) : '–'} ${marker.unit}`
+    ? `${lr.min != null ? lr.min : '–'}\u2013${lr.max != null ? lr.max : '–'} ${marker.unit}`
     : 'not set';
   let prompt = `Tell me about my ${marker.name} results. Values: ${valuesText}. ${latestRangeLabel}: ${latestRangeText}${marker.optimalMin != null && !marker.contextOptimalRanges?.[latestIdx] && latestRangeLabel !== 'Optimal' ? `. Optimal range: ${marker.optimalMin}\u2013${marker.optimalMax}` : ''}. Current status: ${status}.`;
   if (marker.phaseLabels) prompt += ' Note: reference ranges shown are phase-specific for the menstrual cycle.';
