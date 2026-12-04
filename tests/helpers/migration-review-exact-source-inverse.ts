@@ -521,6 +521,57 @@ export function restoreReviewedMigrationSource(file: string, source: string): st
     assert.equal(sha(source), markerRange.restoredSHA256, 'Native range ownership and validation inverses retain prior controller bytes: ' + file);
   }
   if (file === 'js/lab-context-assembly.ts') {
+    // Invert the reviewed split-day recorded-phase & labCollections fix before restoring prior reviewed revisions.
+    assert.equal(sha(source), '7e8ab8ed162434daeb10afc73704ce61362fba4820ef57fcf6a81176c4fa8309', 'Complete reviewed lab-context-assembly source with split-day cycle phase support');
+    const updatedCycle = `    const _isActiveCycleCtx = !mc.cycleStatus || mc.cycleStatus === 'regular' || mc.cycleStatus === 'perimenopause';
+    const _isHormonalBCCtx = isHormonalContraception(mc.contraceptive);
+    if (data.dates.length > 0) {
+      const _allowPredictedCtx = _isActiveCycleCtx && !_isHormonalBCCtx && (!mc.regularity || mc.regularity === 'regular');
+      const phases = getBloodDrawPhases(mc, data.dates, data.entryContextByDate, data.labCollections, { allowPredicted: _allowPredictedCtx });
+      const phaseDates = Object.entries(phases);
+      if (phaseDates.length > 0) {
+        ctx += \`\\nBlood draw cycle context:\\n\`;
+        for (const [date, p] of phaseDates) {
+          const basis = p.basedOnStartDate ? \`, based on period \${p.basedOnStartDate}\` : '';
+          const confidence = p.source === 'recorded'
+            ? ', recorded with the blood draw'
+            : p.confidence ? \`, predicted with \${p.confidence} confidence\` : ', predicted';
+          const day = p.cycleDay ? \`day \${p.cycleDay}, \` : '';
+          ctx += \`- \${fmtDate(date)}: \${day}\${(p.phaseDetailName || p.phaseName).toLowerCase()} phase\${confidence}\${basis}\\n\`;
+        }
+      }
+    }
+    if (_isActiveCycleCtx && !_isHormonalBCCtx) {
+      const drawRec = getNextBestDrawDate(mc);
+      if (drawRec) {
+        ctx += \`\\nNext optimal blood draw window: \${drawRec.description}\\n\`;
+      }
+    }`;
+    const priorCycle = `    const _isActiveCycleCtx = !mc.cycleStatus || mc.cycleStatus === 'regular' || mc.cycleStatus === 'perimenopause';
+    const _isHormonalBCCtx = isHormonalContraception(mc.contraceptive);
+    if (_isActiveCycleCtx && !_isHormonalBCCtx) {
+      if (data.dates.length > 0) {
+        const phases = getBloodDrawPhases(mc, data.dates, data.entryContextByDate);
+        const phaseDates = Object.entries(phases);
+        if (phaseDates.length > 0) {
+          ctx += \`\\nBlood draw cycle context:\\n\`;
+          for (const [date, p] of phaseDates) {
+            const basis = p.basedOnStartDate ? \`, based on period \${p.basedOnStartDate}\` : '';
+            const confidence = p.source === 'recorded'
+              ? ', recorded with the blood draw'
+              : p.confidence ? \`, predicted with \${p.confidence} confidence\` : ', predicted';
+            const day = p.cycleDay ? \`day \${p.cycleDay}, \` : '';
+            ctx += \`- \${fmtDate(date)}: \${day}\${(p.phaseDetailName || p.phaseName).toLowerCase()} phase\${confidence}\${basis}\\n\`;
+          }
+        }
+      }
+      const drawRec = getNextBestDrawDate(mc);
+      if (drawRec) {
+        ctx += \`\\nNext optimal blood draw window: \${drawRec.description}\\n\`;
+      }
+    }`;
+    assert.equal(source.split(updatedCycle).length - 1, 1, 'Exactly one reviewed lab-context-assembly split-day cycle phase replacement');
+    source = source.replace(updatedCycle, priorCycle);
     // Invert the reviewed non-prescriptive missing-demographics copy update before restoring the prior oracle.
     assert.equal(sha(source), '6e7b87ebe7a924b2e6f85e6e67f110848de986cfd29ba6019bec73cc3b42c723', 'Complete reviewed lab-context-assembly source');
     const updated = "      ? ` IMPORTANT: ${missingDemo.join(' and ')} not set — ask the user to set ${missingDemo.length > 1 ? 'these' : 'this'} in Settings first, as it directly affects reference intervals and how to contextualize results.`";

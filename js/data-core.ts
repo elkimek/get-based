@@ -1,6 +1,8 @@
 import { applyBaseMarkerRanges } from './marker-range-core.js';
 import { customMarkerState } from './custom-marker-core.js';
 import { applyLabOrderingToView } from './lab-ordering-view.js';
+import { isHormonalContraception } from './cycle-summary.js';
+import { computeCyclePhase, getRecordedDrawPhase, getRecordedDrawPhaseForDate, isNonCyclingOrHormonalContext } from './cycle-draw-phases.js';
 // Canonical data projection and serialized profile saves, with explicit service ports.
 import { buildMarkerBaselines } from './marker-baseline.js';
 import type { LabViewCollections } from './lab-view-collections.js';
@@ -31,68 +33,15 @@ export function createDataCore(ports: DataCorePorts) {
     if (label === undefined) { label = _shortMonthYearFmt.format(new Date(dateStr + 'T00:00:00')); if (_dateLabelCache.size < 2048) _dateLabelCache.set(dateStr, label); }
     return label;
   }
-  let _cachedPeriodsRef: CycleMetadata['periods'] | null = null, _cachedPeriodsKey = '', _cachedPeriodsMs: number[] = [];
   function _getCyclePhase(dateStr: string, mc: CycleMetadata | null | undefined): DrawPhase | null {
-    const periods = mc?.periods, targetMs = periods?.length ? Date.parse(dateStr + 'T00:00:00Z') : NaN;
-    if (!periods || !Number.isFinite(targetMs)) return null;
-    const periodsKey = periods.map(p => p.startDate).join('|');
-    if (periods !== _cachedPeriodsRef || periodsKey !== _cachedPeriodsKey) { _cachedPeriodsRef = periods; _cachedPeriodsKey = periodsKey; _cachedPeriodsMs = periods.slice().sort((a, b) => b.startDate.localeCompare(a.startDate)).map(p => Date.parse(p.startDate + 'T00:00:00Z')); }
-    const periodMs = _cachedPeriodsMs.find(ms => ms <= targetMs);
-    const cycleDay = periodMs !== undefined && Number.isFinite(periodMs) ? Math.floor((targetMs - periodMs) / 86400000) + 1 : Infinity, cycleLen = mc!.cycleLength || 28;
-    if (cycleDay > cycleLen + 7) return null;
-    const periodLen = mc!.periodLength || 5, ovulationDay = cycleLen - 14;
-    let phase, phaseName;
-    if (cycleDay <= periodLen) { phase = 'menstrual'; phaseName = 'Menstrual'; }
-    else if (cycleDay < ovulationDay - 1) { phase = 'follicular'; phaseName = 'Follicular'; }
-    else if (cycleDay <= ovulationDay + 1) { phase = 'ovulatory'; phaseName = 'Ovulatory'; }
-    else { phase = 'luteal'; phaseName = 'Luteal'; }
-    return { cycleDay, phase, phaseName, source: 'predicted' };
-  }
-
-  const CYCLE_PHASE_NAMES: Record<string, string> = {
-    menstrual: 'Menstrual',
-    follicular: 'Follicular',
-    ovulatory: 'Ovulatory',
-    luteal: 'Luteal',
-  };
-
-  function _normalizeCyclePhase(value: unknown) {
-    const normalized = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-    if (!normalized) return null;
-    if (normalized.includes('menstrual') || normalized === 'menses') return 'menstrual';
-    if (normalized.includes('follicular')) return 'follicular';
-    if (normalized.includes('ovulat')) return 'ovulatory';
-    if (normalized.includes('luteal')) return 'luteal';
-    return null;
-  }
-
-  function _phaseDetailName(value: unknown, fallback: string) {
-    const normalized = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-    if (!normalized) return fallback;
-    const labels: Record<string, string> = {
-      early_follicular: 'Early follicular',
-      late_follicular: 'Late follicular',
-      periovulatory: 'Periovulatory',
-      early_luteal: 'Early luteal',
-      mid_luteal: 'Mid-luteal',
-      late_luteal: 'Late luteal',
-    };
-    return labels[normalized] || fallback;
-  }
-
-  function _getRecordedDrawCyclePhase(context: LabCollectionContext | undefined): DrawPhase | null {
-    const phase = _normalizeCyclePhase(context?.cyclePhase);
-    if (!phase) return null;
-    const cycleDayNumber = Number(context?.cycleDay);
-    const cycleDay = Number.isInteger(cycleDayNumber) && cycleDayNumber > 0 ? cycleDayNumber : null;
-    const phaseName = CYCLE_PHASE_NAMES[phase]!;
-    return {
-      cycleDay,
-      phase,
-      phaseName,
-      phaseDetailName: _phaseDetailName(context?.cyclePhaseDetail, phaseName),
-      source: String(context?.cyclePhaseSource || '').toLowerCase() === 'predicted' ? 'predicted' : 'recorded',
-    };
+    const computed = computeCyclePhase(dateStr, mc);
+    if (!computed) return null;
+    let phase: DrawPhase['phase'];
+    if (computed.phase === 'menstrual') phase = 'menstrual';
+    else if (computed.phase === 'follicular') phase = 'follicular';
+    else if (computed.phase === 'ovulatory') phase = 'ovulatory';
+    else phase = 'luteal';
+    return { cycleDay: computed.cycleDay, phase, phaseName: computed.phaseName, source: 'predicted' };
   }
 
   // ═══════════════════════════════════════════════
@@ -467,18 +416,17 @@ export function createDataCore(ports: DataCorePorts) {
     // Cycle phase gating — shared by phase labels (charts) and phase-specific ref ranges
     const isFemale = ports.state.profileSex === 'female';
     const mc = (ports.state.importedData && ports.state.importedData.menstrualCycle) as CycleMetadata | null;
-    const _bcRaw = String(mc?.contraceptive || '').toLowerCase();
-    const _isHormonalBC = Boolean(_bcRaw) && !/(?:copper|non[-\s]hormonal)/.test(_bcRaw) && /\b(?:ocp|pill|patch|(?:nuva|annovera|vaginal\s+)?ring|implant|mirena|hormonal\s+iud|depo|injection)\b/.test(_bcRaw);
-    const _hasActiveNaturalCycle = isFemale && !_isHormonalBC && (!mc?.cycleStatus || mc.cycleStatus === 'regular');
-    const _hasPredictableCycle = _hasActiveNaturalCycle && mc?.periods?.length! > 0
+    const diagFlags = (ports.state.importedData?.diagnoses as { flags?: { postmenopause?: boolean; hormoneTherapy?: boolean } } | null | undefined)?.flags;
+    const _isHormonalBC = isHormonalContraception(mc?.contraceptive);
+    const _hasActiveNaturalCycle = isFemale && !_isHormonalBC && !diagFlags?.postmenopause && !diagFlags?.hormoneTherapy && (!mc?.cycleStatus || mc.cycleStatus === 'regular');
+    const _hasPredictableCycle = _hasActiveNaturalCycle && Boolean(mc?.periods?.length)
       && (!mc?.regularity || mc.regularity === 'regular');
     const drawPhases = sortedDates.map(d => {
-      let recorded = _getRecordedDrawCyclePhase(entryContextByDate[d]);
-      if (!recorded && labCollections[d]) {
-        const uniq = new Map(Object.values(labCollections[d]!).map(c => _getRecordedDrawCyclePhase(c.context)).filter((p): p is DrawPhase => Boolean(p)).map(p => [`${p.phase}|${p.cycleDay ?? ''}|${p.phaseDetailName ?? ''}`, p]));
-        if (uniq.size === 1) recorded = [...uniq.values()][0]!;
-      }
-      return recorded && _hasActiveNaturalCycle ? recorded : (_hasPredictableCycle ? _getCyclePhase(d, mc) : null);
+      const drawCtx = entryContextByDate[d];
+      if (!isFemale || isNonCyclingOrHormonalContext(drawCtx)) return null;
+      const recorded = getRecordedDrawPhaseForDate(drawCtx, labCollections[d]);
+      if (recorded && (recorded.source === 'recorded' || _hasActiveNaturalCycle)) return recorded;
+      return _hasPredictableCycle ? _getCyclePhase(d, mc) : null;
     });
     const _hasCyclePhases = drawPhases.some(Boolean);
 
@@ -530,12 +478,26 @@ export function createDataCore(ports: DataCorePorts) {
     }
 
     // Prefer the phase recorded with the selected hormone value on split dates.
-    if (_hasActiveNaturalCycle) {
+    // Explicit user custom/manual reference overrides take precedence over built-in Roche PHASE_RANGES.
+    if (isFemale) {
       for (const [fullKey, phaseMap] of Object.entries(ports.PHASE_RANGES)) {
+        const refOverride = refOverrides[fullKey];
+        const hasCustomRefOverride = Boolean(
+          refOverride
+          && (Object.prototype.hasOwnProperty.call(refOverride, 'refMin') || Object.prototype.hasOwnProperty.call(refOverride, 'refMax'))
+          && refOverride.refSource !== 'import'
+        );
+        if (hasCustomRefOverride) continue;
         const [catKey, markerKey] = fullKey.split('.') as [string, string];
         const marker = data.categories[catKey] && data.categories[catKey].markers[markerKey];
         if (!marker) continue;
-        const phases = sortedDates.map((date, i) => _getRecordedDrawCyclePhase(labCollections[date]?.[fullKey]?.context) ?? drawPhases[i]);
+        const phases = sortedDates.map((date, i) => {
+          const sampleCtx = labCollections[date]?.[fullKey]?.context;
+          if (isNonCyclingOrHormonalContext(sampleCtx)) return null;
+          const sampleRecorded = getRecordedDrawPhase(sampleCtx);
+          if (sampleRecorded && (sampleRecorded.source === 'recorded' || _hasActiveNaturalCycle)) return sampleRecorded;
+          return drawPhases[i];
+        });
         if (!phases.some(Boolean)) continue;
         marker.phaseRefRanges = phases.map(p => {
           if (!p) return null;

@@ -12,7 +12,15 @@ export interface CyclePeriod extends Record<string, unknown> {
   confidence: unknown;
   updatedAt: unknown;
 }
-interface PeriodDates { startDate: string; endDate?: string | null; flow?: string | null; endDateKnown?: unknown; flowKnown?: unknown }
+interface PeriodDates {
+  startDate: string;
+  endDate?: string | null;
+  flow?: string | null;
+  endDateKnown?: unknown;
+  flowKnown?: unknown;
+  source?: unknown;
+  confidence?: unknown;
+}
 interface NormalizeOptions { defaultSource?: string; defaultUpdatedAt?: string }
 interface PeriodInput extends Record<string, unknown> { bleeding?: { flow?: unknown } }
 interface IntervalRecord { days: number; from: string; to: string }
@@ -69,6 +77,14 @@ function safeDate(value: unknown) {
   if (!isISODate(value)) return null;
   const d = new Date(value + 'T00:00:00Z');
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value ? d : null;
+}
+
+export function safeCycleISODate(value: unknown): string | null {
+  return safeDate(value) ? (value as string) : null;
+}
+
+export function diffCycleDays(a: unknown, b: unknown): number | null {
+  return diffDays(a, b);
 }
 
 function diffDays(a: unknown, b: unknown) {
@@ -301,13 +317,17 @@ export function summarizeCyclePeriods(periods: unknown) {
 export function calculateCycleStats(periods: PeriodDates[] | null | undefined) {
   const result: CycleStats = { cycleLength: null, periodLength: null, regularity: null, flow: null };
   if (!periods || periods.length === 0) return result;
-  const sorted = periods.slice().sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const valid = periods.filter(p =>
+    p && safeDate(p.startDate) && p.source !== 'predicted' && p.confidence !== 'predicted'
+  );
+  if (valid.length === 0) return result;
+  const sorted = valid.slice().sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-  const periodLengths = sorted.filter(p => p.endDate && p.endDateKnown !== false).map(p => {
-    const start = new Date(p.startDate + 'T00:00:00');
-    const end = new Date(p.endDate + 'T00:00:00');
-    return Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1;
-  });
+  const periodLengths = sorted
+    .filter(p => p.endDate && p.endDateKnown !== false)
+    .map(p => diffDays(p.startDate, p.endDate))
+    .filter((days): days is number => days != null && days >= 0 && days <= 20)
+    .map(days => days + 1);
   if (periodLengths.length > 0) {
     const avgPeriod = Math.round(mean(periodLengths)!);
     result.periodLength = clamp(avgPeriod, 2, 10);
@@ -323,16 +343,18 @@ export function calculateCycleStats(periods: PeriodDates[] | null | undefined) {
   if (sorted.length >= 2) {
     const cycleLengths: number[] = [];
     for (let i = 1; i < sorted.length; i++) {
-      const prev = new Date(sorted[i - 1]!.startDate + 'T00:00:00');
-      const curr = new Date(sorted[i]!.startDate + 'T00:00:00');
-      cycleLengths.push(Math.round((curr.getTime() - prev.getTime()) / DAY_MS));
+      const days = diffDays(sorted[i - 1]!.startDate, sorted[i]!.startDate);
+      if (days == null || days < 10 || days > 120) continue;
+      cycleLengths.push(days);
     }
-    const avgCycle = Math.round(mean(cycleLengths)!);
-    // Preserve long irregular and perimenopause cycles; the former 45-day
-    // ceiling shifted predicted draw windows by weeks.
-    result.cycleLength = clamp(avgCycle, 20, 90);
-    if (cycleLengths.length >= 2) {
-      result.regularity = regularityFromIntervals(cycleLengths);
+    if (cycleLengths.length > 0) {
+      const avgCycle = Math.round(mean(cycleLengths)!);
+      // Preserve long irregular and perimenopause cycles; the former 45-day
+      // ceiling shifted predicted draw windows by weeks.
+      result.cycleLength = clamp(avgCycle, 20, 90);
+      if (cycleLengths.length >= 2) {
+        result.regularity = regularityFromIntervals(cycleLengths);
+      }
     }
   }
 
@@ -455,12 +477,24 @@ export function stitchCyclePeriodsFromObservations(observations: unknown, {
   importId = null,
   updatedAt = DEFAULT_NOW_ISO(),
 }: { source?: string; importId?: string | null; updatedAt?: string } = {}) {
-  const rows = ((Array.isArray(observations) ? observations : [])
-    .filter((row: unknown) => isPlainObject(row) && isISODate(row.date) && observationFlow(row))
-    .slice() as ObservationInput[])
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map<string, { date: string; flow: CycleFlow; symptoms: unknown[] }>();
+  for (const row of Array.isArray(observations) ? observations : []) {
+    if (!isPlainObject(row) || !safeDate(row.date)) continue;
+    const flow = observationFlow(row);
+    if (!flow) continue;
+    const date = (row as ObservationInput).date;
+    const existing = byDate.get(date);
+    const symptoms = Array.isArray(row.symptoms) ? row.symptoms : [];
+    if (!existing) {
+      byDate.set(date, { date, flow, symptoms: [...symptoms] });
+    } else {
+      if ((FLOW_RANK[flow] ?? 0) > (FLOW_RANK[existing.flow] ?? 0)) existing.flow = flow;
+      if (symptoms.length) existing.symptoms.push(...symptoms);
+    }
+  }
+  const rows = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
   const periods: CyclePeriod[] = [];
-  let current: { days: { date: string; flow: CycleFlow | null }[]; symptoms: unknown[] } | null = null;
+  let current: { days: { date: string; flow: CycleFlow }[]; symptoms: unknown[] } | null = null;
   let prevDate: string | null = null;
   const closeCurrent = () => {
     if (!current) return;
@@ -489,8 +523,8 @@ export function stitchCyclePeriodsFromObservations(observations: unknown, {
       closeCurrent();
       current = { days: [], symptoms: [] };
     }
-    current.days.push({ date: row.date, flow: observationFlow(row) });
-    if (Array.isArray(row.symptoms)) current.symptoms.push(...row.symptoms);
+    current.days.push({ date: row.date, flow: row.flow });
+    if (row.symptoms.length) current.symptoms.push(...row.symptoms);
     prevDate = row.date;
   }
   closeCurrent();
@@ -503,14 +537,158 @@ export function recentCyclePeriods(mc: { periods?: unknown } | null | undefined,
 
 const NON_HORMONAL_CONTRACEPTION_TERMS = ['copper', 'copper iud', 'non-hormonal', 'non hormonal'];
 const HORMONAL_CONTRACEPTION_PATTERNS = [
-  /\bocp\b/, /\bpill\b/, /\bpatch\b/, /\b(?:nuva|annovera|vaginal\s+)?ring\b/, /\bimplant\b/,
-  /\bmirena\b/, /\bhormonal\s+iud\b/, /\bdepo\b/, /\binjection\b/,
+  /\bocp\b/,
+  /\b(?:combined|progestin[-\s]?only|birth\s+control|contraceptive)?\s*pill\b/,
+  /\bmini[-\s]?pill\b/,
+  /\bprogestin\b/,
+  /\b(?:slynd|slinda)\b/,
+  /\b(?:contraceptive\s+)?patch\b/,
+  /\b(?:nuva|annovera|vaginal\s+|contraceptive\s+)?ring\b/,
+  /\bannovera\b/,
+  /\b(?:contraceptive\s+)?implant\b/,
+  /\b(?:nexplanon|implanon)\b/,
+  /\b(?:mirena|kyleena|skyla|liletta|jaydess)\b/,
+  /\bhormonal\s+iud\b/,
+  /\bdepo(?:[-\s]?provera)?\b/,
+  /\binjection\b/,
 ];
 
 export function isHormonalContraception(value: unknown) {
   if (value === true) return true;
-  const raw = String(value || '').toLowerCase();
+  const raw = String(value || '').trim().toLowerCase();
   if (!raw) return false;
   if (NON_HORMONAL_CONTRACEPTION_TERMS.some(term => raw.includes(term))) return false;
   return HORMONAL_CONTRACEPTION_PATTERNS.some(pattern => pattern.test(raw));
+}
+
+const ACTIVE_CYCLE_STATUSES = new Set(['regular', 'perimenopause']);
+
+export function isActiveCycleStatus(status: unknown): boolean {
+  return !status || ACTIVE_CYCLE_STATUSES.has(status as string);
+}
+
+export interface CycleGatingFlags {
+  postmenopause?: boolean;
+  hormoneTherapy?: boolean;
+}
+
+export function isNaturalRegularCycle(
+  mc: (Record<string, unknown> & { cycleStatus?: unknown; regularity?: unknown; contraceptive?: unknown }) | null | undefined,
+  diagnosesFlags?: CycleGatingFlags | null,
+): boolean {
+  if (diagnosesFlags?.postmenopause || diagnosesFlags?.hormoneTherapy) return false;
+  if (!mc) return true;
+  if (isHormonalContraception(mc.contraceptive)) return false;
+  if (mc.cycleStatus && mc.cycleStatus !== 'regular') return false;
+  if (mc.regularity && mc.regularity !== 'regular') return false;
+  return true;
+}
+
+export function isPredictableNaturalCycle(
+  mc: (Record<string, unknown> & { cycleStatus?: unknown; regularity?: unknown; contraceptive?: unknown; periods?: unknown }) | null | undefined,
+  diagnosesFlags?: CycleGatingFlags | null,
+): boolean {
+  if (!mc || !Array.isArray(mc.periods) || mc.periods.length === 0) return false;
+  return isNaturalRegularCycle(mc, diagnosesFlags);
+}
+
+export function mergeMenstrualCycleImport(existing: unknown, incoming: unknown, options: { now?: string } = {}) {
+  if (!isPlainObject<ProfileInput>(incoming)) {
+    return isPlainObject<ProfileInput>(existing) ? existing : null;
+  }
+  if (!isPlainObject<ProfileInput>(existing)) {
+    return upgradeMenstrualCycleProfile(incoming, options);
+  }
+  const merged: Record<string, unknown> = { ...existing };
+  const incomingStatus = incoming.cycleStatus || incoming.status;
+  if (incomingStatus) merged.cycleStatus = incomingStatus;
+  if (incoming.cycleLength != null) merged.cycleLength = incoming.cycleLength;
+  if (incoming.periodLength != null) merged.periodLength = incoming.periodLength;
+  if (incoming.regularity) merged.regularity = incoming.regularity;
+  if (incoming.flow) merged.flow = incoming.flow;
+  const incomingContraceptive = incoming.contraceptive || incoming.contraception;
+  if (incomingContraceptive) merged.contraceptive = incomingContraceptive;
+  if (incoming.conditions) merged.conditions = incoming.conditions;
+  if (typeof incoming.note === 'string' && incoming.note.trim()) merged.note = incoming.note;
+  const existingPeriods = Array.isArray(existing.periods) ? existing.periods : [];
+  const incomingPeriods = Array.isArray(incoming.periods) ? incoming.periods : [];
+  merged.periods = normalizeCyclePeriods(
+    [...existingPeriods, ...incomingPeriods],
+    options.now ? { defaultUpdatedAt: options.now } : {},
+  );
+  const existingCoverage = isPlainObject<CoverageInput>(existing.coverage) ? existing.coverage : null;
+  const incomingCoverage = isPlainObject<CoverageInput>(incoming.coverage) ? incoming.coverage : null;
+  if (existingCoverage || incomingCoverage) {
+    merged.coverage = {
+      ...(existingCoverage || {}),
+      ...(incomingCoverage || {}),
+      sources: {
+        ...(isPlainObject(existingCoverage?.sources) ? existingCoverage.sources : {}),
+        ...(isPlainObject(incomingCoverage?.sources) ? incomingCoverage.sources : {}),
+      },
+    };
+  }
+  return upgradeMenstrualCycleProfile(merged, options);
+}
+
+const REPORT_CYCLE_STATUS_LABELS: Record<string, string> = {
+  perimenopause: 'Perimenopause (irregular/transitional)',
+  postmenopause: 'Postmenopause (no active cycle)',
+  pregnant: 'Currently pregnant',
+  breastfeeding: 'Currently breastfeeding (postpartum)',
+  absent: 'No active menstrual cycle',
+};
+
+export interface CycleReportPhaseEntry {
+  cycleDay?: number | null;
+  phaseName: string;
+  phaseDetailName?: string;
+  source?: unknown;
+}
+
+export function formatCycleClinicalReportText(
+  rawMc: unknown,
+  dates: readonly string[] | null | undefined,
+  entryContextByDate: Record<string, Record<string, unknown>> | undefined,
+  labCollections: Record<string, Record<string, { context?: Record<string, unknown> }>> | undefined,
+  getBloodDrawPhasesFn: (
+    mc: NonNullable<ReturnType<typeof upgradeMenstrualCycleProfile>>,
+    dates: readonly string[] | null | undefined,
+    entryContextByDate?: Record<string, Record<string, unknown>>,
+    labCollections?: Record<string, Record<string, { context?: Record<string, unknown> }>>,
+    options?: { allowPredicted?: boolean },
+  ) => Record<string, CycleReportPhaseEntry>,
+  diagnosesFlags?: CycleGatingFlags | null,
+): string {
+  const mc = upgradeMenstrualCycleProfile(rawMc);
+  if (!mc) return '';
+  const status = String(mc.cycleStatus || 'regular');
+  const regLabel = mc.regularity === 'very_irregular' ? 'very irregular' : String(mc.regularity || 'regular');
+  const parts: string[] = [];
+  if (status !== 'regular' && REPORT_CYCLE_STATUS_LABELS[status]) {
+    parts.push(`Status: ${REPORT_CYCLE_STATUS_LABELS[status]}`);
+    if (isActiveCycleStatus(status)) {
+      parts.push(`${mc.cycleLength || 28}-day cycle, ${regLabel}, ${mc.flow || 'moderate'} flow`);
+    }
+  } else {
+    parts.push(`${mc.cycleLength || 28}-day cycle, ${regLabel}, ${mc.flow || 'moderate'} flow`);
+  }
+  if (mc.contraceptive) {
+    const hormonal = isHormonalContraception(mc.contraceptive);
+    parts.push(`Contraceptive: ${mc.contraceptive}${hormonal ? ' (hormonal — suppresses natural cycle phases)' : ''}`);
+  }
+  if (mc.conditions) parts.push(`Conditions: ${mc.conditions}`);
+  if (typeof mc.note === 'string' && mc.note.trim()) parts.push(`Note: ${mc.note.trim()}`);
+  let cycleText = parts.join('. ');
+  const allowPredicted = isNaturalRegularCycle(mc, diagnosesFlags);
+  const phases = getBloodDrawPhasesFn(mc, dates, entryContextByDate, labCollections, { allowPredicted });
+  const phaseDates = Object.entries(phases);
+  if (phaseDates.length > 0) {
+    cycleText += '\n\nBlood draw phases:\n' + phaseDates.map(([d, p]) => {
+      const day = p.cycleDay ? `Day ${p.cycleDay}, ` : '';
+      const source = p.source === 'recorded' ? 'recorded' : 'predicted';
+      return `${d}: ${day}${p.phaseDetailName || p.phaseName} (${source})`;
+    }).join('\n');
+  }
+  return cycleText;
 }

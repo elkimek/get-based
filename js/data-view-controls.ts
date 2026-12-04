@@ -15,6 +15,8 @@ import { commitDisplayPreferences } from './display-preferences.js';
 import { LAB_VIEW_RANGES } from '../shared/app-navigation-contract.js';
 import type { DisplayPreferenceCommitOptions, DisplayPreferenceReceipt } from './display-preferences.js';
 import { commitLabOverlayPreferences } from './lab-overlay-preferences.js';
+import { isPredictableNaturalCycle } from './cycle-summary.js';
+import { getRecordedDrawPhase, isNonCyclingOrHormonalContext } from './cycle-draw-phases.js';
 
 export interface DataRuntimeDeps {
   buildSidebar: ((data?: ImportedDataRecord | ActiveData) => unknown) | null;
@@ -200,9 +202,12 @@ export function setDateRange(range: string, options: { navigate?: boolean } = {}
 export function projectChartLayersDropdown() {
   const hasNotes = (state.importedData.notes || []).length > 0;
   const hasSupps = (state.importedData.supplements || []).length > 0;
-  const hasRecordedDrawPhase = state.importedData.entries?.some(entry => entry.context?.cyclePhase);
-  const hasCycle = state.profileSex === 'female'
-    && (state.importedData.menstrualCycle?.periods?.length > 0 || hasRecordedDrawPhase);
+  const hasRecordedDrawPhase = state.importedData.entries?.some(entry =>
+    Boolean(getRecordedDrawPhase(entry.context)) && !isNonCyclingOrHormonalContext(entry.context)
+  );
+  const diagFlags = (state.importedData.diagnoses as { flags?: { postmenopause?: boolean; hormoneTherapy?: boolean } } | null | undefined)?.flags;
+  const hasPredictableCycle = isPredictableNaturalCycle(state.importedData.menstrualCycle, diagFlags);
+  const hasCycle = state.profileSex === 'female' && Boolean(hasPredictableCycle || hasRecordedDrawPhase);
   if (!hasNotes && !hasSupps && !hasCycle) return null;
   return projectChartLayers({hasNotes,hasSupps,hasCycle},
     ()=>state.noteOverlayMode, ()=>state.suppOverlayMode, ()=>state.phaseOverlayMode);

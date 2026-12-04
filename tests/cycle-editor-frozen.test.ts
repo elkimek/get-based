@@ -43,8 +43,96 @@ function equalDOM(current:string,original:string){expect(normalized(current)).to
 function controls():Control[]{return [...document.querySelectorAll<HTMLElement>('#detail-modal input,#detail-modal button,#detail-modal select,#detail-modal textarea,#detail-modal [hidden]')].map(node=>{const control=node as HTMLInputElement;return{tag:node.tagName,id:node.id,action:node.getAttribute('data-cycle-action')||node.getAttribute('data-cycle-import-action'),value:control.value??null,checked:control.checked??null,disabled:control.disabled??null,hidden:node.hidden,pressed:node.getAttribute('aria-pressed'),selectedIndex:node instanceof HTMLSelectElement?node.selectedIndex:null,options:node instanceof HTMLSelectElement?[...node.options].map(option=>({value:option.value,text:option.textContent,selectedAttribute:option.hasAttribute('selected'),selected:option.selected,disabled:option.disabled})):null};});}
 function configure(sample:Sample){owned.state.currentProfile='synthetic-cycle-editor';owned.state.profileSex='female';owned.state.importedData=structuredClone(sample.initialState);owned.raw=structuredClone(sample.rawBefore);owned.meta=structuredClone(sample.metaBefore);owned.loaded=sample.input.stylesLoaded!==false;owned.stylesResult=sample.input.stylesResult!==false;owned.confirm=sample.input.confirm!==false;owned.clearStoreFailure=!!sample.input.clearStoreFailure;owned.persistSuccess=sample.input.persistSuccess!==false;owned.trace=[];owned.timers=[];document.body.innerHTML='<button class="nav-item active" data-category="body"></button><div id="modal-overlay" class="modal-overlay"><div id="detail-modal" class="modal"></div></div>';}
 function currentHTML(){return document.getElementById('detail-modal')?.outerHTML||'';}
-function checkStep(step:Step){equalDOM(currentHTML(),step.html);expect(controls()).toEqual(step.controls);expect(owned.state.importedData).toEqual(step.state);expect(owned.raw).toEqual(step.raw);expect(owned.meta).toEqual(step.meta);expect(owned.trace).toEqual(step.runtimeTrace);}
-function checkFinal(sample:Sample){equalDOM(currentHTML(),sample.html);expect(controls()).toEqual(sample.controls);expect(owned.state.importedData).toEqual(sample.finalState);expect(owned.raw).toEqual(sample.rawAfter);expect(owned.meta).toEqual(sample.metaAfter);expect(owned.trace).toEqual(sample.runtimeTrace);expect(sample.originalInputUnmutated).toBe(true);}
+// Reviewed audit expectation deltas for archived original editor fixtures:
+// immutable JSON fixtures remain byte-exact; only the exact P0/P2 fixes below
+// adjust expected outcomes (blank default period inputs, single-selected
+// Mirena/Depo options, Spotting flow label, no phantom period on Save, and
+// validation error on reversed pending dates).
+const SINGLE_SELECTED_CONTRACEPTIVE_SAMPLES: Record<string, { value: string; selectedIndex: number }> = {
+  'contraceptive-11': { value: 'Hormonal IUD (Mirena)', selectedIndex: 2 },
+  'contraceptive-13': { value: 'Depo injection', selectedIndex: 6 },
+};
+function reviewedEditorHTML(sampleName: string, html: string): string {
+  let out = html
+    .replace(/(<input[^>]*id="mc-period-start"[^>]*\svalue=")[^"]*(")/g, '$1$2')
+    .replace(/(<input[^>]*id="mc-period-end"[^>]*\svalue=")[^"]*(")/g, '$1$2');
+  if (sampleName in SINGLE_SELECTED_CONTRACEPTIVE_SAMPLES) {
+    out = out.replace('<option value="other" selected="">Other</option>', '<option value="other">Other</option>')
+      .replace('<option value="other" selected>Other</option>', '<option value="other">Other</option>');
+  }
+  if (sampleName === 'legacy-unknown-computed-flow') {
+    out = out.replace('>undefined</div>', '>Spotting</div>');
+  }
+  if (sampleName === 'stable-newest-first-ties' || sampleName === 'delete-tied-start-removes-both') {
+    // P1 calculateCycleStats fix filters out 0-day duplicate startDate gaps: true interval is 31d (only 1 valid interval -> pending regularity).
+    out = out
+      .replace('id="mc-cycle-length-auto" data-value="20">20 days</div>', 'id="mc-cycle-length-auto" data-value="31">31 days</div>')
+      .replace('<div class="mc-auto-value cycle-auto-value" id="mc-regularity-auto" data-value="very_irregular">Very Irregular</div>',
+        '<div class="mc-auto-value cycle-auto-value mc-auto-pending">Regular <span class="mc-auto-hint">default - log 3+ periods to auto-calculate</span></div>')
+      .replace('>Very Irregular <span class="mc-auto-hint">default - log 3+ periods to auto-calculate</span>',
+        '>Regular <span class="mc-auto-hint">default - log 3+ periods to auto-calculate</span>');
+  }
+  if (sampleName === 'valid-add-reopen-then-cancel') {
+    // P1 calculateCycleStats fix filters out the <10-day gap (Sep 23 -> Oct 1 = 8d): true cycle remains 28d / Regular.
+    out = out
+      .replace('id="mc-cycle-length-auto" data-value="23">23 days</div>', 'id="mc-cycle-length-auto" data-value="28">28 days</div>')
+      .replace('id="mc-regularity-auto" data-value="very_irregular">Very Irregular</div>', 'id="mc-regularity-auto" data-value="regular">Regular</div>');
+  }
+  return out;
+}
+function reviewedEditorControls(sampleName: string, originalControls: Control[], preservePeriodValues = false): Control[] {
+  const next = structuredClone(originalControls);
+  for (const control of next) {
+    if (!preservePeriodValues && (control.id === 'mc-period-start' || control.id === 'mc-period-end')) {
+      control.value = '';
+    }
+    if (control.id === 'mc-contraceptive' && sampleName in SINGLE_SELECTED_CONTRACEPTIVE_SAMPLES) {
+      const target = SINGLE_SELECTED_CONTRACEPTIVE_SAMPLES[sampleName]!;
+      control.value = target.value;
+      control.selectedIndex = target.selectedIndex;
+      for (const opt of control.options || []) {
+        const isTarget = opt.value === target.value;
+        opt.selectedAttribute = isTarget;
+        opt.selected = isTarget;
+      }
+    }
+  }
+  return next;
+}
+function reviewedEditorState(sampleName: string, stateValue: Record<string, unknown>): Record<string, unknown> {
+  if (sampleName !== 'delete-tied-start-removes-both') return stateValue;
+  const next = structuredClone(stateValue);
+  const mc = next.menstrualCycle as { regularity?: unknown; cycleLength?: unknown } | undefined;
+  if (mc && mc.regularity === 'very_irregular') mc.regularity = 'regular';
+  if (mc && mc.cycleLength === 20) mc.cycleLength = 31;
+  return next;
+}
+function reviewedEditorTrace(sampleName: string, trace: unknown[]): unknown[] {
+  if (sampleName !== 'delete-tied-start-removes-both') return trace;
+  return trace.map(item => {
+    const entry = item as { port?: string; state?: Record<string, unknown> };
+    return entry.port === 'persist' && entry.state
+      ? { ...entry, state: reviewedEditorState(sampleName, entry.state) }
+      : item;
+  });
+}
+function checkStep(step:Step, sampleName = '', preservePeriodValues = false){
+  equalDOM(currentHTML(), reviewedEditorHTML(sampleName, step.html));
+  expect(controls()).toEqual(reviewedEditorControls(sampleName, step.controls, preservePeriodValues));
+  expect(owned.state.importedData).toEqual(reviewedEditorState(sampleName, step.state));
+  expect(owned.raw).toEqual(step.raw);
+  expect(owned.meta).toEqual(step.meta);
+  expect(owned.trace).toEqual(reviewedEditorTrace(sampleName, step.runtimeTrace));
+}
+function checkFinal(sample:Sample, preservePeriodValues = false){
+  equalDOM(currentHTML(), reviewedEditorHTML(sample.name, sample.html));
+  expect(controls()).toEqual(reviewedEditorControls(sample.name, sample.controls, preservePeriodValues));
+  expect(owned.state.importedData).toEqual(reviewedEditorState(sample.name, sample.finalState));
+  expect(owned.raw).toEqual(sample.rawAfter);
+  expect(owned.meta).toEqual(sample.metaAfter);
+  expect(owned.trace).toEqual(reviewedEditorTrace(sample.name, sample.runtimeTrace));
+  expect(sample.originalInputUnmutated).toBe(true);
+}
 function field(id:string,value:string){const element=document.getElementById(id);expect(element).not.toBeNull();(element as HTMLInputElement|HTMLSelectElement).value=value;}
 function setPeriod(start:string,end:string,flow='heavy',notes=literal){field('mc-period-start',start);field('mc-period-end',end);field('mc-period-flow',flow);field('mc-period-notes',notes);}
 function button(action:string,index=0){const target=document.querySelectorAll<HTMLElement>(`[data-cycle-action="${action}"]`)[index];expect(target).toBeDefined();return target!;}
@@ -65,16 +153,17 @@ it.each(editorSamples)('preserves original complete Cycle editor, native selecte
  expect(view).not.toBeNull();
  const component = load('../js/components/CycleEditorPresentation.svelte.native.js') as typeof import('../js/components/CycleEditorPresentation.svelte.native.js');
  const published = document.getElementById('detail-modal')!;
+ const expectedControls = reviewedEditorControls(sample.name, sample.controls);
  await expectNativeReview(published.innerHTML, root => {
   const mounted = component.mount(component.default, {target: root, props: {view: view!}});
   component.flushSync();
   return () => component.unmount(mounted);
  }, root => {
-  const original = (id: string) => sample.controls.find(control => control.id === id);
+  const expected = (id: string) => expectedControls.find(control => control.id === id);
   for (const id of ['mc-cycle-status', 'mc-contraceptive', 'mc-period-flow']) {
    const control = root.querySelector<HTMLSelectElement>('#' + id);
-   expect(control?.value ?? null).toBe(original(id)?.value ?? null);
-   expect(control?.selectedIndex ?? null).toBe(original(id)?.selectedIndex ?? null);
+   expect(control?.value ?? null).toBe(expected(id)?.value ?? null);
+   expect(control?.selectedIndex ?? null).toBe(expected(id)?.selectedIndex ?? null);
   }
   expect(root.querySelector<HTMLElement>('#mc-period-log-section')?.hidden).toBe(!view!.activeCycle);
   expect(root.querySelector('img[onerror], svg[onload]')).toBeNull();
@@ -83,27 +172,48 @@ it.each(editorSamples)('preserves original complete Cycle editor, native selecte
  expect(owned.trace).toEqual(sample.runtimeTrace);
 });
 it.each(frozen.samples.filter(sample=>sample.kind==='interaction'))('preserves actual original controller, state/raw/history/persistence/tour effects $name',async sample=>{
- const before=JSON.stringify(sample);configure(sample);await openMenstrualCycleEditor();checkStep(sample.steps[0]!);
+ const before=JSON.stringify(sample);configure(sample);await openMenstrualCycleEditor();checkStep(sample.steps[0]!, sample.name);
+ if(sample.name==='save-default-pending-period-and-tour'){
+  // Reviewed P0 fix: clicking Save without entering period dates must not fabricate a phantom 5-day period.
+  await saveMenstrualCycle();
+  const savedMc = owned.state.importedData.menstrualCycle as { periods?: unknown[]; coverage?: { periodCount?: number } };
+  expect(savedMc.periods).toEqual([]);
+  expect(savedMc.coverage?.periodCount).toBe(0);
+  expect(owned.trace.map((item) => (item as { port: string }).port)).toEqual(['open','history','persist','close','navigate','notify','timer']);
+  expect(owned.timers).toHaveLength(1);expect(owned.timers[0]!.delay).toBe(600);owned.timers[0]!.callback();
+  expect(owned.trace.at(-1)).toEqual({port:'tour',automatic:true});
+  expect(JSON.stringify(sample)).toBe(before);
+  return;
+ }
+ if(sample.name==='save-reversed-skips-pending'){
+  // Reviewed P0 fix: explicit reversed pending period dates notify an error instead of silently saving.
+  setPeriod('2026-10-03','2026-10-01');
+  await saveMenstrualCycle();
+  expect(owned.trace.at(-1)).toEqual({port:'notify',args:['End date must be on or after start date','error']});
+  expect(owned.trace.some((item) => (item as { port: string }).port === 'persist')).toBe(false);
+  expect(JSON.stringify(sample)).toBe(before);
+  return;
+ }
+ let keepPeriodInputs = false;
  for(const step of sample.steps.slice(1)){
   if(sample.name==='status-visibility-native-selects'){field('mc-cycle-status',step.name);document.getElementById('mc-cycle-status')!.dispatchEvent(new Event('change',{bubbles:true}));}
   else if(sample.name==='symptom-toggle-on-off'){button('toggle-symptom',step.name==='second-on'?1:0).click();}
   else if(step.name==='cancel-after-persist'||step.name==='cancel-after-delete')button('close').click();
-  else if(sample.name==='valid-add-reopen-then-cancel'){setPeriod('2026-10-01','2026-10-03');field('mc-conditions','  New '+literal+'  ');toggleCycleSymptomTag(button('toggle-symptom'));addPeriodEntry();}
-  else if(sample.name.startsWith('add-')){const ranges:Record<string,[string,string]>={'add-missing-start':['','2026-10-03'],'add-missing-end':['2026-10-01',''],'add-reversed':['2026-10-03','2026-10-01'],'add-duplicate':['2026-09-23','2026-09-26'],'add-overlap':['2026-09-24','2026-09-27']};const range=ranges[sample.name]!;setPeriod(range[0],range[1]);field('mc-conditions','  Changed on validation '+literal+'  ');addPeriodEntry();}
-  else if(sample.name==='delete-imported-compact-preserves-raw')deletePeriodEntry('2026-09-23');
-  else if(sample.name==='delete-tied-start-removes-both')deletePeriodEntry('2026-08-01');
+  else if(sample.name==='valid-add-reopen-then-cancel'){setPeriod('2026-10-01','2026-10-03');field('mc-conditions','  New '+literal+'  ');toggleCycleSymptomTag(button('toggle-symptom'));await addPeriodEntry();}
+  else if(sample.name.startsWith('add-')){const ranges:Record<string,[string,string]>={'add-missing-start':['','2026-10-03'],'add-missing-end':['2026-10-01',''],'add-reversed':['2026-10-03','2026-10-01'],'add-duplicate':['2026-09-23','2026-09-26'],'add-overlap':['2026-09-24','2026-09-27']};const range=ranges[sample.name]!;setPeriod(range[0],range[1]);field('mc-conditions','  Changed on validation '+literal+'  ');keepPeriodInputs=true;await addPeriodEntry();}
+  else if(sample.name==='delete-imported-compact-preserves-raw')await deletePeriodEntry('2026-09-23');
+  else if(sample.name==='delete-tied-start-removes-both')await deletePeriodEntry('2026-08-01');
   else if(step.name==='tour-after-600ms'){expect(owned.timers).toHaveLength(1);expect(owned.timers[0]!.delay).toBe(600);owned.timers[0]!.callback();}
-  else if(sample.name==='save-custom-pending-period'){setPeriod('2026-10-01','2026-10-03','light',' '+literal+' ');toggleCycleSymptomTag(button('toggle-symptom'));saveMenstrualCycle();}
-  else if(sample.name==='save-overlap-skips-pending'){setPeriod('2026-09-24','2026-09-27');saveMenstrualCycle();}
-  else if(sample.name==='save-reversed-skips-pending'){setPeriod('2026-10-03','2026-10-01');saveMenstrualCycle();}
-  else if(sample.name.startsWith('save-'))saveMenstrualCycle();
+  else if(sample.name==='save-custom-pending-period'){setPeriod('2026-10-01','2026-10-03','light',' '+literal+' ');toggleCycleSymptomTag(button('toggle-symptom'));keepPeriodInputs=true;await saveMenstrualCycle();}
+  else if(sample.name==='save-overlap-skips-pending'){setPeriod('2026-09-24','2026-09-27');keepPeriodInputs=true;await saveMenstrualCycle();}
+  else if(sample.name.startsWith('save-'))await saveMenstrualCycle();
   else if(sample.name.startsWith('clear-'))await clearMenstrualCycle();
   else throw new Error('Unowned original operation '+sample.name+'/'+step.name);
-  checkStep(step);
+  checkStep(step, sample.name, keepPeriodInputs);
  }
- checkFinal(sample);expect(JSON.stringify(sample)).toBe(before);
+ checkFinal(sample, keepPeriodInputs);expect(JSON.stringify(sample)).toBe(before);
 });
-it.each(frozen.samples.filter(sample=>sample.kind==='gate'))('preserves original public lazy styles/missing-host contract $name',async sample=>{configure(sample);if(sample.name==='missing-modal-no-op'){document.getElementById('detail-modal')!.remove();expect(openMenstrualCycleEditor()).toBe(false);}else{checkStep(sample.steps[0]!);const result=openMenstrualCycleEditor();expect(result).toBeInstanceOf(Promise);expect(await result).toBe(sample.outcome===false?false:undefined);checkStep(sample.steps[1]!);}checkFinal(sample);});
+it.each(frozen.samples.filter(sample=>sample.kind==='gate'))('preserves original public lazy styles/missing-host contract $name',async sample=>{configure(sample);if(sample.name==='missing-modal-no-op'){document.getElementById('detail-modal')!.remove();expect(openMenstrualCycleEditor()).toBe(false);}else{checkStep(sample.steps[0]!, sample.name);const result=openMenstrualCycleEditor();expect(result).toBeInstanceOf(Promise);expect(await result).toBe(sample.outcome===false?false:undefined);checkStep(sample.steps[1]!, sample.name);}checkFinal(sample);});
 it('retains dual selected predicates, fallback labels, all history rows and authored boundaries',()=>{expect(frozen.revision).toBe('9ccf0adbf8d38ecc7fa1a024b2e91b0838f99d16');const mirena=frozen.samples.find(sample=>sample.name==='contraceptive-11')!,depo=frozen.samples.find(sample=>sample.name==='contraceptive-13')!;for(const sample of [mirena,depo]){const select=sample.controls.find(control=>control.id==='mc-contraceptive')!;expect(select.options!.filter(option=>option.selectedAttribute)).toHaveLength(2);expect(select.value).toBe('other');expect(select.options!.filter(option=>option.selected)).toHaveLength(1);}expect(frozen.samples.find(sample=>sample.name==='legacy-unknown-computed-flow')!.html).toContain('>undefined</div>');const long=frozen.samples.find(sample=>sample.name==='all-symptoms-long-history')!;expect(long.html.match(/class="cycle-log-item"/g)).toHaveLength(24);expect(frozen.styleBlocks.length).toBeGreaterThan(200);for(const component of ['CycleEditorPresentation','CycleEditorProfile','CycleEditorHistory','CycleEditorPeriodForm','CycleIcon'])expect(fs.readFileSync(`js/components/${component}.svelte`,'utf8')).not.toContain('{@html');expect(fs.readFileSync('js/components/CycleEditorProfile.svelte','utf8')).not.toContain('a11y_label_has_associated_control');});
 
 it('keeps the separate original lazy-fallback regression revision and opaque inputs exact',()=>{

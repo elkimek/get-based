@@ -38,7 +38,7 @@ export interface ProfileSaveSnapshot {
   profileId: string;
 }
 export interface CycleMetadata {
-  periods?: Array<{startDate: string}>;
+  periods?: Array<{startDate: string; endDate?: string | null; endDateKnown?: boolean; source?: unknown; confidence?: unknown}>;
   cycleLength?: number;
   periodLength?: number;
   contraceptive?: string;

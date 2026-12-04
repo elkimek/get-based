@@ -17,6 +17,7 @@ interface PendingCycleImport {
   conflictMode: string;
   isCurrent: () => boolean;
   committing: boolean;
+  cleanup?: (() => void) | undefined;
   resolve: (value: CycleCommitResult | null) => void;
 }
 interface CycleImportAdapter {
@@ -37,6 +38,7 @@ import {
   loadCycleImportStylesheetRuntime, navigateCycleViewRuntime, openCycleEditorRuntime,
 } from './cycle-runtime.js';
 import {
+  safeCycleISODate,
   stitchCyclePeriodsFromObservations,
 } from './cycle-summary.js';
 import {
@@ -78,8 +80,7 @@ export function renderCycleImportPickerControls() {
 }
 
 function isoDateFromApple(value: unknown) {
-  const day = String(value || '').slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+  return safeCycleISODate(String(value || '').slice(0, 10));
 }
 function dateRangeForObservations(observations: readonly Pick<CycleImportObservation, 'date'>[]) {
   const dates = observations.map(row => row.date).filter(Boolean).sort();
@@ -388,8 +389,10 @@ export async function showCycleImportPreview(parsed: CycleImportPreviewData | nu
   }
   const isCurrent = cycleViewOwner();
   const generation = ++previewGeneration;
-  pendingCycleImport?.resolve(null);
+  const previousPending = pendingCycleImport;
   pendingCycleImport = null;
+  previousPending?.cleanup?.();
+  previousPending?.resolve(null);
   try {
     await loadCycleImportStylesheetRuntime();
   } catch (err) {
@@ -400,10 +403,12 @@ export async function showCycleImportPreview(parsed: CycleImportPreviewData | nu
   if (!isCurrent() || generation !== previewGeneration) return null;
   return new Promise<CycleCommitResult | null>(resolve => {
     endTour({ openEmptyChat: false });
-    pendingCycleImport = { parsed, conflictMode: 'keep-existing', resolve, isCurrent, committing: false };
+    const pending: PendingCycleImport = { parsed, conflictMode: 'keep-existing', resolve, isCurrent, committing: false };
+    pendingCycleImport = pending;
     const overlay = document.getElementById('import-modal-overlay');
     const modal = document.getElementById('import-modal');
     if (!overlay || !modal) {
+      pendingCycleImport = null;
       commitCycleImport(parsed).then(resolve).catch(err => {
         showNotification(`Cycle import failed: ${err.message}`, 'error');
         resolve(null);
@@ -414,7 +419,37 @@ export async function showCycleImportPreview(parsed: CycleImportPreviewData | nu
     modal.setAttribute('data-cycle-import-view', '');
     modal.className = cycleImportClasses('modal import-preview-modal cycle-import-preview-modal');
     modal.innerHTML = renderCycleImportPreview(parsed);
+    let wasShown = overlay.classList.contains('show');
+    const onOverlayClick = (event: MouseEvent) => {
+      if (event.target === overlay && pendingCycleImport === pending) closeCycleImportPreview(null);
+    };
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pendingCycleImport === pending && modal.hasAttribute('data-cycle-import-view')) {
+        event.preventDefault();
+        closeCycleImportPreview(null);
+      }
+    };
+    const observer = typeof MutationObserver === 'function'
+      ? new MutationObserver(() => {
+        const shown = overlay.classList.contains('show');
+        if (shown) { wasShown = true; return; }
+        if (wasShown && pendingCycleImport === pending) {
+          pendingCycleImport = null;
+          pending.cleanup?.();
+          pending.resolve(null);
+        }
+      })
+      : null;
+    overlay.addEventListener('click', onOverlayClick);
+    document.addEventListener('keydown', onKeydown);
+    observer?.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+    pending.cleanup = () => {
+      overlay.removeEventListener('click', onOverlayClick);
+      document.removeEventListener('keydown', onKeydown);
+      observer?.disconnect();
+    };
     openModalOverlay(overlay, { initialFocus: '[data-cycle-import-action="confirm"]', focusDelay: 50 });
+    if (overlay.classList.contains('show')) wasShown = true;
   });
 }
 
@@ -422,6 +457,7 @@ function closeCycleImportPreview(value: CycleCommitResult | null = null) {
   previewGeneration++;
   const pending = pendingCycleImport;
   pendingCycleImport = null;
+  pending?.cleanup?.();
   closeModalOverlay('import-modal-overlay');
   pending?.resolve?.(value);
 }
@@ -447,7 +483,12 @@ export async function handleCycleImportAction(event: Pick<Event, 'target'> & Par
   } else if (action === 'conflict-mode' && pendingCycleImport && target instanceof HTMLInputElement) {
     pendingCycleImport.conflictMode = target.value || 'keep-existing';
     const modal = document.getElementById('import-modal');
-    if (modal) modal.innerHTML = renderCycleImportPreview(pendingCycleImport.parsed, pendingCycleImport.conflictMode);
+    if (modal) {
+      modal.innerHTML = renderCycleImportPreview(pendingCycleImport.parsed, pendingCycleImport.conflictMode);
+      const selectedRadio = Array.from(modal.querySelectorAll<HTMLInputElement>('input[data-cycle-import-action="conflict-mode"]'))
+        .find(input => input.value === pendingCycleImport?.conflictMode);
+      selectedRadio?.focus();
+    }
   } else if (action === 'confirm' && pendingCycleImport) {
     const pending = pendingCycleImport;
     if (pending.committing || !pending.isCurrent()) return;
@@ -509,7 +550,17 @@ export async function handleCycleImportFile(file: File) {
     const appleHealthEntry = context.kind === 'zip' ? appleHealthArchiveEntry(context) : null;
     if (context.kind === 'xml' || appleHealthEntry) {
       importLabel = 'Apple Health';
-      const xmlBlob = context.kind === 'xml' ? context.file : await (appleHealthEntry as CycleZipEntry).async('blob');
+      let xmlBlob: Blob;
+      if (context.kind === 'xml') {
+        xmlBlob = context.file;
+      } else {
+        const parts = await readBoundedCycleZipBytes(
+          appleHealthEntry as CycleZipEntry,
+          MAX_APPLE_HEALTH_CYCLE_XML_BYTES,
+          'Apple Health export.xml exceeds the maximum supported size.',
+        );
+        xmlBlob = new Blob(parts, { type: 'text/xml' });
+      }
       const { importAppleHealthFile } = await import('./wearables-apple-health.js');
       if (!isCurrent()) return false;
       showNotification('Importing Apple Health data...', 'info', 1600);

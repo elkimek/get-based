@@ -33,11 +33,21 @@ import { showNotification, showConfirmDialog, linearRegression } from './utils.j
 import { saveImportedData } from './data.js';
 import { openModalOverlay } from './modal-lifecycle.js';
 import { startCycleTour } from './tour.js';
-import { calculateCycleStats, createCyclePeriod, recentCyclePeriods, upgradeMenstrualCycleProfile } from './cycle-summary.js';
+import {
+  calculateCycleStats,
+  createCyclePeriod,
+  diffCycleDays,
+  isActiveCycleStatus,
+  isHormonalContraception,
+  isNaturalRegularCycle,
+  recentCyclePeriods,
+  safeCycleISODate,
+  upgradeMenstrualCycleProfile,
+} from './cycle-summary.js';
 import { clearCycleProfileData, getCycleImportSummarySectionView } from './cycle-import-runtime.js';
 import { recordContextCardChangeRuntime } from './context-cards-runtime.js';
 import { closeCycleModalRuntime, configureCycleAnalysisBridge, isCycleStylesheetLoaded, loadCycleStylesheetForAction, navigateCycleViewRuntime } from './cycle-runtime.js';
-import { getRecordedDrawPhase } from './cycle-draw-phases.js';
+import { computeCyclePhase, getRecordedDrawPhaseForDate, isNonCyclingOrHormonalContext } from './cycle-draw-phases.js';
 import {bodyMeasurementRecords} from './body-measurement-model.js';
 import {bodyMeasurementTiming} from './body-measurement-cycle.js';
 import {isoDay} from './wearable-adapters.js';
@@ -47,7 +57,6 @@ import { renderHTML as renderCycleEditorPresentation } from './components/CycleE
 import { projectCycleOverviewPresentation } from './cycle-overview-presentation.js';
 import type { CycleOverviewPresentationInput, CycleOverviewPhaseView, CycleOverviewPeriodView, CycleOverviewAlertView } from './cycle-overview-presentation.js';
 import { renderHTML as renderCycleOverviewPresentation } from './components/CycleOverviewPresentation.svelte.html.js';
-const CYCLE_ACTIVE_STATUSES = new Set(['regular', 'perimenopause']);
 const appWindow = (
   typeof window !== 'undefined' ? window : {}
 ) as Window & typeof globalThis & { __cycleDelegatesBound?: boolean };
@@ -123,12 +132,11 @@ function getFieldValue(id: string) {
 function isHTMLElement(el: Element): el is HTMLElement {
   return el instanceof HTMLElement;
 }
-function isActiveCycleStatus(status: unknown) {
-  return !status || CYCLE_ACTIVE_STATUSES.has(status as string);
-}
 function fmtCycleDate(dateStr: string | null | undefined, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) {
   if (!dateStr) return 'No date';
-  return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', opts);
+  const valid = safeCycleISODate(dateStr);
+  if (!valid) return 'Invalid date';
+  return new Date(valid + 'T00:00:00Z').toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
 }
 function flowClass(flow: unknown) {
   if (flow === 'heavy') return 'severity-major';
@@ -139,64 +147,38 @@ function localIsoDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 function addUtcDays(iso: string, days: number) {
-  return new Date(Date.parse(iso + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+  const valid = safeCycleISODate(iso);
+  if (!valid || !Number.isFinite(days)) return '';
+  return new Date(Date.parse(valid + 'T00:00:00Z') + Math.round(days) * 86400000).toISOString().slice(0, 10);
 }
 export function getCyclePhase(dateStr: string, mc: CycleProfileInput | null | undefined): PredictedCyclePhase | null {
-  if (!mc || !mc.periods || mc.periods.length === 0) return null;
-  const targetMs = Date.parse(dateStr + 'T00:00:00Z');
-  if (!Number.isFinite(targetMs)) return null;
-  const sorted = mc.periods.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
-  let basisPeriod: CyclePeriodInput | null = null;
-  for (const p of sorted) {
-    if (Date.parse(p.startDate + 'T00:00:00Z') <= targetMs) {
-      basisPeriod = p;
-      break;
-    }
-  }
-  if (!basisPeriod) return null;
-  const startMs = Date.parse(basisPeriod.startDate + 'T00:00:00Z');
-  const cycleDay = Math.floor((targetMs - startMs) / 86400000) + 1;
-  const cycleLen = (mc.cycleLength || 28) as number;
-  if (cycleDay > cycleLen + 7) return null; // too far from any known period
-  const periodLen = (mc.periodLength || 5) as number;
-  const ovulationDay = cycleLen - 14;
-  let phase: CyclePhase, phaseName: string;
-  if (cycleDay <= periodLen) {
-    phase = 'menstrual'; phaseName = 'Menstrual';
-  } else if (cycleDay < ovulationDay - 1) {
-    phase = 'follicular'; phaseName = 'Follicular';
-  } else if (cycleDay <= ovulationDay + 1) {
-    phase = 'ovulatory'; phaseName = 'Ovulatory';
-  } else {
-    phase = 'luteal'; phaseName = 'Luteal';
-  }
-  const periodEnd = basisPeriod.endDate || basisPeriod.startDate;
-  const observedBleedDay = dateStr >= basisPeriod.startDate && dateStr <= periodEnd;
-  return {
-    cycleDay,
-    phase,
-    phaseName,
-    confidence: observedBleedDay ? 'high' : (basisPeriod.confidence === 'observed' ? 'medium' : basisPeriod.confidence || 'medium'),
-    basedOnStartDate: basisPeriod.startDate,
-    source: basisPeriod.source || null,
-  };
+  return computeCyclePhase(dateStr, mc);
 }
 export function getNextBestDrawDate(mc: CycleProfileInput | null | undefined) {
   if (!mc || !mc.periods || mc.periods.length === 0) return null;
-  const sorted = mc.periods.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
-  const cycleLen = Math.max(1, Number(mc.cycleLength) || 28);
+  if (mc.cycleStatus && mc.cycleStatus !== 'regular') return null;
+  if (isHormonalContraception(mc.contraceptive)) return null;
+  if (mc.regularity === 'very_irregular') return null;
+  const observed = mc.periods
+    .filter(p => p && safeCycleISODate(p.startDate) && p.source !== 'predicted' && p.confidence !== 'predicted')
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  if (observed.length === 0) return null;
+  const rawCycleLen = Number(mc.cycleLength);
+  const cycleLen = Number.isFinite(rawCycleLen) && rawCycleLen >= 10 && rawCycleLen <= 120
+    ? Math.round(rawCycleLen)
+    : 28;
   const todayIso = localIsoDate();
-  const todayMs = Date.parse(todayIso + 'T00:00:00Z');
-  // Find the most recent predicted period start (on or before today) in UTC calendar days.
-  let currentPeriodStart = sorted[0]!.startDate;
-  while (Date.parse(addUtcDays(currentPeriodStart, cycleLen) + 'T00:00:00Z') <= todayMs) {
-    currentPeriodStart = addUtcDays(currentPeriodStart, cycleLen);
-  }
+  const latestStart = observed[0]!.startDate;
+  const daysSinceLast = diffCycleDays(latestStart, todayIso);
+  if (daysSinceLast == null || daysSinceLast > cycleLen * 3) return null;
+  const elapsedCycles = daysSinceLast >= 0 ? Math.floor(daysSinceLast / cycleLen) : 0;
+  let currentPeriodStart = addUtcDays(latestStart, elapsedCycles * cycleLen);
+  if (!currentPeriodStart) return null;
   const currentDrawStart = addUtcDays(currentPeriodStart, 2);
   const currentDrawEnd = addUtcDays(currentPeriodStart, 4);
   const fmt = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   if (todayIso >= currentDrawStart && todayIso <= currentDrawEnd) {
-    const dayInCycle = Math.floor((todayMs - Date.parse(currentPeriodStart + 'T00:00:00Z')) / 86400000) + 1;
+    const dayInCycle = (diffCycleDays(currentPeriodStart, todayIso) ?? 0) + 1;
     return {
       startDate: currentDrawStart,
       endDate: currentDrawEnd,
@@ -215,15 +197,25 @@ export function getNextBestDrawDate(mc: CycleProfileInput | null | undefined) {
   };
 }
 
-export function getBloodDrawPhases(mc: CycleProfileInput | null | undefined, dates: readonly string[] | null | undefined, entryContextByDate: Record<string, Record<string, unknown>> = {}) {
+export function getBloodDrawPhases(
+  mc: CycleProfileInput | null | undefined,
+  dates: readonly string[] | null | undefined,
+  entryContextByDate: Record<string, Record<string, unknown>> = {},
+  labCollections?: Record<string, Record<string, { context?: Record<string, unknown> }>>,
+  options?: { allowPredicted?: boolean },
+) {
   if (!dates) return {};
+  const allowPredicted = options?.allowPredicted !== false;
   const phases: Record<string, BloodDrawPhase> = {};
   for (const d of dates) {
-    const recordedPhase = getRecordedDrawPhase(entryContextByDate[d]);
+    const drawCtx = entryContextByDate[d];
+    if (isNonCyclingOrHormonalContext(drawCtx)) continue;
+    const recordedPhase = getRecordedDrawPhaseForDate(drawCtx, labCollections?.[d]);
     if (recordedPhase) {
       phases[d] = recordedPhase;
       continue;
     }
+    if (!allowPredicted) continue;
     const p = mc ? getCyclePhase(d, mc) : null;
     if (p) phases[d] = { ...p, phaseDetailName: p.phaseName, source: 'predicted' };
   }
@@ -232,24 +224,32 @@ export function getBloodDrawPhases(mc: CycleProfileInput | null | undefined, dat
 
 export function detectPerimenopausePattern(mc: CycleProfileInput | null | undefined, dob: string | null | undefined) {
   if (!mc?.periods || mc.periods.length < 4 || !dob) return null;
-  const age = (Date.now() - new Date(dob + 'T00:00:00').getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-  if (age < 35) return null;
+  if (!isActiveCycleStatus(mc.cycleStatus) || isHormonalContraception(mc.contraceptive)) return null;
+  const validDob = safeCycleISODate(dob);
+  if (!validDob) return null;
+  const age = (Date.now() - Date.parse(validDob + 'T00:00:00Z')) / (365.25 * 24 * 60 * 60 * 1000);
+  if (!Number.isFinite(age) || age < 35) return null;
 
-  const sorted = mc.periods.slice().sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const sorted = mc.periods
+    .filter(p => p && safeCycleISODate(p.startDate) && p.source !== 'predicted' && p.confidence !== 'predicted')
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (sorted.length < 4) return null;
   const intervals: number[] = [];
   for (let i = 1; i < sorted.length; i++) {
-    const prev = new Date(sorted[i - 1]!.startDate + 'T00:00:00');
-    const curr = new Date(sorted[i]!.startDate + 'T00:00:00');
-    intervals.push(Math.round((curr.getTime() - prev.getTime()) / 86400000));
+    const days = diffCycleDays(sorted[i - 1]!.startDate, sorted[i]!.startDate);
+    if (days == null || days < 10 || days > 120) continue;
+    intervals.push(days);
   }
-  if (intervals.length < 3) return null;
+  if (intervals.length < 2) return null;
 
   const indicators: string[] = [];
 
   // 1. Lengthening trend: positive slope on cycle lengths
-  const reg = linearRegression(intervals);
-  if (reg.slope > 0.5 && reg.r2 > 0.3) {
-    indicators.push('lengthening cycles');
+  if (intervals.length >= 3) {
+    const reg = linearRegression(intervals);
+    if (reg.slope > 0.5 && reg.r2 > 0.3) {
+      indicators.push('lengthening cycles');
+    }
   }
 
   // 2. Increasing variability: stdev of second half > first half
@@ -303,11 +303,19 @@ export function detectPerimenopausePattern(mc: CycleProfileInput | null | undefi
 
 export function detectCycleIronAlerts(mc: CycleProfileInput | null | undefined, data: Pick<ActiveData, 'categories'>) {
   if (!mc?.periods?.length) return [];
+  if (!isActiveCycleStatus(mc.cycleStatus)) return [];
   const alerts: CycleIronAlert[] = [];
 
-  // Check if any recent periods are heavy flow
-  const sorted = mc.periods.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
-  const recentHeavy = sorted.slice(0, 3).filter(p => p.flow === 'heavy');
+  // Check if any recent periods (within 180 days) are heavy flow
+  const todayIso = localIsoDate();
+  const sorted = mc.periods
+    .filter(p => p && safeCycleISODate(p.startDate) && p.source !== 'predicted' && p.confidence !== 'predicted')
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const recentHeavy = sorted.slice(0, 3).filter(p => {
+    if (p.flow !== 'heavy') return false;
+    const ageDays = diffCycleDays(p.startDate, todayIso);
+    return ageDays != null && ageDays >= -1 && ageDays <= 180;
+  });
   if (recentHeavy.length === 0) return [];
 
   // Check iron-related markers (preserve hematology lookup order, then canonical iron & custom categories)
@@ -339,14 +347,15 @@ export function detectCycleIronAlerts(mc: CycleProfileInput | null | undefined, 
     const isBelowMin = v < r.min;
     if (isBelowMin || (r.max != null && r.max > r.min && v <= threshold)) {
       const severity = isBelowMin ? 'critical' : 'warning';
+      const unitText = marker.unit ? ` ${marker.unit}` : '';
       alerts.push({
         marker: im.label,
         value: v,
         unit: marker.unit,
         severity,
         message: isBelowMin
-          ? `${im.label} is below range (${v} ${marker.unit}) with recent heavy flow \u2014 discuss iron supplementation with your provider`
-          : `${im.label} is in the low range (${v} ${marker.unit}) with recent heavy flow \u2014 monitor closely`
+          ? `${im.label} is below range (${v}${unitText}) with recent heavy flow \u2014 discuss iron supplementation with your provider`
+          : `${im.label} is in the low range (${v}${unitText}) with recent heavy flow \u2014 monitor closely`
       });
     }
   }
@@ -387,24 +396,34 @@ export function openMenstrualCycleEditor(): void | false | Promise<void | false>
     flowClass: flowClass(p.flow), flow: p.flowKnown === false ? 'flow not reported' : p.flow, symptoms: p.symptoms, notes: p.notes,
   }));
   const today = localIsoDate();
-  const defaultEnd = addUtcDays(today, Math.max(0, ((mc.periodLength || 5) as number) - 1));
+  const rawPeriodLen = Number(mc.periodLength);
+  const safePeriodLen = Number.isFinite(rawPeriodLen) && rawPeriodLen >= 1 ? Math.round(rawPeriodLen) : 5;
+  const defaultEnd = addUtcDays(today, Math.max(0, safePeriodLen - 1));
   modal.innerHTML = renderCycleEditorPresentation({view: projectCycleEditorPresentation({
     profile: mc, stats, activeCycle, periods: periodViews, today, defaultEnd, symptoms: PERIOD_SYMPTOMS,
     coverage, showClear: Boolean(state.importedData!.menstrualCycle),
   })});
   openModalOverlay(overlay);
 }
-export function saveMenstrualCycle() {
+export async function saveMenstrualCycle() {
   const mc = syncMenstrualCycleProfileFromForm();
   if (!mc) {
     showNotification('Menstrual cycle profile could not be initialized', 'error');
     return;
   }
-  // Auto-add pending period if form has data that hasn't been added yet
+  // Auto-add pending period only when the user actually entered period dates
   const cycleStatus = getFieldValue('mc-cycle-status') || 'regular';
   const pendingStart = getFieldValue('mc-period-start');
   const pendingEnd = getFieldValue('mc-period-end');
-  if (isActiveCycleStatus(cycleStatus) && pendingStart && pendingEnd && pendingEnd >= pendingStart) {
+  if (isActiveCycleStatus(cycleStatus) && (pendingStart || pendingEnd)) {
+    if (!pendingStart || !pendingEnd) {
+      showNotification('Both start and end dates are required to add a period', 'error');
+      return;
+    }
+    if (pendingEnd < pendingStart) {
+      showNotification('End date must be on or after start date', 'error');
+      return;
+    }
     const periods = mc.periods || [];
     const exists = periods.some(p => p.startDate === pendingStart);
     const overlaps = periods.some(p => pendingStart <= (p.endDate || p.startDate) && pendingEnd >= p.startDate);
@@ -423,13 +442,19 @@ export function saveMenstrualCycle() {
     }
   }
   recordContextCardChangeRuntime('menstrualCycle');
-  saveImportedData();
+  const saved = await saveImportedData();
+  if (!saved) {
+    showNotification('Menstrual cycle profile could not be saved', 'error');
+    return;
+  }
   closeCycleModal();
   const activeNav = document.querySelector(".nav-item.active");
   navigateCycleView(activeNav instanceof HTMLElement ? activeNav.dataset.category || "dashboard" : "dashboard");
   showNotification('Menstrual cycle profile saved', 'success');
-  // Auto-trigger cycle tour after dashboard re-renders
-  setTimeout(() => { startCycleTour(true); }, 600);
+  // Auto-trigger cycle tour after dashboard re-renders, guarded against profile switch
+  const savedProfile = state.currentProfile;
+  const savedData = state.importedData;
+  setTimeout(() => { if (state.currentProfile === savedProfile && state.importedData === savedData) startCycleTour(true); }, 600);
 }
 export async function clearMenstrualCycle() {
   if (await showConfirmDialog('Clear all menstrual cycle data? This cannot be undone.')) {
@@ -485,7 +510,7 @@ export function syncMenstrualCycleProfileFromForm() {
   return profile;
 }
 
-export function addPeriodEntry() {
+export async function addPeriodEntry() {
   const startDate = getFieldValue('mc-period-start');
   const endDate = getFieldValue('mc-period-end');
   const flow = getFieldValue('mc-period-flow');
@@ -510,17 +535,23 @@ export function addPeriodEntry() {
   if (!period) { showNotification('Period dates are invalid', 'error'); return; }
   mc.periods.push(period);
   state.importedData!.menstrualCycle = upgradeMenstrualCycleProfile(mc, { now: updatedAt });
-  saveImportedData();
+  if (!(await saveImportedData())) {
+    showNotification('Period entry could not be saved', 'error');
+    return;
+  }
   openMenstrualCycleEditor();
 }
 
-export function deletePeriodEntry(startDate: string) {
+export async function deletePeriodEntry(startDate: string) {
   if (!state.importedData!.menstrualCycle || !state.importedData!.menstrualCycle.periods) return;
   const mc = syncMenstrualCycleProfileFromForm();
   if (!mc) return;
   mc.periods = mc.periods.filter(p => p.startDate !== startDate);
   state.importedData!.menstrualCycle = upgradeMenstrualCycleProfile(mc);
-  saveImportedData();
+  if (!(await saveImportedData())) {
+    showNotification('Period entry could not be deleted', 'error');
+    return;
+  }
   openMenstrualCycleEditor();
 }
 
@@ -571,13 +602,16 @@ export function projectMenstrualCycleSection(data: ActiveData | ProfileData | nu
     const meta = summaryMeta.filter(Boolean).map(literal);
     input.summary = {primary, aria, meta};
     const isActiveCycle = isActiveCycleStatus(mc.cycleStatus);
+    const diagnosesFlags = (state.importedData?.diagnoses as { flags?: { postmenopause?: boolean; hormoneTherapy?: boolean } } | null | undefined)?.flags;
+    const allowPredicted = isNaturalRegularCycle(mc, diagnosesFlags);
     const drawRec = isActiveCycle ? getNextBestDrawDate(mc) : null;
     if (drawRec) input.drawDescription = literal(drawRec.description);
     input.measurementTiming = bodyMeasurementTiming(mc, [
       ...bodyMeasurementRecords(state.importedData, 'waist'), ...bodyMeasurementRecords(state.importedData, 'abdominal_depth'),
     ], isoDay());
-    if (isActiveCycle && ((data as ActiveData | null)?.dates?.length as number) > 0) {
-      const phases = getBloodDrawPhases(mc, (data as ActiveData).dates, (data as ActiveData).entryContextByDate);
+    const activeData = data as ActiveData | null;
+    if ((activeData?.dates?.length as number) > 0) {
+      const phases = getBloodDrawPhases(mc, activeData!.dates, activeData!.entryContextByDate, activeData!.labCollections, { allowPredicted });
       const phaseDates = Object.entries(phases);
       if (phaseDates.length > 0) {
         const visiblePhaseDates = compact ? phaseDates.slice(0, 2) : phaseDates;

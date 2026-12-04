@@ -141,9 +141,10 @@ export function applyContextRecord(data: ProfileData, card: AgentContextCard, ch
     if (card === 'menstrualCycle') {
       const period = createCyclePeriod({ ...(entry as { startDate: string }), updatedAt: new Date().toISOString() });
       if (!period) throw new Error('The period observation is invalid.');
-      // createCyclePeriod has legacy completed-period defaults. Retain explicit unknowns.
+      // createCyclePeriod has legacy completed-period defaults. Retain explicit unknowns and ISO updatedAt.
       entry = { ...period, ...entry, id: (row.before as Record<string, unknown> | null)?.id || period.id,
         source: (row.before as Record<string, unknown> | null)?.source || 'manual', confidence: 'observed',
+        updatedAt: period.updatedAt,
         endDate: entry.endDate || '', flow: entry.flow || '' };
     }
     if (change.operation === 'add') {

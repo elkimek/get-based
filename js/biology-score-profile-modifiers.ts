@@ -1,6 +1,7 @@
 // biology-score-profile-modifiers.ts — profile-aware score input modifiers.
 
 import { cortisolReferenceForSampleTime, parseSampleHour } from './marker-context-ranges.js';
+import { isHormonalContraception } from './cycle-summary.js';
 import type { LabCollectionContext } from '../types/lab-data.js';
 import type { MarkerHit, ScoreInput, ScoreProfileContext, ProfileScoreModifier } from './biology-score-types.js';
 
@@ -17,12 +18,6 @@ const HORMONE_THERAPY_CONTEXT_PATHS = new Set([
   'hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh',
   'hormones.dht', 'hormones.androstenedione', 'hormones.fai', 'hormones.shbg',
 ]);
-const HORMONAL_CONTRACEPTION_PATTERNS = [
-  /\bocp\b/, /\b(?:birth\s+control|contraceptive)\s+pill\b/, /\bpill\b/, /\bcontraceptive\s+patch\b/,
-  /\b(?:nuva|annovera|vaginal)\s*ring\b/, /\bcontraceptive\s+implant\b/, /\bnexplanon\b/,
-  /\bmirena\b/, /\bkyleena\b/, /\bhormonal\s+iud\b/, /\bdepo\b/, /\bdepo-provera\b/,
-];
-const NON_HORMONAL_CONTRACEPTION_TERMS = ['copper', 'copper iud', 'non-hormonal', 'non hormonal'];
 
 function contextOnly(flag: string, weightScale = 1, suppressReferenceAlert = false): ProfileScoreModifier {
   return { score: false, contextOnly: true, ...(suppressReferenceAlert ? { suppressReferenceAlert: true } : {}), flag, weightScale };
@@ -38,24 +33,34 @@ function getMenopauseState(profileContext: ScoreProfileContext | null | undefine
 
 function isPostmenopause(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
   const state = getMenopauseState(profileContext, entryContext);
-  return ['postmenopause', 'postmenopausal', 'menopause', 'menopausal', 'no cycle', 'absent-cycle', 'absent cycle'].includes(state);
+  return ['postmenopause', 'postmenopausal', 'menopause', 'menopausal'].includes(state);
+}
+
+function isPregnantState(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
+  const state = getMenopauseState(profileContext, entryContext);
+  return ['pregnant', 'pregnancy'].includes(state);
+}
+
+function isBreastfeedingOrPostpartumState(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
+  const state = getMenopauseState(profileContext, entryContext);
+  return ['breastfeeding', 'lactating', 'lactation', 'postpartum'].includes(state);
+}
+
+function isAbsentCycleState(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
+  const state = getMenopauseState(profileContext, entryContext);
+  return ['absent', 'amenorrhea', 'amenorrheic', 'no cycle', 'no_cycle', 'no-cycle', 'absent-cycle', 'absent cycle'].includes(state);
 }
 
 function hasHormoneTherapy(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
   return !!profileContext?.hormoneTherapy || !!entryContext.hormoneTherapy || isHormonalContraception(entryContext.contraception);
 }
 
-function isHormonalContraception(value: unknown) {
-  if (value === true) return true;
-  const text = String(value || '').toLowerCase();
-  if (!text) return false;
-  if (NON_HORMONAL_CONTRACEPTION_TERMS.some(term => text.includes(term))) return false;
-  return HORMONAL_CONTRACEPTION_PATTERNS.some(pattern => pattern.test(text));
-}
-
 function isCyclingFemale(profileContext: ScoreProfileContext | null | undefined, entryContext: LabCollectionContext) {
   if (profileContext?.sex !== 'female') return false;
   if (isPostmenopause(profileContext, entryContext)) return false;
+  if (isPregnantState(profileContext, entryContext)) return false;
+  if (isBreastfeedingOrPostpartumState(profileContext, entryContext)) return false;
+  if (isAbsentCycleState(profileContext, entryContext)) return false;
   if (hasHormoneTherapy(profileContext, entryContext)) return false;
   const state = normalizeText(entryContext.cycleStatus || profileContext?.cycleStatus);
   if (!state) return true;
@@ -82,6 +87,15 @@ export function getInputProfileModifier(hit: Partial<MarkerHit>, input: ScoreInp
   if (profileContext?.sex === 'female' && FEMALE_PHASE_HORMONES.has(dotKey)) {
     if (isPostmenopause(profileContext, entryContext)) {
       return contextOnly(`${hit.label || input.label} shown as postmenopause context only; ordinary cycling ranges would mis-score this biology.`, sexScale, true);
+    }
+    if (isPregnantState(profileContext, entryContext)) {
+      return contextOnly(`${hit.label || input.label} shown as pregnancy context only; cycling reference ranges do not apply during pregnancy.`, sexScale, true);
+    }
+    if (isBreastfeedingOrPostpartumState(profileContext, entryContext)) {
+      return contextOnly(`${hit.label || input.label} shown as postpartum/breastfeeding context only; ordinary cycling ranges do not apply during lactation or postpartum recovery.`, sexScale, true);
+    }
+    if (isAbsentCycleState(profileContext, entryContext)) {
+      return contextOnly(`${hit.label || input.label} shown as absent-cycle context only; cycling reference ranges do not apply without an active menstrual cycle.`, sexScale, true);
     }
     if (isCyclingFemale(profileContext, entryContext)) {
       if (hit?.phaseRange) {

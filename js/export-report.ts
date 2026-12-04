@@ -23,6 +23,7 @@ import { getActiveData } from './data.js';
 import { getAllFlaggedMarkers } from './marker-analysis.js';
 import { getProfiles, getProfileHeight } from './profile.js';
 import { getBloodDrawPhases } from './cycle.js';
+import { formatCycleClinicalReportText } from './cycle-summary.js';
 import { isAIPaused } from './api.js';
 import { requestReportAIOverview } from './report-ai-request.js';
 export { REPORT_VENICE_GENERATION_TIMEOUT_MS } from './report-ai-request.js';
@@ -524,7 +525,7 @@ function getReportSupplements(options: Pick<NormalizedReportOptions, 'dateRange'
   return getSupplementsOverlappingRange(supplements, cutoffStr, formatReportDateKey(new Date()));
 }
 
-export function buildReportContextSections(data: Pick<ActiveData, 'dates' | 'entryContextByDate'>) {
+export function buildReportContextSections(data: Pick<ActiveData, 'dates' | 'entryContextByDate'> & Partial<Pick<ActiveData, 'labCollections'>>) {
   const contextSections: ReportTextContext[] = [];
   const humanizeContextKey = (key: unknown) => String(key)
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -599,20 +600,9 @@ export function buildReportContextSections(data: Pick<ActiveData, 'dates' | 'ent
   }
   const mc = state.importedData.menstrualCycle as Parameters<typeof getBloodDrawPhases>[0];
   if (mc && state.profileSex === 'female') {
-    const regLabel = mc.regularity === 'very_irregular' ? 'very irregular' : mc.regularity || 'regular';
-    let cycleText = `${mc.cycleLength || 28}-day cycle, ${regLabel}, ${mc.flow || 'moderate'} flow`;
-    if (mc.contraceptive) cycleText += `. Contraceptive: ${mc.contraceptive}`;
-    if (mc.conditions) cycleText += `. Conditions: ${mc.conditions}`;
-    const phases = getBloodDrawPhases(mc, data.dates, data.entryContextByDate);
-    const phaseDates = Object.entries(phases);
-    if (phaseDates.length > 0) {
-      cycleText += '\n\nBlood draw phases:\n' + phaseDates.map(([d, p]) => {
-        const day = p.cycleDay ? `Day ${p.cycleDay}, ` : '';
-        const source = p.source === 'recorded' ? 'recorded' : 'predicted';
-        return `${d}: ${day}${p.phaseDetailName || p.phaseName} (${source})`;
-      }).join('\n');
-    }
-    contextSections.push({ title: 'Menstrual Cycle', text: cycleText });
+    const diagnosesFlags = (state.importedData.diagnoses as { flags?: { postmenopause?: boolean; hormoneTherapy?: boolean } } | null | undefined)?.flags;
+    const cycleText = formatCycleClinicalReportText(mc, data.dates, data.entryContextByDate, data.labCollections, getBloodDrawPhases, diagnosesFlags);
+    if (cycleText) contextSections.push({ title: 'Menstrual Cycle', text: cycleText });
   }
   const pBio = state.importedData.biometrics as Biometrics | null | undefined;
   const pHeight = getProfileHeight(state.currentProfile);

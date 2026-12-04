@@ -6,8 +6,8 @@
 </script>
 <div class={c('cycle-period-add')}>
   <div class={c('cycle-form-grid cycle-form-grid-three')}>
-    <label class={c('cycle-field')}><span>Start Date</span><input type="date" id="mc-period-start" value={view.today}></label>
-    <label class={c('cycle-field')}><span>End Date</span><input type="date" id="mc-period-end" value={view.defaultEnd}></label>
+    <label class={c('cycle-field')}><span>Start Date</span><input type="date" id="mc-period-start" value=""></label>
+    <label class={c('cycle-field')}><span>End Date</span><input type="date" id="mc-period-end" value=""></label>
     <label class={c('cycle-field')}><span>Flow</span><select id="mc-period-flow"><option value="light">Light</option><option value="moderate" selected>Moderate</option><option value="heavy">Heavy</option></select></label>
   </div>
   <label class={c('cycle-field cycle-field-wide')}><span>Symptoms</span>

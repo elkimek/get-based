@@ -17,7 +17,7 @@ export function labSampleCycleFacts(context: LabCollectionContext | undefined): 
     cyclePhase: text('cyclePhase'), cyclePhaseDetail: text('cyclePhaseDetail'), cyclePhaseSource: text('cyclePhaseSource') };
 }
 export function validateLabSampleCyclePatch(patch: LabSampleCyclePatch): void {
-  if (patch.cycleDay !== undefined && patch.cycleDay !== null && (!Number.isSafeInteger(patch.cycleDay) || patch.cycleDay < 1)) throw new Error('Cycle day must be a positive whole number, or null to clear it.');
+  if (patch.cycleDay !== undefined && patch.cycleDay !== null && (!Number.isSafeInteger(patch.cycleDay) || patch.cycleDay < 1 || patch.cycleDay > 120)) throw new Error('Cycle day must be a whole number from 1 to 120, or null to clear it.');
   if (patch.cyclePhase !== undefined && patch.cyclePhase !== null && (typeof patch.cyclePhase !== 'string' || !Object.hasOwn(LAB_SAMPLE_CYCLE_PHASES, patch.cyclePhase))) throw new Error('Use a supported reported cycle phase, or null to clear it.');
   if (patch.cyclePhaseDetail !== undefined && patch.cyclePhaseDetail !== null && (typeof patch.cyclePhaseDetail !== 'string' || !Object.hasOwn(LAB_SAMPLE_CYCLE_DETAILS, patch.cyclePhaseDetail))) throw new Error('Use a supported reported phase detail, or null to clear it.');
 }
