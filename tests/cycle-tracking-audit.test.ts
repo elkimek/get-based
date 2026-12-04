@@ -40,6 +40,7 @@ import {
 import {
   handleCycleImportAction,
   handleCycleImportFile,
+  parseAppleHealthCycleBlob,
   parseAppleHealthCycleXml,
   showCycleImportPreview,
 } from '../js/cycle-import.js';
@@ -336,6 +337,12 @@ describe('Cycle Tracking Audit Regressions (P0–P3)', () => {
         if (origZip) Object.defineProperty(window, 'JSZip', origZip);
         else delete zipWin.JSZip;
       }
+
+      // Raw oversized export.xml files and blobs also honor the 128 MiB cap before streaming
+      const streamSpy = vi.fn();
+      const oversizedBlob = { size: 200 * 1024 * 1024, stream: streamSpy } as unknown as Blob;
+      await expect(parseAppleHealthCycleBlob(oversizedBlob, 'export.xml')).rejects.toThrow(/maximum supported size/i);
+      expect(streamSpy).not.toHaveBeenCalled();
     });
 
     it('P1.8 & P1.19: Import adapters validate dates, infer CSV slash date order per column, handle boolean 0/1 period columns, narrow Clue detection, guard Clue notes/ovulation, and emit opaque importIds', () => {

@@ -172,6 +172,9 @@ export function parseAppleHealthCycleXml(xmlText: string, fileName = 'apple-heal
   return finalizeAppleHealthCycleImport(byKey, fileName);
 }
 export async function parseAppleHealthCycleBlob(blob: Blob, fileName = 'apple-health-export.xml', onProgress: ((progress: { stage: string; pct: number }) => void) | null = null) {
+  if (blob.size > MAX_APPLE_HEALTH_CYCLE_XML_BYTES) {
+    throw new Error('Apple Health export.xml exceeds the maximum supported size.');
+  }
   const byKey = new Map<string, CycleImportObservation>();
   const reader = blob.stream()
     .pipeThrough(new TextDecoderStream('utf-8'))
@@ -192,6 +195,10 @@ export async function parseAppleHealthCycleBlob(blob: Blob, fileName = 'apple-he
     if (done) break;
     buffer += value;
     bytesRead += value.length;
+    if (bytesRead > MAX_APPLE_HEALTH_CYCLE_XML_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error('Apple Health export.xml exceeds the maximum supported size.');
+    }
     let nlIdx;
     while ((nlIdx = buffer.indexOf('\n')) !== -1) {
       flushLine(buffer.slice(0, nlIdx));
@@ -631,6 +638,9 @@ export async function handleCycleImportFile(file: File) {
       importLabel = 'Apple Health';
       let xmlBlob: Blob;
       if (context.kind === 'xml') {
+        if (context.file.size > MAX_APPLE_HEALTH_CYCLE_XML_BYTES) {
+          throw new Error('Apple Health export.xml exceeds the maximum supported size.');
+        }
         xmlBlob = context.file;
       } else {
         const parts = await readBoundedCycleZipBytes(
