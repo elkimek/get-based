@@ -202,8 +202,8 @@ return {kind:"surface",dateChoices:capturedDateChoices,dates:capturedDates,range
 const capturedNotices = tab === 'timeline' ? presentCorrelationRows(missingDoses.map(s => {
         const truncatedSeg = segmentsById.get(s.id)?.find(seg => 'truncated' in seg && seg.truncated);
         const first = s.history.periods.find(p => p.quantity)?.start;
-        const message = truncatedSeg ? `${truncatedSeg.label}.` : s.history.invalid ? 'Usage dates overlap or are invalid.' : s.history.mixedUnits ? 'Historical dose units or amount bases differ.' : first && !numeric(s) ? `Dose history begins ${first}; no matching dose in range.` : first && numeric(s) ? `Dose history starts ${first}; no matching lab dates.` : s.history.currentDoses.length ? `Current amount: ${s.history.currentDoses.map(d => textDose(d)).join(', ')}. Confirm its dates to plot past doses.` : 'No numeric dose recorded for this range.';
-        const unconfirmed = !truncatedSeg && !s.history.invalid && s.history.currentDoses.length ? getSupplementPeriods(s.history.record).flatMap((p, i) => !p.dose && !p.ingredientDoses?.length ? [{ ...p, index: i }] : []) : [];
+        const message = s.history.invalid ? 'Usage dates overlap or are invalid.' : truncatedSeg ? `${truncatedSeg.label}.` : s.history.mixedUnits ? 'Historical dose units or amount bases differ.' : first && !numeric(s) ? `Dose history begins ${first}; no matching dose in range.` : first && numeric(s) ? `Dose history starts ${first}; no matching lab dates.` : s.history.currentDoses.length ? `Current amount: ${s.history.currentDoses.map(d => textDose(d)).join(', ')}. Confirm its dates to plot past doses.` : 'No numeric dose recorded for this range.';
+        const unconfirmed = !s.history.invalid && !truncatedSeg && s.history.currentDoses.length ? getSupplementPeriods(s.history.record).flatMap((p, i) => !p.dose && !p.ingredientDoses?.length ? [{ ...p, index: i }] : []) : [];
         return (():CorrelationDoseNotice=>{
 const capturedName = `${correlationText(s.name)}`;
 const capturedMessage = `${correlationText(message)}`;
@@ -219,7 +219,7 @@ return {kind:"confirm-period",start:capturedStart,end:capturedEnd,id:capturedId,
 return {kind:"confirm-dose",dose:capturedDose,periods:capturedPeriods};
 })() : null;
 const capturedId = `${correlationText(s.id)}`;
-const capturedReviewLabel = `${truncatedSeg ? 'View supplement' : unconfirmed.length ? 'Edit supplement' : 'Review dose dates'}`;
+const capturedReviewLabel = `${!s.history.invalid && truncatedSeg ? 'View supplement' : unconfirmed.length ? 'Edit supplement' : 'Review dose dates'}`;
 return {kind:"dose-notice",name:capturedName,message:capturedMessage,confirmation:capturedConfirmation,id:capturedId,reviewLabel:capturedReviewLabel};
 })();
     })) : [];

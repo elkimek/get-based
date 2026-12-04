@@ -663,6 +663,33 @@ describe('Tier 2.3 Compare Dates & Correlations audit fixes', () => {
       expect(noticeText).not.toContain('no matching dose in range');
       expect(noticeText).not.toContain('Review dose dates');
 
+      // When an intermittent history is BOTH invalid/overlapping AND exceeds the cut cap,
+      // the invalid-date notice and "Review dose dates" action take priority.
+      const invalidLongRecord = {
+        id: 'eod-invalid',
+        name: 'Overlapping EOD',
+        periods: [
+          { start: '2024-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
+          { start: '2025-01-01', end: '2026-01-01', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 2 } },
+        ],
+      };
+      const invalidSelection = prepareCorrelationSelection(
+        {
+          dates: ['2024-01-01', '2026-01-01'],
+          categories: { test: { markers: { m: { name: 'M', unit: 'u', values: [1, 2] } } } },
+        },
+        { supplements: [invalidLongRecord], entries: [] },
+        ['test.m'],
+        ['eod-invalid'],
+      );
+      const invalidContainer = document.createElement('div');
+      document.body.appendChild(invalidContainer);
+      renderCorrelationWorkspace(invalidSelection as never, invalidContainer, () => {});
+      const invalidNotice = invalidContainer.querySelector('.corr-dose-notice')?.textContent || '';
+      expect(invalidNotice).toContain('Usage dates overlap or are invalid.');
+      expect(invalidNotice).toContain('Review dose dates');
+      expect(invalidNotice).not.toContain('Select a shorter date range');
+
       // Multiple intermittent periods whose combined cuts exceed MAX_INTERMITTENT_CUTS fall back cleanly
       const manyPeriods = prepareTherapyHistory(
         {
