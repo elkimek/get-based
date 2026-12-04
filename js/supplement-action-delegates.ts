@@ -164,9 +164,12 @@ function makeInputHandler(actions: SupplementActions): (event: Event) => void {
 
 function makeChangeHandler(actions: SupplementActions): (event: Event) => void {
   return event => {
-    const target = closestSuppElement(event.target, '#supp-label-input, .supp-ing-unit, .supp-period-ingredient-choice');
+    const target = closestSuppElement(event.target, '#supp-label-input, .supp-ing-unit, #supp-schedule-mode, .supp-period-ingredient-choice');
     if (target instanceof HTMLInputElement) void actions.scanLabel(target);
-    else if (target instanceof HTMLSelectElement) actions.updateIngredientUnit(target);
+    else if (target instanceof HTMLSelectElement) {
+      if (target.id === 'supp-schedule-mode') actions.updateAllIngredientTotals();
+      else actions.updateIngredientUnit(target);
+    }
   };
 }
 

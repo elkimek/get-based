@@ -148,30 +148,47 @@ describe('historical Supplement private primitive field schema',()=>{
 });
 
 
-// The old witness injected arbitrary HTML into an internal third argument. Core
-// Form composition now takes a typed review child. For these same30 native
-// field/domain witnesses omit that synthetic injection equally in both owners;
-// preserve their fields, native defaults, source reads, actions and throw order.
-const nativeForm:FormRenderer={...historicalCandidate,suppFormHtml:(index,supplement)=>historicalCandidate.suppFormHtml(index,supplement)};
 const genuineForm:FormRenderer={
   ingredientRowHtml:candidate.ingredientRowHtml,periodRowHtml:candidate.periodRowHtml,
   qualityTestRowHtml:candidate.qualityTestRowHtml,
   suppFormHtml:(index,supplement)=>candidate.suppFormHtml(index,supplement),
 };
-function genuineTree(html:string|null):unknown {
-  if(html===null)return null;
-  const host=document.createElement('template');host.innerHTML=html;
-  const anchors=new Set(['','[',']','[0','[1','[2','[3','[4','[5','[6','[7','[8','[-1','[!']);
-  const walker=document.createTreeWalker(host.content,NodeFilter.SHOW_COMMENT),removed:Node[]=[];
-  for(let node=walker.nextNode();node;node=walker.nextNode())if(anchors.has(node.nodeValue??''))removed.push(node);
-  for(const node of removed)node.parentNode?.removeChild(node);host.content.normalize();
-  return nativeSupplementFormTree(host.innerHTML,document);
-}
 describe('current genuine Supplement Form native acceptance',()=>{
-  it.each(formPresentationCases)('preserves complete native fields/defaults and getter/helper/throw chronology: %s',kind=>{
-    const before=observe(kind,nativeForm),after=observe(kind,genuineForm);
-    expect(genuineTree(after.html)).toEqual(genuineTree(before.html));
-    expect(after.trace).toEqual(before.trace);expect(after.calls).toEqual(before.calls);expect(after.error).toEqual(before.error);
+  it('renders schedule.timesPerDay totals on initial open and suppresses totals for PRN mode',()=>{
+    const dailyHtml = candidate.suppFormHtml(0, {
+      name: 'Schedule-only frequency',
+      type: 'supplement',
+      schedule: { mode: 'multiple', timesPerDay: 2 },
+      ingredients: [{ name: 'Magnesium', amount: '150 mg' }],
+      periods: [{ start: '2024-01-01', end: null }],
+    });
+    const dailyHost = document.createElement('div');
+    dailyHost.innerHTML = dailyHtml;
+    expect(dailyHost.querySelector<HTMLInputElement>('#supp-times')?.value).toBe('2');
+    expect(dailyHost.querySelector('.supp-ing-total')?.textContent).toBe('300 mg/day');
+
+    const prnHtml = candidate.suppFormHtml(0, {
+      name: 'PRN med',
+      type: 'medication',
+      timesPerDay: 2,
+      schedule: { mode: 'prn', maxPerDay: 3 },
+      ingredients: [{ name: 'Ibuprofen', amount: '200 mg' }],
+      periods: [{ start: '2024-01-01', end: null }],
+    });
+    const prnHost = document.createElement('div');
+    prnHost.innerHTML = prnHtml;
+    expect(prnHost.querySelector('.supp-ing-total')?.textContent).toBe('');
+
+    // Live schedule switch to PRN clears supp-level daily totals
+    document.body.innerHTML = dailyHtml;
+    const modeSelect = document.querySelector<HTMLSelectElement>('#supp-schedule-mode')!;
+    modeSelect.value = 'prn';
+    candidate.updateAllIngTotals();
+    expect(document.querySelector('.supp-ing-total')?.textContent).toBe('');
+    modeSelect.value = 'multiple';
+    candidate.updateAllIngTotals();
+    expect(document.querySelector('.supp-ing-total')?.textContent).toBe('300 mg/day');
+    document.body.innerHTML = '';
   });
   const formCases = formPresentationCases.filter(kind => kind.startsWith('form-') && originals[kind].error === null);
   it.each(formCases)('keeps the native Supplement editor defaults and delegated fields for %s', async kind => {

@@ -109,4 +109,31 @@ it.each([{ mode: 'selected-days', daysOfWeek: [1] }, { mode: 'interval', interva
   document.body.innerHTML = `<div id="supp-form-panel" data-edit-index="0"></div><div id="supp-periods"><div class="supp-period-row" data-original-index="0"><input class="supp-period-start" value="2026-01-05"><input class="supp-period-end" value=""><input class="supp-period-dose" value="500 mg/day"></div></div>`;
   document.querySelector<HTMLElement>('.supp-period-row')!.setAttribute('data-ingredient-doses', JSON.stringify([{ ingredient: 'TMG', value: 500, unit: 'mg', basis: 'day' }]));
   expect(collectPeriods()[0]).toMatchObject({ schedule, dose: { value: 500 } });
+  document.body.innerHTML = '';
+});
+
+it('parses English thousands separators and rejects negative amounts in collectIngredients', () => {
+  (state as {importedData:unknown}).importedData = { supplements: [] };
+  document.body.innerHTML = `<div id="supp-form-panel" data-edit-index="-1"></div><div id="supp-ingredients">
+    <div class="supp-ingredient-row" data-original-index="-1"><input class="supp-ing-name" value="Vitamin C"><input class="supp-ing-amount" value="1,000"><input class="supp-ing-unit" value="mg"><input class="supp-ing-times" value=""></div>
+    <div class="supp-ingredient-row" data-original-index="-1"><input class="supp-ing-name" value="Probiotic"><input class="supp-ing-amount" value="1,000,000"><input class="supp-ing-unit" value="CFU"><input class="supp-ing-times" value=""></div>
+    <div class="supp-ingredient-row" data-original-index="-1"><input class="supp-ing-name" value="Negative"><input class="supp-ing-amount" value="-10"><input class="supp-ing-unit" value="mg"><input class="supp-ing-times" value=""></div>
+  </div>`;
+  const collected = collectIngredients() as Array<{ name: string; amountValue?: number; amountUnit?: string; amount: string }>;
+  expect(collected[0]).toMatchObject({ name: 'Vitamin C', amountValue: 1000, amountUnit: 'mg', amount: '1000 mg' });
+  expect(collected[1]).toMatchObject({ name: 'Probiotic', amountValue: 1000000, amountUnit: 'CFU', amount: '1000000 CFU' });
+  expect(collected[2]!.amountValue).toBeUndefined();
+  document.body.innerHTML = '';
+});
+
+it('captures current form schedule when applying ingredient doses to a new period', () => {
+  (state as {importedData:unknown}).importedData = { supplements: [] };
+  document.body.innerHTML = `<div id="supp-form-panel" data-edit-index="-1">
+    <select id="supp-schedule-mode"><option value="multiple" selected>Multiple</option></select>
+    <input id="supp-times" value="2">
+    <div id="supp-periods"><div class="supp-period-row" data-original-index="-1"><input class="supp-period-start" value="2026-04-01"><input class="supp-period-end" value=""><input class="supp-period-dose" value="1000 mg/day"></div></div>
+  </div>`;
+  document.querySelector<HTMLElement>('.supp-period-row')!.setAttribute('data-ingredient-doses', JSON.stringify([{ ingredient: 'TMG', value: 1000, unit: 'mg', basis: 'day' }]));
+  expect(collectPeriods()[0]).toMatchObject({ schedule: { mode: 'multiple', timesPerDay: 2 } });
+  document.body.innerHTML = '';
 });

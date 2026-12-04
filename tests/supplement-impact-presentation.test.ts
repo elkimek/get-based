@@ -1,92 +1,103 @@
-import fs from 'node:fs';
-import vm from 'node:vm';
-import { createHash } from 'node:crypto';
-import { stripTypeScriptTypes } from 'node:module';
-import { JSDOM } from 'jsdom';
-import { expect, it } from 'vitest';
-import { escapeHTML } from '../js/utils.js';
-import { renderSupplementImpactView } from '../js/supplement-impact-presentation.js';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture: { source: string; sha256: string } = JSON.parse(fs.readFileSync(new URL('./fixtures/supplement-impact-original.json', import.meta.url), 'utf8'));
-expect(createHash('sha256').update(fixture.source).digest('hex')).toBe('a8bfce23de59ba9db0cd00e6fc4ee7dd1a8d3086631c03434689f0d56f35f960');
-const current = fs.readFileSync(new URL('../js/supplement-impact.js', import.meta.url), 'utf8');
-const currentProcedure = current.slice(current.indexOf('export function renderSupplementImpact('), current.indexOf('async function restoreSavedImpact(')).replace(/^export /gm, '');
-const originalProcedure = stripTypeScriptTypes(fixture.source).replace(/^export /gm, '');
-interface Case { ai: boolean; data: 'none' | 'empty' | 'one' | 'before' | 'after' | 'mixed'; impacts: boolean; cached: boolean; stale?: boolean; dot?: string; summary?: unknown; index?: unknown; excluded?: 'labs' | 'supplements' }
-function tree(node: Node): unknown {
-  if (node.nodeType === 8) return ['', '[', ']', '[0', '[1', '[-1', '[!'].includes(node.nodeValue ?? '') ? undefined : { comment: node.nodeValue };
-  if (node.nodeType === 3 && !node.textContent) return undefined;
-  if (node.nodeType === 3) return node.textContent;
-  const element = node as Element;
-  const children: unknown[] = [];
-  for (const child of node.childNodes) {
-    const next = tree(child); if (next === undefined) continue;
-    const last = children.at(-1);
-    // Removing known compiler anchors joins adjacent text nodes. Keep every
-    // nonempty whitespace character, matching the browser's Node.normalize().
-    if (typeof last === 'string' && typeof next === 'string') children[children.length - 1] = last + next;
-    else children.push(next);
-  }
-  return { tag: element.tagName, attrs: [...element.attributes].map(a => [a.name, a.value]),
-    defaultType: element.tagName === 'BUTTON' ? (element as HTMLButtonElement).type : null,
-    children };
-}
-function run(source: string, input: Case, failAt = Infinity) {
-  const trace: string[] = []; function read(label: string) { trace.push(label); if (trace.length === failAt) throw new Error('fault:' + label); }
-  const dates = input.data === 'empty' ? undefined : input.data === 'one' ? ['2024-01-01'] : input.data === 'before'
-    ? ['2023-01-01','2023-02-01'] : input.data === 'after' ? ['2025-01-01','2025-02-01'] : ['2023-01-01','2025-01-01'];
-  const data = input.data === 'none' ? null : { dates };
-  const supplement = { name: 'Probe', startDate: '2024-01-01' };
-  const entry = new Proxy({ fp: input.stale ? 'stale' : 'same', dot: input.dot ?? 'green', summary: input.summary ?? 'Literal <img>&" text' }, {
-    get(target, key, receiver) { read('cache:' + String(key)); return Reflect.get(target, key, receiver); },
-  });
-  let html: string | null = null, error: string | null = null;
-  try { html = vm.runInNewContext(source + '\nrenderSupplementImpact(supplement, editIndex);', {
-    supplement, editIndex: input.index ?? 2, escapeHTML, renderSupplementImpactView,
-    isSupplementsMedsContextEnabled: () => input.excluded !== 'supplements',
-    isLabMarkersContextEnabled: () => input.excluded !== 'labs',
-    createLabContextDisclosure: () => ({ project: (value: unknown) => value }),
-    hasAssistantFeatureProvider() { read('provider'); return input.ai; },
-    getActiveData() { read('data'); return data; },
-    computeAllImpacts() { read('impacts'); return input.impacts ? [{ pctChange: 2 }] : []; },
-    getSuppFingerprint() { read('fingerprint'); return 'same'; },
-    getImpactCache() { read('cache'); return input.cached ? { record: entry } : {}; },
-    getSupplementRecordId() { read('record-id'); return 'record'; },
-    restoreSavedImpact() {},
-    scheduleAnalyze(s: unknown, index: unknown, ...args: unknown[]) {
-      read('schedule'); expect(s).toBe(supplement); expect(index).toBe(input.index ?? 2);
-      if (source === originalProcedure) expect(args).toEqual([data]);
-      else expect(args).toEqual([]);
+const mocks = vi.hoisted(() => ({
+  ai: true,
+  supplementsEnabled: true,
+  labsEnabled: true,
+  activeData: null as { dates?: string[]; categories?: Record<string, { markers: Record<string, { name: string; unit: string; values: Array<number | null>; refMin?: number; refMax?: number }> }> } | null,
+}));
+
+vi.mock('../js/state.js', () => ({ state: { currentProfile: 'test-profile', importedData: { supplements: [] } } }));
+vi.mock('../js/ai-feature-routing.js', () => ({
+  hasAssistantFeatureProvider: () => mocks.ai,
+  getAssistantFeatureIdentity: () => ({ provider: 'mock' }),
+  callAssistantFeatureAI: vi.fn(),
+}));
+vi.mock('../js/lab-context-settings.js', () => ({
+  isSupplementsMedsContextEnabled: () => mocks.supplementsEnabled,
+  isLabMarkersContextEnabled: () => mocks.labsEnabled,
+}));
+vi.mock('../js/data.js', () => ({
+  getActiveData: () => mocks.activeData,
+  getFocusCardFingerprint: () => 'fp',
+}));
+vi.mock('../js/lab-context-disclosure.js', () => ({
+  createLabContextDisclosure: () => ({ project: <T,>(value: T) => value }),
+}));
+
+import { projectSupplementImpact, renderSupplementImpact } from '../js/supplement-impact.js';
+import { renderSupplementImpactView } from '../js/supplement-impact-presentation.js';
+import { profileStorageKey } from '../js/profile.js';
+
+beforeEach(() => {
+  localStorage.clear();
+  mocks.ai = true;
+  mocks.supplementsEnabled = true;
+  mocks.labsEnabled = true;
+  mocks.activeData = {
+    dates: ['2024-01-01', '2024-06-01'],
+    categories: {
+      biochemistry: {
+        markers: {
+          creatinine: { name: 'Creatinine', unit: 'umol/L', values: [80, 100], refMin: 60, refMax: 105 },
+        },
+      },
     },
-  }) as string; } catch (failure) { error = String(failure); }
-  const dom = new JSDOM(html ?? ''); const nodes = [...dom.window.document.body.childNodes].map(tree).filter(x => x !== undefined); dom.window.close();
-  return { trace, error, nodes };
-}
-const cases: Case[] = [
-  ...(['none','empty','one','before','after','mixed'] as const).map(data => ({ ai: true, data, impacts: false, cached: false })),
-  ...[false,true].flatMap(ai => [false,true].flatMap(cached => [false,true].map(stale => ({ ai, data: 'mixed' as const, impacts: true, cached, stale })))),
-  { ai: true, data: 'mixed', impacts: true, cached: true, dot: 'gray', summary: Symbol('summary') },
-  { ai: true, data: 'mixed', impacts: true, cached: true, index: Symbol('index') },
-];
-it.each(cases)('preserves whole native impact DOM, button defaults, cache and queue trace %#', input => {
-  expect(run(currentProcedure, input)).toEqual(run(originalProcedure, input));
+  };
 });
-it('retains each interruption before subsequent cache reads and queue scheduling', () => {
-  const input: Case = { ai: true, data: 'mixed', impacts: true, cached: true };
-  const successful = run(originalProcedure, input);
-  for (let point = 1; point <= successful.trace.length + 1; point++) expect(run(currentProcedure, input, point)).toEqual(run(originalProcedure, input, point));
+
+afterEach(() => {
+  localStorage.clear();
 });
-it('renders cached class metadata as literal attributes instead of admitting markup breakout', () => {
-  const input: Case = { ai: true, data: 'mixed', impacts: true, cached: true, dot: '"><img src=x onerror=boom><span class="' };
-  const before = run(originalProcedure, input), after = run(currentProcedure, input);
-  expect(after.trace).toEqual(before.trace); expect(after.error).toBeNull();
-  expect(JSON.stringify(before.nodes)).toContain('"tag":"IMG"');
-  expect(JSON.stringify(after.nodes)).not.toContain('"tag":"IMG"');
-  expect(JSON.stringify(after.nodes)).toContain('onerror=boom');
-});
-it.each(['labs', 'supplements'] as const)('keeps cached and queued AI summaries off when %s disclosure is excluded', excluded => {
-  const result = run(currentProcedure, { ai: true, data: 'mixed', impacts: true, cached: true, excluded });
-  expect(result.error).toBeNull();
-  expect(result.trace).toEqual(['data', 'impacts', 'fingerprint', 'record-id']);
-  expect(JSON.stringify(result.nodes)).not.toContain('Literal <img>');
+
+describe('supplement impact presentation', () => {
+  it('shows accurate hints for missing dates, before-start, after-start, and period-start mismatches', () => {
+    mocks.activeData = { dates: ['2024-01-01'], categories: {} };
+    expect(projectSupplementImpact({ name: 'Creatine', startDate: '2024-02-01' }, 0))
+      .toEqual({ kind: 'hint', hint: 'Needs at least 2 lab dates to compare' });
+
+    mocks.activeData = { dates: ['2024-05-01', '2024-06-01'], categories: {} };
+    expect(projectSupplementImpact({ name: 'Creatine', startDate: '2024-02-01' }, 0))
+      .toEqual({ kind: 'hint', hint: 'No lab results from before this supplement was started' });
+
+    mocks.activeData = { dates: ['2023-01-01', '2023-06-01'], categories: {} };
+    expect(projectSupplementImpact({ name: 'Creatine', startDate: '2024-02-01' }, 0))
+      .toEqual({ kind: 'hint', hint: 'No lab results since starting this supplement' });
+
+    // Uses earliest period start when supplement.startDate is stale or missing
+    mocks.activeData = { dates: ['2023-06-01', '2024-06-01'], categories: {} };
+    expect(projectSupplementImpact({ name: 'Creatine', startDate: '2025-01-01', periods: [{ start: '2024-01-01', end: null }] }, 0))
+      .toEqual({ kind: 'hint', hint: 'No significant marker changes detected yet' });
+  });
+
+  it('escapes hostile dot classes and summaries without allowing markup breakout', () => {
+    const html = renderSupplementImpactView({
+      kind: 'analysis',
+      dotClass: 'ctx-health-dot-"><img src=x onerror=boom><span class="',
+      dotId: 'supp-impact-dot-0',
+      refreshIndex: '0',
+      summaryClass: 'supp-impact-summary-visible',
+      summaryId: 'supp-impact-summary-0',
+      summaryText: '<script>alert(1)</script> Literal <img> text',
+    });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    expect(host.querySelector('img, script')).toBeNull();
+    expect(host.querySelector('#supp-impact-summary-0')?.textContent).toBe('<script>alert(1)</script> Literal <img> text');
+    expect(host.querySelector('.supp-impact-refresh')?.getAttribute('data-supp-action')).toBe('refresh-impact');
+  });
+
+  it.each(['labs', 'supplements'] as const)('keeps cached AI summaries hidden when %s disclosure is disabled', excluded => {
+    const supp = { id: 'sm_creatine', name: 'Creatine', startDate: '2024-03-01' };
+    localStorage.setItem(profileStorageKey('test-profile', 'suppImpact'), JSON.stringify({
+      sm_creatine: { fp: 'any', dot: 'green', summary: 'Should remain hidden' },
+    }));
+    if (excluded === 'labs') mocks.labsEnabled = false;
+    else mocks.supplementsEnabled = false;
+
+    const html = renderSupplementImpact(supp, 0);
+    expect(html).not.toContain('Should remain hidden');
+    expect(html).toContain('Set up an AI provider for impact insights');
+  });
 });

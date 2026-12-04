@@ -218,7 +218,10 @@ export function projectSupplementsEditor(supplements: NonNullable<SupplementProf
         : periods.map(period => `${formatDate(period.start)}→${period.end ? formatDate(period.end) : 'now'}`).join(' · ');
       const source = sourceUrlParts(supplement.sourceUrl || supplement.importProvenance?.url);
       const currentPeriod = periods.find(period => (period.start as string) <= localDateKey() && (!period.end || (period.end as string) >= localDateKey()));
-      const recordedDose = supplementDoseText(currentPeriod?.dose);
+      const recordedDose = supplementDoseText(currentPeriod?.dose)
+        || (Array.isArray(currentPeriod?.ingredientDoses) && currentPeriod.ingredientDoses.length
+          ? currentPeriod.ingredientDoses.map(dose => `${dose.ingredient ? `${dose.ingredient}: ` : ''}${supplementDoseText(dose)}`).join('; ')
+          : '');
       const qualityAICount = (supplement.qualityTests || []).filter(test => isSupplementQualityIncludedInAI(test, supplement)).length;
       const ingredients = supplement.ingredients?.map(ingredient => {
         const total = recordedDose ? null : ingredientDailyTotal(ingredient, supplement);
@@ -426,7 +429,12 @@ export async function saveSupplement(index: number): Promise<boolean | void> {
     },
     lifecycle: {
       ...(previous?.lifecycle && typeof previous.lifecycle === 'object' ? previous.lifecycle : {}),
-      state: sorted.some(period => (period.start as string) <= localDateKey() && !period.end) ? 'active' : previous?.lifecycle?.state || 'ended',
+      state: (() => {
+        const today = localDateKey();
+        if (sorted.some(period => (period.start as string) <= today && (!period.end || (period.end as string) > today))) return 'active';
+        if (sorted.length > 0 && sorted.every(period => (period.start as string) > today)) return 'planned';
+        return previous?.lifecycle?.state || 'ended';
+      })(),
     },
     updatedAt: Date.now(),
   };
@@ -470,8 +478,16 @@ export async function saveSupplement(index: number): Promise<boolean | void> {
   if (scheduleChanged || periodsChanged) entry.periods = (recordSupplementSchedule as RawPeriodSchedule)(previous, (getSupplementPeriods as RawPeriods)(entry), entry.schedule || { mode: 'daily', timesPerDay: entry.timesPerDay ?? null });
   const ingredientsChanged = !previous || supplementFieldsChanged('#supp-ingredients');
   if (ingredientsChanged || scheduleChanged) (recordIngredientDoseChange as RawIngredientChange)(entry, localDateKey(), previous);
+  if (Array.isArray(entry.periods) && entry.periods.length > 1) {
+    entry.periods.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+    entry.startDate = entry.periods[0]?.start;
+    entry.endDate = entry.periods[entry.periods.length - 1]?.end;
+  }
   if (periodsChanged || ingredientsChanged || scheduleChanged) {
-    const latestDose = (getSupplementPeriods as RawPeriods)(entry).at(-1)?.dose;
+    const today = localDateKey();
+    const currentOrLatest = (getSupplementPeriods as RawPeriods)(entry).find(p => (p.start as string) <= today && (!p.end || (p.end as string) >= today))
+      || (getSupplementPeriods as RawPeriods)(entry).at(-1);
+    const latestDose = currentOrLatest?.dose;
     if (latestDose) entry.currentDose = latestDose; else delete entry.currentDose;
   }
   if (pendingImport?.draft?.source?.reviewed) {
@@ -557,15 +573,19 @@ export async function restartSupplement(index: number) {
   }
   const periods = (getSupplementPeriods as RawPeriods)(previous).map(period => ({ ...period }));
   const latest = periods[periods.length - 1];
-  if (latest?.end === today) latest.end = null;
-  else periods.push({ start: today, end: null,
+  if (latest?.end === today) {
+    latest.end = null;
+    delete latest.endReason;
+  } else periods.push({ start: today, end: null,
     ...(latest?.dose || previous.currentDose ? { dose: latest?.dose || previous.currentDose } : {}),
     ...(latest?.ingredientDoses ? { ingredientDoses: latest.ingredientDoses.map(dose => ({ ...dose })) } : {}),
     ...(previous.schedule || latest?.schedule ? { schedule: { ...(previous.schedule || latest!.schedule) } } : {}),
   });
+  const nextLifecycle = { ...(previous.lifecycle || {}), state: 'active', changedAt: Date.now() };
+  delete nextLifecycle.reason;
   const entry = {
     ...previous, periods, startDate: periods[0]?.start || today, endDate: null,
-    lifecycle: { ...(previous.lifecycle || {}), state: 'active', changedAt: Date.now() }, updatedAt: Date.now(),
+    lifecycle: nextLifecycle, updatedAt: Date.now(),
   };
   (recordIngredientDoseChange as RawIngredientChange)(entry, localDateKey(), previous);
   const profile = state.currentProfile;

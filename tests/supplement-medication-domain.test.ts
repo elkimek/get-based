@@ -298,3 +298,51 @@ it.each([{ mode: 'selected-days', daysOfWeek: [1, 3] }, { mode: 'interval', inte
   expect(result!.periods[0]!.schedule).toEqual(schedule);
   expect((result!.periods[0]!.dose as SupplementDose).value).toBe(500);
 });
+
+import { ingredientDailyTotal } from '../js/supplement-medication-domain.js';
+describe('finite active courses and negative quantity guards', () => {
+  it('treats an in-progress finite course as active even with legacy ended state, while honoring same-day pause/stop', () => {
+    const activeCourse = { name: 'Doxycycline', periods: [{ start: '2026-08-01', end: '2026-08-15' }], lifecycle: { state: 'ended' } };
+    const pausedToday = { name: 'Paused today', periods: [{ start: '2026-08-01', end: '2026-08-09' }], lifecycle: { state: 'paused' } };
+    const stoppedToday = { name: 'Stopped today', periods: [{ start: '2026-08-01', end: '2026-08-09' }], lifecycle: { state: 'ended' } };
+
+    expect(getSupplementStatus(activeCourse, '2026-08-09')).toBe('active');
+    expect(getSupplementStatus(activeCourse, '2026-08-16')).toBe('ended');
+    expect(getSupplementStatus(pausedToday, '2026-08-09')).toBe('paused');
+    expect(getSupplementStatus(stoppedToday, '2026-08-09')).toBe('ended');
+  });
+
+  it('rejects negative ingredient amounts and signed ambiguous dotted thousands', () => {
+    expect(parseSupplementQuantity('+1.500 mg')).toBeNull();
+    expect(ingredientDailyTotal({ name: 'Bad', amount: '-50 mg', timesPerDay: 2 })).toBeNull();
+    expect(ingredientDailyTotal({ name: 'Bad', amount: '50 mg', timesPerDay: -1 })).toBeNull();
+  });
+});
+
+import { projectSupplementCommand } from '../js/supplement-record-commands.js';
+import { computeSupplementImpact } from '../js/supplement-impact.js';
+describe('supplement record commands and impact edge cases', () => {
+  it('keeps an in-progress finite course active and clears stale endReason on same-day restart', () => {
+    const baseProposal = { resource: 'supplements' as const, recordId: 'sm_course', baseline: '', patch: '{}', reason: 'test', evidence: 'test', effectiveDate: '2026-08-09' };
+    const added = projectSupplementCommand(null, { ...baseProposal, operation: 'add', recordedAt: 1000 }, {
+      name: 'Doxycycline', type: 'medication', periods: [{ start: '2026-08-01', end: '2026-08-15' }],
+    });
+    expect(added!.lifecycle!.state).toBe('active');
+    expect(getSupplementStatus(added, '2026-08-09')).toBe('active');
+
+    const paused = projectSupplementCommand(added, { ...baseProposal, operation: 'pause', recordedAt: 2000 }, { reason: 'GI upset' });
+    expect(paused!.periods![0]!.endReason).toBe('GI upset');
+    expect(paused!.lifecycle!.reason).toBe('GI upset');
+
+    const restarted = projectSupplementCommand(paused, { ...baseProposal, operation: 'restart', recordedAt: 3000 }, {});
+    expect(restarted!.periods![0]!.end).toBeNull();
+    expect(restarted!.periods![0]!.endReason).toBeUndefined();
+    expect(restarted!.lifecycle!.reason).toBeUndefined();
+  });
+
+  it('returns null from computeSupplementImpact for undated records and ignores NaN values', () => {
+    expect(computeSupplementImpact({ name: 'Planned', startDate: '' }, 'm.k', 'M', 'u', [10, 20], ['2026-01-01', '2026-02-01'], 0, 50)).toBeNull();
+    const res = computeSupplementImpact({ name: 'Creatine', startDate: '2026-02-01' }, 'm.k', 'M', 'u', [10, Number.NaN, 20], ['2026-01-01', '2026-01-15', '2026-03-01'], 0, 50);
+    expect(res).toMatchObject({ nBefore: 1, nAfter: 1, beforeMean: 10, afterMean: 20 });
+  });
+});

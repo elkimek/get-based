@@ -1,43 +1,99 @@
 // @vitest-environment jsdom
-import {readFileSync}from'node:fs';
-import {expect,it}from'vitest';
-import {expectedSupplementReceipt,qualifySupplementGrammar,supplementGrammarSources,type SupplementReceipt}from'./helpers/supplement-dashboard-expected.js';
-import {supplementCases,type SupplementCase}from'./helpers/supplement-dashboard-witness.js';
-const originalFile='tests/fixtures/supplement-dashboard-original.json';
-const originals=JSON.parse(readFileSync(originalFile,'utf8'))as Record<SupplementCase,SupplementReceipt>;
-it('qualifies immutable complete native receipts, witness, four genuine owners, projector and compiler',()=>{qualifySupplementGrammar();expect(Object.keys(originals)).toEqual([...supplementCases]);expect(supplementCases).toHaveLength(27);});
-it.each(supplementCases)('%s expected transport never changes original chronology, errors, helper calls or fixture bytes',kind=>{
- const original=originals[kind],before=JSON.stringify(original),expected=expectedSupplementReceipt(kind,original,document);
- expect(expected.trace).toEqual(original.trace);expect(expected.error).toEqual(original.error);expect(expected.calls).toEqual(original.calls);expect(JSON.stringify(original)).toBe(before);
- if(original.html===null)expect(expected).toEqual(original);else{expect(expected.html).toMatch(/^<!--\[--><!--\[-1--><div class="supp-timeline-section">/);expect(expected.html).toMatch(/<\/div><!--\]--><!--\]-->$/);expect(expected.tree).toBeInstanceOf(Array);}
-});
-it.each([...Object.keys(supplementGrammarSources),originalFile])('rejects any changed qualified full source %s',changed=>expect(()=>qualifySupplementGrammar(file=>readFileSync(file,'utf8')+(file===changed?'\nforeign':''))).toThrow());
-it('rejects an unreviewed compiler version',()=>expect(()=>qualifySupplementGrammar(file=>{const source=readFileSync(file,'utf8');if(file!=='package-lock.json')return source;const lock=JSON.parse(source)as{packages:Record<string,{version:string}>};lock.packages['node_modules/svelte']!.version='foreign';return JSON.stringify(lock);})).toThrow());
-it.each(['root','comment','text','delegate','bar-order','default','trace','helper','error','extra-field']as const)('rejects corrupted native %s before expected transport',kind=>{
- const original=structuredClone(originals.single);
- if(kind==='root')original.html=original.html!.replace('<div class="supp-timeline-section">','<section class="supp-timeline-section">');
- if(kind==='comment')original.html+='<!--foreign-->';
- if(kind==='text')original.html=original.html!.replace('Claim-level finding','Foreign finding');
- if(kind==='delegate')original.html=original.html!.replace('data-supp-action="ask-mito"','data-supp-action="foreign"');
- if(kind==='bar-order')(original.tree as Array<{children:unknown[]}>)[0]!.children.reverse();
- if(kind==='default')Object.assign(original.tree as object,{foreignDefault:true});
- if(kind==='trace')original.trace.push('foreign');
- if(kind==='helper')original.calls.push(['foreign']);
- if(kind==='error')original.error={name:'ForeignError',message:'foreign'};
- if(kind==='extra-field')Object.assign(original,{foreign:true});
- expect(()=>expectedSupplementReceipt('single',original,document)).toThrow();
-});
-it.each(['trace','helper','error','tree','html','field-count']as const)('whole current receipt still rejects %s drift without filtering actual values',kind=>{
- const expected=expectedSupplementReceipt('field-getters',originals['field-getters'],document),changed=structuredClone(expected);
- if(kind==='trace')changed.trace.reverse();
- if(kind==='helper')changed.calls.push(['foreign']);
- if(kind==='error')changed.error='foreign';
- if(kind==='tree')changed.tree=[];
- if(kind==='html')changed.html+='<!--foreign-->';
- if(kind==='field-count')Object.assign(changed,{foreign:true});
- expect(changed).not.toEqual(expected);
-});
-it('retains historical hostile raw leaves in the untouched original independent oracle',()=>{
- expect(originals['raw-markup'].html).toContain('href="" data-native-breakout="yes"');expect(originals['raw-markup'].html).toContain('Primary study · PMID <em>123</em>');
- expect(originals['raw-unclosed-comment'].html).toContain('Primary study · PMID <!-- original unclosed comment');expect(originals['marker-collision'].html).toContain('Primary study · PMID gb-supp-direction-class gb-supp-summary <!---->');
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  renderSupplementEvidence,
+  renderSupplementSection,
+  supplementBar,
+  supplementEmpty,
+  supplementHeader,
+  supplementRow,
+  supplementTimeline,
+} from '../js/supplement-dashboard-presentation.js';
+import type { MitoEvidenceMatch } from '../js/supplement-warnings.js';
+
+function makeMatch(overrides: Partial<MitoEvidenceMatch> = {}): MitoEvidenceMatch {
+  return {
+    id: 'study-1',
+    type: 'mitochondrial-evidence',
+    compound: 'Coenzyme Q10',
+    match: 'Coenzyme Q10',
+    category: 'supplement',
+    productNames: ['CoQ10 200 mg'],
+    matchedTerms: ['CoQ10'],
+    matchedField: 'product name',
+    direction: 'beneficial',
+    studyType: 'human_trial',
+    studyLabel: 'Human RCT',
+    scopeLabel: 'Ubiquinol only',
+    summary: 'Improved OXPHOS coupling efficiency.',
+    model: '54 healthy men',
+    exposure: '300 mg/day for 6 weeks',
+    limitations: 'Industry match-funded',
+    pmid: 42249931,
+    title: 'Effect of six weeks ubiquinol supplementation.',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/42249931/',
+    searchUrl: 'https://pubmed.ncbi.nlm.nih.gov/?term=Coenzyme%20Q10%20mitochondria',
+    ...overrides,
+  };
+}
+
+describe('supplement dashboard component contracts', () => {
+  it.each([
+    'js/components/SupplementTimeline.svelte',
+    'js/components/SupplementTimelineRow.svelte',
+    'js/components/SupplementTimelineBar.svelte',
+    'js/components/SupplementMitoEvidence.svelte',
+  ])('%s uses delegated actions with no inline handlers or {@html}', file => {
+    const source = readFileSync(file, 'utf8');
+    expect(source).not.toMatch(/\son[a-z]+\s*=|\bon:[a-z]+|\{on[a-z]+\}/);
+    expect(source).not.toContain('{@html');
+  });
+
+  it('renders single-study evidence with scope badge, links, and keyboard-accessible AI trigger', () => {
+    const html = renderSupplementEvidence([makeMatch()]);
+    const host = document.createElement('div');
+    host.innerHTML = html;
+
+    const ask = host.querySelector('.supp-mitotox-ask')!;
+    expect(ask.getAttribute('role')).toBe('button');
+    expect(ask.getAttribute('tabindex')).toBe('0');
+    expect(ask.getAttribute('data-supp-action')).toBe('ask-mito');
+    expect(host.querySelector('.supp-mito-scope')?.textContent).toBe('Ubiquinol only');
+    expect(host.querySelectorAll('.supp-mitotox-link')).toHaveLength(3);
+  });
+
+  it('distinguishes agreeing vs differing multi-study compound groups', () => {
+    const agreeing = document.createElement('div');
+    agreeing.innerHTML = renderSupplementEvidence([
+      makeMatch({ id: 's1', direction: 'beneficial', studyType: 'human_trial' }),
+      makeMatch({ id: 's2', direction: 'beneficial', studyType: 'animal_in_vivo' }),
+    ]);
+    expect(agreeing.querySelector('summary .supp-mito-direction')?.textContent).toBe('Potential benefit');
+    expect(agreeing.querySelector('summary .supp-mito-direction')?.className).toContain('supp-mito-direction-beneficial');
+
+    const differing = document.createElement('div');
+    differing.innerHTML = renderSupplementEvidence([
+      makeMatch({ id: 's1', direction: 'beneficial', studyType: 'human_trial' }),
+      makeMatch({ id: 's2', direction: 'null', studyType: 'human_trial' }),
+    ]);
+    expect(differing.querySelector('summary .supp-mito-direction')?.textContent).toBe('Evidence differs by context');
+    expect(differing.querySelector('summary .supp-mito-direction')?.className).toContain('supp-mito-direction-mixed');
+  });
+
+  it('renders active and empty timeline sections with valid structure', () => {
+    const empty = document.createElement('div');
+    empty.innerHTML = renderSupplementSection(supplementEmpty(supplementHeader(null), 'Nothing tracked'));
+    expect(empty.querySelector('.supp-empty')?.textContent).toBe('Nothing tracked');
+
+    const active = document.createElement('div');
+    active.innerHTML = renderSupplementSection(supplementTimeline(
+      supplementHeader('2 saved in history'),
+      ['Jan 2024', 'Jun 2024', 'Dec 2024'],
+      [supplementRow(0, 'Creatine · 5 g', 'Creatine', [supplementBar('supplement', '0', '100', true)])],
+      null,
+    ));
+    expect(active.querySelector('.supp-history-count')?.textContent).toBe('2 saved in history');
+    expect(active.querySelector('.supp-bar-ongoing')?.getAttribute('style')).toBe('left:0%;width:100%');
+  });
 });

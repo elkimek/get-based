@@ -69,9 +69,13 @@ export function supplementQualityEvidenceScope(supplement: QualitySupplementInpu
   return 'unknown';
 }
 
+function hasNumericValue(value: unknown): value is number | string {
+  return value !== null && value !== undefined && (typeof value !== 'string' || value.trim() !== '') && Number.isFinite(Number(value));
+}
+
 export function formatSupplementQualityResult(test: QualityTestInput) {
   let result = clean(test?.resultText)
-    || (Number.isFinite(Number(test?.value)) ? `${test?.comparator || ''}${test!.value}${test?.unit ? ` ${test.unit}` : ''}` : '')
+    || (hasNumericValue(test?.value) ? `${test?.comparator || ''}${test!.value}${test?.unit ? ` ${test.unit}` : ''}` : '')
     || clean(test?.status)
     || 'Result not reported';
   const unit = clean(test?.unit);
@@ -99,11 +103,14 @@ export function contaminantDailyMass(test: QualityTestInput, supplement: Quality
   if (supplementQualityEvidenceScope(supplement) !== 'matching-lot') return null;
   const status = clean(test.status).toLowerCase();
   if (['not-detected', 'not-quantified', 'negative', 'unknown'].includes(status)) return null;
+  if (!hasNumericValue(test.value)) return null;
   const value = Number(test.value);
   const factor = MASS_TO_MCG.get(clean(test.unit).toLowerCase());
-  const timesPerDay = Number(supplement?.timesPerDay ?? supplement?.schedule?.timesPerDay);
+  const rawTimes = supplement?.schedule?.timesPerDay ?? supplement?.timesPerDay;
+  const timesPerDay = hasNumericValue(rawTimes) ? Number(rawTimes) : NaN;
   if (!Number.isFinite(value) || value < 0 || !factor || !Number.isFinite(timesPerDay) || timesPerDay <= 0) return null;
-  if (supplement?.schedule?.mode === 'prn') return null;
+  const mode = clean(supplement?.schedule?.mode).toLowerCase() || 'daily';
+  if (!['daily', 'multiple'].includes(mode)) return null;
 
   const basis = clean(test.basis).toLowerCase();
   let dailyMultiplier: number | null = null;
