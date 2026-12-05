@@ -661,6 +661,7 @@ async function _receiveTokenUnlocked(tokenString: string, backupRestore = false)
   if (previous) {
     const recovered = await _recoverPendingSwapUnlocked(journalKey);
     if (!recovered.pending) {
+      if (recovered.spentElsewhere) throw new Error('This Cashu token has already been spent.');
       if (changed) await _setMintUrlUnlocked(tokenMint);
       return { received: recovered.recovered, fee: 0, balance: _sumProofsAsNumber(cashuts, await _getAllProofs(tokenMint)) };
     }
@@ -693,7 +694,7 @@ async function _receiveTokenUnlocked(tokenString: string, backupRestore = false)
     if ((['pendingDeposit', 'pendingWithdraw'].includes(key) || key.startsWith('pendingNodeRefund')) && (record === tokenString || (record as PendingTokenView)?.token === tokenString || (record as PendingTokenView)?.recoveryToken === tokenString)) meta[key] = null;
   }
   await _replaceProofs(prepared.record.localInputs, proofs, tokenMint, { deleteKeys: [journalKey], meta });
-  if (changed) { _wallet = null; _mintUrl = null; }
+  if (changed) { _wallet = null; _mintUrl = null; localStorage.setItem('labcharts-cashu-wallet-mint', tokenMint); }
   const total = _sumProofsAsNumber(cashuts, proofs);
   const fee = backupRestore || isRecovery ? 0 : Math.ceil(total * WALLET_FEE_PCT);
   if (fee > 0 && total > fee) await _collectFee(wallet, cashuts, proofs, fee, tokenMint);

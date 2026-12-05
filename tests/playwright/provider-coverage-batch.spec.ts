@@ -800,6 +800,7 @@ test('provider panels cover provider switching key saves balances custom API and
       cryptoStore.updateKeyCache('labcharts-routstr-key', oldStorage['labcharts-routstr-key'] || '');
       cryptoStore.updateKeyCache('labcharts-routstr-sessions', null);
       cryptoStore.updateKeyCache('labcharts-ppq-key', oldStorage['labcharts-ppq-key'] || '');
+      cryptoStore.updateKeyCache('labcharts-ppq-credit-id', oldStorage['labcharts-ppq-credit-id'] || '');
       cryptoStore.updateKeyCache('labcharts-custom-key', oldStorage['labcharts-custom-key'] || '');
       if (oldSessionPrevious == null) sessionStorage.removeItem('or_previous_ai_provider');
       else sessionStorage.setItem('or_previous_ai_provider', oldSessionPrevious);
@@ -930,6 +931,7 @@ test('ppq panels cover account reveal topup picker invoice states and cleanup', 
       localStorage.setItem('labcharts-ppq-key', 'sk-ppq-remove');
       cryptoStore.updateKeyCache('labcharts-ppq-key', 'sk-ppq-remove');
       localStorage.setItem('labcharts-ppq-credit-id', 'credit-remove');
+      cryptoStore.updateKeyCache('labcharts-ppq-credit-id', 'credit-remove');
       localStorage.setItem('labcharts-ppq-model', 'claude-sonnet-4.6');
       localStorage.setItem('labcharts-ppq-models', JSON.stringify([{ id: 'claude-sonnet-4.6', name: 'Claude' }]));
       localStorage.setItem('labcharts-ppq-pricing', JSON.stringify({ 'claude-sonnet-4.6': { input: 3, output: 15 } }));
@@ -942,12 +944,14 @@ test('ppq panels cover account reveal topup picker invoice states and cleanup', 
       (document.getElementById('confirm-ok') as HTMLElement|null)?.click();
       await removePromise;
       const removePpqKeyClearsFundsWarningAndState = removeMessage.includes('$1.25 remaining')
-        && localStorage.getItem('labcharts-ppq-key') === null
+        && cryptoStore.getCachedKey('labcharts-ppq-key') === ''
+        && await cryptoStore.encryptedGetItem('labcharts-ppq-key') === ''
         && localStorage.getItem('labcharts-ppq-models') === null
         && localStorage.getItem('labcharts-ppq-model') === null
         && localStorage.getItem('labcharts-ppq-pricing') === null
         && localStorage.getItem('labcharts-ppq-vision-models') === null
-        && localStorage.getItem('labcharts-ppq-credit-id') === null
+        && cryptoStore.getCachedKey('labcharts-ppq-credit-id') === ''
+        && await cryptoStore.encryptedGetItem('labcharts-ppq-credit-id') === ''
         && settingsOpened === 1;
 
       ppq.configurePpqPanels({
@@ -1064,6 +1068,7 @@ test('ppq panels cover account reveal topup picker invoice states and cleanup', 
         else localStorage.setItem(key, oldStorage[key]);
       }
       cryptoStore.updateKeyCache('labcharts-ppq-key', oldStorage['labcharts-ppq-key'] || '');
+      cryptoStore.updateKeyCache('labcharts-ppq-credit-id', oldStorage['labcharts-ppq-credit-id'] || '');
       (await import('/js/custom-settings-component.js')).disposeCustomSettings();
       (document.getElementById('ai-provider-panel') as HTMLElement|null)?.remove();
       (document.getElementById('ppq-topup-toggle') as HTMLElement|null)?.remove();

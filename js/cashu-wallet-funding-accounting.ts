@@ -5,8 +5,9 @@ import { PENDING_QUOTE_PREFIX, _amountToNumber, _normalizeMintUrl, _getMetaEntri
  * Unknown amounts conservatively occupy the cap until their journal reconciles. */
 export function _pendingReceiveAmount(value: unknown, maximum: number) {
   const record = value && typeof value === 'object'
-    ? value as { operation?: unknown; mint?: unknown; incomingAmount?: unknown; inputs?: { amount?: unknown }[] } : null;
+    ? value as { operation?: unknown; mint?: unknown; incomingAmount?: unknown; inputs?: { amount?: unknown }[]; spentElsewhere?: unknown } : null;
   if (record?.operation !== 'receive' || !isValidExternalUrl(_normalizeMintUrl(record.mint))) return maximum;
+  if (record.spentElsewhere === true) return 0;
   const amounts = record.incomingAmount !== undefined ? [_amountToNumber(record.incomingAmount)]
     : Array.isArray(record.inputs) ? record.inputs.map(input => _amountToNumber(input?.amount)) : [];
   if (!amounts.length || amounts.some(amount => !Number.isSafeInteger(amount) || amount <= 0)) return maximum;

@@ -24,7 +24,7 @@ import type { CatalogModel } from './api-models.js';
 import type { ProviderRequestOptions } from './api-openai-compatible.js';
 interface PpqCatalogModel extends CatalogModel {
   architecture?: { modality?: string; input_modalities?: string[] };
-  pricing?: CatalogModel['pricing'] & { input_per_1M_tokens?: string; output_per_1M_tokens?: string };
+  pricing?: CatalogModel['pricing'] & { input_per_1M_tokens?: string | number; output_per_1M_tokens?: string | number };
 }
 interface PpqAccount { success?: boolean; api_key: string; credit_id: string }
 interface PpqTopup { expires_at?: number; lightning_invoice?: string; payment_address?: string; invoice_id?: string; crypto_amount_due?: string }
@@ -52,8 +52,32 @@ const PPQ_PRIVATE_MODEL_CAPABILITIES: Record<string, { input: string[]; reasonin
   'private/kimi-k3': { input: ['text', 'image'] },
 };
 
+const PPQ_REQUEST_TIMEOUT_MS = 30000;
+
+function fetchPpq(url: string, init: RequestInit = {}) {
+  return fetch(url, {
+    ...init,
+    redirect: 'error',
+    cache: 'no-store',
+    credentials: 'omit',
+    signal: init.signal ?? AbortSignal.timeout(PPQ_REQUEST_TIMEOUT_MS),
+  });
+}
+
+function parsePpqPricePerMillion(perMillionRaw: unknown, perTokenRaw: unknown) {
+  if (perMillionRaw != null && perMillionRaw !== '') {
+    const value = parseFloat(String(perMillionRaw));
+    if (Number.isFinite(value)) return value > 1000 ? value / 1_000_000 : value;
+  }
+  if (perTokenRaw != null && perTokenRaw !== '') {
+    const value = parseFloat(String(perTokenRaw));
+    if (Number.isFinite(value)) return value > 0 && value < 0.1 ? value * 1_000_000 : value;
+  }
+  return 0;
+}
+
 export async function createPpqAccount() {
-  const res = await fetch('https://api.ppq.ai/accounts/create', { method: 'POST' });
+  const res = await fetchPpq('https://api.ppq.ai/accounts/create', { method: 'POST' });
   if (!res.ok) throw new Error('Failed to create PPQ account: ' + res.status);
   return res.json() as Promise<PpqAccount>;
 }
@@ -66,7 +90,7 @@ export async function getPpqBalance() {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (key) headers['Authorization'] = 'Bearer ' + key;
     const body = creditId ? JSON.stringify({ credit_id: creditId }) : JSON.stringify({});
-    const res = await fetch('https://api.ppq.ai/credits/balance', {
+    const res = await fetchPpq('https://api.ppq.ai/credits/balance', {
       method: 'POST',
       headers,
       body
@@ -83,7 +107,7 @@ export async function createPpqTopup(amountUsd: unknown, paymentMethod?: string 
   const key = getPpqKey();
   if (!key) throw new Error('No PPQ API key');
   const method = paymentMethod || 'btc-lightning';
-  const res = await fetch('https://api.ppq.ai/topup/create/' + encodeURIComponent(method), {
+  const res = await fetchPpq('https://api.ppq.ai/topup/create/' + encodeURIComponent(method), {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ amount: amountUsd, currency: 'USD' })
@@ -97,7 +121,7 @@ export async function createPpqTopup(amountUsd: unknown, paymentMethod?: string 
 
 export async function checkPpqTopupStatus(invoiceId: string) {
   const key = getPpqKey();
-  const res = await fetch('https://api.ppq.ai/topup/status/' + encodeURIComponent(invoiceId), {
+  const res = await fetchPpq('https://api.ppq.ai/topup/status/' + encodeURIComponent(invoiceId), {
     headers: key ? { 'Authorization': 'Bearer ' + key } : {}
   });
   if (!res.ok) return null;
@@ -108,7 +132,7 @@ export async function fetchPpqModels(key?: unknown, options: { isCurrent?: () =>
   try {
     const headers: Record<string, string> = {};
     if (key || getPpqKey()) headers['Authorization'] = 'Bearer ' + (key || getPpqKey());
-    const res = await fetch('https://api.ppq.ai/v1/models?type=chat', { headers });
+    const res = await fetchPpq('https://api.ppq.ai/v1/models?type=chat', { headers });
     if (!res.ok) return [];
     const json = await res.json() as { data?: PpqCatalogModel[] };
     const rawModels = (json.data || []).filter(modelMetadataIsAvailable);
@@ -133,13 +157,10 @@ export async function fetchPpqModels(key?: unknown, options: { isCurrent?: () =>
     const pricingCache: Record<string, { input: number; output: number }> = {};
     for (const m of [...models, ...privateModels]) {
       if (m.pricing) {
-        const inp = parseFloat(m.pricing.input_per_1M_tokens || m.pricing.prompt || '0');
-        const out = parseFloat(m.pricing.output_per_1M_tokens || m.pricing.completion || '0');
-        if (inp || out) {
-          pricingCache[m.id] = {
-            input: inp > 1000 ? inp / 1_000_000 : inp,
-            output: out > 1000 ? out / 1_000_000 : out
-          };
+        const input = parsePpqPricePerMillion(m.pricing.input_per_1M_tokens, m.pricing.prompt);
+        const output = parsePpqPricePerMillion(m.pricing.output_per_1M_tokens, m.pricing.completion);
+        if (input || output) {
+          pricingCache[m.id] = { input, output };
         }
       }
     }
@@ -174,7 +195,7 @@ export async function fetchPpqModels(key?: unknown, options: { isCurrent?: () =>
 
 export async function validatePpqKey(key: string) {
   try {
-    const res = await fetch('https://api.ppq.ai/v1/models?type=chat', {
+    const res = await fetchPpq('https://api.ppq.ai/v1/models?type=chat', {
       headers: { 'Authorization': 'Bearer ' + key }
     });
     if (res.ok) return { valid: true };

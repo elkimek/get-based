@@ -184,13 +184,20 @@ export async function callRoutstrAPI(opts: ProviderRequestOptions) {
       notifyRoutstrRequestSettled({ failed, modelId });
     }
   }
-  return callOpenAICompatibleAPI(
-    nodeUrl + '/v1/chat/completions',
-    key,
-    modelId,
-    'Routstr',
-    { ...opts, requestRetries: 0 }
-  );
+  let failed = true;
+  try {
+    const result = await callOpenAICompatibleAPI(
+      nodeUrl + '/v1/chat/completions',
+      key,
+      modelId,
+      'Routstr',
+      { ...opts, requestRetries: 0 }
+    );
+    failed = false;
+    return result;
+  } finally {
+    notifyRoutstrRequestSettled({ failed, modelId });
+  }
 }
 
 export async function createRoutstrAccount(cashuToken: string, nodeUrl = _requireNodeUrl(), expectedKey = getRoutstrKey(nodeUrl)) {

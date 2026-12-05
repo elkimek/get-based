@@ -20,7 +20,14 @@ export function createWalletFundingController(deps: FundingDependencies) {
     const invoice = cached;
     if (!invoice) return;
     const mint = await deps.mint();
-    if (current(view) && invoice === cached && mint === invoice.mint) await deps.renderInvoice(invoice);
+    if (!current(view) || invoice !== cached || mint !== invoice.mint) return;
+    try {
+      validateLightningInvoice(invoice.invoice, invoice.amount);
+      await deps.renderInvoice(invoice);
+    } catch {
+      if (cached === invoice) cached = null;
+      if (current(view)) view.clearInvoice();
+    }
   }
   function acceptResult(result: WalletFundingResult): void {
     if (!cached) return;

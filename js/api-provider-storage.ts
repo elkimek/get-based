@@ -370,9 +370,10 @@ export function getPpqModelDisplay() {
   const m = cached.find(function(x) { return x.id === id; });
   return m ? (m.name || m.id) : id;
 }
-export function getPpqCreditId() { return localStorage.getItem('labcharts-ppq-credit-id') || ''; }
-export function savePpqCreditId(id: string) {
-  localStorage.setItem('labcharts-ppq-credit-id', id);
+export function getPpqCreditId() { return getCachedKey('labcharts-ppq-credit-id') || ''; }
+export async function savePpqCreditId(id: string) {
+  await encryptedSetProviderItemRuntime('labcharts-ppq-credit-id', id);
+  updateKeyCache('labcharts-ppq-credit-id', id);
   markAISettingsLocal();
 }
 
