@@ -137,10 +137,10 @@ export function createDashboardRecommendationWidget({
 
   function refreshRecommendationsWhenCatalogReady() {
     const loadCatalog = getRecommendationModuleFunction('loadCatalog');
-    if (_recommendationsLoadPromise) return;
+    if (_recommendationsLoadPromise) return !_recommendationsLoadFailed;
     if (typeof loadCatalog !== 'function') {
       _recommendationsLoadFailed = true;
-      return;
+      return false;
     }
     _recommendationsLoadFailed = false;
     let pending: unknown;
@@ -148,21 +148,23 @@ export function createDashboardRecommendationWidget({
       pending = (loadCatalog as () => unknown)();
     } catch {
       _recommendationsLoadFailed = true;
-      return;
+      return false;
     }
     _recommendationsLoadPromise = Promise.resolve(pending)
       .then(catalog => {
-        _recommendationsLoadPromise = null;
         const valid = !!(catalog as RecCatalogReader | null)?.slots;
         _recommendationsLoadFailed = !valid;
         (setRecommendationsCatalogCache as (catalog: unknown) => unknown)(valid ? catalog : null);
         refreshRecommendationSurfaces();
       })
       .catch(() => {
-        _recommendationsLoadPromise = null;
         _recommendationsLoadFailed = true;
         refreshRecommendationSurfaces();
+      })
+      .finally(() => {
+        _recommendationsLoadPromise = null;
       });
+    return true;
   }
 
   function refreshRecommendationSurfaces() {

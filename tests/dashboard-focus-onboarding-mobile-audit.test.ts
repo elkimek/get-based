@@ -88,7 +88,14 @@ import {
   setLightSunContextEnabled,
 } from '../js/lab-context-settings.js';
 import { analyzeOnboardingAI, buildOnboardingContext, getDefaultsFingerprint } from '../js/sun-onboarding-ai.js';
-import { buildDayContext } from '../js/light-today-ai.js';
+import {
+  analyzeDayAI,
+  buildDayContext,
+  getDayFingerprint,
+  getLightTodayDashboardView,
+  getLightTodayHeroView,
+} from '../js/light-today-ai.js';
+import { createLensPageHandlers } from '../js/lens-pages.js';
 import { loadFocusCard, projectFocusCard } from '../js/focus-card.js';
 import { createDashboardLabWidgetRenderers } from '../js/dashboard-lab-widget-renderers.js';
 import { configureMobileDashboardView, renderMobileDashboard } from '../js/mobile-dashboard.js';
@@ -225,6 +232,37 @@ describe('P0: Light onboarding & Light Today AI disclosure controls', () => {
     const enabledCtx = buildOnboardingContext();
     expect(enabledCtx).toContain('Sleep deeper');
     expect(enabledCtx).toContain('Sleep quality (self-rated): 6/10');
+  });
+
+  it('gates light-today-ai context, fingerprint, analysis, views, and healthGoals on Light & Sun and Insight Cards toggles', async () => {
+    seedSunAndVitD();
+    const today = new Date();
+    state.importedData.sunSessions = [
+      { id: 'sun-today-1', startedAt: today.getTime() - 120000, endedAt: today.getTime() - 60000, durationMin: 1 } as never,
+    ];
+
+    const fpAllOn = getDayFingerprint({ date: today });
+    expect(fpAllOn).not.toBe('');
+    expect(buildDayContext({ date: today })).toContain('Sleep deeper');
+
+    // Insight Cards off -> omits healthGoals and changes fingerprint
+    setInsightContextCardsEnabled(false);
+    expect(buildDayContext({ date: today })).not.toContain('Sleep deeper');
+    expect(getDayFingerprint({ date: today })).not.toBe(fpAllOn);
+    setInsightContextCardsEnabled(true);
+
+    // Light & Sun off -> blocks context, fingerprint, manual analysis, and auto-fire/views
+    setLightSunContextEnabled(false);
+    expect(buildDayContext({ date: today })).toBe('');
+    expect(getDayFingerprint({ date: today })).toBe('');
+    expect(await analyzeDayAI(today)).toBeNull();
+    expect(getLightTodayHeroView()).toBeNull();
+    expect(getLightTodayDashboardView()).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(hoisted.callAI).not.toHaveBeenCalled();
+
+    setLightSunContextEnabled(true);
+    expect(buildDayContext({ date: today })).toContain('Sun sessions (1)');
   });
 
   it('filters Vitamin D through lab disclosure controls and tombstones in both sun-onboarding-ai and light-today-ai', () => {
@@ -654,6 +692,47 @@ describe('P2: Empty tour timer guard, moved-marker pin refresh, recommendations 
     }
   });
 
+  it('does not enter an infinite loadCatalog retry loop when catalog fails while the Tips page is open', async () => {
+    const loadCatalog = vi.fn().mockResolvedValue(null);
+    const prevBridge = configureRecommendationModuleBridge({
+      isProductRecsEnabled: () => true,
+      loadCatalog,
+    });
+    try {
+      state.currentView = 'recommendations';
+      document.body.innerHTML = '<main id="main-content"><div id="recommendations-page"></div></main>';
+      let showRecommendationsFn!: (preData?: unknown) => void;
+      const widget = createDashboardRecommendationWidget({
+        markerHasData: () => false,
+        buildDashboardWidgetContext: (d: unknown) => ({ data: d, filteredData: d, trendAlerts: [], criticalFlags: [] }),
+        showRecommendations: (data: unknown) => showRecommendationsFn(data),
+      });
+      const lens = createLensPageHandlers({
+        setupDropZone: vi.fn(),
+        buildDashboardWidgetContext: (d: unknown) => ({ data: d, filteredData: d, trendAlerts: [], criticalFlags: [] }),
+        getDashboardWidgetPrefs: () => ({ hidden: [] }),
+        getCachedRecommendationsCatalog: widget.getCachedRecommendationsCatalog,
+        refreshRecommendationsWhenCatalogReady: widget.refreshRecommendationsWhenCatalogReady,
+        getGlobalRecommendationCandidates: widget.getGlobalRecommendationCandidates,
+        getLensContentGrid: () => ({ route: 'recommendations', orderKey: 'k', widgets: [] }),
+        getLensWidgetChrome: () => ({}),
+      });
+      showRecommendationsFn = lens.showRecommendations;
+
+      lens.showRecommendations(getActiveData());
+      expect(document.getElementById('main-content')?.textContent).toContain('Loading tips');
+      expect(loadCatalog).toHaveBeenCalledTimes(1);
+
+      await new Promise(resolve => setTimeout(resolve, 25));
+      // Must NOT re-invoke loadCatalog in a loop and must leave loading state
+      expect(loadCatalog).toHaveBeenCalledTimes(1);
+      expect(document.getElementById('main-content')?.textContent).not.toContain('Loading tips');
+      expect(document.getElementById('main-content')?.textContent).toContain('Tips catalog is currently unavailable.');
+    } finally {
+      configureRecommendationModuleBridge(prevBridge);
+    }
+  });
+
   it('avoids unhandled rejections when dashboard-page-view catalog preload rejects', async () => {
     const prevBridge = configureRecommendationModuleBridge({
       loadCatalog: () => Promise.reject(new Error('offline catalog')),
@@ -731,6 +810,54 @@ describe('P2: Empty tour timer guard, moved-marker pin refresh, recommendations 
     mtdnaLoad.resolve({});
     await Promise.resolve();
     expect(document.querySelector('.dashboard-widget-body')?.innerHTML).toBe('INITIAL');
+  });
+
+  it('refreshes Profile B genome widget when switching from Profile A to Profile B while shared tables are loading', async () => {
+    const renderers = createDashboardWidgetRenderers({
+      markerHasData: () => false,
+      getMobileDashboardMarkers: () => [],
+      getMobileDashboardInsights: () => [],
+      getMobileWearableTiles: () => [],
+      rerenderDashboardFromWidgetChange: vi.fn(),
+    });
+    const snpLoad = deferred<Record<string, unknown>>();
+    const evidenceLoad = deferred<Record<string, unknown>>();
+    hoisted.ensureSNPTable.mockReturnValue(snpLoad.promise);
+    hoisted.loadDnaModule.mockReturnValue(evidenceLoad.promise);
+
+    document.body.innerHTML = '<section class="dashboard-widget" data-widget-id="genome"><div class="dashboard-widget-body">INITIAL</div></section>';
+
+    // Profile A starts shared SNP + evidence load
+    state.currentProfile = 'profile-a';
+    state.importedData = createDefaultProfileData();
+    state.importedData.genetics = { snps: { rs1: { genotype: 'AA', gene: 'MTHFR' } } } as never;
+    expect(renderers.projectDashboardGenomeWidget()).toEqual({ kind: 'loading', count: '1', plural: '' });
+
+    // Switch to Profile B which also needs the same shared SNP + evidence resources
+    state.currentProfile = 'profile-b';
+    state.importedData = createDefaultProfileData();
+    state.importedData.genetics = { snps: { rs2: { genotype: 'GG', gene: 'VDR' } } } as never;
+    expect(renderers.projectDashboardGenomeWidget()).toEqual({ kind: 'loading', count: '1', plural: '' });
+
+    // Shared load resolves with tables populated
+    hoisted.snpTableCache = { rs2: { gene: 'VDR', category: 'vitamins', variants: { GG: { impact: 'low', label: 'Normal' } } } };
+    hoisted.dnaHelpers = {
+      dnaStudyReferenceLabel: () => 'Study',
+      mtdnaEvidenceIssueUrl: () => '',
+      newSnpSuggestionIssueUrl: () => '',
+      resolveSnpEvidenceProfile: () => ({ tier: 'low', label: 'Preliminary', summary: '', references: [] }),
+      snpEvidenceIssueUrl: () => '',
+      snpFindingPresentation: () => ({ shortLabel: 'Normal', tone: 'low' }),
+      snpFindingRank: () => 3,
+    };
+    snpLoad.resolve({});
+    evidenceLoad.resolve({});
+
+    await vi.waitFor(() => {
+      const html = document.querySelector('.dashboard-widget-body')?.innerHTML || '';
+      expect(html).not.toBe('INITIAL');
+      expect(html).toContain('VDR');
+    });
   });
 });
 
