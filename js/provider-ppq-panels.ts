@@ -6,7 +6,6 @@ import {
   fetchPpqModels, validatePpqKey, createPpqAccount, getPpqBalance,
   createPpqTopup, checkPpqTopupStatus,
 } from './api.js';
-import { updateKeyCache } from './crypto.js';
 import { ensureQRCode } from './provider-qr.js';
 import { getSettingsModuleFunction } from './settings-runtime-bridge.js';
 import { createProviderKeyController } from './provider-key-controller.js';
@@ -88,14 +87,22 @@ export function dismissPpqKeyReveal(): void {
 export async function handleSavePpqKey(): Promise<void> {
   if (accountController.isPending() || removing) return;
   topupController.cancel();
-  const creditId = getPpqCreditId();
+  const previousKey = getPpqKey();
+  let expectedCreditId = getPpqCreditId();
   await keyController.save(getPpqSettingsView(), {
-    currentProvider: () => getPpqCreditId() === creditId ? getAIProvider() : '', currentKey: getPpqKey,
+    currentProvider: () => getPpqCreditId() === expectedCreditId ? getAIProvider() : '', currentKey: getPpqKey,
     validate: async key => {
       const result = await validatePpqKey(key);
       return result.valid ? result : { valid: false, error: result.error === 'Invalid API key' ? result.error : 'Connection could not be verified.' };
     },
-    activate: () => requestProviderActivation('ppq'), save: savePpqKey,
+    activate: () => requestProviderActivation('ppq'),
+    save: async key => {
+      await savePpqKey(key);
+      if (key !== previousKey && expectedCreditId) {
+        await savePpqCreditId('');
+        expectedCreditId = '';
+      }
+    },
     loadModels: loadCurrentModels, snapshot: buildPpqSettingsSnapshot,
     committed: () => { void refreshPpqBalance(); showNotification('PPQ key saved', 'success'); returnToChatIfOnboarding(); },
   });
@@ -118,8 +125,8 @@ export async function handleRemovePpqKey(): Promise<void> {
       : 'Remove PPQ key? Make sure you’ve saved it if you want to reuse this account later.';
     if (!await showConfirmDialog(msg) || !current()) return;
     topupController.clear(); ++balanceSequence;
-    localStorage.removeItem('labcharts-ppq-key');
-    updateKeyCache('labcharts-ppq-key', null);
+    await savePpqKey('');
+    await savePpqCreditId('');
     localStorage.removeItem('labcharts-ppq-models');
     localStorage.removeItem('labcharts-ppq-private-models');
     localStorage.removeItem('labcharts-ppq-model');
@@ -129,7 +136,6 @@ export async function handleRemovePpqKey(): Promise<void> {
     localStorage.removeItem('labcharts-ppq-pricing');
     localStorage.removeItem('labcharts-ppq-vision-models');
     localStorage.removeItem('labcharts-ppq-private-vision-models');
-    localStorage.removeItem('labcharts-ppq-credit-id');
     view.clearKey(); view.hideAccount(); view.refresh(buildPpqSettingsSnapshot());
     showNotification('PPQ key removed', 'info');
     getSettingsModuleFunction('openSettingsModal')?.();

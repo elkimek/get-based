@@ -7,7 +7,7 @@ export interface PpqAccountServices {
   busy(): boolean;
   create(): Promise<{ success?: boolean; api_key: string; credit_id: string }>;
   saveKey(key: string): Promise<unknown>;
-  saveCreditId(id: string): void;
+  saveCreditId(id: string): Promise<unknown> | void;
   loadModels(key: string): Promise<unknown>;
   activate(): Promise<boolean>;
   snapshot(): PpqSettingsSnapshot;
@@ -38,7 +38,7 @@ export function createPpqAccountController(services: PpqAccountServices) {
       // account even after close, but do not overwrite another configured key.
       await services.saveKey(result.api_key); expectedKey = result.api_key;
       if (!accountCurrent()) return;
-      services.saveCreditId(result.credit_id); expectedCreditId = result.credit_id;
+      await services.saveCreditId(result.credit_id); expectedCreditId = result.credit_id;
       persisted = true;
       if (!current()) return;
       view.refresh(services.snapshot()); view.setStoredKey(result.api_key);

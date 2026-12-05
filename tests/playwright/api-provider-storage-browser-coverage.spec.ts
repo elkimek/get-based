@@ -219,7 +219,7 @@ test('api provider storage browser coverage handles provider gates and model cac
       localStorage.setItem('labcharts-ppq-models', JSON.stringify([
         { id: 'ppq-large', name: 'PPQ Large' },
       ]));
-      storage.savePpqCreditId('credit-123');
+      await storage.savePpqCreditId('credit-123');
       outcomes.providerSpecificModelDisplaysUseNamesAndFallbacks =
         noCustomModel === '(no model selected)'
         && namedCustomModel === 'Custom Small'
