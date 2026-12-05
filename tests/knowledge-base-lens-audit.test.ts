@@ -237,6 +237,19 @@ describe('P1 #3: Complete erasure (purgeAll, handleClear slot cleanup, removeLen
     savedFail.failRemoval = true;
     const failRes = await regFail.purgeAll();
     expect(failRes.cleanupPending).toBe(true);
+
+    // Failed or unavailable entries() scan must report cleanupPending: true rather than claiming complete erasure.
+    const { saved: savedScanFail } = await seedLibraryStore();
+    const regScanFail = new LensLocalLibraryRegistry(savedScanFail, MODELS, DEFAULT_MODEL_KEY);
+    await regScanFail.loadOrMigrate();
+    savedScanFail.entries = async function* () { throw new Error('OPFS scan denied'); };
+    expect((await regScanFail.purgeAll()).cleanupPending).toBe(true);
+
+    const { saved: savedNoScan } = await seedLibraryStore();
+    const regNoScan = new LensLocalLibraryRegistry(savedNoScan, MODELS, DEFAULT_MODEL_KEY);
+    await regNoScan.loadOrMigrate();
+    (savedNoScan as unknown as { entries?: unknown }).entries = undefined;
+    expect((await regNoScan.purgeAll()).cleanupPending).toBe(true);
     expect(root).toBeDefined();
   });
 
@@ -269,9 +282,11 @@ describe('P1 #3: Complete erasure (purgeAll, handleClear slot cleanup, removeLen
       showConfirmDialog: vi.fn(async () => true),
       showNotification: vi.fn((msg: string, type = 'info') => notifications.push([msg, type])),
     }));
-    const purgeAll = vi.fn(async () => ({ cleanupPending: true }));
+    const purgeLocalLens = vi.fn(async () => ({ cleanupPending: true }));
+    const openLocalLens = vi.fn(async () => { throw new Error('Should not load embedder during removal'); });
     vi.doMock('../js/lens-local.js', () => ({
-      openLocalLens: async () => ({ purgeAll, getStats: async () => ({ total_chunks: 0, documents: [], dim: 384, model: 'minilm', backend: 'wasm', ms_per_embed: null }) }),
+      purgeLocalLens,
+      openLocalLens,
     }));
     const { createLensKnowledgeBaseUi } = await import('../js/lens-knowledge-base-ui.js');
     const cfg = { backend: 'in-browser', name: 'Alpha', url: '', enabled: true, topK: 5, testProbe: 'probe', multiQuery: true };
@@ -292,11 +307,12 @@ describe('P1 #3: Complete erasure (purgeAll, handleClear slot cleanup, removeLen
     });
 
     await ui.handleRemoveLens();
-    expect(purgeAll).toHaveBeenCalledTimes(1);
+    expect(purgeLocalLens).toHaveBeenCalledTimes(1);
+    expect(openLocalLens).not.toHaveBeenCalled();
     expect(notifications.at(-1)?.[1]).toBe('error');
     expect(notifications.at(-1)?.[0]).toMatch(/could not be erased/i);
 
-    purgeAll.mockRejectedValueOnce(new Error('OPFS locked'));
+    purgeLocalLens.mockRejectedValueOnce(new Error('OPFS locked'));
     await ui.handleRemoveLens();
     expect(notifications.at(-1)?.[1]).toBe('error');
     expect(notifications.at(-1)?.[0]).toMatch(/could not be erased/i);

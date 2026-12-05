@@ -10,8 +10,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7275 |
-| Dynamic internal edges | 229 |
+| Internal import edges | 7276 |
+| Dynamic internal edges | 230 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
 | Largest cyclic component | 0 |
@@ -2825,7 +2825,7 @@ Native browser modules shipped with the static application.
 - [`js/lens-local-utils.ts`](js/lens-local-utils.ts) → no in-scope imports
 - [`js/lens-local-worker-dispatch.ts`](js/lens-local-worker-dispatch.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/lens-local-lock.ts`](js/lens-local-lock.ts)
 - [`js/lens-local-worker.ts`](js/lens-local-worker.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/knowledge-library-source.ts`](js/knowledge-library-source.ts), [`js/knowledge-reviewed-changes.ts`](js/knowledge-reviewed-changes.ts), [`js/lens-local-embedder-config.ts`](js/lens-local-embedder-config.ts), [`js/lens-local-ingest.ts`](js/lens-local-ingest.ts), [`js/lens-local-library-registry.ts`](js/lens-local-library-registry.ts), [`js/lens-local-store.ts`](js/lens-local-store.ts), [`js/lens-local-utils.ts`](js/lens-local-utils.ts), [`js/lens-local-worker-dispatch.ts`](js/lens-local-worker-dispatch.ts)
-- [`js/lens-local.ts`](js/lens-local.ts) → [`js/app-erasure-hooks.ts`](js/app-erasure-hooks.ts)
+- [`js/lens-local.ts`](js/lens-local.ts) → [`js/app-erasure-hooks.ts`](js/app-erasure-hooks.ts), [`js/lens-local-library-session.ts`](js/lens-local-library-session.ts) *(dynamic)*
 - [`js/lens-page-shell-core.ts`](js/lens-page-shell-core.ts) → [`js/action-attributes.ts`](js/action-attributes.ts), [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts), [`js/dashboard-widget-copy.ts`](js/dashboard-widget-copy.ts), [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts), [`js/emf-runtime.ts`](js/emf-runtime.ts), [`js/lens-shell-presentation.ts`](js/lens-shell-presentation.ts), [`js/profile.ts`](js/profile.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts), [`js/state.ts`](js/state.ts)
 - [`js/lens-page-shell.ts`](js/lens-page-shell.ts) → [`js/components/LensDashboardToggle.svelte`](js/components/LensDashboardToggle.svelte), [`js/components/LensShellPresentation.svelte`](js/components/LensShellPresentation.svelte), [`js/lens-page-shell-core.ts`](js/lens-page-shell-core.ts), [`js/lens-shell-presentation.ts`](js/lens-shell-presentation.ts)
 - [`js/lens-pages.ts`](js/lens-pages.ts) → [`js/biology-page-loader.ts`](js/biology-page-loader.ts), [`js/components/LensDataPage.svelte`](js/components/LensDataPage.svelte), [`js/components/RecommendationPage.svelte`](js/components/RecommendationPage.svelte), [`js/data.ts`](js/data.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/lens-content-presentation.ts`](js/lens-content-presentation.ts), [`js/lens-shell-presentation.ts`](js/lens-shell-presentation.ts), [`js/recommendation-presentation.ts`](js/recommendation-presentation.ts), [`js/recommendations-runtime.ts`](js/recommendations-runtime.ts), [`js/route-lifecycle.ts`](js/route-lifecycle.ts), [`js/state.ts`](js/state.ts)
