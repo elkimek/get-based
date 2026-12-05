@@ -17,6 +17,7 @@ export interface PendingMtDnaImport {
 // dna-mtdna.js - mtDNA haplogroup parsing, preview, persistence, and manual entry.
 
 import { getErrorMessage } from './caught-error.js';
+import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
 import { publishGeneticsImport } from './genetics-import-events.js';
 import { state } from './state.js';
 import { HAPLOGROUP_LIST } from './constants.js';
@@ -96,8 +97,18 @@ export function resolveHaplogroup(mutations: readonly Pick<MtDnaMutation, 'raw'>
   return bestMatch;
 }
 
-export function detectMtDNAMismatch(genetics: { mtdna?: { haplogroup?: string; coupling?: ReturnType<typeof classifyCoupling> } | null } | null | undefined) {
+export function detectMtDNAMismatch(
+  genetics: { mtdna?: { haplogroup?: string; coupling?: ReturnType<typeof classifyCoupling> } | null } | null | undefined,
+  options: { ignoreContextToggles?: boolean } = {},
+) {
   if (!genetics?.mtdna?.coupling) return null;
+  if (!options.ignoreContextToggles) {
+    const lightEnabled = isContextSourceEnabled(CONTEXT_SOURCE_IDS.LIGHT_SUN, {
+      defaultValue: state.importedData?.biologyScoreContextSettings?.includeLightContext !== false,
+    });
+    const insightEnabled = isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+    if (!lightEnabled && !insightEnabled) return null;
+  }
   const coupling = genetics.mtdna.coupling;
 
   // Get latitude band from profile
@@ -165,7 +176,7 @@ export async function handleMtDNAFile(file: Pick<File, 'text' | 'name'>) {
 }
 
 function _showMtDNAPreview(resolved: PendingMtDnaImport['resolved'], coupling: PendingMtDnaImport['coupling'], mutations: readonly MtDnaMutation[], fileName: string, restoresRemovedData = false) {
-  const mismatch = coupling ? detectMtDNAMismatch({ mtdna: { haplogroup: resolved.haplogroup, coupling } }) : null;
+  const mismatch = coupling ? detectMtDNAMismatch({ mtdna: { haplogroup: resolved.haplogroup, coupling } }, { ignoreContextToggles: true }) : null;
 
   const html = renderMtDnaImportPreview(resolved, coupling, mutations, fileName, mismatch, restoresRemovedData);
 

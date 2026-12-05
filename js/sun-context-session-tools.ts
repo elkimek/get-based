@@ -2,6 +2,7 @@
 
 import { state } from './state.js';
 import { sunContextDeps, _debugWarn } from './sun-context-runtime.js';
+import { isLightSunContextEnabled } from './lab-context-settings.js';
 
 
 import type { SunSessionRecord } from './sun-sessions-store.js';
@@ -108,6 +109,7 @@ function projectSession(sess: SessionOperations, fields: readonly unknown[]) {
 // Agent-callable. Returns recent sessions projected to requested fields,
 // capped at `days` (max 90). Location stays off by default.
 export function getSunSessionsSlice({ days = 30, fields, includeActive = false }: SunSessionsSliceOptions = {}) {
+  if (!isLightSunContextEnabled()) return [];
   const sessions = (state.importedData?.sunSessions || []) as SessionOperations[];
   if (sessions.length === 0) return [];
   const daysNum = Number(days);
@@ -132,6 +134,7 @@ export function getSunSessionsSlice({ days = 30, fields, includeActive = false }
 
 // Agent-callable. Returns one session projected to the full field set.
 export function getSunSessionDetail(id: unknown) {
+  if (!isLightSunContextEnabled()) return null;
   const sessions = (state.importedData?.sunSessions || []) as SessionOperations[];
   const sess = sessions.find(session => session.id === id);
   if (!sess) return null;

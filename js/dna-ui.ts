@@ -175,7 +175,7 @@ export function renderGeneticsSection() {
 
   if (hasMtdna) {
     const mt = genetics.mtdna!;
-    const mismatch = detectMtDNAMismatch(genetics);
+    const mismatch = detectMtDNAMismatch(genetics, { ignoreContextToggles: true });
     const haplogroup = captureGeneticsText(mt.haplogroup);
     let coupling: GeneticsMtdnaView['coupling'] = null;
     if (mt.coupling) coupling = {label: captureGeneticsText(mt.coupling.label), climate: captureGeneticsText(mt.coupling.climate)};

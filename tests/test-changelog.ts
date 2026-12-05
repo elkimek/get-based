@@ -367,8 +367,7 @@ assert('Environment gate: hasCardContent(env)', labCtxSrc.includes('hasCardConte
 // ═══════════════════════════════════════
 console.log('8. Custom Gates Preserved');
 
-assert('Light & Circadian uses lc || autoLat', labCtxSrc.includes('lc || autoLat'));
-assert('No hasCardContent(lc)', !labCtxSrc.includes('hasCardContent(lc)'));
+assert('Light & Circadian uses hasCardContent(lc) || autoLat', labCtxSrc.includes('hasCardContent(lc) || autoLat'));
 
 // ═══════════════════════════════════════
 // 9. SW includes changelog.js

@@ -40,7 +40,7 @@ import { state } from './state.js';
 import {projectBiologyContextReview} from './biology-context-presentation.js';
 import {renderHTML as renderContext} from './components/BiologyContextPresentation.svelte.html.js';
 import { hashString, showNotification } from './utils.js';
-import { sortHealthGoalsByPriority } from './health-goals-utils.js';
+import { healthGoalList, sortHealthGoalsByPriority } from './health-goals-utils.js';
 import { getCurrentSupplements, getSupplementsOverlappingRange } from './supplement-medication-domain.js';
 import { resolveActiveMarkerPath } from './marker-placement.js';
 import { createLabContextDisclosure } from './lab-context-disclosure.js';
@@ -206,10 +206,10 @@ function buildInsightContextPayload(imported: ContextProfile | null | undefined,
       ? getSleepContextMismatch(imported?.sleepRest, imported?.wearableSummary)?.summary || ''
       : '',
     stress: includeInsightCards ? safeStructuredContext(imported?.stress, ['level','duration','trend','sources','management','note','workload','recovery','majorStressors','notes'], 140) : {},
-    diet: includeInsightCards ? safeStructuredContext(imported?.diet, ['type','pattern','proteinIntake','hydration','alcohol','caffeine','caffeineTiming','recentChanges','restrictions','breakfast','lunch','dinner','snacks','bowelFrequency','stoolConsistency','bloating','gas','acidReflux','nausea','appetite','abdominalPain','foodSensitivities','note','notes'], 100) : {},
+    diet: includeInsightCards ? safeStructuredContext(imported?.diet, ['type','pattern','proteinIntake','hydration','alcohol','caffeine','caffeineTiming','recentChanges','restrictions','breakfast','lunch','dinner','snacks','bowelFrequency','stoolConsistency','bloating','gas','acidReflux','burping','nausea','appetite','abdominalPain','foodSensitivities','note','notes'], 100) : {},
     loveLife: includeInsightCards ? safeStructuredContext(imported?.loveLife, ['status','relationship','satisfaction','libido','libidoChange','frequency','orgasm','reproductiveGoals','concerns','note','notes'], 120) : {},
     environment: includeInsightCards ? safeStructuredContext(imported?.environment, ['setting','climate','altitude','inhaledExposures','occupationalExposures','water','waterConcerns','emf','emfMitigation','homeLight','air','toxins','building','note','outdoorTime','sun','mold','airQuality','notes'], 120) : {},
-    healthGoals: includeInsightCards && Array.isArray(imported?.healthGoals) ? sortHealthGoalsByPriority(imported.healthGoals).slice(0, 12).map(item => safeContextText(typeof item === 'object' ? JSON.stringify(item) : item, 140)) : [],
+    healthGoals: includeInsightCards ? sortHealthGoalsByPriority(healthGoalList(imported?.healthGoals)).slice(0, 12).map(item => safeContextText(typeof item === 'object' ? JSON.stringify(item) : item, 140)) : [],
     menstrualCycle: includeInsightCards && state.profileSex === 'female' ? safeStructuredContext(imported?.menstrualCycle, ['cycleStatus','status','phase','cycleDay','regularity','contraceptive','contraception','hormoneTherapy','conditions','note','notes'], 140) : {},
     supplements: includeSupplementsMeds ? supplementsSummary(imported, data) : [],
   };
@@ -218,12 +218,13 @@ function buildInsightContextPayload(imported: ContextProfile | null | undefined,
 export function buildBiologyScoreContextFingerprint(data: ReviewData, range = state.dateRangeFilter || 'all') {
   const imported = (state.importedData || {}) as ContextProfile;
   const insight = buildInsightContextPayload(imported, data);
+  const includeInsightCards = insight.includeInsightCards;
   const labs = recentContextLabs(data);
   const basis = JSON.stringify({
     range,
     dates: data?.dates || [],
-    profileSex: state.profileSex || '',
-    profileDob: state.profileDob || '',
+    profileSex: includeInsightCards ? (state.profileSex || '') : '',
+    profileDob: includeInsightCards ? (state.profileDob || '') : '',
     interpretiveLens: safeContextText(imported.interpretiveLens, 240),
     supplementInventoryFingerprint: supplementInventoryFingerprint(imported),
     insight,
@@ -288,10 +289,11 @@ export function hasBiologyScoreContextReview(_data = null) {
 function buildReviewContext(data: ReviewData) {
   const imported = (state.importedData || {}) as ContextProfile;
   const insight = buildInsightContextPayload(imported, data);
+  const includeInsightCards = insight.includeInsightCards;
   const dismissed = Array.isArray(imported?.biologyScoreContextAI?.dismissed) ? imported.biologyScoreContextAI!.dismissed : [];
   const context = {
-    profileSex: state.profileSex || 'not set',
-    profileDob: state.profileDob || 'not set',
+    profileSex: includeInsightCards ? (state.profileSex || 'not set') : 'not disclosed',
+    profileDob: includeInsightCards ? (state.profileDob || 'not set') : 'not disclosed',
     interpretiveLens: safeContextText(imported.interpretiveLens, 240),
     previouslyDismissedFlags: dismissed,
     insight: { ...insight, supplements: Array.isArray(insight.supplements) ? insight.supplements.slice(0, 40) : [] },

@@ -9,9 +9,14 @@ import {
   recordContextCardChange,
 } from './context-cards-runtime.js';
 import { configureDnaModuleBridge } from './dna-runtime-bridge.js';
+import { invalidateLabContextCache } from './lab-context-settings.js';
 import { configureRecommendationModuleBridge } from './recommendations-runtime.js';
 
-function createLazyModule<Module>(initialLoad: () => Promise<Module>, retryLoad: () => Promise<Module>) {
+function createLazyModule<Module>(
+  initialLoad: () => Promise<Module>,
+  retryLoad: () => Promise<Module>,
+  onLoaded?: () => void,
+) {
   let promise: Promise<Module> | null = null;
   let module: Module | null = null;
   let useRetryUrl = false;
@@ -29,6 +34,7 @@ function createLazyModule<Module>(initialLoad: () => Promise<Module>, retryLoad:
         promise = moduleLoad
           .then(loadedModule => {
             module = loadedModule;
+            onLoaded?.();
             return loadedModule;
           })
           .catch(err => {
@@ -90,6 +96,7 @@ const recommendations = createLazyModule(
 const cycle = createLazyModule(
   () => import('./cycle.js'),
   retryCycleModule,
+  invalidateLabContextCache,
 );
 const contextCards = createLazyModule(
   () => import('./context-cards.js'),
@@ -98,6 +105,7 @@ const contextCards = createLazyModule(
 const dna = createLazyModule(
   () => import('./dna.js'),
   retryDnaModule,
+  invalidateLabContextCache,
 );
 const nutrition = createLazyModule(
   () => import('./nutrition-context.js'),
@@ -462,8 +470,8 @@ export function getSnpCategoryLabel(category: Parameters<DnaModule['getSnpCatego
   return dna.get()?.getSnpCategoryLabel?.(category) || String(category || 'Other');
 }
 
-export function detectMtDNAMismatch(genetics: Parameters<DnaModule['detectMtDNAMismatch']>[0]) {
-  return dna.get()?.detectMtDNAMismatch?.(genetics) || null;
+export function detectMtDNAMismatch(...args: Parameters<DnaModule['detectMtDNAMismatch']>) {
+  return dna.get()?.detectMtDNAMismatch?.(...args) || null;
 }
 
 export function ensureDnaTablesForPersistedState() {

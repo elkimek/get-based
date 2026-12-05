@@ -1,0 +1,94 @@
+[
+  {
+    "file": "js/lab-context-assembly.ts",
+    "currentSHA256": "1b0c507b9a881dae8b99031800f5f5833539d1db37c7dffc640aa7daaaeb00aa",
+    "restoredSHA256": "2ed5104015d0b2a1a3cc384be33d5f2f0dbeb84607e5850a3ce35825212aedf0",
+    "edits": [
+      {
+        "start": 239,
+        "before": "import { healthGoalList } from './health-goals-utils.js';\n",
+        "after": ""
+      },
+      {
+        "start": 2942,
+        "before": "const parseCtxDate = (d: string | null | undefined) => { const p = !d ? null : /^\\d{4}-\\d{2}-\\d{2}$/.test(d) ? new Date(d + 'T00:00:00') : new Date(d); return p && !Number.isNaN(p.getTime()) ? p : null; };\nconst formatCtxDate = (d: string | undefined) => { const p = parseCtxDate(d); return p ? p.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : (d ? String(d) : 'date unknown'); };\n",
+        "after": "\n\n\n"
+      },
+      {
+        "start": 5979,
+        "before": "  const fmtDate = (d: string | undefined) => formatCtxDate(d);\n",
+        "after": "  const fmtDate = (d: string | undefined) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });\n"
+      },
+      {
+        "start": 6289,
+        "before": "  const rawAge = state.profileDob ? Math.floor((now - new Date(state.profileDob).getTime()) / (365.25 * MS_PER_DAY)) : null;\n  const age = rawAge !== null && Number.isFinite(rawAge) ? rawAge : null;\n",
+        "after": "  const age = state.profileDob ? Math.floor((now - new Date(state.profileDob).getTime()) / (365.25 * MS_PER_DAY)) : null;\n"
+      },
+      {
+        "start": 9246,
+        "before": "  const healthGoals = healthGoalList(state.importedData.healthGoals);\n",
+        "after": "  const healthGoals = state.importedData.healthGoals || [];\n"
+      },
+      {
+        "start": 25679,
+        "before": "    const geneticsCtx = buildGeneticsContext ? buildGeneticsContext(genetics, activeMarkerKeys, {\n      includeGenomeSummary: includeGeneticsSummary, includePriorityFindings: includeGeneticsPriority, includeSnpInventory,\n      ignoreContextToggles: !!ignoreContextToggles,\n      ...(ignoreContextToggles ? { activeContextCards: ['lightCircadian', 'diet', 'sleepRest', 'stress', 'exercise', 'diagnoses'] } : {}),\n    }) : '';\n",
+        "after": "    const geneticsCtx = buildGeneticsContext\n      ? buildGeneticsContext(genetics, activeMarkerKeys, {\n        includeGenomeSummary: includeGeneticsSummary,\n        includePriorityFindings: includeGeneticsPriority,\n        includeSnpInventory,\n      })\n      : '';\n"
+      },
+      {
+        "start": 29868,
+        "before": "      const fmtD = (d: string | null | undefined) => { const parsed = parseCtxDate(d); return parsed ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };\n",
+        "after": "      const fmtD = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });\n"
+      },
+      {
+        "start": 30102,
+        "before": "        const startLabel = fmtD(p.startDate) || (p.startDate ? String(p.startDate) : 'date unknown');\n        const endLabel = p.endDateKnown === false ? 'end not reported' : (fmtD(p.endDate) || 'end not reported');\n        let desc = `${startLabel}-${endLabel} (${p.flowKnown === false ? 'flow not reported' : p.flow})`;\n",
+        "after": "        let desc = `${fmtD(p.startDate)}-${p.endDateKnown === false ? 'end not reported' : fmtD(p.endDate)} (${p.flowKnown === false ? 'flow not reported' : p.flow})`;\n"
+      },
+      {
+        "start": 30495,
+        "before": "        if (typeof p.notes === 'string' && p.notes.trim()) desc += ` note: ${p.notes.trim()}`;\n",
+        "after": ""
+      },
+      {
+        "start": 30720,
+        "before": "    if (typeof mc.note === 'string' && mc.note.trim()) ctx += `Notes: ${mc.note.trim()}\\n`;\n",
+        "after": ""
+      },
+      {
+        "start": 33043,
+        "before": "    && (!!nutritionHistoryLabel || Number(nutritionWindow?.meals || 0) > 0);\n",
+        "after": "    && (ignoreContextToggles || !!nutritionHistoryLabel || Number(nutritionWindow?.meals || 0) > 0);\n"
+      },
+      {
+        "start": 38429,
+        "before": "  const loc = getProfileLocation();\n  if ((ignoreContextToggles || isLightSunContextEnabled()) && (hasCardContent(lc) || autoLat || loc.country)) {\n",
+        "after": "  if ((ignoreContextToggles || isLightSunContextEnabled()) && (lc || autoLat)) {\n"
+      },
+      {
+        "start": 39519,
+        "before": "",
+        "after": "    const loc = getProfileLocation();\n"
+      },
+      {
+        "start": 43942,
+        "before": "      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown; meter?: string | null } | null>)) {\n",
+        "after": "      for (const [type, m] of Object.entries((room.measurements || {}) as Record<string, { value?: number | null; unit?: unknown } | null>)) {\n"
+      },
+      {
+        "start": 44155,
+        "before": "        if (!def || !m) continue;\n        const meter = typeof m.meter === 'string' && m.meter.trim() ? m.meter.trim() : '';\n        if (m.value == null) { if (meter) ctx += `    ${def.name}: value not recorded (meter: ${meter})\\n`; continue; }\n",
+        "after": "        if (!def || !m || m.value == null) continue;\n"
+      },
+      {
+        "start": 44646,
+        "before": "        ctx += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' — ' + sev.label : ''}${meter ? ' (meter: ' + meter + ')' : ''}\\n`;\n",
+        "after": "        ctx += `    ${def.name}: ${m.value} ${displayUnit}${sev ? ' — ' + sev.label : ''}\\n`;\n"
+      },
+      {
+        "start": 45314,
+        "before": "      const interpParsed = parseCtxDate(latest.interpretation.date);\n      ctx += `\\nAI Interpretation (${interpParsed ? interpParsed.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\\n${latest.interpretation.text}\\n`;\n",
+        "after": "      ctx += `\\nAI Interpretation (${latest.interpretation.date ? new Date(latest.interpretation.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'recent'}):\\n${latest.interpretation.text}\\n`;\n"
+      }
+    ]
+  }
+]

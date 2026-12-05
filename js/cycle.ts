@@ -27,6 +27,7 @@ interface CycleDisplayAlert { kind?: string; severity: string; title: string; me
 export interface CycleDisplayOptions { variant?: string; showHeader?: boolean }
 
 import { getErrorMessage } from './caught-error.js';
+import { invalidateLabContextCache } from './lab-context-settings.js';
 import { state } from './state.js';
 import { PERIOD_SYMPTOMS } from './constants.js';
 import { showNotification, showConfirmDialog, linearRegression } from './utils.js';
@@ -693,3 +694,4 @@ export function renderMenstrualCycleSection(data: ActiveData | ProfileData | nul
   return renderCycleOverviewPresentation({view: projectMenstrualCycleSection(data, opts)});
 }
 configureCycleAnalysisBridge({ detectCycleIronAlerts, detectPerimenopausePattern, getBloodDrawPhases, getNextBestDrawDate });
+invalidateLabContextCache();

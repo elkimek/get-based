@@ -7,8 +7,15 @@ import { state } from './state.js';
 import { isAIPaused } from './api.js';
 import { callAssistantFeatureAI, getAssistantFeatureIdentity, hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { CONTEXT_CARD_KEYS } from './context-card-summaries.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { getLoadedLabContextBuilder, loadLabContextBuilder } from './lab-context-loader.js';
 import type { LabContextBuilder } from './lab-context-loader.js';
+import {
+  getContextDisclosureFingerprint,
+  isInsightContextCardsEnabled,
+  isLabMarkersContextEnabled,
+  isLightSunContextEnabled,
+} from './lab-context-settings.js';
 import { isCloudModel } from './local-ai-provider-shared.js';
 import { getProfiles, profileStorageKey } from './profile.js';
 import { trackUsage } from './schema.js';
@@ -209,10 +216,13 @@ export function getCardFingerprint(key: string, ctx?: ContextFingerprintInput) {
     return (e.date as string) + ':' + hashString(JSON.stringify(m));
   }).join(',');
   const val = key === 'healthGoals'
-    ? JSON.stringify(data.healthGoals || [])
-    : JSON.stringify(data[key] || null);
+    ? JSON.stringify(healthGoalList(data.healthGoals))
+    : key === 'environment'
+      ? JSON.stringify({ environment: data.environment || null, emfAssessment: data.emfAssessment || null })
+      : JSON.stringify(data[key] || null);
   const shared = (data.contextNotes || '') + '|' + (data.interpretiveLens || '');
-  return hashString(labPart + '|' + val + '|' + shared + '|' + (sex || '') + '|' + (dob || ''));
+  const disclosure = getContextDisclosureFingerprint();
+  return hashString(labPart + '|' + val + '|' + shared + '|' + (sex || '') + '|' + (dob || '') + '|' + disclosure);
 }
 
 // Stored JSON is read through the fields this module consumes; malformed truthy fields
@@ -278,13 +288,29 @@ function showStaleCardsLoading(staleKeys: string[]) {
     summary: null, summarySource: 'local', insight: '', insightAria: '', severity: '', insightLabel: '', insightColor: '' });
 }
 
+function isCardContextEnabled(key: string) {
+  return key === 'lightCircadian' ? isLightSunContextEnabled() : isInsightContextCardsEnabled();
+}
+
+function clearDisabledCardDots(disabledKeys: string[]) {
+  for (const key of disabledKeys) {
+    applyDotColor(key, 'gray');
+    applyAIProfileSummary(key, '');
+    applyAISummary(key, '', 'gray');
+  }
+}
+
 function staleCardsHaveAssessableData(staleKeys: string[]) {
   const staleHaveContent = staleKeys.some(k => {
-    if (k === 'healthGoals') return (state.importedData.healthGoals || []).length > 0;
+    if (k === 'healthGoals') return healthGoalList(state.importedData.healthGoals).length > 0;
+    if (k === 'environment') {
+      const assessments = (state.importedData.emfAssessment as { assessments?: unknown[] } | null | undefined)?.assessments;
+      return hasCardContent(state.importedData.environment) || (Array.isArray(assessments) && assessments.length > 0);
+    }
     return hasCardContent(state.importedData[k]);
   });
   if (staleHaveContent) return true;
-  return (state.importedData.entries || []).some(entry => Object.keys(entry?.markers || {}).length > 0);
+  return isLabMarkersContextEnabled() && (state.importedData.entries || []).some(entry => Object.keys(entry?.markers || {}).length > 0);
 }
 
 function applyGrayDots(keys: string[]) {
@@ -418,7 +444,11 @@ async function loadContextHealthDotsOnce(request: HealthRequest) {
   const cached = readHealthCache(raw);
   if (!healthRequestOwnerCurrent(request)) return;
   const demoMode = getDemoContextAIMode();
-  const staleKeys = findStaleKeys(keys, cached, demoMode.demo ? 'demo' : 'ai');
+  const enabledKeys = keys.filter(isCardContextEnabled);
+  const disabledKeys = keys.filter(k => !isCardContextEnabled(k));
+  if (disabledKeys.length > 0) clearDisabledCardDots(disabledKeys);
+  if (enabledKeys.length === 0) return;
+  const staleKeys = findStaleKeys(enabledKeys, cached, demoMode.demo ? 'demo' : 'ai');
   if (staleKeys.length === 0) return;
 
   // Demo browsing stays free by default. Local AI is live automatically;

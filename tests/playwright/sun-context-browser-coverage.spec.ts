@@ -148,6 +148,8 @@ test('sun context browser coverage handles Light & Sun slices deficits and trimm
       labContext.setLightSunContextEnabled(false);
       const privateSliceOff = sunContext.getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location', 'invalid'], includeActive: false }) as SessionOperationRead[];
       const detailOff = sunContext.getSunSessionDetail('sun-session-0') as SessionOperationRead | null;
+      const privateSliceBypassAttempt = (sunContext.getSunSessionsSlice as (opts: Record<string, unknown>) => SessionOperationRead[])({ days: 30, fields: ['date', 'body', 'location', 'invalid'], includeActive: false, ignoreContextToggles: true });
+      const detailBypassAttempt = (sunContext.getSunSessionDetail as (id: string, opts?: Record<string, unknown>) => SessionOperationRead | null)('sun-session-0', { ignoreContextToggles: true });
       const lightOff = !labContext.isLightSunContextEnabled();
       labContext.setLightSunContextEnabled(true);
       const lightOn = labContext.isLightSunContextEnabled();
@@ -161,11 +163,10 @@ test('sun context browser coverage handles Light & Sun slices deficits and trimm
       const fallbackFields = sunContext.getSunSessionsSlice({ days: 7, fields: ['invalid-only'], includeActive: false }) as SessionOperationRead[];
 
       outcomes.sessionSliceAndDetailIgnoreLightSunSourceToggle =
-        privateSliceOff.length >= 1
-        && privateSliceOff[0]!.id === 'sun-session-0'
-        && privateSliceOff[0]!.body?.regions?.includes('chest')
-        && detailOff?.id === 'sun-session-0'
-        && detailOff?.body?.regions?.includes('chest')
+        privateSliceOff.length === 0
+        && detailOff === null
+        && privateSliceBypassAttempt.length === 0
+        && detailBypassAttempt === null
         && privateSlice.length >= 1
         && Array.isArray(privateSlice[0]!.body?.regions)
         && privateSlice[0]!.body.regions.includes('chest')

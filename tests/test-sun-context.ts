@@ -233,17 +233,20 @@ labCtxMod.setLightSunContextEnabled(true);
       bodyExposure: { preset: 'face_hands', fraction: 0.05, regions: ['face', 'hands'] },
     }],
   });
-  // Direct session APIs are agent-callable and stay independent from the
-  // broader in-app Light & Sun source toggle.
+  // Agent-facing session APIs always honor the Light & Sun source toggle with no caller bypass.
   labCtxMod.setLightSunContextEnabled(false);
   const detail = getSunSessionDetail('locked');
   const offSlice = getSunSessionsSlice({ days: 30, fields: ['date', 'body', 'location'] });
-  assert('getSunSessionsSlice remains agent-visible when Light & Sun context is off',
-    Array.isArray(offSlice) && offSlice.length === 1 && offSlice[0]!.id === 'locked');
-  assert('getSunSessionsSlice body regions remain visible to agent helpers when Light & Sun context is off',
-    Array.isArray(offSlice[0]!.body!.regions) && offSlice[0]!.body!.regions.includes('face'));
-  assert('getSunSessionDetail remains agent-visible when Light & Sun context is off',
-    detail && detail.id === 'locked' && Array.isArray(detail.body!.regions) && detail.body!.regions.includes('hands'));
+  assert('getSunSessionsSlice returns empty when Light & Sun context is off',
+    Array.isArray(offSlice) && offSlice.length === 0);
+  assert('getSunSessionDetail returns null when Light & Sun context is off',
+    detail === null);
+  const bypassSlice = (getSunSessionsSlice as (opts: Record<string, unknown>) => unknown[])({ days: 30, fields: ['date', 'body', 'location'], ignoreContextToggles: true });
+  const bypassDetail = (getSunSessionDetail as (id: string, opts?: Record<string, unknown>) => unknown)('locked', { ignoreContextToggles: true });
+  assert('getSunSessionsSlice ignores caller-supplied ignoreContextToggles when Light & Sun context is off',
+    Array.isArray(bypassSlice) && bypassSlice.length === 0);
+  assert('getSunSessionDetail ignores caller-supplied ignoreContextToggles when Light & Sun context is off',
+    bypassDetail === null);
   assert('buildSunContext returns empty when Light & Sun context is off',
     buildSunContext({ tier: 'standard' }) === '');
 
