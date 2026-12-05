@@ -134,12 +134,14 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
   const model = String(opts?.modelOverride || getOllamaMainModel());
   const url = config.url.replace(/\/+$/, '');
   await prepareLocalAiRuntimeHandoff({ baseUrl: url, model });
+  assertCurrent();
   let modelDetail = getCachedLocalAiModelDetail(url, model, config.apiKey);
   // Routine chat avoids provider probes before its first token. Imports and
   // structured JSON features opt in so adapters know exact context and
   // reasoning capability metadata before planning output budgets.
   if (!modelDetail && (opts.preferNativeContext || opts.jsonMode)) {
     const discovery = await discoverLocalAI(url, config.apiKey);
+    assertCurrent();
     modelDetail = discovery.modelDetails?.find(detail => detail.name === model) || null;
   }
 
@@ -179,11 +181,14 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
         model,
         modelDetail,
         contextLength: nativeRequest.contextLength,
+        signal: opts.signal,
       });
+      assertCurrent();
       useNativeInfer = false;
       // The server auto-fits context to available memory and may load less (or
       // more) than requested — read back the real value and plan against it.
       const discovery = await discoverLocalAI(url, config.apiKey, { force: true });
+      assertCurrent();
       const loadedModelKey = modelDetail?.nativeModelKey || model;
       const loadedDetail = discovery.modelDetails?.find(detail => detail.loaded
         && Number(detail.contextLength) > 0
@@ -201,9 +206,9 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
   const plan = planLocalAiRequest(opts, effectiveModelDetail);
 
   if (useNativeInfer && nativeRequest && providerAdapter.infer) {
+    assertCurrent();
     let nativeResult;
     try {
-      assertCurrent();
       nativeResult = await providerAdapter.infer({
         config,
         model,
@@ -230,9 +235,9 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
 
   const compatibleAdapter = getLocalAiProviderAdapter('openai-compatible');
   if (!compatibleAdapter.infer) throw new Error('OpenAI-compatible inference adapter is unavailable.');
+  assertCurrent();
   let result;
   try {
-    assertCurrent();
     result = await compatibleAdapter.infer({ config, model, opts, plan, modelDetail: effectiveModelDetail });
   } finally {
     rememberLocalAiRuntimeUse({ baseUrl: config.url, providerId: runtimeProviderId, model });

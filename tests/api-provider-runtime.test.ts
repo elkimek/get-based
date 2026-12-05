@@ -431,9 +431,10 @@ describe('API provider runtime behavior', () => {
 
     const models = await fetchOpenRouterModels('sk-or');
 
-    expect(fetch).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', {
+    expect(fetch).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', expect.objectContaining({
       headers: { Authorization: 'Bearer sk-or' },
-    });
+      signal: expect.any(AbortSignal),
+    }));
     expect(models.map(m => m.id)).toEqual([
       'anthropic/claude-fable-5.2',
       'anthropic/claude-sonnet-4.6',

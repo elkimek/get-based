@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7270 |
+| Internal import edges | 7274 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -219,7 +219,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>api</code> family — 14 modules</summary>
 
-- [`js/api-custom.ts`](js/api-custom.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/caught-error.ts`](js/caught-error.ts)
+- [`js/api-custom.ts`](js/api-custom.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/url-safety.ts`](js/url-safety.ts)
 - [`js/api-local.ts`](js/api-local.ts) → [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/local-ai-discovery.ts`](js/local-ai-discovery.ts), [`js/local-ai-lifecycle.ts`](js/local-ai-lifecycle.ts), [`js/local-ai-provider-registry.ts`](js/local-ai-provider-registry.ts), [`js/local-ai-provider-shared.ts`](js/local-ai-provider-shared.ts)
 - [`js/api-models.ts`](js/api-models.ts) → [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/local-ai-provider-shared.ts`](js/local-ai-provider-shared.ts), [`js/schema.ts`](js/schema.ts)
 - [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/api-runtime.ts`](js/api-runtime.ts), [`js/api-transport.ts`](js/api-transport.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/local-ai-provider-shared.ts`](js/local-ai-provider-shared.ts), [`js/utils.ts`](js/utils.ts), [`shared/ai-tool-protocol.ts`](shared/ai-tool-protocol.ts)
@@ -227,11 +227,11 @@ Native browser modules shipped with the static application.
 - [`js/api-openrouter.ts`](js/api-openrouter.ts) → [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/api-runtime.ts`](js/api-runtime.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts)
 - [`js/api-ppq.ts`](js/api-ppq.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/caught-error.ts`](js/caught-error.ts)
 - [`js/api-provider-storage-runtime.ts`](js/api-provider-storage-runtime.ts) → [`js/chat-runtime.ts`](js/chat-runtime.ts)
-- [`js/api-provider-storage.ts`](js/api-provider-storage.ts) → [`js/api-provider-storage-runtime.ts`](js/api-provider-storage-runtime.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/crypto-key-cache.ts`](js/crypto-key-cache.ts), [`js/routstr-session.ts`](js/routstr-session.ts)
+- [`js/api-provider-storage.ts`](js/api-provider-storage.ts) → [`js/api-provider-storage-runtime.ts`](js/api-provider-storage-runtime.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/crypto-key-cache.ts`](js/crypto-key-cache.ts), [`js/routstr-session.ts`](js/routstr-session.ts), [`js/url-safety.ts`](js/url-safety.ts)
 - [`js/api-routstr.ts`](js/api-routstr.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/cashu-wallet.ts`](js/cashu-wallet.ts) *(dynamic)*, [`js/caught-error.ts`](js/caught-error.ts), [`js/routstr-balance-settlement.ts`](js/routstr-balance-settlement.ts), [`js/tinfoil-secure-fetch.ts`](js/tinfoil-secure-fetch.ts) *(dynamic)*, [`js/url-safety.ts`](js/url-safety.ts)
 - [`js/api-runtime.ts`](js/api-runtime.ts) → no in-scope imports
 - [`js/api-transport.ts`](js/api-transport.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/proxy-runtime.ts`](js/proxy-runtime.ts), [`js/url-safety.ts`](js/url-safety.ts), [`js/utils.ts`](js/utils.ts)
-- [`js/api-venice.ts`](js/api-venice.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/api-transport.ts`](js/api-transport.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/proxy-runtime.ts`](js/proxy-runtime.ts)
+- [`js/api-venice.ts`](js/api-venice.ts) → [`js/api-models.ts`](js/api-models.ts), [`js/api-openai-compatible.ts`](js/api-openai-compatible.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/api-transport.ts`](js/api-transport.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/proxy-runtime.ts`](js/proxy-runtime.ts), [`shared/ai-tool-protocol.ts`](shared/ai-tool-protocol.ts)
 - [`js/api.ts`](js/api.ts) → [`js/api-custom.ts`](js/api-custom.ts) *(dynamic)*, [`js/api-local.ts`](js/api-local.ts) *(dynamic)*, [`js/api-models.ts`](js/api-models.ts), [`js/api-openrouter-oauth.ts`](js/api-openrouter-oauth.ts), [`js/api-openrouter.ts`](js/api-openrouter.ts) *(dynamic)*, [`js/api-ppq.ts`](js/api-ppq.ts) *(dynamic)*, [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/api-routstr.ts`](js/api-routstr.ts) *(dynamic)*, [`js/api-runtime.ts`](js/api-runtime.ts), [`js/api-transport.ts`](js/api-transport.ts), [`js/api-venice.ts`](js/api-venice.ts) *(dynamic)*, [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts) *(dynamic)*, [`js/state.ts`](js/state.ts)
 
 </details>
@@ -1626,7 +1626,7 @@ Native browser modules shipped with the static application.
 - [`js/custom-marker-store.ts`](js/custom-marker-store.ts) → [`js/agent-profile-record-store.ts`](js/agent-profile-record-store.ts), [`js/custom-marker-core.ts`](js/custom-marker-core.ts), [`js/custom-marker-identity.ts`](js/custom-marker-identity.ts), [`js/custom-marker-lifecycle.ts`](js/custom-marker-lifecycle.ts), [`js/data.ts`](js/data.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile.ts`](js/profile.ts), [`js/record-revision.ts`](js/record-revision.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/custom-settings-component.ts`](js/custom-settings-component.ts) → [`js/components/CustomSettings.svelte`](js/components/CustomSettings.svelte)
 - [`js/custom-settings-contract.ts`](js/custom-settings-contract.ts) → no in-scope imports
-- [`js/custom-settings-controller.ts`](js/custom-settings-controller.ts) → no in-scope imports
+- [`js/custom-settings-controller.ts`](js/custom-settings-controller.ts) → [`js/url-safety.ts`](js/url-safety.ts)
 - [`js/custom-settings-view.ts`](js/custom-settings-view.ts) → [`js/api.ts`](js/api.ts), [`js/provider-settings-models.ts`](js/provider-settings-models.ts)
 
 </details>

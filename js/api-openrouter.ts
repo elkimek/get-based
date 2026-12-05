@@ -25,7 +25,8 @@ export async function getOpenRouterBalance() {
   if (!key) return null;
   try {
     const res = await fetch('https://openrouter.ai/api/v1/credits', {
-      headers: { 'Authorization': 'Bearer ' + key }
+      headers: { 'Authorization': 'Bearer ' + key },
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return null;
     const json = await res.json() as { data?: { total_credits?: number | null; total_usage: number } };

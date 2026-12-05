@@ -5,6 +5,7 @@ import type { createVeniceE2EE } from '../vendor/venice-e2ee.js';
 interface ApiBrowserRuntime {
   location?: { origin?: string; pathname?: string; href: string };
   _veniceE2EE?: ReturnType<typeof createVeniceE2EE>;
+  _veniceAttestation?: unknown;
 }
 interface ApiRuntimeCallbacks { showInsufficientBalanceDialog: () => unknown }
 
@@ -32,6 +33,23 @@ export function getVeniceE2EESessionRuntime() {
   return typeof window !== 'undefined'
     ? (window as unknown as ApiBrowserRuntime)._veniceE2EE
     : null;
+}
+
+export function clearVeniceE2EESessionRuntime() {
+  const runtime = getApiRuntime();
+  if (!runtime) return false;
+  const e2ee = runtime._veniceE2EE;
+  let cleared = false;
+  try {
+    if (typeof e2ee?.clearSession === 'function') {
+      e2ee.clearSession();
+      cleared = true;
+    }
+  } finally {
+    delete runtime._veniceE2EE;
+    runtime._veniceAttestation = null;
+  }
+  return cleared;
 }
 
 export function getApiLocationOriginRuntime() {
