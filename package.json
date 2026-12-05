@@ -95,7 +95,7 @@
     "@scure/base": "2.2.0",
     "@tailwindcss/cli": "4.3.3",
     "@types/jsdom": "30.0.0",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@vitest/coverage-istanbul": "5.1.0",
     "axe-core": "4.13.0",
     "elliptic": "file:scripts/vendor-packages/elliptic-verify-only",
