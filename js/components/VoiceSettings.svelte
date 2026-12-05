@@ -18,7 +18,9 @@
     const previousKeys = Object.fromEntries(snapshot.connections.map(row => [row.provider, row.key]));
     for (const row of next.connections) {
       keyStatus[row.provider] = row.keyStatus;
-      if (previousKeys[row.provider] !== row.key) keys[row.provider] = row.key;
+      if (previousKeys[row.provider] !== row.key && (!row.key || !busy('save-key', row.provider))) {
+        keys[row.provider] = row.key;
+      }
     }
     models = { stt: {}, tts: {} };
     snapshot = next;

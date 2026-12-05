@@ -10,6 +10,7 @@ import {
   CLOUD_AI_CONSENT_KEY,
   CLOUD_AI_CONSENT_VERSION,
 } from '../js/cloud-ai-consent.js';
+import { configureApiProviderStorageRuntimeDeps } from '../js/api-provider-storage-runtime.js';
 import { clearKeyCache, updateKeyCache } from '../js/crypto-key-cache.js';
 import { disposeVoiceSettingsPanel } from '../js/settings-voice-component.js';
 import { installVoiceSettingsPanel, renderVoiceSettingsPanel } from '../js/settings-voice-panel.js';
@@ -792,6 +793,42 @@ describe('P2 #9: validated voice settings and stale secret sync in VoiceSettings
     globalThis.dispatchEvent(new Event('labcharts-ai-settings-local-changed'));
     expect(input.value).toBe('');
     expect(status.textContent).toBe('Not configured');
+  });
+
+  it('preserves newer key edits typed during a delayed save while still clearing removed keys', async () => {
+    const saveGate = deferred<void>();
+    const prevDeps = configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: () => saveGate.promise,
+    });
+    try {
+      updateKeyCache(VOICE_STORAGE_KEYS.xaiKey, 'key-A');
+      document.body.innerHTML = `<main>${renderVoiceSettingsPanel(true)}</main>`;
+      installVoiceSettingsPanel(document);
+
+      const input = document.querySelector<HTMLInputElement>('[data-voice-key-input="xai"]')!;
+      const saveBtn = document.querySelector<HTMLButtonElement>('[data-voice-action="save-key"][data-provider="xai"]')!;
+      const status = document.querySelector<HTMLElement>('[data-voice-key-status="xai"]')!;
+
+      // User types key-B and clicks Save, then immediately types key-C before the encrypted write settles.
+      input.value = 'key-B';
+      saveBtn.click();
+      await vi.waitFor(() => expect(saveBtn.disabled).toBe(true));
+
+      input.value = 'key-C';
+      saveGate.resolve();
+      await vi.waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+      expect(input.value).toBe('key-C');
+      expect(status.textContent).toContain('Saved encrypted');
+
+      // Clearing the stored key still clears the password input.
+      clearKeyCache();
+      globalThis.dispatchEvent(new Event('labcharts-ai-settings-local-changed'));
+      expect(input.value).toBe('');
+      expect(status.textContent).toBe('Not configured');
+    } finally {
+      configureApiProviderStorageRuntimeDeps(prevDeps);
+    }
   });
 
   it('clears cached OpenRouter catalogue state when the OpenRouter key is removed', async () => {
