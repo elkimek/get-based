@@ -104,13 +104,51 @@ function channelExposure(key: string, value: number, session: ReportLightSession
   if (key === 'vitamin_d' && fitz) return `${label}: ${formatValue(vitaminDIUPerSession(value, fitz, (session as ReportSession | JSONDetached<ReportSession>).atmosphere?.uvIndex as number | null | undefined, !!session.bodyExposure?.rotatedSides, null, session.bodyExposure?.fraction))} modeled IU-equivalent`;
   return `${label}: ${formatValue(value)} a.u.`;
 }
+const ROOM_REPORT_FIELDS = ['primarySource', 'daylightLevel', 'cct', 'flickerScore', 'hoursOccupiedPerDay', 'eveningHoursAfterSunset', 'notes'];
+const SCREEN_REPORT_FIELDS = ['hoursPerDay', 'eveningUseAfterSunset', 'blueBlockerEnabled', 'flickerScore'];
+const AUDIT_MEASUREMENT_REPORT_FIELDS = ['tool', 'label', 'value', 'unit', 'confidence', 'notes', 'extra'];
 function facts(record: unknown, keys: string[]): string {
   return keys.filter(key => (record as Record<string, unknown> | null | undefined)?.[key] != null && (record as Record<string, unknown>)[key] !== '').map(key => `${humanize(key)}: ${describe((record as Record<string, unknown>)[key])}`).join('; ');
 }
 function describe(value: unknown): string {
   if (Array.isArray(value)) return value.map(describe).join(', ');
-  if (value && typeof value === 'object') return facts(value, Object.keys(value).filter(key => !/^(id|.*Id|.*At|ai.*|.*Analysis|.*Prompt)$/i.test(key)));
+  if (value && typeof value === 'object') return facts(value, Object.keys(value).filter(key => !/^(id|.*Id|.*At|ai.*|.*Analysis|.*Prompt|metadataHistory|readingHistory|todayOverride)$/i.test(key)));
   return String(value ?? '');
+}
+function formatReportLightAudit(item: unknown): string {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return '';
+  const audit = item as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof audit.label === 'string' && audit.label.trim()) parts.push(`Label: ${audit.label.trim()}`);
+  if (typeof audit.notes === 'string' && audit.notes.trim()) parts.push(`Notes: ${audit.notes.trim()}`);
+  if (Array.isArray(audit.rooms) && audit.rooms.length > 0) {
+    const rooms = audit.rooms
+      .filter((room): room is Record<string, unknown> => !!room && typeof room === 'object' && !Array.isArray(room))
+      .map(room => {
+        const name = typeof room.name === 'string' && room.name.trim() ? room.name.trim() : 'Room';
+        const detail = facts(room, ROOM_REPORT_FIELDS);
+        return detail ? `${name} (${detail})` : name;
+      });
+    if (rooms.length) parts.push(`Rooms: ${rooms.join('; ')}`);
+  }
+  if (Array.isArray(audit.screens) && audit.screens.length > 0) {
+    const screens = audit.screens
+      .filter((screen): screen is Record<string, unknown> => !!screen && typeof screen === 'object' && !Array.isArray(screen))
+      .map(screen => {
+        const device = screen.device ? humanize(screen.device) : 'Screen';
+        const detail = facts(screen, SCREEN_REPORT_FIELDS);
+        return detail ? `${device} (${detail})` : device;
+      });
+    if (screens.length) parts.push(`Screens: ${screens.join('; ')}`);
+  }
+  if (Array.isArray(audit.measurements) && audit.measurements.length > 0) {
+    const measurements = audit.measurements
+      .filter((measurement): measurement is Record<string, unknown> => !!measurement && typeof measurement === 'object' && !Array.isArray(measurement))
+      .map(measurement => facts(measurement, AUDIT_MEASUREMENT_REPORT_FIELDS))
+      .filter(Boolean);
+    if (measurements.length) parts.push(`Measurements: ${measurements.join('; ')}`);
+  }
+  return parts.join('; ');
 }
 export function buildExtraReportSections(sources: ReportSourceReader, sections: string[], scope: ReportSectionScope) {
   const within = (value: unknown) => { const day = reportDay(value); return !day || ((!scope.startDate || day >= scope.startDate) && (!scope.endDate || day <= scope.endDate)); };
@@ -190,13 +228,13 @@ export function buildExtraReportSections(sources: ReportSourceReader, sections: 
   }
   if (sections.includes('environment')) {
     const rows: unknown[][] = [];
-    for (const room of sources.lightEnvironment?.rooms || []) rows.push(['Current room', room.name || 'Room', facts(room, ['primarySource', 'daylightLevel', 'cct', 'flickerScore', 'hoursOccupiedPerDay', 'eveningHoursAfterSunset', 'notes'])]);
-    for (const screen of sources.lightEnvironment?.screens || []) rows.push(['Current screen', humanize(screen.device), facts(screen, ['hoursPerDay', 'eveningUseAfterSunset', 'blueBlockerEnabled', 'flickerScore'])]);
+    for (const room of sources.lightEnvironment?.rooms || []) rows.push(['Current room', room.name || 'Room', facts(room, ROOM_REPORT_FIELDS)]);
+    for (const screen of sources.lightEnvironment?.screens || []) rows.push(['Current screen', humanize(screen.device), facts(screen, SCREEN_REPORT_FIELDS)]);
     for (const item of sources.lightMeasurements || []) if (within(item.capturedAt)) rows.push([reportDay(item.capturedAt) || 'Undated', item.label || humanize(item.tool), [sources.measurementFacts?.[item.id as string] || facts(item, ['value', 'confidence', 'notes', 'extra']), item.notes].filter(Boolean).join('\n')]);
-    for (const item of sources.lightAudits || []) if (within(item.createdAt || item.date)) rows.push([reportDay(item.createdAt || item.date) || 'Undated', 'Light audit', describe(item)]);
+    for (const item of sources.lightAudits || []) if (within(item.createdAt || item.date)) rows.push([reportDay(item.createdAt || item.date) || 'Undated', 'Light audit', formatReportLightAudit(item)]);
     for (const item of sources.emfAssessment?.assessments || (sources.emfAssessment ? [sources.emfAssessment] : [])) if (within(item.date)) rows.push([item.date || 'Undated', item.label || 'EMF assessment', formatReportEMFAssessment(item)]);
     add('environment', 'Light environment and assessments', ['Date / scope', 'Record', 'Recorded context'], rows, 'Current room and screen settings are a present-day snapshot; dated measurements, light audits and EMF assessments follow the selected date range. Screening and estimated values are not clinical measurements. Photos are excluded.');
-    result[result.length - 1]!.summary = summarizeEnvironment(sources, within, facts, describe, formatReportEMFAssessment);
+    result[result.length - 1]!.summary = summarizeEnvironment(sources, within, facts, formatReportLightAudit, formatReportEMFAssessment);
   }
   return result;
 }

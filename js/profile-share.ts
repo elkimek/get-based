@@ -355,6 +355,32 @@ async function deleteProfileShareEnvelope(id: unknown, manageToken: unknown = ''
   return body || {};
 }
 
+function stripEMFPhotosForShare(emf: unknown) {
+  if (!emf || typeof emf !== 'object' || Array.isArray(emf)) return emf;
+  const record = emf as Record<string, unknown>;
+  const stripRoom = (room: unknown) => {
+    if (!room || typeof room !== 'object' || Array.isArray(room)) return room;
+    const { photos: _photos, editHistory: _roomHistory, ...rest } = room as Record<string, unknown>;
+    return rest;
+  };
+  const { photos: _topPhotos, editHistory: _topHistory, ...baseRecord } = record;
+  const next: Record<string, unknown> = { ...baseRecord };
+  if (Array.isArray(record.assessments)) {
+    next.assessments = record.assessments.map(assessment => {
+      if (!assessment || typeof assessment !== 'object' || Array.isArray(assessment)) return assessment;
+      const { photos: _assessmentPhotos, editHistory: _editHistory, ...rest } = assessment as Record<string, unknown>;
+      return {
+        ...rest,
+        ...(Array.isArray(rest.rooms) ? { rooms: rest.rooms.map(stripRoom) } : {}),
+      };
+    });
+  }
+  if (Array.isArray(record.rooms)) {
+    next.rooms = record.rooms.map(stripRoom);
+  }
+  return next;
+}
+
 export async function createProfileShare({ profileId = state.currentProfile, password, expiresDays = 7 }: CreateProfileShareOptions = {}) {
   const secret = validateSharePassword(password);
   const id = createProfileShareId();
@@ -362,6 +388,9 @@ export async function createProfileShare({ profileId = state.currentProfile, pas
   const manageTokenHash = await sha256Hex(manageToken);
   // Relay-backed shares exclude meals/photos; only explicit local JSON backups include them.
   const exportObj = await buildClientExportObject(profileId, false, false);
+  if (exportObj.emfAssessment) {
+    exportObj.emfAssessment = stripEMFPhotosForShare(exportObj.emfAssessment);
+  }
   const envelope = await encryptProfileShareEnvelope(exportObj, secret, { expiresDays: clampExpiryDays(expiresDays), id });
   const result = {
     id,
@@ -518,15 +547,16 @@ async function handleCreateSubmit(form: ShareFormTarget) {
     setBusy(overlay, true, 'Creating...');
     setStatus('Encrypting profile and creating link...', 'info');
     const result = await createProfileShare({ profileId, password, expiresDays }) as CreatedShareOperations;
+    if (!overlay.isConnected) return;
     const body = overlay.querySelector('.profile-share-body');
     if (!body) throw new Error('Profile share modal closed before the link was ready.');
     body.outerHTML = renderShareResultBody(result);
     showNotification('Encrypted profile link created', 'success');
   } catch (err) {
-    setStatus(getErrorMessage(err, 'Could not create share link.'), 'error');
+    if (overlay.isConnected) setStatus(getErrorMessage(err, 'Could not create share link.'), 'error');
     showNotification(getErrorMessage(err, 'Could not create share link.'), 'error');
   } finally {
-    setBusy(overlay, false);
+    if (overlay.isConnected) setBusy(overlay, false);
   }
 }
 

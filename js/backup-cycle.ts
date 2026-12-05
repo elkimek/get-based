@@ -3,12 +3,14 @@
 import type { StoredCycleImportMeta, StoredCycleObservation } from './cycle-store.js';
 
 import {
+  deleteCycleDB,
   replaceCycleBackupRows,
   getAllCycleImportMetaRaw,
   getAllCycleObservationsRaw,
   upsertCycleImportMetaBatchRaw,
   upsertCycleObservationBatchRaw,
 } from './cycle-store.js';
+export { deleteCycleDB };
 
 export async function collectCycleBackup(profileIds: Iterable<string>) {
   const observations: Record<string, Record<string, StoredCycleObservation[]>> = {};

@@ -14,15 +14,21 @@ export interface ImportedDataOperations extends Record<string, unknown> {
   customMarkers?: Record<string, unknown>; markerPlacements?: Record<string, unknown>; refOverrides?: Record<string, unknown>;
   categoryLabels?: Record<string, unknown>; categoryIcons?: Record<string, unknown>; markerLabels?: Record<string, unknown>;
   menstrualCycle?: MenstrualOperations; emfAssessment?: { assessments?: ImportRowOperations[] } | null;
-  genetics?: { snps?: unknown; mtdna?: unknown } | null; biometrics?: { weight?: ImportRowOperations[]; pulse?: ImportRowOperations[]; bp?: ImportRowOperations[] };
+  genetics?: { snps?: unknown; mtdna?: unknown } | null;
+  geneticsLifecycle?: unknown;
+  geneticsSnpTombstones?: unknown;
+  biometrics?: { weight?: ImportRowOperations[]; pulse?: ImportRowOperations[]; bp?: ImportRowOperations[] };
   markerNotes?: Record<string, unknown>; markerValueNotes?: Record<string, unknown>; manualValues?: Record<string, unknown>;
   manualBodyReadings?: Record<string, unknown>;
   manualMetricTombstones?: Record<string, unknown>;
   sunSessions?: ImportRowOperations[]; deviceSessions?: ImportRowOperations[]; lightDevices?: ImportRowOperations[];
   lightAudits?: ImportRowOperations[]; lightMeasurements?: ImportRowOperations[];
   lightEnvironment?: LightEnvironmentOperations; lightDailyVerdicts?: Record<string, unknown>;
-  biologyScoreAI?: Record<string, unknown>; changeHistory?: ImportRowOperations[]; chatSummaries?: ImportRowOperations[];
+  sunDefaults?: unknown; sunCorrelations?: unknown; lifelightProfile?: unknown; channelMixAI?: unknown;
+  biologyScoreContextAI?: unknown; biologyScoreAI?: Record<string, unknown>; biologyScoreContextSettings?: Record<string, unknown>;
+  changeHistory?: ImportRowOperations[]; chatSummaries?: ImportRowOperations[];
   wearableConnections?: Record<string, unknown>; wearableSummary?: { sources?: Record<string, unknown> };
+  wearableCardOrder?: unknown; wearablePrimaryOverride?: Record<string, unknown>;
   importSnapshots?: ImportRowOperations[];
 }
 export interface ImportProfileOperations extends Record<string, unknown> { data?: unknown; chat?: unknown; nutrition?: unknown; tags?: unknown[] }

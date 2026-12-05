@@ -4,6 +4,7 @@ import type { JSONImportOptions } from '../types/export-import.js';
 import type { ImportBodyOperations, ImportedDataOperations, ImportProfileOperations, ImportRowOperations, RawReplace, RawClear, RawTrim, RawRestoreLab, RawCreateProfile, RawSaveProfile, RawMigrateProfile } from '../types/export-import.js';
 import { mergeLabOrdering } from './lab-ordering-core.js';
 import { mergeRestoredDisplayMetadata } from './lab-display-import.js';
+import { mergeImportedGeneticsLifecycle, mergeRestoredBiometrics, mergeRestoredProfileExtras } from './lab-display-import.js';
 import { mergeBiologyScoreAIRecords } from './biology-score-persistence.js';
 import { mergeMenstrualCycleImport } from './cycle-summary.js';
 import { getErrorMessage } from './caught-error.js';
@@ -13,7 +14,7 @@ import { onProfileSaved } from './sync-save-hooks.js';
 import { adoptProfileData } from './profile-data-writes.js';
 import { showNotification, showConfirmDialog, isDebugMode } from './utils.js';
 import { saveImportedData, saveImportedDataForProfile, invalidateActiveDataCache } from './data.js';
-import { getProfiles, profileStorageKey, createProfile, updateProfileMeta, loadProfile, waitForProfileWearables, migrateProfileData } from './profile.js';
+import { getProfiles, profileStorageKey, createProfile, discardEmptyImportedProfile, updateProfileMeta, loadProfile, waitForProfileWearables, migrateProfileData } from './profile.js';
 import { encryptedGetItem, encryptedSetItem } from './crypto.js';
 import { withChatThreadIndexLock, readChatThreadIndexForCommand, writeLockedChatThreadIndex } from './chat-thread-index-storage.js';
 import { appendImportedArrayItem, clearTombstone, ensureImportedArray, replaceImportedArrayItem, sortImportedArray, trimImportedArray } from './data-merge.js';
@@ -130,6 +131,7 @@ export function importDataJSON(file: File, options: JSONImportOptions = {}) {
     reader.onerror = () => resolve();
     reader.onload = async () => {
       let rollback: string | null | undefined = null, rollbackProfile: string | null = null, rollbackData: unknown = null;
+      let createdProfileId: string | null = null, previousProfileId: string | null = null;
       try {
         const json = JSON.parse((reader.result as string)) as ImportBodyOperations;
         // Full manual/folder backups use the restore pipeline, including its
@@ -163,14 +165,22 @@ export function importDataJSON(file: File, options: JSONImportOptions = {}) {
           showNotification('Invalid JSON format: missing entries array', 'error');
           return;
         }
+        const hasValidEntries = Array.isArray(json.entries) && json.entries.some(entry => entry && entry.date && entry.markers && normalizePortableLabDate(entry.date));
+        if (!hasValidEntries && !hasPortableProfileContent({ ...json, entries: [] }) && !json.chat && !hasNutrition && !hasManualReadings) {
+          showNotification('No valid entries found in JSON', 'error');
+          return;
+        }
         // v2 client export with profile metadata — create a new profile
         if (json.profile?.name) {
           const p = json.profile;
+          previousProfileId = state.currentProfile;
           const profileId = await (createProfile as RawCreateProfile)(p.name, {
             sex: p.sex || null, dob: p.dob || null, location: p.location || null, tags: p.tags || [],
-            avatar: p.avatar || null,
+            notes: p.notes || '', status: p.status || 'active', avatar: p.avatar || null,
             height: p.height || null, heightUnit: p.heightUnit || 'cm',
+            pinned: p.pinned === true, skipInitialSync: true,
           });
+          createdProfileId = profileId;
           if (await loadProfile(profileId) === false || state.currentProfile !== profileId) throw new Error('Profile changed before import. Retry.');
         }
         if (hasManualReadings) {
@@ -332,6 +342,7 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
         if (json.genetics && (json.genetics.snps || json.genetics.mtdna)) {
           (state.importedData as ImportedDataOperations).genetics = json.genetics;
         }
+        mergeImportedGeneticsLifecycle(state.importedData as ImportedDataOperations, json);
         // Import biometrics
         if (json.biometrics && typeof json.biometrics === 'object') {
           if (!(state.importedData as ImportedDataOperations).biometrics) {
@@ -397,7 +408,10 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
             if (!item || typeof item !== 'object') continue;
             if (item.id && known.has(item.id)) continue;
             (state.importedData as ImportedDataOperations)[field]!.push(item);
-            if (item.id) known.add(item.id);
+            if (item.id) {
+              known.add(item.id);
+              (clearTombstone as RawClear)(state.importedData as ImportedDataOperations, field, item.id);
+            }
           }
         }
         _mergeArrayById('sunSessions');
@@ -418,7 +432,10 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
               if (!item || typeof item !== 'object') continue;
               if (item.id && known.has(item.id)) continue;
               (state.importedData as ImportedDataOperations).lightEnvironment![sub]!.push(item);
-              if (item.id) known.add(item.id);
+              if (item.id) {
+                known.add(item.id);
+                (clearTombstone as RawClear)(state.importedData as ImportedDataOperations, `lightEnvironment.${sub}`, item.id);
+              }
             }
           }
           if (json.lightEnvironment.burdenAI) (state.importedData as ImportedDataOperations).lightEnvironment!.burdenAI = json.lightEnvironment.burdenAI;
@@ -466,6 +483,13 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
             const existing = (state.importedData as ImportedDataOperations).biologyScoreAI![id];
             (state.importedData as ImportedDataOperations).biologyScoreAI![id] = mergeBiologyScoreAIRecords(existing, answer);
           }
+        }
+        if (json.biologyScoreContextSettings && typeof json.biologyScoreContextSettings === 'object' && !Array.isArray(json.biologyScoreContextSettings)) {
+          const currentBioSettings = (state.importedData as ImportedDataOperations).biologyScoreContextSettings;
+          if (!currentBioSettings || typeof currentBioSettings !== 'object' || Array.isArray(currentBioSettings)) {
+            (state.importedData as ImportedDataOperations).biologyScoreContextSettings = {};
+          }
+          assignSafeRecord((state.importedData as ImportedDataOperations).biologyScoreContextSettings!, json.biologyScoreContextSettings);
         }
         if (json.contextSourceSettings && typeof json.contextSourceSettings === 'object') {
           (state.importedData as ImportedDataOperations).contextSourceSettings = json.contextSourceSettings;
@@ -561,6 +585,7 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
           : {});
         if (!saved) throw new Error('The imported data could not be saved. Please retry.');
         rollback = null;
+        createdProfileId = null;
         if (json.chat) {
           await _importChatData(rollbackProfile, json.chat);
         }
@@ -583,6 +608,12 @@ function assignSafeRecord(target: Record<string, unknown>, source: unknown) {
         showNotification(`Imported ${count} date entr${count === 1 ? 'y' : 'ies'}${mealMsg}${profileMsg}`, 'success');
       } catch (err) {
         if (rollback && state.currentProfile === rollbackProfile && (state.importedData as ImportedDataOperations) === rollbackData) { adoptProfileData((state.importedData as ImportedDataOperations), JSON.parse(rollback)); invalidateActiveDataCache(); }
+        if (createdProfileId) {
+          if (state.currentProfile === createdProfileId && previousProfileId && previousProfileId !== createdProfileId) {
+            await loadProfile(previousProfileId).catch(() => {});
+          }
+          await discardEmptyImportedProfile(createdProfileId).catch(() => {});
+        }
         clearDemoLoadingProfile();
         showNotification('Could not import JSON: ' + getErrorMessage(err), 'error');
       } finally {
@@ -610,6 +641,7 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
     if (current.labOrdering != null || importData.labOrdering != null) importData.labOrdering = restoredOrdering;
     const markerRestore = planCustomMarkerRestore(current, importData);
     // Validate removal history and identity conflicts for every profile before any write.
+    mergeImportedGeneticsLifecycle({ geneticsLifecycle: current.geneticsLifecycle, geneticsSnpTombstones: current.geneticsSnpTombstones }, importData);
     importData.customMarkerLifecycle = markerRestore.lifecycle;
     const replaceRegimens = await confirmRegimenImport(current, importData.supplements);
     plans.push({ bp, existing, importData, key, raw, current, replaceRegimens });
@@ -644,10 +676,14 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
             if (!healthGoals.some(x => x.text === g.text)) appendImportedArrayItem(current, 'healthGoals', g);
           }
         }
-        // Context fields: replace if present in bundle (menstrualCycle merges to preserve history)
-        for (const field of ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'emfAssessment', 'genetics', 'biometrics']) {
+        // Context fields: replace if present in bundle (menstrualCycle, emfAssessment, biometrics merge to preserve history)
+        for (const field of ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'genetics']) {
           if (importData[field] != null) current[field] = importData[field];
         }
+        mergeImportedGeneticsLifecycle(current, importData);
+        if (importData.emfAssessment && importData.emfAssessment.assessments) mergeImportedEMFAssessment(current, importData.emfAssessment);
+        mergeRestoredBiometrics(current, importData.biometrics);
+        mergeRestoredProfileExtras(current, importData);
         if (importData.menstrualCycle && typeof importData.menstrualCycle === 'object' && !Array.isArray(importData.menstrualCycle)) {
           const mergedMc = mergeMenstrualCycleImport(current.menstrualCycle, importData.menstrualCycle);
           if (mergedMc) current.menstrualCycle = mergedMc as NonNullable<typeof current.menstrualCycle>;
@@ -714,6 +750,7 @@ async function _importDatabaseBundle(json: ImportBodyOperations, options: JSONIm
             importData.manualMetricTombstones,
           );
         }
+        (migrateProfileData as RawMigrateProfile)(current);
         // Save
         const persisted = await (saveImportedDataForProfile as RawSaveProfile)(existing.id, current, {
           forceProfileScope: true, expectedData: raw, skipSync: true,

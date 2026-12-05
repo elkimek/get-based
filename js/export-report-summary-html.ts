@@ -63,6 +63,15 @@ export function renderConciseReportBody(report: ReportDataSnapshot | JSONDetache
     }
     add('labs', 'Lab results — latest and previous', `${labs.dates.length ? '' : '<p>No lab dates in selected range.</p>'}<p class="report-copy">${labs.summary.markerCount} marker${labs.summary.markerCount === 1 ? '' : 's'} with data; ${labs.summary.latestOutOfRangeCount} outside the selected range. “Outside range” does not indicate urgency. Previous values are recorded comparisons; collection conditions and ranges may differ.</p>${table(['Marker / group', 'Latest', 'Previous', 'Latest ranges / source', 'Range status'], rows, 'report-lab-summary', statuses)}<p class="report-note">${options.rangeMode === 'reference' ? 'Reference ranges judge status.' : 'Optimal guidance judges status when available; otherwise reference ranges. Phase-specific ranges take precedence.'} No lab results are averaged.</p>${['categories', 'flagged', 'trends', 'summary'].some(id => appendices.has(id)) ? appendixHint([...appendices].find(id => ['categories', 'flagged', 'trends', 'summary'].includes(id))) : ''}`);
   }
+  if (labs && selected('trends') && labs.notableTrends?.length) {
+    const trends = labs.notableTrends.slice(0, 8);
+    const items = trends.map(trend => {
+      const pct = trend.percentChange != null && Number.isFinite(trend.percentChange) ? ` ${Math.abs(trend.percentChange).toFixed(0)}%` : '';
+      return `<li><strong>${esc(trend.name)}</strong> ${esc(trend.direction)}${pct} (${esc(formatValue(trend.first.value))} → ${esc(formatValue(trend.latest.value))}${trend.unit ? ` ${esc(trend.unit)}` : ''}; ${esc(trend.first.date || 'first result')} to ${esc(trend.latest.date || 'latest result')})</li>`;
+    }).join('');
+    const more = labs.notableTrends.length > trends.length ? `<p class="report-note">Showing ${trends.length} of ${labs.notableTrends.length} markers with &gt;10% change between first and latest results.</p>` : '';
+    add('trends', 'Notable trends', `<ul class="report-list">${items}</ul>${more}${appendixHint('trends')}`);
+  }
   if (selected('supplements')) {
     const current = report.supplements.filter(s => getSupplementStatus(s) !== 'ended');
     const rows = current.map(s => [s.name || 'Unnamed', s.type || 'Type not provided', getSupplementStatus(s),
@@ -100,7 +109,11 @@ export function renderConciseReportBody(report: ReportDataSnapshot | JSONDetache
   }
   const meta = headerFacts.filter(fact => ['DOB / Age', 'Sex', 'Range display', 'Units', 'History window'].includes(fact.label));
   const coverage = (report.additionalSections || []).map(section => `${section.title}: ${section.rows.length} source records`).join(' · ');
-  return `<div class="report-preview-toolbar"><button type="button" class="report-print-btn" data-report-print-action="print">Print / Save PDF</button></div><header class="report-header" id="report-top"><div class="report-brand">getbased · ${esc(options.presetLabel)}</div><h1>${esc(report.profile.name)} health report</h1>${renderReportOriginNotice(options.aiSummary)}<p class="report-deck">Personal records summary · Generated ${esc(new Date(report.generatedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}</p><dl class="report-meta">${meta.map(fact => `<div><dt>${esc(fact.label)}</dt><dd>${esc(fact.value)}</dd></div>`).join('')}</dl></header>
+  const generatedDate = new Date(report.generatedAt);
+  const generatedLabel = Number.isFinite(generatedDate.getTime())
+    ? ` · Generated ${esc(generatedDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}`
+    : '';
+  return `<div class="report-preview-toolbar"><button type="button" class="report-print-btn" data-report-print-action="print">Print / Save PDF</button></div><header class="report-header" id="report-top"><div class="report-brand">getbased · ${esc(options.presetLabel)}</div><h1>${esc(report.profile.name)} health report</h1>${renderReportOriginNotice(options.aiSummary)}<p class="report-deck">Personal records summary${generatedLabel}</p><dl class="report-meta">${meta.map(fact => `<div><dt>${esc(fact.label)}</dt><dd>${esc(fact.value)}</dd></div>`).join('')}</dl></header>
     <section class="report-purpose"><h2>Reason for sharing / questions</h2><p>${cell(options.purpose || 'Not provided. Use this report to discuss the selected recorded findings and their context.')}</p></section>
     <p class="report-note">${labs ? `Latest lab date: ${esc(labs.dates.at(-1) || 'not recorded')}. ` : 'Lab results not selected. '}${coverage ? esc(coverage) + '. ' : ''}Source-specific coverage is shown below; unlogged days are unknown.</p>
     <nav class="report-contents" aria-label="Report contents">${parts.map(part => `<a href="#report-${esc(part.id)}">${esc(part.title.split(' — ')[0]!)}</a>`).join(' · ')}${appendices.size ? ' · <a href="#report-appendix">Appendix</a>' : ''}</nav>

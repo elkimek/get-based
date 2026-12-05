@@ -195,9 +195,21 @@ function normalizeReportAISummary(summary: unknown): ReportAISummary | null {
   };
 }
 
-function formatReportDateLabel(dateStr: string | null | undefined) {
-  if (!dateStr) return '';
-  return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function parseReportDate(value: unknown): Date | null {
+  if (value == null || value === '') return null;
+  if (value instanceof Date || typeof value === 'number') { const d = value instanceof Date ? value : new Date(value); return Number.isFinite(d.getTime()) ? d : null; }
+  const text = String(value).trim();
+  if (!text) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const check = new Date(`${text}T12:00:00Z`), local = new Date(`${text}T00:00:00`);
+    return Number.isFinite(check.getTime()) && check.toISOString().slice(0, 10) === text && Number.isFinite(local.getTime()) ? local : null;
+  }
+  const parsed = new Date(text);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+function formatReportDateLabel(dateStr: unknown) {
+  const date = parseReportDate(dateStr);
+  return date ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 }
 
 function getReportAgeLabel(dob: string | null | undefined) {
@@ -280,38 +292,27 @@ function getLatestReportCandidate<Candidate extends { value?: unknown; date?: un
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
 }
 
+function positiveReportNumber(value: unknown): number | null {
+  if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function getLatestReportWeight() {
   const candidates: WeightCandidate[] = [];
   const biometrics = state.importedData.biometrics as Biometrics | null | undefined;
-  if (Array.isArray(biometrics?.weight)) {
-    for (const entry of biometrics.weight) {
-      if (Number.isFinite(Number(entry.value))) {
-        candidates.push({
-          valueKg: weightToKilograms(Number(entry.value), entry.unit || 'kg'),
-          date: entry.date || '',
-          source: entry.source || 'manual',
-        });
-      }
-    }
+  for (const entry of Array.isArray(biometrics?.weight) ? biometrics.weight : []) {
+    const value = positiveReportNumber(entry?.value);
+    const valueKg = value != null ? weightToKilograms(value, entry.unit || 'kg') : null;
+    if (valueKg != null && Number.isFinite(valueKg) && valueKg > 0) candidates.push({ valueKg, date: entry.date || '', source: entry.source || 'manual' });
   }
   const wearableWeight = state.importedData?.wearableSummary?.metrics?.weight as MetricSnapshot[string] | undefined;
-  if (Number.isFinite(wearableWeight?.latest)) {
-    candidates.push({
-      valueKg: wearableWeight!.latest!,
-      date: wearableWeight!.latestDate || '',
-      source: wearableWeight!.primarySource || 'wearable',
-    });
+  if (Number.isFinite(wearableWeight?.latest) && wearableWeight!.latest! > 0) {
+    candidates.push({ valueKg: wearableWeight!.latest!, date: wearableWeight!.latestDate || '', source: wearableWeight!.primarySource || 'wearable' });
   }
-  const latest = getLatestReportCandidate(candidates.map(candidate => ({
-    ...candidate,
-    value: candidate.valueKg,
-  })));
+  const latest = getLatestReportCandidate(candidates.map(candidate => ({ ...candidate, value: candidate.valueKg })));
   if (!latest) return null;
-  return {
-    ...latest,
-    value: wearableDisplayValue('weight', latest.valueKg!, state.unitSystem),
-    unit: wearableDisplayUnit('weight', 'kg', state.unitSystem),
-  };
+  return { ...latest, value: wearableDisplayValue('weight', latest.valueKg!, state.unitSystem), unit: wearableDisplayUnit('weight', 'kg', state.unitSystem) };
 }
 
 function getWeightKg(weight: ReturnType<typeof getLatestReportWeight>) {
@@ -345,15 +346,12 @@ function getLatestReportBloodPressure() {
 function getLatestReportRestingPulse() {
   const candidates: TextCandidate[] = [];
   const biometrics = state.importedData.biometrics as Biometrics | null | undefined;
-  if (Array.isArray(biometrics?.pulse)) {
-    for (const entry of biometrics.pulse) {
-      if (Number.isFinite(Number(entry.value))) {
-        candidates.push({ value: `${formatValue(Number(entry.value))} bpm`, date: entry.date || '' });
-      }
-    }
+  for (const entry of Array.isArray(biometrics?.pulse) ? biometrics.pulse : []) {
+    const value = positiveReportNumber(entry?.value);
+    if (value != null) candidates.push({ value: `${formatValue(value)} bpm`, date: entry.date || '' });
   }
   const rhr = state.importedData?.wearableSummary?.metrics?.rhr as MetricSnapshot[string] | undefined;
-  if (Number.isFinite(rhr?.latest)) {
+  if (Number.isFinite(rhr?.latest) && rhr!.latest! > 0) {
     candidates.push({ value: `${formatValue(rhr!.latest)} bpm`, date: rhr!.latestDate || '' });
   }
   return getLatestReportCandidate(candidates);
@@ -422,11 +420,8 @@ function filterDataByDateIndices(data: ActiveData, indices: readonly number[], c
     ...(data.phaseDisplayLabels && { phaseDisplayLabels: indices.map(i => data.phaseDisplayLabels![i]) }),
     ...(data.phaseCycleDays && { phaseCycleDays: indices.map(i => data.phaseCycleDays![i]) }),
     ...(data.phaseSources && { phaseSources: indices.map(i => data.phaseSources![i]) }),
-    ...(data.entryContextByDate && {
-      entryContextByDate: Object.fromEntries(
-        Object.entries(data.entryContextByDate).filter(([date]) => selectedDates.has(date))
-      ),
-    }),
+    ...(data.entryContextByDate && { entryContextByDate: Object.fromEntries(Object.entries(data.entryContextByDate).filter(([date]) => selectedDates.has(date))) }),
+    ...(data.labCollections && { labCollections: Object.fromEntries(Object.entries(data.labCollections).filter(([date]) => selectedDates.has(date))) }),
     categories: {}
   };
   for (const [catKey, cat] of Object.entries(data.categories || {})) {
@@ -766,9 +761,7 @@ function renderReportAISummaryText(text: unknown) {
 
 export function renderReportAISummarySection(summary: ReportAISummary | null | undefined) {
   if (!summary?.text) return '';
-  const generatedDate = summary.generatedAt
-    ? new Date(summary.generatedAt as string | number | Date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    : '';
+  const generatedDate = formatReportDateLabel(summary.generatedAt);
   const meta = [summary.model, generatedDate ? `generated ${generatedDate}` : ''].filter(Boolean).join(' · ');
   const attribution = getAIOutputAttribution(summary);
   return `<section class="report-ai-summary" data-ai-generated="true">

@@ -32,7 +32,7 @@ const reportNoteSnapshots = new WeakMap<HTMLElement, ReportNoteSnapshot>();
 const reportAISnapshots = new WeakMap<HTMLElement, ReportAISnapshot>();
 const reportAIRequests = new WeakMap<HTMLElement, AbortController>();
 const BUILDER_SECTIONS = REPORT_SECTION_DEFS.filter(section => !['flagged', 'summary', 'trends'].includes(section.id)).map(section => ({ ...section, label: ({ categories: 'Lab results', genetics: 'Genome', context: 'Personal context', nutrition: 'Nutrition and hydration', wearables: 'Body and wearables', light: 'Sun and light sessions', environment: 'Environment', notes: 'Timeline notes' } as Record<string, string>)[section.id] || section.label }));
-const HISTORY_SECTIONS = ['categories', 'supplements', 'notes', 'context', 'nutrition', 'wearables', 'light', 'environment'];
+const HISTORY_SECTIONS = ['categories', 'trends', 'supplements', 'notes', 'context', 'nutrition', 'wearables', 'light', 'environment'];
 function selectedReportSections(overlay: HTMLElement) {
   return Array.from(overlay.querySelectorAll<HTMLInputElement>('input[data-report-section]:checked')).flatMap(input => input.dataset.reportSection === 'categories' ? REPORT_LAB_SECTION_IDS : [input.dataset.reportSection]);
 }

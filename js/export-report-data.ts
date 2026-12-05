@@ -189,7 +189,8 @@ export const REPORT_DATA_SCHEMA_VERSION = 1;
 
 const LAB_SECTION_IDS = new Set(['flagged', 'categories', 'summary', 'trends']);
 // Preserve the v1 programmatic context contract; builder selections use explicit titles.
-const CONTEXT_FIELDS = ['healthGoals', 'diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'interpretiveLens', 'contextNotes', 'menstrualCycle', 'biometrics', 'wearableSummary', 'emfAssessment', 'sunSessions', 'deviceSessions', 'lightDevices', 'lightEnvironment', 'lightMeasurements', 'lightAudits', 'sunCorrelations', 'lifelightProfile'];
+// Section-owned histories (wearables, light, environment) are projected only via their own sections.
+const CONTEXT_FIELDS = ['healthGoals', 'diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'interpretiveLens', 'contextNotes', 'menstrualCycle', 'biometrics'];
 
 
 function normalizeRangeMode(rangeMode: string) {
