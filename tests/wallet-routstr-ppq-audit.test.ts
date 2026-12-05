@@ -858,4 +858,141 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
       globalThis.removeEventListener('labcharts-routstr-request-settled', listener);
     }
   });
+
+  it('_recoverPendingSwapUnlocked re-checks restore after spent inputs so late-finishing swaps recover funds and unclear failures retain the journal', async () => {
+    const wallet = await loadWallet() as AuditWallet;
+    const store = await import('../js/cashu-wallet-store.js');
+    await wallet.setMintUrl(MINT_A);
+
+    const sdk = (globalThis as CashuStubGlobal).cashuts;
+    const inputProof = proof('late-in', 50);
+    const recoveredProof = proof('late-out', 50);
+    const out = { blindedMessage: { B_: 'B-late-out', amount: 50, id: 'keyset-stub' }, fixtureProof: recoveredProof };
+    const record = {
+      operation: 'receive',
+      mint: MINT_A,
+      inputs: [inputProof],
+      outputs: [out],
+      incomingToken: sdk.getEncodedToken({ mint: MINT_A, proofs: [inputProof] }),
+    };
+
+    // Case 1: initial restore returns empty while swap is still finishing, then groupProofsByState
+    // sees inputs spent, then second restore returns the newly signed output -> funds MUST be recovered.
+    await store._setMeta('pendingSwap', record);
+    stub.spent.add(inputProof.secret);
+    let restoreCalls = 0;
+    const origRestore = sdk.Mint.prototype.restore;
+    sdk.Mint.prototype.restore = async function(req: { outputs: Array<{ B_: string }> }) {
+      restoreCalls++;
+      if (restoreCalls === 1) return { outputs: [], signatures: [] };
+      return {
+        outputs: req.outputs,
+        signatures: [{ C_: 'sig-late-out', id: 'keyset-stub', amount: 50, fixtureProof: recoveredProof }],
+      };
+    };
+    try {
+      const res = await store._recoverPendingSwapUnlocked();
+      expect(restoreCalls).toBe(2);
+      expect(res.recovered).toBe(50);
+      expect(res.pending).toBe(false);
+      expect(await wallet.getWalletBalance()).toBe(50);
+    } finally {
+      sdk.Mint.prototype.restore = origRestore;
+    }
+
+    // Case 2: initial restore returns empty, inputs look spent, second restore throws -> journal MUST be retained.
+    await store._setMeta('pendingSwap', record);
+    let restoreCalls2 = 0;
+    sdk.Mint.prototype.restore = async function() {
+      restoreCalls2++;
+      if (restoreCalls2 === 1) return { outputs: [], signatures: [] };
+      throw new Error('mint unreachable during recheck');
+    };
+    try {
+      const res = await store._recoverPendingSwapUnlocked();
+      expect(restoreCalls2).toBe(2);
+      expect(res).toEqual({ recovered: 0, pending: true });
+      const retainedEntries = await store._getMetaEntries('pendingReceive:');
+      expect(retainedEntries.length).toBe(1);
+    } finally {
+      sdk.Mint.prototype.restore = origRestore;
+    }
+  });
+
+  it('handleRemovePpqKey surfaces error and stays retryable if clearing credit ID or key fails partway through', async () => {
+    const panels = await import('../js/provider-ppq-panels.js');
+    const { buildPpqSettingsSnapshot } = await import('../js/ppq-settings-view.js');
+    localStorage.setItem('labcharts-ai-provider', 'ppq');
+    await savePpqKey('sk-ppq-rem');
+    await savePpqCreditId('cred-rem');
+
+    const host = document.createElement('div');
+    document.body.append(host);
+    mountPpqSettings(host, buildPpqSettingsSnapshot());
+    panels.configurePpqPanels({
+      requestProviderActivation: async () => true,
+      returnToChatIfOnboarding: () => {},
+    });
+    globalThis.fetch = vi.fn(async () => jsonResponse({ balance: 0 }));
+
+    const confirmOpenDialog = async () => {
+      await vi.waitFor(() => {
+        const ok = document.querySelector<HTMLElement>('.confirm-overlay.show #confirm-ok');
+        expect(ok).not.toBeNull();
+        ok!.click();
+      });
+    };
+
+    // Fail clearing credit ID first -> key remains intact, error shown, and retry clears both
+    let failCreditOnce = true;
+    const prevDeps = configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: async (k, v) => {
+        if (k === 'labcharts-ppq-credit-id' && v === '' && failCreditOnce) {
+          failCreditOnce = false;
+          throw new Error('credit-id clear failed');
+        }
+        return encryptedSetCredentialItem(k, v);
+      },
+    });
+    try {
+      const p1 = panels.handleRemovePpqKey();
+      await confirmOpenDialog();
+      await p1;
+      expect(getPpqKey()).toBe('sk-ppq-rem');
+      expect(getPpqCreditId()).toBe('cred-rem');
+      expect(host.textContent).toContain('Could not remove this key. Please retry.');
+
+      const p2 = panels.handleRemovePpqKey();
+      await confirmOpenDialog();
+      await p2;
+      expect(getPpqKey()).toBe('');
+      expect(getPpqCreditId()).toBe('');
+    } finally {
+      configureApiProviderStorageRuntimeDeps(prevDeps);
+    }
+
+    // Fail clearing key after clearing credit ID -> rolls back credit ID and stays retryable
+    await savePpqKey('sk-ppq-rem2');
+    await savePpqCreditId('cred-rem2');
+    let failKeyOnce = true;
+    const prevDeps2 = configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: async (k, v) => {
+        if (k === 'labcharts-ppq-key' && v === '' && failKeyOnce) {
+          failKeyOnce = false;
+          throw new Error('key clear failed');
+        }
+        return encryptedSetCredentialItem(k, v);
+      },
+    });
+    try {
+      const p3 = panels.handleRemovePpqKey();
+      await confirmOpenDialog();
+      await p3;
+      expect(getPpqKey()).toBe('sk-ppq-rem2');
+      expect(getPpqCreditId()).toBe('cred-rem2');
+      expect(host.textContent).toContain('Could not remove this key. Please retry.');
+    } finally {
+      configureApiProviderStorageRuntimeDeps(prevDeps2);
+    }
+  });
 });

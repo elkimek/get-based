@@ -408,11 +408,15 @@ export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) 
   const outputData = record.outputs.map(output => cashuts.OutputData.deserialize(output));
   const wallet = await storeRuntime.getWallet(mintUrl);
   const mint = new cashuts.Mint(mintUrl);
-  const response = await mint.restore({ outputs: outputData.map(output => output.blindedMessage) });
-  const signaturesByOutput = new Map<string, Cashu.SerializedBlindedSignature | undefined>();
-  for (let index = 0; index < (response.outputs || []).length; index++) {
-    signaturesByOutput.set(response.outputs[index]!.B_, response.signatures?.[index]);
-  }
+  const readRestoreSignatures = async () => {
+    const response = await mint.restore({ outputs: outputData.map(output => output.blindedMessage) });
+    const map = new Map<string, Cashu.SerializedBlindedSignature | undefined>();
+    for (let index = 0; index < (response.outputs || []).length; index++) {
+      map.set(response.outputs[index]!.B_, response.signatures?.[index]);
+    }
+    return map;
+  };
+  let signaturesByOutput = await readRestoreSignatures();
   if (!signaturesByOutput.size) {
     if (record.operation === 'mint') {
       const quote = await wallet.checkMintQuoteBolt11(record.quoteId);
@@ -430,37 +434,50 @@ export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) 
           allSpent = spent.length === record.inputs.length && !pending.length && !unspent.length;
         } catch {}
         if (allSpent) {
-          const referenced = (await _matchingIncomingTokenPendingKeys(record.incomingToken)).length > 0;
-          if (!referenced) {
-            await _deleteMeta(recordKey);
+          // Re-check restore after observing spent inputs: our own timed-out swap may
+          // have just completed on the mint between the initial restore and state check.
+          let recheckVerified = false;
+          try {
+            signaturesByOutput = await readRestoreSignatures();
+            recheckVerified = true;
+          } catch {}
+          if (recheckVerified && !signaturesByOutput.size) {
+            const referenced = (await _matchingIncomingTokenPendingKeys(record.incomingToken)).length > 0;
+            if (!referenced) {
+              await _deleteMeta(recordKey);
+              return { recovered: 0, pending: false, spentElsewhere: true };
+            }
+            const marked: SwapJournal = { ...record, spentElsewhere: true };
+            if (recordKey === PENDING_SWAP_KEY) {
+              const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
+              await _replaceProofs([], [], mintUrl, { meta: { [key]: marked }, deleteKeys: [PENDING_SWAP_KEY] });
+            } else {
+              await _setMeta(recordKey, marked);
+            }
             return { recovered: 0, pending: false, spentElsewhere: true };
           }
-          const marked: SwapJournal = { ...record, spentElsewhere: true };
-          if (recordKey === PENDING_SWAP_KEY) {
-            const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
-            await _replaceProofs([], [], mintUrl, { meta: { [key]: marked }, deleteKeys: [PENDING_SWAP_KEY] });
-          } else {
-            await _setMeta(recordKey, marked);
-          }
-          return { recovered: 0, pending: false, spentElsewhere: true };
         }
       }
-      // Retain incoming outputs separately for exact retry without blocking outgoing funds.
-      if (recordKey === PENDING_SWAP_KEY) {
-        const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
-        await _replaceProofs([], [], mintUrl, { meta: { [key]: record }, deleteKeys: [PENDING_SWAP_KEY] });
-      }
-      return { recovered: 0, pending: true };
-    }
-    const inputs = record.localInputs || [];
-    if (inputs.length) {
-      const { unspent, pending } = await wallet.groupProofsByState(inputs);
-      if (unspent.length === inputs.length && !pending.length) {
-        await _deleteMeta(recordKey);
-        return { recovered: 0, pending: false, notSubmitted: true };
+      if (!signaturesByOutput.size) {
+        // Retain incoming outputs separately for exact retry without blocking outgoing funds.
+        if (recordKey === PENDING_SWAP_KEY) {
+          const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
+          await _replaceProofs([], [], mintUrl, { meta: { [key]: record }, deleteKeys: [PENDING_SWAP_KEY] });
+        }
+        return { recovered: 0, pending: true };
       }
     }
-    throw new Error('Cashu operation is still pending at the mint; local proofs were left untouched');
+    if (!signaturesByOutput.size) {
+      const inputs = record.localInputs || [];
+      if (inputs.length) {
+        const { unspent, pending } = await wallet.groupProofsByState(inputs);
+        if (unspent.length === inputs.length && !pending.length) {
+          await _deleteMeta(recordKey);
+          return { recovered: 0, pending: false, notSubmitted: true };
+        }
+      }
+      throw new Error('Cashu operation is still pending at the mint; local proofs were left untouched');
+    }
   }
   // NUT-09 may return a subset. Never replace input value with partial outputs.
   if (outputData.some(output => !signaturesByOutput.get(output.blindedMessage.B_))) {

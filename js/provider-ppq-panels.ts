@@ -118,8 +118,10 @@ export async function handleSavePpqKey(): Promise<void> {
 }
 export async function handleRemovePpqKey(): Promise<void> {
   const view = getPpqSettingsView(); const key = getPpqKey(); const creditId = getPpqCreditId();
-  if (!view || getAIProvider() !== 'ppq' || !key || busy()) return;
-  const current = () => view.isCurrent() && getPpqSettingsView() === view && getAIProvider() === 'ppq' && getPpqKey() === key && getPpqCreditId() === creditId;
+  if (!view || getAIProvider() !== 'ppq' || (!key && !creditId) || busy()) return;
+  let expectedKey = key;
+  let expectedCreditId = creditId;
+  const current = () => view.isCurrent() && getPpqSettingsView() === view && getAIProvider() === 'ppq' && getPpqKey() === expectedKey && getPpqCreditId() === expectedCreditId;
   topupController.cancel();
   removing = true;
   let failed = false;
@@ -134,8 +136,22 @@ export async function handleRemovePpqKey(): Promise<void> {
       : 'Remove PPQ key? Make sure you’ve saved it if you want to reuse this account later.';
     if (!await showConfirmDialog(msg) || !current()) return;
     topupController.clear(); ++balanceSequence;
-    await savePpqKey('');
-    await savePpqCreditId('');
+    const shouldClearCreditId = !!creditId;
+    if (shouldClearCreditId) {
+      await savePpqCreditId('');
+      expectedCreditId = '';
+    }
+    if (key) {
+      try {
+        await savePpqKey('');
+        expectedKey = '';
+      } catch (error) {
+        if (shouldClearCreditId) {
+          try { await savePpqCreditId(creditId); expectedCreditId = creditId; } catch {}
+        }
+        throw error;
+      }
+    }
     localStorage.removeItem('labcharts-ppq-models');
     localStorage.removeItem('labcharts-ppq-private-models');
     localStorage.removeItem('labcharts-ppq-model');
