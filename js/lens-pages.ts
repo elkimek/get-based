@@ -250,8 +250,12 @@ export function createLensPageHandlers(deps: unknown) {
     }
     const catalog = getCachedRecommendationsCatalog();
     if (!catalog) {
-      refreshRecommendationsWhenCatalogReady();
+      const loading = refreshRecommendationsWhenCatalogReady();
       main.innerHTML = render({kind: 'loading'});
+      if (loading === false) {
+        const emptyEl = main.querySelector('#recommendations-page .dashboard-widget-empty');
+        if (emptyEl) emptyEl.textContent = 'Tips catalog is currently unavailable.';
+      }
       return;
     }
     if (state.importedData?.genetics?.snps && !getRecommendationsSnpTable()) {

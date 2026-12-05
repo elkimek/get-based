@@ -57,6 +57,7 @@ const mobileDashboardDeps: MobileCallbacks = {
   loadCommitHash: () => {},
   navigate: () => {},
   toggleMobileSidebar: () => {},
+  loadFocusCard: () => {},
   loadContextCardTips: () => {},
   loadCatalog: async () => null,
   cacheCatalog: () => {},
@@ -462,8 +463,6 @@ export function renderMobileDashboard(data: MobileDataReader, { resetScroll = fa
     ].filter(Boolean).join(' · ');
 
     if (!request.isCurrent()) return false;
-    document.body.classList.add('mobile-dashboard-active');
-    syncMobileChromeRootState();
     // Preserve the native template's text conversion and date-control read positions.
     const firstNameText=firstName==null?'':String(firstName);
     const greetingSubText=greetingSub==null?'':String(greetingSub);
@@ -471,9 +470,13 @@ export function renderMobileDashboard(data: MobileDataReader, { resetScroll = fa
     const view={firstName:firstNameText,greetingSub:greetingSubText,range,stack:mobileWidgetStack};
     const html=renderMobileDashboardPage(view);
     if (!request.isCurrent()) return false;
+    document.body.classList.add('mobile-dashboard-active');
+    syncMobileBottomNav('dashboard');
     disposeDashboardPage();
     main.innerHTML=html;
     hydrateMobileDashboardPage(main,view);
+    if (!request.isCurrent()) return false;
+    mobileDashboardDeps.loadFocusCard?.({ refreshStale: false });
     if (!request.isCurrent()) return false;
 
     if (resetScroll && request.mayRunFocusEffects()) scrollMobileDashboardToTop();
@@ -485,7 +488,11 @@ export function renderMobileDashboard(data: MobileDataReader, { resetScroll = fa
     if (!request.isCurrent()) return false;
     mobileDashboardDeps.loadCommitHash();
     if (!request.isCurrent()) return false;
-    mobileDashboardDeps.loadCatalog().then(c => { if (request.isCurrent()) mobileDashboardDeps.cacheCatalog(c); });
+    const catalogPromise = mobileDashboardDeps.loadCatalog();
+    const catalogChained = catalogPromise?.then(c => { if (request.isCurrent()) mobileDashboardDeps.cacheCatalog(c); }, () => {});
+    if (catalogChained && typeof (catalogChained as {catch?: unknown}).catch === 'function') {
+      (catalogChained as {catch(callback: () => void): unknown}).catch(() => {});
+    }
     return;
   };
   const loaded = getLoadedMobileDashboardRenderer();

@@ -60,7 +60,7 @@ function fixture(){
   };
   const mobile:MobileCallbacks={buildDashboardWidgetContext:build,getDashboardWidgetPrefs:deps.getDashboardWidgetPrefs,
     getVisibleDashboardWidgetViews:()=>entries,projectDashboardControlButtons:()=>({organizeLabel:'Customize',showReset:false}),
-    isDashboardOrganizeMode:()=>false,projectDashboardWidget:()=>null,setupDropZone:drop,loadContextCardTips:tips,
+    isDashboardOrganizeMode:()=>false,projectDashboardWidget:()=>null,setupDropZone:drop,loadFocusCard:vi.fn(),loadContextCardTips:tips,
     loadCommitHash:vi.fn(),navigate:vi.fn(),toggleMobileSidebar:vi.fn(),loadCatalog:async()=>null,cacheCatalog:vi.fn()};
   configureMobileDashboardView(mobile);
   return {page:createDashboardPageView(deps),build,drop,tips,tour,mobile,

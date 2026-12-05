@@ -230,7 +230,16 @@ export function createDashboardPageView(deps: unknown) {
       // Delay one tick so header/profile controls are rendered before targets
       // are filtered. If the user already completed it, fall through to chat onboarding.
       const shouldAutoStartEmptyTour = !localStorage.getItem(profileStorageKey(state.currentProfile, 'emptyTour'));
-      if (shouldAutoStartEmptyTour) setTimeout(() => startEmptyTour(true), 100);
+      if (shouldAutoStartEmptyTour) {
+        const profile = state.currentProfile, onboardingData = state.importedData;
+        setTimeout(() => {
+          if (generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
+            && main.isConnected && document.getElementById('main-content') === main
+            && document.body.classList.contains('empty-dashboard-active')) {
+            startEmptyTour(true);
+          }
+        }, 100);
+      }
       // Returning desktop visitors get the guided chat setup beside the
       // welcome hero. Mobile keeps the welcome/import controls unobscured.
       const isDesktopChatOnboardingViewport = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
@@ -305,7 +314,11 @@ export function createDashboardPageView(deps: unknown) {
       // Preload catalog so rec sections and sorting use it immediately
       const catalogPromise = (getRecommendationModuleFunction('loadCatalog') as (() => unknown) | null | undefined)?.();
       if (catalogPromise && typeof (catalogPromise as {then?: unknown}).then === 'function') {
-        (catalogPromise as {then(callback: typeof setRecommendationsCatalogCache): unknown}).then(catalog => request.isCurrent() ? setRecommendationsCatalogCache(catalog) : null);
+        const chained = (catalogPromise as {then(callback: typeof setRecommendationsCatalogCache, onRejected?: () => void): unknown})
+          .then(catalog => request.isCurrent() ? setRecommendationsCatalogCache(catalog) : null, () => {});
+        if (chained && typeof (chained as {catch?: unknown}).catch === 'function') {
+          (chained as {catch(callback: () => void): unknown}).catch(() => {});
+        }
       }
 
       // Auto-trigger guided tour on first populated dashboard visit as a fallback

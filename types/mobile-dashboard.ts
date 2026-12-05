@@ -1,5 +1,6 @@
 import type {DashboardWidgetEntry,DashboardWidgetFrameView} from '../js/dashboard-widget-presentation.js';
 import type {DashboardActionBarView} from '../js/dashboard-action-bar-presentation.js';
+import type {FocusCardOptions} from '../js/focus-card.js';
 import type {ControlsPreferences} from './dashboard-widget-controls.js';
 import type { getStatus, getTrend } from '../js/utils.js';
 export interface MobileMarkerReader { values?:unknown; name?:unknown;unit?:unknown;singlePoint?:unknown;singleDateLabel?:unknown }
@@ -18,6 +19,6 @@ export interface MobileCallbacks {
  projectDashboardControlButtons(options:{includeReset:unknown}):DashboardActionBarView|null;
  isDashboardOrganizeMode():unknown;
  projectDashboardWidget(entry:DashboardWidgetEntry,prefs:ControlsPreferences,index:number,entries:readonly DashboardWidgetEntry[]):DashboardWidgetFrameView|null;
- setupDropZone():unknown; loadCommitHash():unknown; navigate(route:string):unknown;toggleMobileSidebar():unknown;loadContextCardTips():unknown;
- loadCatalog():{then(callback:(catalog:unknown)=>void):unknown};cacheCatalog(catalog:unknown):unknown;
+ setupDropZone():unknown; loadCommitHash():unknown; navigate(route:string):unknown;toggleMobileSidebar():unknown;loadFocusCard?:(opts?:FocusCardOptions)=>unknown;loadContextCardTips():unknown;
+ loadCatalog():{then(callback:(catalog:unknown)=>void,onRejected?:()=>void):unknown};cacheCatalog(catalog:unknown):unknown;
 }

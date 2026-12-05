@@ -198,14 +198,15 @@ assert('dashboard-page-view.js calls injected startTour dependency',
   dashboardPageViewSrc.includes('startTour(true)'));
 assert('dashboard-page-view.js calls injected startEmptyTour dependency',
   dashboardPageViewSrc.includes('startEmptyTour(true)'));
+const emptyTourTimerMatch = /setTimeout\(\(\) => \{[\s\S]{0,400}startEmptyTour\(true\)[\s\S]{0,80}\}, 100\)/.exec(dashboardPageViewSrc);
 assert('Empty first visit starts empty tour before chat onboarding',
   dashboardPageViewSrc.includes("const shouldAutoStartEmptyTour = !localStorage.getItem(profileStorageKey(state.currentProfile, 'emptyTour'))") &&
-  dashboardPageViewSrc.includes('setTimeout(() => startEmptyTour(true), 100)') &&
+  !!emptyTourTimerMatch &&
   dashboardPageViewSrc.includes('if (!shouldAutoStartEmptyTour && state.chatHistory.length === 0)'));
 assert('Cancelled chat onboarding timer cannot reopen a dismissed panel',
   dashboardPageViewSrc.includes("if (!document.body.classList.contains('chat-autostart-reserved')) return;"));
 const setupIdx = dashboardPageViewSrc.indexOf('setupDropZone()');
-const emptyTourIdx = dashboardPageViewSrc.indexOf('setTimeout(() => startEmptyTour(true), 100)');
+const emptyTourIdx = emptyTourTimerMatch ? emptyTourTimerMatch.index : -1;
 const tourIdx = dashboardPageViewSrc.indexOf('startTour(true)');
 assert('startEmptyTour called after setupDropZone', setupIdx > 0 && emptyTourIdx > setupIdx);
 assert('startTour called after setupDropZone', setupIdx > 0 && tourIdx > setupIdx);

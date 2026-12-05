@@ -12,6 +12,12 @@ import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { projectReviewAI } from './light-review-ai-presentation.js';
 import { renderHTML } from './components/LightReviewAI.svelte.html.js';
 import { latestVitaminDContext } from './lab-vitamin-d-context.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
+import {
+  getContextDisclosureFingerprint,
+  isInsightContextCardsEnabled,
+  isLightSunContextEnabled,
+} from './lab-context-settings.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { CHANNEL_DISPLAY, formatChannelUnit, rollingChannelTotals, rollingVitaminDIU } from './sun.js';
 import { rollingDeviceTotals } from './light-devices-store.js';
@@ -138,12 +144,13 @@ export function computeLightTrends(targetDate = new Date()) {
 // ─── Context ───────────────────────────────────────────────────────────
 
 export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
+  if (!isLightSunContextEnabled()) return '';
   const targetDate = target?.date || new Date();
   const { sun, dev, measurements } = _collectWindowData(targetDate);
   const lines: string[] = [];
   const sd = (state.importedData?.sunDefaults || {}) as SunSetupDefaults & { dailyVitDTargetIU?: unknown };
   const lc = state.importedData?.lightCircadian || {};
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+  const goals = isInsightContextCardsEnabled() ? formatHealthGoalsText(state.importedData?.healthGoals) : '';
   const dateStr = _localDateString(targetDate);
 
   lines.push(`### Day: ${dateStr}`);
@@ -243,7 +250,7 @@ export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
   if (sd.dailyVitDTargetIU) lines.push(`Separate recorded vitamin-D intake target: ${sd.dailyVitDTargetIU} IU/day (do not compare directly with sunlight IU-equivalent)`);
   if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
 
-  const vitaminD = latestVitaminDContext(state.importedData?.entries);
+  const vitaminD = latestVitaminDContext(createLabContextDisclosure().entries(state.importedData?.entries || []));
   if (vitaminD) lines.push(vitaminD);
 
   const trends = computeLightTrends(targetDate);
@@ -259,9 +266,17 @@ export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
 // Source-aware framing invalidates older verdicts that graded channel tiers.
 const _dayFingerprintSalt = 'v3-source-signals';
 export function getDayFingerprint(target: Partial<DayTarget> | null | undefined) {
+  if (!isLightSunContextEnabled()) return '';
   const targetDate = target?.date || new Date();
   const { sun, dev, measurements } = _collectWindowData(targetDate);
-  const parts: unknown[] = [_dayFingerprintSalt, _localDateString(targetDate), sun.length, dev.length, measurements.length];
+  const parts: unknown[] = [
+    _dayFingerprintSalt,
+    _localDateString(targetDate),
+    sun.length,
+    dev.length,
+    measurements.length,
+    getContextDisclosureFingerprint(),
+  ];
   for (const s of sun) parts.push(s.id, s.endedAt || 0, Math.round((s.safety?.medFraction || 0) * 100));
   for (const s of dev) parts.push(s.id, s.endedAt || 0);
   for (const m of measurements) parts.push(m.id);
@@ -319,6 +334,8 @@ const engine = createAIVerdict<DayTarget>({
   buildContext: buildDayContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 600,
+  canAnalyze: () => isLightSunContextEnabled(),
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: _allDateTargets,
   onStateChange: () => {
     if (state.currentView === 'light') refreshDailyVerdictSurfaces('.light-page .light-today-hero');
@@ -344,6 +361,7 @@ const _autoFiredKeys = new Set<string>();
 
 // Both surfaces share one attempt per current profile/root/epoch and date.
 function queueDayAnalysis(target: DayTarget, status: import('./ai-verdict-engine.js').AIVerdictStatus, cached: VerdictRead | undefined) {
+  if (!isLightSunContextEnabled()) return;
   const stale = !!(cached?.fingerprint && cached.fingerprint !== getDayFingerprint(target));
   const owner = captureAIVerdictOwner();
   const key = owner.key(target.key);
@@ -358,6 +376,7 @@ function queueDayAnalysis(target: DayTarget, status: import('./ai-verdict-engine
 }
 
 export function getLightTodayHeroView() {
+  if (!isLightSunContextEnabled()) return null;
   const today = new Date();
   const target = _wrapDate(today);
   const status = engine.getStatus(target);
@@ -372,6 +391,7 @@ export function renderLightTodayHero(){const view=getLightTodayHeroView();return
 
 // The dashboard reads the same daily cache and exposes full detail without hover.
 export function getLightTodayDashboardView() {
+  if (!isLightSunContextEnabled()) return null;
   const target = _wrapDate(new Date());
   const status = engine.getStatus(target);
   const cached = _getDailyVerdicts()[target.key] as VerdictRead | undefined;
