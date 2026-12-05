@@ -59,6 +59,7 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
  * closer to 0 favors diversity.
  */
 export function mmrSelect<T extends { i: number; score: number }>(candidates: T[], topK: number, lambda: number, getVec: (index: number) => ArrayLike<number>): T[] {
+  if (topK <= 0 || candidates.length === 0) return [];
   if (candidates.length <= topK) return candidates;
   const chosen = [candidates[0]!];
   const remaining = candidates.slice(1);

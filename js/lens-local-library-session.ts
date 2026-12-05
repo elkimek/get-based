@@ -5,18 +5,28 @@ import type { LensInputFile, IngestProgress } from './lens-local-ingest.js';
 import type { ReplyPayloads, WorkerReply } from './lens-local-protocol.js';
 import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import { knowledgeLibraryCommandIdentity } from './knowledge-library-source.js';
-type Command = 'init_metadata' | 'list_libraries' | 'create_library' | 'rename_library' | 'activate_library' | 'delete_library' | 'apply_library_change' | 'confirm_library_change' | 'apply_document_change' | 'confirm_document_change' | 'apply_document_import' | 'confirm_document_import';
+import { registerAppErasureHook } from './app-erasure-hooks.js';
+type Command = 'init_metadata' | 'list_libraries' | 'create_library' | 'rename_library' | 'activate_library' | 'delete_library' | 'purge_all' | 'apply_library_change' | 'confirm_library_change' | 'apply_document_change' | 'confirm_document_change' | 'apply_document_import' | 'confirm_document_import';
+const activeSessions = new Set<(error?: Error) => void>();
+let retiredForErasure = false;
+registerAppErasureHook(() => {
+  retiredForErasure = true;
+  const error = new Error('Local library is being erased.');
+  for (const closeSession of [...activeSessions]) closeSession(error);
+});
 export async function openLocalLibrarySession({ initialize = true, signal, onProgress }: { initialize?: boolean; signal?: AbortSignal; onProgress?: (value: IngestProgress) => void } = {}) {
   signal?.throwIfAborted();
+  if (retiredForErasure) throw new Error('Local library is being erased. Reload to open it again.');
   if (!navigator.locks?.request) throw new Error('Library management requires browser-wide storage locking. Open Knowledge Base in a supported browser.');
   const worker = new Worker(new URL('./lens-local-worker.js', import.meta.url), { type: 'module' });
   let closed = false, saving = false, pending: Promise<unknown> = Promise.resolve();
   let inflight: { resolve(reply: WorkerReply): void; reject(error: Error): void; authorization?: { commandId: string; check(): Promise<boolean> } } | null = null;
   const close = (error?: Error) => {
-    if (closed) return; closed = true; signal?.removeEventListener('abort', abort); try { worker.terminate(); } catch { /* Still reject pending work. */ }
+    if (closed) return; closed = true; activeSessions.delete(close); signal?.removeEventListener('abort', abort); try { worker.terminate(); } catch { /* Still reject pending work. */ }
     const current = inflight; inflight = null;
     current?.reject(error ?? Object.assign(new Error('Library session closed before confirmation. Reopen Knowledge Base to review before retrying.'), { requiresReload: true }));
   };
+  activeSessions.add(close);
   const abort = () => {
     if (!saving) close(Object.assign(new Error('Indexing stopped before saving. Nothing was changed.'), { noChangeApplied: true, cancelledBeforeSave: true }));
   };
@@ -59,6 +69,7 @@ export async function openLocalLibrarySession({ initialize = true, signal, onPro
     renameLibrary: (libraryId: string, name: string) => send('rename_library', { libraryId, name }),
     activateLibrary: (libraryId: string) => send('activate_library', { libraryId }),
     deleteLibrary: (libraryId: string) => send('delete_library', { libraryId }),
+    purgeAll: () => send('purge_all'),
     applyLibraryChange: (proposal: AgentDataProposal, check: () => Promise<boolean>) => send('apply_library_change', { proposal }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),
     confirmLibraryChange: (proposal: AgentDataProposal, check: () => Promise<boolean>) => send('confirm_library_change', { proposal }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),
     applyDocumentImport: (proposal: AgentDataProposal, check: () => Promise<boolean>, files?: LensInputFile[]) => send('apply_document_import', { proposal, ...(files?{files}:{}) }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),

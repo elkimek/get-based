@@ -75,7 +75,7 @@ function protectedReadPath(file: string): string {
 }
 
 const reviewedDomainBytes = fs.readFileSync(path.join(directory, 'reviewed-domain-dependencies.json'));
-assert.equal(createHash('sha256').update(reviewedDomainBytes).digest('hex'), '902e0fcf4d6d39e8e3c269b8defa848d17e9630fbe8ed4b280e89aa87baed2dc', 'Reviewed native dependency receipt changed');
+assert.equal(createHash('sha256').update(reviewedDomainBytes).digest('hex'), '0613c4f083097b6ec34f65a144c740a6e34ca1f080a56d7480ba90c3e1dfcb78', 'Reviewed native dependency receipt changed');
 const reviewedDomain = JSON.parse(reviewedDomainBytes.toString('utf8')) as {
   version: number;
   dependencies: Record<string, { reason: string; hashes: Record<string, { original: string; reviewed: string }> }>;

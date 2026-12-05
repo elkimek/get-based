@@ -218,7 +218,11 @@ function loadScript(src: string): Promise<void> {
     const s = document.createElement('script');
     s.src = src;
     s.onload = () => resolve(undefined);
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    s.onerror = () => {
+      s.remove();
+      _scriptLoads.delete(src);
+      reject(new Error(`Failed to load ${src}`));
+    };
     document.head.appendChild(s);
   });
   _scriptLoads.set(src, p);

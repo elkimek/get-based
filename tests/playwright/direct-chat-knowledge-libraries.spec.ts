@@ -48,14 +48,11 @@ async function seed(page: Page, provider: Provider) {
 }
 for (const provider of ['custom', 'venice'] as const) for (const rewriting of [false, true]) test(`${provider} document questions use the search tool with rewriting ${rewriting}`, async ({ page }) => {
   const { originalId } = await seed(page, provider), before = await knowledgeCorpusReceipt(page, originalId);
+  await routeJavaScript(page, '**/js/lens-local.js', `export * from '/js/lens-local.js?library-original'; export async function queryLensLocal(hint, opts = {}) { const list = (window.__localKnowledgeSearches ||= []); list.push({ query: String(hint || ''), top_k: opts?.topK }); return { chunks: [{ source: 'synthetic-research.txt', text: 'Synthetic source evidence about regular sleep.', score: 0.92 }], sourceName: 'My Knowledge' }; }`);
   await page.evaluate(async rewriting => {
-    (await import('/js/lens.js')).saveLensConfig({ backend: 'external-server', url: 'https://library-search.invalid/query', enabled: true, topK: 3, multiQuery: rewriting });
-    (await import('/js/crypto.js')).updateKeyCache('labcharts-lens-key', 'synthetic-search-key');
+    (await import('/js/lens.js')).saveLensConfig({ backend: 'in-browser', enabled: true, topK: 3, multiQuery: rewriting });
   }, rewriting);
-  let round = 0, rewrites = 0; const searches: { query: string; top_k: number }[] = [];
-  await page.route('https://library-search.invalid/query', async route => {
-    searches.push(route.request().postDataJSON()); await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 1, chunks: [{ source: 'synthetic-research.txt', text: 'Synthetic source evidence about regular sleep.' }] }) });
-  });
+  let round = 0, rewrites = 0;
   await page.route(endpoint(provider), async route => {
     const body = route.request().postDataJSON();
     if (body.messages.some((message: { role: string; content: unknown }) => message.role === 'system' && String(message.content).startsWith('Rewrite the user'))) {
@@ -64,18 +61,43 @@ for (const provider of ['custom', 'venice'] as const) for (const rewriting of [f
     const call: AIToolCall = { id: 'search-evidence', type: 'function', function: { name: 'getbased_search_knowledge', arguments: JSON.stringify({ query: 'What do my documents say about sleep?' }) } };
     if (round === 1) {
       const output = JSON.parse(body.messages.at(-1).content); expect(output.success).toBe(true);
-      expect(JSON.parse(output.contentItems[0].text).chunks).toEqual([{ source: 'synthetic-research.txt', text: 'Synthetic source evidence about regular sleep.' }]);
+      const parsed = JSON.parse(output.contentItems[0].text);
+      expect(parsed.untrustedReferenceData).toBe(true);
+      expect(parsed.chunks).toEqual([{ source: 'synthetic-research.txt', text: 'Synthetic source evidence about regular sleep.' }]);
     }
     expect(round).toBeLessThan(2);
     await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: round++ === 0 ? { tool_calls: [{ index: 0, ...call }] } : { content: 'Your source describes regular sleep.' }, finish_reason: round === 1 ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n` });
   });
   await page.locator('#chat-input').fill('What do my documents say about sleep?'); await page.locator('#chat-send-btn').click();
   await expect(page.locator('.chat-ai').last()).toContainText('Your source describes regular sleep.');
+  const searches = await page.evaluate(() => ((window as unknown as { __localKnowledgeSearches?: { query: string; top_k: number }[] }).__localKnowledgeSearches || []));
   expect(round).toBe(2); expect(rewrites).toBe(rewriting ? 1 : 0); expect(searches).toHaveLength(rewriting ? 4 : 1); expect(searches.every(row => row.top_k === 3)).toBe(true);
   const response = await page.evaluate(async () => (await import('/js/state.js')).state.chatHistory.at(-1));
   expect(response?.lensSources).toEqual([expect.objectContaining({ source: 'synthetic-research.txt', text: 'Synthetic source evidence about regular sleep.' })]);
   expect(response?.context).toContainEqual(expect.objectContaining({ label: 'Knowledge Base' }));
   expect((await knowledgeCorpusReceipt(page, originalId)).corpus).toEqual(before.corpus);
+});
+
+test('autonomous knowledge search tool fails closed for external-server backend', async ({ page }) => {
+  await seed(page, 'custom');
+  await page.evaluate(async () => {
+    (await import('/js/lens.js')).saveLensConfig({ backend: 'external-server', url: 'https://library-search.invalid/query', enabled: true, topK: 3, multiQuery: false });
+    (await import('/js/crypto.js')).updateKeyCache('labcharts-lens-key', 'synthetic-search-key');
+  });
+  let remoteCalled = false;
+  await page.route('https://library-search.invalid/query', async route => { remoteCalled = true; await route.abort(); });
+  let round = 0; const toolOutputs: Array<{ success?: boolean; error?: string }> = [];
+  await page.route(endpoint('custom'), async route => {
+    const body = route.request().postDataJSON();
+    const call: AIToolCall = { id: 'search-remote', type: 'function', function: { name: 'getbased_search_knowledge', arguments: JSON.stringify({ query: 'What do my documents say about sleep?' }) } };
+    if (round === 1) toolOutputs.push(JSON.parse(body.messages.at(-1).content));
+    await route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: round++ === 0 ? { tool_calls: [{ index: 0, ...call }] } : { content: 'Local knowledge base search is unavailable.' }, finish_reason: round === 1 ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n` });
+  });
+  await page.locator('#chat-input').fill('What do my documents say about sleep?'); await page.locator('#chat-send-btn').click();
+  await expect(page.locator('.chat-ai').last()).toContainText('Local knowledge base search is unavailable.');
+  expect(remoteCalled).toBe(false);
+  expect(toolOutputs).toHaveLength(1);
+  expect(toolOutputs[0]?.success).toBe(false);
 });
 
 test('an active-library change before query initialization is rejected before any model download', async ({ page, context }) => {
