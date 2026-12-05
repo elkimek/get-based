@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2134 |
-| Internal import edges | 7246 |
+| Internal import edges | 7250 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -77,7 +77,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`js/api.ts`](js/api.ts) | 58 | [`js/sync-configure.ts`](js/sync-configure.ts) | 30 |
 | [`js/crypto.ts`](js/crypto.ts) | 52 | [`js/export-import.ts`](js/export-import.ts) | 28 |
 | [`js/schema.ts`](js/schema.ts) | 45 | [`js/export.ts`](js/export.ts) | 28 |
-| [`js/data-merge.ts`](js/data-merge.ts) | 43 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
+| [`js/data-merge.ts`](js/data-merge.ts) | 44 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
 | [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 39 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 27 |
 | [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 39 | [`js/marker-detail-modal-impl.ts`](js/marker-detail-modal-impl.ts) | 27 |
 
@@ -2713,7 +2713,7 @@ Native browser modules shipped with the static application.
 - [`js/lab-date-range-presentation.ts`](js/lab-date-range-presentation.ts) → no in-scope imports
 - [`js/lab-date-range.ts`](js/lab-date-range.ts) → no in-scope imports
 - [`js/lab-display-core.ts`](js/lab-display-core.ts) → [`js/custom-marker-core.ts`](js/custom-marker-core.ts), [`js/custom-marker-lifecycle.ts`](js/custom-marker-lifecycle.ts), [`js/marker-placement.ts`](js/marker-placement.ts)
-- [`js/lab-display-import.ts`](js/lab-display-import.ts) → no in-scope imports
+- [`js/lab-display-import.ts`](js/lab-display-import.ts) → [`js/biology-score-persistence.ts`](js/biology-score-persistence.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/genetics-lifecycle.ts`](js/genetics-lifecycle.ts), [`js/genetics-snp-lifecycle.ts`](js/genetics-snp-lifecycle.ts)
 - [`js/lab-display-proposals.ts`](js/lab-display-proposals.ts) → [`js/lab-display-core.ts`](js/lab-display-core.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts)
 - [`js/lab-display-records.ts`](js/lab-display-records.ts) → [`js/agent-profile-record-store.ts`](js/agent-profile-record-store.ts), [`js/category-customization-runtime.ts`](js/category-customization-runtime.ts), [`js/data.ts`](js/data.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-display-core.ts`](js/lab-display-core.ts), [`js/lab-display-proposals.ts`](js/lab-display-proposals.ts), [`js/lab-display-store.ts`](js/lab-display-store.ts), [`js/marker-detail-modal.ts`](js/marker-detail-modal.ts) *(dynamic)*, [`js/marker-placement.ts`](js/marker-placement.ts), [`js/state.ts`](js/state.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts)
 - [`js/lab-display-store.ts`](js/lab-display-store.ts) → [`js/agent-profile-record-store.ts`](js/agent-profile-record-store.ts), [`js/custom-marker-store.ts`](js/custom-marker-store.ts), [`js/data.ts`](js/data.ts), [`js/lab-display-core.ts`](js/lab-display-core.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts)
