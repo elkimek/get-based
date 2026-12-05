@@ -183,6 +183,26 @@ describe('P1 #2: API secret redaction and bounded error extraction', () => {
       expect(msg.length).toBeLessThanOrEqual(300);
       expect(msg).not.toContain('sk-abc123456');
     }
+
+    // Oversized non-audio 200 body must stop reading and cancel the stream at <= 16 KB.
+    let pulledChunks = 0;
+    let cancelled = false;
+    const hugeStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulledChunks++;
+        controller.enqueue(new Uint8Array(8192).fill(65));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const hugeRes = new Response(hugeStream, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    await expect(expectVoiceAudioResponse(hugeRes, 'Bad audio')).rejects.toThrow(/^A+$/);
+    expect(cancelled).toBe(true);
+    expect(pulledChunks).toBeLessThanOrEqual(3);
   });
 
   it('passes provider apiKey into expectVoiceResponseOk for cloud and local-server providers', async () => {

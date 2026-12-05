@@ -1,6 +1,42 @@
 // voice-response-utils.js — readable bounded error extraction for voice clients.
 
 const MAX_VOICE_ERROR_LENGTH = 300;
+const MAX_VOICE_ERROR_BODY_BYTES = 16 * 1024;
+
+async function readBoundedResponseText(response: Response, maxBytes = MAX_VOICE_ERROR_BODY_BYTES): Promise<string> {
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    const raw = await response.text().catch(() => '');
+    return raw.slice(0, maxBytes);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      const remaining = maxBytes - bytes;
+      if (value.byteLength >= remaining) {
+        text += decoder.decode(value.subarray(0, remaining), { stream: false });
+        bytes = maxBytes;
+        truncated = true;
+        break;
+      }
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    if (!truncated) text += decoder.decode();
+    return text;
+  } catch {
+    return text;
+  } finally {
+    if (truncated) await Promise.resolve(reader.cancel()).catch(() => {});
+    try { reader.releaseLock(); } catch {}
+  }
+}
 
 export function redactVoiceErrorText(value: unknown, secrets: unknown[] = []): string {
   let text = String(value ?? '');
@@ -49,7 +85,7 @@ export async function voiceResponseError(
   fallback: string,
   secrets: unknown[] = [],
 ): Promise<string> {
-  const text = await response.text().catch(() => '');
+  const text = await readBoundedResponseText(response);
   let extracted = '';
   try {
     extracted = voiceErrorText(JSON.parse(text));
