@@ -214,7 +214,11 @@ it('expands historical weekday and interval schedules without using today’s sc
   const monday = prepareTherapyHistory({ periods: [{ start: '2026-01-05', end: null, dose: '500 mg', schedule: { mode: 'selected-days', daysOfWeek: [1] } }] }, today);
   expect(therapyExposure(monday, '2026-01-05').value).toBe(500);
   expect(therapyExposure(monday, '2026-01-06')).toMatchObject({ value: 0, status: 'scheduled-off' });
-  expect(therapySegments(monday, '2026-01-05', '2026-01-12').map(s => s.value)).toEqual([500, 0, 0, 0, 0, 0, 0, 500]);
+  expect(therapySegments(monday, '2026-01-05', '2026-01-12').map(s => [s.start, s.end, s.value])).toEqual([
+    [correlationDay('2026-01-05'), correlationDay('2026-01-06'), 500],
+    [correlationDay('2026-01-06'), correlationDay('2026-01-12'), 0],
+    [correlationDay('2026-01-12'), correlationDay('2026-01-13'), 500],
+  ]);
   const interval = prepareTherapyHistory({ periods: [{ start: '2026-01-05', dose: '500 mg', schedule: { mode: 'interval', intervalDays: 3 } }] }, today);
   expect(therapyExposure(interval, '2026-01-08').value).toBe(500);
   expect(therapyExposure(interval, '2026-01-09').value).toBe(0);

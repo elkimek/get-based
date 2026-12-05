@@ -5,6 +5,7 @@ import { createLabContextDisclosure } from './lab-context-disclosure.js';
 import { getContextDisclosureFingerprint } from './lab-context-settings.js';
 import { isContextSourceEnabled } from './context-source-registry.js';
 import { CORRELATION_PRESETS } from './schema.js';
+import { getMarkerStorageDotKey } from './marker-placement.js';
 import { getSupplementRecordId } from './supplement-medication-domain.js';
 import { prepareCorrelationSelection, prepareTherapyHistory } from './therapy-correlations.js';
 import { currentCorrelationWorkspace } from './correlation-workspace-store.js';
@@ -17,7 +18,8 @@ export function inspectCorrelationChoices() {
   const disclosure = createLabContextDisclosure(), data = disclosure.project(getActiveData());
   const markers = Object.entries(data.categories).flatMap(([categoryId, category]) => Object.entries(category.markers).flatMap(([markerId, marker]) => {
     if (marker.singlePoint || !marker.values.some(value => typeof value === 'number' && Number.isFinite(value))) return [];
-    return [{ id: `${categoryId}.${markerId}`, name: String(marker.name || markerId).slice(0, 256), category: String(category.label || categoryId).slice(0, 256), kind: 'marker' as const }];
+    const id = getMarkerStorageDotKey(marker, `${categoryId}_${markerId}`, `${categoryId}.${markerId}`) || `${categoryId}.${markerId}`;
+    return [{ id, name: String(marker.name || markerId).slice(0, 256), category: String(category.label || categoryId).slice(0, 256), kind: 'marker' as const }];
   }));
   const records = isContextSourceEnabled('supplements-meds') ? state.importedData.supplements || [] : [];
   const therapies = records.flatMap(record => {

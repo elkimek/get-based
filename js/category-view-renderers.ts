@@ -1,7 +1,7 @@
 import {componentStaticStyles} from './component-inline-style-map.generated.js';
 import {categoryLiteral,categorySafeLabel,renderCategoryChartCard,renderCategoryTable,renderCategoryHeatmap,renderCategoryFatty,renderCategoryColumns} from './category-presentation.js';
 import type {CategoryChartCardView,CategoryRangeRailView,CategoryDataTableView,CategoryHeatmapView,CategoryFattyAcidsView,CategoryTableRowView,CategoryHeatmapRowView,CategoryRangeTextView,CategoryFattyCardView} from './category-presentation.js';
-import type { CategoryMarkerReader, CategoryReader, CategoryNumericMarkerOperations, CategoryNumericRangeOperations, CategoryRangeReader, CategoryDelegateRoot, CategoryScrollTarget, CategoryEventRoot } from '../types/category-view-renderers.js';
+import type { CategoryMarkerReader, CategoryReader, CategoryNumericMarkerOperations, CategoryNumericRangeOperations, CategoryRangeReader, CategoryDelegateRoot } from '../types/category-view-renderers.js';
 // category-view-renderers.js — Category chart, table, heatmap, and fatty-acid render helpers
 
 import { state } from './state.js';
@@ -11,23 +11,12 @@ import { ensureChartJs, formatChartTickValue } from './health-data-loader.js';
 import { createChartRuntime, hasChartRuntime } from './charts-runtime.js';
 import { formatRangeBounds, getEffectiveRange, getEffectiveRangeForDate, getEffectiveRangeLabelForDate, getLatestValueIndex, statusIcon } from './marker-analysis.js';
 import { baselineForDate, projectMarkerBaseline } from './marker-baseline.js';
+import { installTableScrollSyncDelegate } from './table-scroll-sync.js';
 
-const categoryRendererDelegateRoots = new WeakSet<CategoryDelegateRoot>();
 const STACKED_SNAPSHOT_UNIT_LENGTH = 12;
 
-function handleTableScrollSync(event: Event) {
-  const target = event.target as CategoryScrollTarget | null;
-  if (!target || typeof target.closest !== 'function') return;
-  const scrollEl = ((target.closest as (selector: string) => unknown)('[data-gb-table-scroll-sync]') as HTMLElement | null);
-  if (!scrollEl || !(event.currentTarget as CategoryEventRoot | null)?.contains?.(scrollEl)) return;
-  const shell = (scrollEl.closest('.gb-table-shell') as HTMLElement | null);
-  shell?.style.setProperty('--gb-table-scroll-x', `${scrollEl.scrollLeft}px`);
-}
-
 export function installCategoryRendererDelegates(root: CategoryDelegateRoot | null = typeof document !== 'undefined' ? document : null) {
-  if (!root || categoryRendererDelegateRoots.has(root)) return;
-  categoryRendererDelegateRoots.add(root);
-  root.addEventListener('scroll', handleTableScrollSync, { capture: true, passive: true });
+  installTableScrollSyncDelegate(root);
 }
 
 if (typeof document !== 'undefined') installCategoryRendererDelegates();

@@ -87,7 +87,7 @@ export function projectCorrelationMarkerChip(marker:CompareMarker,color:unknown,
  return {kind:'marker',background,border,color:literalColor,label,ariaLabel,key};
 }
 export function projectCorrelationTherapyChip(therapy:Therapy,key:string):CorrelationChipView {
- const label=categoryLiteral(therapy.name),ariaLabel=categoryLiteral(therapy.name);
+ const label=categoryLiteral(therapy.name||'Unnamed item'),ariaLabel=categoryLiteral(therapy.name||'Unnamed item');
  return {kind:'therapy',label,ariaLabel,key};
 }
 export function renderCorrelationsPage(view:CorrelationsSelectionPageView):string{return renderPage({view});}

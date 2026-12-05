@@ -22,6 +22,7 @@ import { ensureChartJs } from './health-data-loader.js';
 import { hasChartRuntime } from './charts-runtime.js';
 import { prepareCorrelationSelection } from './therapy-correlations.js';
 import { destroyTherapyCorrelationCharts, renderCorrelationWorkspace } from './therapy-correlation-view.js';
+import { installTableScrollSyncDelegate } from './table-scroll-sync.js';
 
 import type {CompareData, CompareMarker, CompareNumericMarker, CompareRange, CompareEvent, CompareDelegateRoot, CompareDependencies, CompareHTMLWriter, CompareDateState} from '../types/compare-correlations.js';
 const compareCorrelationDeps: CompareDependencies = {
@@ -108,6 +109,29 @@ function closeCorrelationDropdown() {
   search?.removeAttribute('aria-activedescendant');
 }
 
+function pruneDeletedCorrelationSupplements() {
+  const liveIds = new Set(
+    (state.importedData.supplements || [])
+      .map(record => getSupplementRecordId(record))
+      .filter((id): id is string => Boolean(id)),
+  );
+  const removed = new Set<string>();
+  state.selectedCorrelationSupplements = state.selectedCorrelationSupplements.filter(id => {
+    if (liveIds.has(id)) return true;
+    removed.add(id);
+    return false;
+  });
+  if (removed.size > 0 && Array.isArray(state.correlationView.hidden)) {
+    state.correlationView.hidden = state.correlationView.hidden.filter(id => !removed.has(id));
+  }
+  if (state.correlationView.ingredients && typeof state.correlationView.ingredients === 'object') {
+    for (const id of Object.keys(state.correlationView.ingredients)) {
+      if (!state.selectedCorrelationSupplements.includes(id)) delete state.correlationView.ingredients[id];
+    }
+  }
+  return removed;
+}
+
 async function reviewCorrelationTherapy(id: unknown) {
   const profile = state.currentProfile;
   const results = document.getElementById('corr-therapy-results');
@@ -121,7 +145,12 @@ async function reviewCorrelationTherapy(id: unknown) {
   const observer = new MutationObserver(() => {
     if (overlay.classList.contains('show')) return;
     observer.disconnect();
-    if (state.currentProfile === profile && document.getElementById('corr-therapy-results') === results) renderCorrelationChart();
+    if (state.currentProfile === profile && document.getElementById('corr-therapy-results') === results) {
+      pruneDeletedCorrelationSupplements();
+      renderCorrelationChips();
+      populateCorrelationOptions();
+      renderCorrelationChart();
+    }
   });
   observer.observe(overlay, { attributes: true, attributeFilter: ['class'] });
 }
@@ -170,10 +199,12 @@ function handleCompareFocus(event: CompareEvent) {
   showCorrelationDropdown();
 }
 
-const compareDelegateRoots = new WeakSet<object>();
+const compareDelegateRoots: WeakSet<object> = new WeakSet();
 
 export function installCompareCorrelationDelegates(root: CompareDelegateRoot | null = (typeof document !== 'undefined' ? document : null)) {
-  if (!root || typeof root.addEventListener !== 'function' || compareDelegateRoots.has(root)) return;
+  if (!root || typeof root.addEventListener !== 'function') return;
+  installTableScrollSyncDelegate(root);
+  if (compareDelegateRoots.has(root)) return;
   compareDelegateRoots.add(root);
   root.addEventListener('click', handleCompareClick);
   root.addEventListener('keydown', handleCompareKeydown);
@@ -289,22 +320,46 @@ function compareDirectionClass(v1: number | null | undefined, range1: CompareRan
   return 'compare-neutral';
 }
 
+function formatCompareDateLabel(isoDate: unknown, fallback: unknown) {
+  if (typeof isoDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return fallback;
+  const parsed = new Date(`${isoDate}T00:00:00`);
+  return Number.isNaN(parsed.getTime())
+    ? fallback
+    : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function compareDateLabels(data: CompareData, idx1: number, idx2: number) {
+  const raw1 = data.dateLabels[idx1];
+  const raw2 = data.dateLabels[idx2];
+  const iso1 = data.dates?.[idx1];
+  const iso2 = data.dates?.[idx2];
+  const sameMonth = typeof iso1 === 'string' && typeof iso2 === 'string'
+    && /^\d{4}-\d{2}-\d{2}$/.test(iso1) && /^\d{4}-\d{2}-\d{2}$/.test(iso2)
+    && iso1.slice(0, 7) === iso2.slice(0, 7);
+  if (sameMonth || (idx1 !== idx2 && raw1 === raw2)) {
+    return [formatCompareDateLabel(iso1, raw1), formatCompareDateLabel(iso2, raw2)] as const;
+  }
+  return [raw1, raw2] as const;
+}
+
 export function renderCompareTable(data: CompareData, idx1: number, idx2: number): unknown {
   if (typeof compareCorrelationDeps.renderTableColgroup==='function'
     || typeof compareCorrelationDeps.renderScrollableTableShell==='function'
     || typeof compareCorrelationDeps.renderCategoryGlyph==='function') {
     return renderLegacyCompareTable(data,idx1,idx2);
   }
-  const d1Label = data.dateLabels[idx1];
-  const d2Label = data.dateLabels[idx2];
+  const [d1Label, d2Label] = compareDateLabels(data, idx1, idx2);
   const firstLabel=categoryLiteral(d1Label),secondLabel=categoryLiteral(d2Label);
   const categories:CompareDateCategoryView[]=[];
   for (const [catKey, cat] of Object.entries(data.categories)) {
     if (cat.singlePoint) continue;
     const rows: CompareDateRowView[] = [];
     for (const marker of Object.values(cat.markers) as CompareNumericMarker[]) {
-      const v1 = marker.values[idx1] as number | null;
-      const v2 = marker.values[idx2] as number | null;
+      if (marker.singlePoint) continue;
+      const raw1 = marker.values?.[idx1];
+      const raw2 = marker.values?.[idx2];
+      const v1 = typeof raw1 === 'number' && Number.isFinite(raw1) ? raw1 : null;
+      const v2 = typeof raw2 === 'number' && Number.isFinite(raw2) ? raw2 : null;
       if (v1 === null && v2 === null) continue;
       const mr1 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx1);
       const mr2 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx2);
@@ -354,8 +409,7 @@ function renderLegacyCompareRangeCell(context1: ReturnType<typeof resolveMarkerR
 }
 
 function renderLegacyCompareTable(data: CompareData, idx1: number, idx2: number): unknown {
-  const d1Label = data.dateLabels[idx1];
-  const d2Label = data.dateLabels[idx2];
+  const [d1Label, d2Label] = compareDateLabels(data, idx1, idx2);
   const colgroup = renderLegacyCompareColumns([
     'gb-col-marker',
     'gb-col-unit',
@@ -371,8 +425,11 @@ function renderLegacyCompareTable(data: CompareData, idx1: number, idx2: number)
     if (cat.singlePoint) continue;
     const rows: string[] = [];
     for (const marker of Object.values(cat.markers) as CompareNumericMarker[]) {
-      const v1 = marker.values[idx1] as number | null;
-      const v2 = marker.values[idx2] as number | null;
+      if (marker.singlePoint) continue;
+      const raw1 = marker.values?.[idx1];
+      const raw2 = marker.values?.[idx2];
+      const v1 = typeof raw1 === 'number' && Number.isFinite(raw1) ? raw1 : null;
+      const v2 = typeof raw2 === 'number' && Number.isFinite(raw2) ? raw2 : null;
       if (v1 === null && v2 === null) continue;
       const mr1 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx1);
       const mr2 = (getEffectiveRangeForDate as (marker: CompareMarker, dateIndex: number) => ReturnType<typeof getEffectiveRangeForDate>)(marker, idx2);
@@ -411,6 +468,7 @@ export function showCorrelations(data?: CompareData | null) {
     state.selectedCorrelationMarkers,
     state.selectedCorrelationSupplements,
     state.correlationView.hidden || [],
+    state.correlationView.ingredients || {},
     state.correlationView.pairKey || '',
   ]);
   const changedKeys = new Map<string, string>();
@@ -434,6 +492,11 @@ export function showCorrelations(data?: CompareData | null) {
     }
   }
   state.selectedCorrelationSupplements = resolvedSupplements;
+  if (state.correlationView.ingredients && typeof state.correlationView.ingredients === 'object') {
+    for (const id of Object.keys(state.correlationView.ingredients)) {
+      if (!resolvedSupplements.includes(id)) delete state.correlationView.ingredients[id];
+    }
+  }
   if (changedKeys.size > 0 || removedKeys.size > 0) {
     if (Array.isArray(state.correlationView.hidden)) {
       const remappedHidden: string[] = [];
@@ -460,6 +523,7 @@ export function showCorrelations(data?: CompareData | null) {
     state.selectedCorrelationMarkers,
     state.selectedCorrelationSupplements,
     state.correlationView.hidden || [],
+    state.correlationView.ingredients || {},
     state.correlationView.pairKey || '',
   ]) !== before) void saveCorrelationWorkspace();
   const presets:CorrelationPresetView[]=[];
@@ -563,8 +627,8 @@ export function applyCorrelationPreset(idx: number) {
   const data = getActiveData();
   const available = availablePresetMarkers(CORRELATION_PRESETS[idx]!, data);
   if (!available.length) { correlationNotice('No markers from this preset are available in your data.'); return; }
-  state.selectedCorrelationMarkers = available.slice(0, 8 - state.selectedCorrelationSupplements.length);
-  state.correlationView.hidden = (state.correlationView.hidden || []).filter(id => !state.selectedCorrelationMarkers.includes(id));
+  state.selectedCorrelationMarkers = available.slice(0, Math.max(0, 8 - state.selectedCorrelationSupplements.length));
+  state.correlationView.hidden = (state.correlationView.hidden || []).filter(id => state.selectedCorrelationSupplements.includes(id));
   state.correlationView.pair = '0';
   delete state.correlationView.pairKey;
   correlationNotice(`Preset: ${state.selectedCorrelationMarkers.length}/${CORRELATION_PRESETS[idx]!.markers.length} markers selected. Treatments kept.${available.length > state.selectedCorrelationMarkers.length ? ' Selection limited to 8 items.' : ''}`);

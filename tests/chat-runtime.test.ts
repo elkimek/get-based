@@ -1005,6 +1005,12 @@ function installMarkerPromptMocks() {
     loadChatHistory: deps.loadChatHistory,
     saveChatHistory: deps.saveChatHistory,
   }));
+  vi.doMock('../js/lab-context-disclosure.js', () => ({
+    createLabContextDisclosure: () => ({
+      project: <T,>(value: T) => value,
+      entries: <T,>(rows: T) => rows,
+    }),
+  }));
   return deps;
 }
 

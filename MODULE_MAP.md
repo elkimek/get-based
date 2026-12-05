@@ -9,8 +9,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 
 | Metric | Current |
 | --- | ---: |
-| Modules | 2134 |
-| Internal import edges | 7250 |
+| Modules | 2135 |
+| Internal import edges | 7253 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -711,7 +711,7 @@ Native browser modules shipped with the static application.
 - [`js/category-page-runtime.ts`](js/category-page-runtime.ts) → [`js/recommendations-runtime.ts`](js/recommendations-runtime.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`shared/app-navigation-contract.ts`](shared/app-navigation-contract.ts)
 - [`js/category-page-view.ts`](js/category-page-view.ts) → [`js/category-glyphs.ts`](js/category-glyphs.ts), [`js/category-page-presentation.ts`](js/category-page-presentation.ts), [`js/category-page-runtime.ts`](js/category-page-runtime.ts), [`js/category-presentation.ts`](js/category-presentation.ts), [`js/category-view-renderers.ts`](js/category-view-renderers.ts), [`js/chart-card-recs.ts`](js/chart-card-recs.ts), [`js/data.ts`](js/data.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/lab-ordering-view.ts`](js/lab-ordering-view.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/category-presentation.ts`](js/category-presentation.ts) → [`js/components/CategoryChartCard.svelte`](js/components/CategoryChartCard.svelte), [`js/components/CategoryDataTable.svelte`](js/components/CategoryDataTable.svelte), [`js/components/CategoryFattyAcids.svelte`](js/components/CategoryFattyAcids.svelte), [`js/components/CategoryHeatmap.svelte`](js/components/CategoryHeatmap.svelte), [`js/components/CategoryTableColgroup.svelte`](js/components/CategoryTableColgroup.svelte)
-- [`js/category-view-renderers.ts`](js/category-view-renderers.ts) → [`js/category-presentation.ts`](js/category-presentation.ts), [`js/charts-runtime.ts`](js/charts-runtime.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-baseline.ts`](js/marker-baseline.ts), [`js/state.ts`](js/state.ts), [`js/theme.ts`](js/theme.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/category-view-renderers.ts`](js/category-view-renderers.ts) → [`js/category-presentation.ts`](js/category-presentation.ts), [`js/charts-runtime.ts`](js/charts-runtime.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-baseline.ts`](js/marker-baseline.ts), [`js/state.ts`](js/state.ts), [`js/table-scroll-sync.ts`](js/table-scroll-sync.ts), [`js/theme.ts`](js/theme.ts), [`js/utils.ts`](js/utils.ts)
 
 </details>
 
@@ -1349,7 +1349,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>compare</code> family — 3 modules</summary>
 
-- [`js/compare-correlations.ts`](js/compare-correlations.ts) → [`js/category-glyphs.ts`](js/category-glyphs.ts), [`js/category-presentation.ts`](js/category-presentation.ts), [`js/charts-runtime.ts`](js/charts-runtime.ts), [`js/compare-date-selection.ts`](js/compare-date-selection.ts), [`js/compare-dates-presentation.ts`](js/compare-dates-presentation.ts), [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts), [`js/correlations-selection-presentation.ts`](js/correlations-selection-presentation.ts), [`js/data.ts`](js/data.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/supplements.ts`](js/supplements.ts) *(dynamic)*, [`js/therapy-correlation-view.ts`](js/therapy-correlation-view.ts), [`js/therapy-correlations.ts`](js/therapy-correlations.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/compare-correlations.ts`](js/compare-correlations.ts) → [`js/category-glyphs.ts`](js/category-glyphs.ts), [`js/category-presentation.ts`](js/category-presentation.ts), [`js/charts-runtime.ts`](js/charts-runtime.ts), [`js/compare-date-selection.ts`](js/compare-date-selection.ts), [`js/compare-dates-presentation.ts`](js/compare-dates-presentation.ts), [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts), [`js/correlations-selection-presentation.ts`](js/correlations-selection-presentation.ts), [`js/data.ts`](js/data.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/supplements.ts`](js/supplements.ts) *(dynamic)*, [`js/table-scroll-sync.ts`](js/table-scroll-sync.ts), [`js/therapy-correlation-view.ts`](js/therapy-correlation-view.ts), [`js/therapy-correlations.ts`](js/therapy-correlations.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/compare-date-selection.ts`](js/compare-date-selection.ts) → [`js/state.ts`](js/state.ts), [`shared/comparison-view-contract.ts`](shared/comparison-view-contract.ts)
 - [`js/compare-dates-presentation.ts`](js/compare-dates-presentation.ts) → [`js/category-presentation.ts`](js/category-presentation.ts), [`js/components/CompareDatesPage.svelte`](js/components/CompareDatesPage.svelte), [`js/components/CompareDatesTable.svelte`](js/components/CompareDatesTable.svelte), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/utils.ts`](js/utils.ts)
 
@@ -1550,7 +1550,7 @@ Native browser modules shipped with the static application.
 
 - [`js/correlation-timeline-bounds.ts`](js/correlation-timeline-bounds.ts) → [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/therapy-correlations.ts`](js/therapy-correlations.ts)
 - [`js/correlation-view-controls.ts`](js/correlation-view-controls.ts) → [`js/compare-correlations.ts`](js/compare-correlations.ts) *(dynamic)*, [`js/correlation-timeline-bounds.ts`](js/correlation-timeline-bounds.ts), [`js/correlation-view-state.ts`](js/correlation-view-state.ts), [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts), [`js/data-view-controls.ts`](js/data-view-controls.ts) *(dynamic)*, [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts), [`shared/correlation-view-contract.ts`](shared/correlation-view-contract.ts)
-- [`js/correlation-view-state.ts`](js/correlation-view-state.ts) → [`js/context-source-registry.ts`](js/context-source-registry.ts), [`js/correlation-timeline-bounds.ts`](js/correlation-timeline-bounds.ts), [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts), [`js/data.ts`](js/data.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/therapy-correlations.ts`](js/therapy-correlations.ts)
+- [`js/correlation-view-state.ts`](js/correlation-view-state.ts) → [`js/context-source-registry.ts`](js/context-source-registry.ts), [`js/correlation-timeline-bounds.ts`](js/correlation-timeline-bounds.ts), [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts), [`js/data.ts`](js/data.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/therapy-correlations.ts`](js/therapy-correlations.ts)
 - [`js/correlation-workspace-chrome-presentation.ts`](js/correlation-workspace-chrome-presentation.ts) → [`js/components/CorrelationWorkspaceChrome.svelte`](js/components/CorrelationWorkspaceChrome.svelte), [`js/components/CorrelationWorkspaceReadout.svelte`](js/components/CorrelationWorkspaceReadout.svelte), [`js/components/CorrelationWorkspaceUsageSegments.svelte`](js/components/CorrelationWorkspaceUsageSegments.svelte)
 - [`js/correlation-workspace-controls-presentation.ts`](js/correlation-workspace-controls-presentation.ts) → [`js/components/CorrelationWorkspaceControls.svelte`](js/components/CorrelationWorkspaceControls.svelte)
 - [`js/correlation-workspace-store.ts`](js/correlation-workspace-store.ts) → [`js/crypto.ts`](js/crypto.ts), [`js/native-command-locks.ts`](js/native-command-locks.ts), [`js/profile-storage-key.ts`](js/profile-storage-key.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
@@ -5120,6 +5120,12 @@ Native browser modules shipped with the static application.
 <details><summary><code>SyncSettings.svelte</code> family — 1 module</summary>
 
 - [`js/components/SyncSettings.svelte`](js/components/SyncSettings.svelte) → [`js/settings-sync-classes.ts`](js/settings-sync-classes.ts)
+
+</details>
+
+<details><summary><code>table</code> family — 1 module</summary>
+
+- [`js/table-scroll-sync.ts`](js/table-scroll-sync.ts) → no in-scope imports
 
 </details>
 

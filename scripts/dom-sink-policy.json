@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "scope": "Every authored JavaScript, TypeScript and Svelte module under js/",
   "reviewRule": "Any added or modified HTML-writing sink requires security review and a policy refresh.",
-  "sourceInventoryDigest": "d1072ff0bfc74ce5efdda6d2b855453b6b711404e2a09e0ff50dbffa93a8b5fd",
-  "scannedFiles": 2050,
+  "sourceInventoryDigest": "00b668f3a07b9137e500bcb74a56a5524bf856fc76185589910b635757e97c32",
+  "scannedFiles": 2051,
   "sinkCount": 306,
   "files": {
     "js/biology-scores.js": {
@@ -779,7 +779,7 @@
     },
     "js/therapy-correlation-view.js": {
       "count": 5,
-      "digest": "33804c6d878985a2c8232a85965bd58aedd692201eb8d3d1433f4c53023b0a4c",
+      "digest": "0adc003fca2f3f5143c84097fda86e2f0a20ad895eb09a3187e2a079e25ab6ac",
       "kinds": {
         "innerHTML": 5
       }

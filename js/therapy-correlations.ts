@@ -73,12 +73,19 @@ export function parseCorrelationDose(raw: unknown): CorrelationQuantity | null {
   const value = typeof structured?.value === 'number' ? structured.value : parseSupplementQuantity(`${match[1]!.replace(/\u00a0/g, ' ')} ${match[2]}`)?.value;
   if (!Number.isFinite(value) || (value as number) <= 0) return null;
   const originalUnit = normalizeSupplementUnit(match[2]!.toLowerCase());
-  const mass = ({ g: 1000, mg: 1, mcg: 0.001 } as Record<string, number>)[originalUnit];
-  const unit = mass ? 'mg' : originalUnit === 'unit' ? 'units' : originalUnit;
+  const isMass = originalUnit === 'g' || originalUnit === 'mg' || originalUnit === 'mcg';
+  const converted = originalUnit === 'g'
+    ? (value as number) * 1000
+    : originalUnit === 'mcg'
+      ? (value as number) / 1000
+      : (value as number);
+  if (!Number.isFinite(converted) || converted <= 0) return null;
+  const canonicalValue = Number(converted.toPrecision(12));
+  if (!Number.isFinite(canonicalValue) || canonicalValue <= 0) return null;
+  const unit = isMass ? 'mg' : originalUnit === 'unit' ? 'units' : originalUnit;
   const basis = /day|daily/i.test(match[3] || '') ? 'day' : 'dose';
-  if (!Number.isFinite((value as number) * (mass || 1))) return null;
   const ingredient = typeof structured?.ingredient === 'string' ? structured.ingredient.trim() : '';
-  const result = { ingredient, value: (value as number) * (mass || 1), unit, basis, text, key: `${unit}:${basis}${ingredient ? `:${ingredient.toLowerCase()}` : ''}` };
+  const result = { ingredient, value: canonicalValue, unit, basis, text, key: `${unit}:${basis}${ingredient ? `:${ingredient.toLowerCase()}` : ''}` };
   if (structured?.text && structured.text.trim() !== text && typeof structured.value === 'number' && structured.unit) {
     const fromText = parseCorrelationDose(structured.text);
     if (!fromText || fromText.value !== result.value || fromText.unit !== result.unit || fromText.basis !== result.basis) return null;
@@ -143,7 +150,7 @@ export function therapyExposure(history: TherapyHistory, date: string): TherapyE
         : Number.isInteger(interval) && (interval as number) > 0;
       if (!valid) return { ...unknown('Historical schedule is incomplete'), usage: 1 };
       const expected = mode === 'selected-days' ? (weekdays as { includes(day: number): unknown }).includes(new Date(day * DAY).getUTCDay()) : (day - periodStart) % (interval as number) === 0;
-      if (!expected) return { ...base, value: quantity ? 0 : null, unit: quantity?.unit || '', basis: quantity?.basis || '', key: quantity?.key || '', label: 'Scheduled off-day (intake not verified)', status: 'scheduled-off', usage: 0 };
+      if (!expected) return { ...base, value: quantity ? 0 : null, unit: quantity?.unit || '', basis: quantity?.basis || '', key: quantity?.key || '', ingredient: quantity?.ingredient || '', label: 'Scheduled off-day (intake not verified)', status: 'scheduled-off', usage: 0 };
     }
     if (!quantity) return { ...unknown(label), ...base, status: 'unknown' };
     return { ...base, value: quantity.value, unit: quantity.unit, basis: quantity.basis, key: quantity.key, ingredient: quantity.ingredient };
@@ -153,14 +160,18 @@ export function therapyExposure(history: TherapyHistory, date: string): TherapyE
   const previousEnd = correlationDay(previous.end);
   if (previousEnd === null) return unknown('Invalid period end');
   const start = previousEnd + 1;
-  return { date, value: history.quantity ? 0 : null, unit: history.quantity?.unit || '', basis: history.quantity?.basis || '', key: history.quantity?.key || '', label: 'Recorded break / stopped', periodStart: correlationDate(start), daysSinceChange: day - start, status: 'paused', usage: 0 };
+  return { date, value: history.quantity ? 0 : null, unit: history.quantity?.unit || '', basis: history.quantity?.basis || '', key: history.quantity?.key || '', ingredient: history.quantity?.ingredient || '', label: 'Recorded break / stopped', periodStart: correlationDate(start), daysSinceChange: day - start, status: 'paused', usage: 0 };
 }
+
+const MAX_INTERMITTENT_CUTS = 5000;
+const MAX_THERAPY_SEGMENTS = 365;
 
 /** Piecewise segments, including unknown gaps. Boundaries are calendar days, not lab indexes. */
 export function therapySegments(history: TherapyHistory, startDate: string, endDate: string) {
   const start = correlationDay(startDate), end = correlationDay(endDate);
   if (start === null || end === null || start > end) return [];
   const cuts = new Set([start, end + 1]);
+  let intermittentDays = 0;
   for (const p of history.periods) {
     const periodStart = correlationDay(p.start), periodEnd = correlationDay(p.end || history.today);
     if (periodStart === null || periodEnd === null) continue;
@@ -169,26 +180,67 @@ export function therapySegments(history: TherapyHistory, startDate: string, endD
     if (['selected-days', 'interval'].includes(p.schedule?.mode as string)) {
       const from = Math.max(start, periodStart);
       const to = Math.min(end, periodEnd);
-      if (to - from > 50000) return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule' }];
-      for (let d = from; d <= to; d++) cuts.add(d);
+      if (from <= to) {
+        intermittentDays += to - from + 1;
+        if (intermittentDays > MAX_INTERMITTENT_CUTS) return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule', truncated: true }];
+        for (let d = from; d <= to; d++) cuts.add(d);
+      }
     }
   }
   const today = correlationDay(history.today);
   if (today !== null) cuts.add(today + 1);
   const sorted = [...cuts].filter(d => d >= start && d <= end + 1).sort((a, b) => a - b);
-  return sorted.slice(0, -1).map((day, i) => ({ start: day, end: sorted[i + 1]!, ...therapyExposure(history, correlationDate(day)) }));
+  const rawSegments = sorted.slice(0, -1).map((day, i) => ({ start: day, end: sorted[i + 1]!, ...therapyExposure(history, correlationDate(day)) }));
+  if (intermittentDays === 0) return rawSegments;
+  const coalesced: typeof rawSegments = [];
+  for (const seg of rawSegments) {
+    const prev = coalesced.at(-1);
+    if (
+      prev
+      && prev.end === seg.start
+      && prev.value === seg.value
+      && prev.usage === seg.usage
+      && prev.status === seg.status
+      && prev.label === seg.label
+      && prev.key === seg.key
+      && prev.periodStart === seg.periodStart
+    ) {
+      prev.end = seg.end;
+    } else {
+      coalesced.push(seg);
+    }
+  }
+  if (coalesced.length > MAX_THERAPY_SEGMENTS) {
+    return [{ start, end: end + 1, value: null, usage: null, label: 'Select a shorter date range to inspect this schedule', truncated: true }];
+  }
+  return coalesced;
 }
 
 export function pearson(rows: PairedValue[]) {
-  const mx = rows.reduce((sum, r) => sum + r.exposure.value!, 0) / rows.length;
-  const my = rows.reduce((sum, r) => sum + r.value, 0) / rows.length;
+  if (rows.length < 2) return null;
+  const n = rows.length;
+  let sx = 0, sy = 0, maxX = 0, maxY = 0;
+  for (const r of rows) {
+    const xv = r.exposure.value, yv = r.value;
+    if (typeof xv !== 'number' || !Number.isFinite(xv) || !Number.isFinite(yv)) return null;
+    sx += xv; sy += yv;
+    const absX = Math.abs(xv), absY = Math.abs(yv);
+    if (absX > maxX) maxX = absX;
+    if (absY > maxY) maxY = absY;
+  }
+  const mx = sx / n;
+  const my = sy / n;
   let xy = 0, xx = 0, yy = 0;
   for (const r of rows) {
     const x = r.exposure.value! - mx, y = r.value - my;
     xy += x * y; xx += x * x; yy += y * y;
   }
-  const result = xx > 0 && yy > 0 ? xy / Math.sqrt(xx) / Math.sqrt(yy) : NaN;
-  return Number.isFinite(result) ? Math.max(-1, Math.min(1, result)) : null;
+  if (!(xx > 0) || !(yy > 0)) return null;
+  if (Math.sqrt(xx / n) <= maxX * 1e-12 || Math.sqrt(yy / n) <= maxY * 1e-12) return null;
+  const result = xy / Math.sqrt(xx) / Math.sqrt(yy);
+  if (!Number.isFinite(result)) return null;
+  const clamped = Math.max(-1, Math.min(1, result));
+  return clamped === 0 ? 0 : clamped;
 }
 
 /** Values are from the app's unit-resolved marker series; raw entries identify ambiguous draws. */
@@ -199,7 +251,11 @@ export function prepareTherapyComparison({ history, marker, markerKey, dates, en
     const value = marker.values?.[index];
     const day = correlationDay(date);
     if (typeof value !== 'number' || !Number.isFinite(value) || day === null) return [];
-    const sources = entries.filter(e => e.date === date && Object.hasOwn(e.markers || {}, storageKey));
+    const sources = entries.filter(e => {
+      if (e.date !== date || !e.markers || !Object.hasOwn(e.markers, storageKey)) return false;
+      const raw = e.markers[storageKey];
+      return typeof raw === 'number' && Number.isFinite(raw);
+    });
     const conflict = new Set(sources.map(e => e.markers![storageKey])).size > 1;
     const exposureDate = correlationDate(day - lag);
     const exposure = therapyExposure(history, exposureDate);
@@ -234,8 +290,9 @@ export function prepareTherapyComparison({ history, marker, markerKey, dates, en
 export function prepareCorrelationSelection(data: CorrelationData, importedData: CorrelationImportedData, markerKeys: string[], therapyIds: string[], lagDays = 0, options: CorrelationOptions = {}) {
   const bounds = ['3m', '6m', '1y'].includes(options.rangePreset as string)
     ? getLabDateRangeBounds([], options.rangePreset, new Date(`${localDateKey()}T12:00:00Z`), { fallbackToAll: false }) : null;
-  const start = bounds?.min || (correlationDay(options.start) !== null ? options.start : '');
-  const end = bounds?.max || (correlationDay(options.end) !== null ? options.end : '');
+  const ignoreCustomBounds = options.rangePreset === 'all';
+  const start = bounds?.min || (!ignoreCustomBounds && correlationDay(options.start) !== null ? options.start : '');
+  const end = bounds?.max || (!ignoreCustomBounds && correlationDay(options.end) !== null ? options.end : '');
   const rangeError = start && end && start > end ? 'Start date must be on or before end date.' : '';
   const indexes = data.dates.flatMap((date, i) => !rangeError && (!start || date >= start) && (!end || date <= end) ? [i] : []);
   const dates = indexes.map(i => data.dates[i]!);
