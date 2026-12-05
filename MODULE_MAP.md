@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7274 |
+| Internal import edges | 7275 |
 | Dynamic internal edges | 231 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
