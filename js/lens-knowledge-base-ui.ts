@@ -389,12 +389,16 @@ export function createLensKnowledgeBaseUi(deps: LensUiDeps) {
       pill!.style.display = 'none';
     });
     cancel?.addEventListener('click', async () => {
+      const stopToken = lensWindow._lensIngestJobToken;
+      if (!stopToken || !lensWindow._lensIngestRunning) return;
       lensWindow._lensIngestStopRequested = true;
       cancel.disabled = true;
       cancel.textContent = 'Stopping…';
       try {
         const lens = await _getLocalLens();
-        lens.abort();
+        if (lensWindow._lensIngestJobToken === stopToken) {
+          lens.abort();
+        }
       } catch {}
     });
     return pill;
@@ -660,20 +664,29 @@ export function createLensKnowledgeBaseUi(deps: LensUiDeps) {
       : 'Remove Knowledge Source? Your server URL and API key will be deleted.';
     if (await showConfirmDialog(prompt)) {
       try { await removeLens(); } catch (error) { showNotification(getErrorMessage(error, 'Could not finish removing the Knowledge Source. Reopen settings to review it.'), 'error'); return; }
+      let localCleanupError: string | null = null;
       if (isBrowser) {
         try {
           const lens = await _getLocalLens();
-          await lens.clear();
+          const result = await lens.purgeAll();
+          if (result?.cleanupPending) {
+            localCleanupError = 'Knowledge Source settings were removed, but some indexed files could not be erased. Reopen Knowledge Base to retry cleanup.';
+          }
         } catch (e) {
-          console.warn('[lens] local corpus clear failed:', e);
+          console.warn('[lens] local corpus purge failed:', e);
+          localCleanupError = 'Knowledge Source settings were removed, but indexed documents could not be erased. Reopen Knowledge Base to retry.';
         }
       }
       _rerenderLensSection();
-      showNotification(
-        isBrowser ? 'Knowledge Source and indexed documents removed.'
-        : 'Knowledge Source removed.',
-        'info',
-      );
+      if (localCleanupError) {
+        showNotification(localCleanupError, 'error');
+      } else {
+        showNotification(
+          isBrowser ? 'Knowledge Source and indexed documents removed.'
+          : 'Knowledge Source removed.',
+          'info',
+        );
+      }
     }
   }
 

@@ -43,7 +43,9 @@ import { verifyKnowledgeLibraryExpectation } from './knowledge-library-source.js
 import { mmrSelect } from './lens-local-utils.js';
 import {
   OPFS_SUBDIR,
+  assertCorpusSnapshotBudget,
   readLatestCorpusSnapshot,
+  removeInactiveCorpusSlotFiles,
   writeBinaryTo,
   writeCorpusSnapshot,
 } from './lens-local-store.js';
@@ -144,7 +146,7 @@ async function handleRequest(msg: WorkerRequest) {
       case 'apply_document_change':
       case 'apply_library_change': return await handleReviewedKnowledgeChange(msg.proposal, message => self.postMessage(message));
       case 'apply_document_import': return await handleReviewedKnowledgeChange(msg.proposal, message => self.postMessage(message), false, {
-        load: async modelKey => { _applyModelSpec(modelKey); if (isMockMode()) { _embedder = input => createMockEmbedding(input, DIM); } else await _loadEmbedder(modelKey); return { embedder: _embedder!, backend: _embedderBackend }; },
+        load: async modelKey => { if (isMockMode()) { _applyModelSpec(modelKey); _embedder = input => createMockEmbedding(input, DIM); } else await _loadEmbedder(modelKey); return { embedder: _embedder!, backend: _embedderBackend }; },
         yieldTask: macroYield, isAbortRequested: () => _abortRequested, progress: value => self.postMessage({ type: 'progress', ...value }),
       }, msg.files);
       case 'confirm_document_import':
@@ -155,24 +157,17 @@ async function handleRequest(msg: WorkerRequest) {
       case 'stats':             return handleStats();
       case 'delete':            return await handleDelete(msg.source);
       case 'clear':             return await handleClear();
+      case 'purge_all':         return await handlePurgeAll();
       case 'list_libraries':    return handleListLibraries();
       case 'activate_library':  return await handleActivateLibrary(msg.libraryId!);
       case 'create_library':    return await handleCreateLibrary(msg.name, msg.model);
       case 'rename_library':    return await handleRenameLibrary(msg.libraryId!, msg.name);
       case 'delete_library':    return await handleDeleteLibrary(msg.libraryId!);
       case 'test_fail_next_registry_persist':
-        if (isMockMode()) {
-          _libraryRegistry!.failNextPersist();
-          self.postMessage({ type: 'test_ack' });
-          return;
-        }
+        if (isMockMode()) { _libraryRegistry!.failNextPersist(); self.postMessage({ type: 'test_ack' }); return; }
         throw new Error(`Unknown message type: ${msg.type}`);
       case 'test_fail_next_corpus_persist':
-        if (isMockMode()) {
-          _failNextCorpusPersistForTest = true;
-          self.postMessage({ type: 'test_ack' });
-          return;
-        }
+        if (isMockMode()) { _failNextCorpusPersistForTest = true; self.postMessage({ type: 'test_ack' }); return; }
         throw new Error(`Unknown message type: ${msg.type}`);
       case 'test_fail_next_registry_primary_persist':
         if (isMockMode()) { _libraryRegistry!.failNextPrimaryPersist(); self.postMessage({ type: 'test_ack' }); return; }
@@ -277,44 +272,34 @@ async function _ensureTransformers() {
 /// fallback, and the tier-benchmark pass. Updates module-level
 /// MODEL_ID / DIM / _embedder / _embedderBackend / _benchmarkVerdict.
 async function _loadEmbedder(modelKey: string) {
-  _applyModelSpec(modelKey);
-  console.log(`[lens-local] Loading embedder: ${_modelKey} (${MODEL_ID}, ${DIM}d)`);
+  const resolvedKey = MODELS[modelKey] ? modelKey : DEFAULT_MODEL_KEY;
+  const spec = MODELS[resolvedKey]!;
+  console.log(`[lens-local] Loading embedder: ${resolvedKey} (${spec.id}, ${spec.dim}d)`);
   const { pipeline } = await _ensureTransformers();
 
-  // Try WebGPU first. On a Polaris AMD box + Intel iGPU, WebGPU through
-  // ANGLE typically runs 3-10× faster than WASM for transformer
-  // inference. Falls back to WASM if the adapter isn't available or the
-  // pipeline init throws (some browsers expose navigator.gpu but fail at
-  // shader compile for MiniLM's ops).
+  // Try WebGPU first; fall back to WASM if the adapter isn't available or init fails.
   let device = 'wasm';
-  // Emit a diag line on every branch so users reporting "WebGPU didn't
-  // fire on my system" can tell us which early-exit they hit. Without
-  // this the silent-fall-to-WASM path is indistinguishable from "the
-  // worker picked WASM and never thought about it", which has come up
-  // during tier-benchmark calibration.
   if (typeof navigator === 'undefined' || !navigator.gpu) {
     console.log('[lens-local] navigator.gpu unavailable in this Worker context — WASM only');
   } else {
     try {
       const adapter = await navigator.gpu.requestAdapter();
-      if (adapter) {
-        device = 'webgpu';
-      } else {
-        console.log('[lens-local] navigator.gpu.requestAdapter() returned null — WASM only');
-      }
+      if (adapter) device = 'webgpu';
+      else console.log('[lens-local] navigator.gpu.requestAdapter() returned null — WASM only');
     } catch (e) {
       console.log('[lens-local] navigator.gpu.requestAdapter() threw — WASM only:', getErrorMessage(e, e));
     }
   }
+  let nextEmbedder: WorkerEmbedder;
+  let nextBackend = device;
   try {
-    _embedder = await pipeline('feature-extraction', MODEL_ID, { device });
-    _embedderBackend = device;
+    nextEmbedder = await pipeline('feature-extraction', spec.id, { device });
     console.log(`[lens-local] Embedder ready on ${device}`);
   } catch (e) {
     if (device !== 'wasm') {
       console.warn(`[lens-local] ${device} init failed, falling back to WASM:`, getErrorMessage(e, e));
-      _embedder = await pipeline('feature-extraction', MODEL_ID);
-      _embedderBackend = 'wasm';
+      nextEmbedder = await pipeline('feature-extraction', spec.id);
+      nextBackend = 'wasm';
       device = 'wasm';
       console.log('[lens-local] Embedder ready on wasm (fallback)');
     } else {
@@ -322,31 +307,29 @@ async function _loadEmbedder(modelKey: string) {
     }
   }
 
-  // Sanity-check WebGPU: some driver combos (AMD Polaris + unvalidated
-  // Mesa, certain Linux/Chrome builds with enable-unsafe-webgpu) expose
-  // a working adapter, init the pipeline without errors, then embed at
-  // <1 token/s because shader compile falls into a slow path. A single
-  // warmup embed catches this — healthy WebGPU does one in ~20-50 ms;
-  // broken paths take seconds. Threshold 600 ms is generous; anything
-  // above that is a broken backend, not just a cold cache.
+  // Warmup WebGPU to catch broken shader paths (> 600 ms/embed) before committing model state.
   if (device === 'webgpu') {
     const t0 = performance.now();
     try {
-      await _embedder('warmup', { pooling: 'mean', normalize: true });
+      await nextEmbedder('warmup', { pooling: 'mean', normalize: true });
       const dt = performance.now() - t0;
       if (dt > 600) {
         console.warn(`[lens-local] WebGPU pathologically slow (${dt.toFixed(0)} ms/embed), falling back to WASM`);
-        _embedder = await pipeline('feature-extraction', MODEL_ID, { device: 'wasm' });
-        _embedderBackend = 'wasm';
+        nextEmbedder = await pipeline('feature-extraction', spec.id, { device: 'wasm' });
+        nextBackend = 'wasm';
       } else {
         console.log(`[lens-local] WebGPU warmup ${dt.toFixed(0)} ms — backend confirmed`);
       }
     } catch (err) {
       console.warn('[lens-local] WebGPU warmup threw, falling back to WASM:', getErrorMessage(err, err));
-      _embedder = await pipeline('feature-extraction', MODEL_ID, { device: 'wasm' });
-      _embedderBackend = 'wasm';
+      nextEmbedder = await pipeline('feature-extraction', spec.id, { device: 'wasm' });
+      nextBackend = 'wasm';
     }
   }
+
+  _embedder = nextEmbedder;
+  _embedderBackend = nextBackend;
+  _applyModelSpec(resolvedKey);
 
   // Embedding-tier benchmark — measures ms/embed on the final (post-
   // fallback) backend with real-chunk-sized text. Verdict gets stashed
@@ -552,23 +535,21 @@ async function handleIngest(files: LensInputFile[]) {
 
 // ── Query ─────────────────────────────────────────────────────────
 
-async function handleQuery(text: unknown, topK: number) {
+async function handleQuery(text: unknown, rawTopK: number) {
   if (!_embedder) throw new Error('Worker not initialized');
+  const topK = Math.max(1, Math.floor(Number(rawTopK) || 10));
   if (_manifest!.numChunks === 0) {
     self.postMessage({ type: 'query_result', chunks: [] });
     return;
   }
 
   const qout = await _embedder!(text, { pooling: 'mean', normalize: true });
-  const q = qout.data;
+  const q = qout?.data;
+  if (!q || q.length !== DIM) throw new Error('Embedding model returned an unexpected query vector shape');
+  for (let j = 0; j < DIM; j++) {
+    if (!Number.isFinite(q[j])) throw new Error('Embedding model returned non-finite query vector values');
+  }
 
-  // Oversample by 3× for MMR: naive top-K by cosine alone concentrates
-  // matches on whichever token dominates the query's embedding (seen in
-  // "vitamin D + circadian + cold" returning 2x vit-D chunks instead of
-  // mixing across all three topics). MMR picks the highest-scoring
-  // candidate first, then each subsequent pick penalizes similarity to
-  // already-picked chunks — spreads results across topics at a small
-  // relevance cost.
   const OVERSAMPLE = Math.max(topK * MMR_OVERSAMPLE_FACTOR, MMR_OVERSAMPLE_FLOOR);
   const cap = Math.min(OVERSAMPLE, _manifest!.numChunks);
   const candHeap: Array<{ i: number; score: number }> = []; // sorted ascending so head is min
@@ -576,6 +557,7 @@ async function handleQuery(text: unknown, topK: number) {
     const base = i * DIM;
     let s = 0;
     for (let j = 0; j < DIM; j++) s += q[j]! * _vectors![base + j]!;
+    if (!Number.isFinite(s)) continue;
     if (candHeap.length < cap) {
       candHeap.push({ i, score: s });
       candHeap.sort((a, b) => a.score - b.score);
@@ -662,7 +644,20 @@ async function handleClear() {
   _vectors = committed.vectors;
   _chunks = committed.chunks;
   _manifest = committed.manifest;
+  if (_corpusSlot) await removeInactiveCorpusSlotFiles(await activeLibraryDir(), _corpusSlot);
   self.postMessage({ type: 'clear_done' });
+}
+
+async function handlePurgeAll() {
+  const { cleanupPending } = await _libraryRegistry!.purgeAll();
+  const def = MODELS[DEFAULT_MODEL_KEY]!;
+  _corpusSlot = null; _corpusRevision = 0; _vectors = new Float32Array(0); _chunks = [];
+  _manifest = { numChunks: 0, dim: def.dim, modelId: def.id, indexedAt: null, docs: [] };
+  if (_modelKey !== DEFAULT_MODEL_KEY) {
+    if (isMockMode()) { _applyModelSpec(DEFAULT_MODEL_KEY); _embedder = (text) => createMockEmbedding(text, DIM); }
+    else { _embedder = null; _benchmarkVerdict = null; }
+  }
+  self.postMessage({ type: 'purge_all_done', cleanupPending });
 }
 
 // ── Library management ──────────────────────────────────────────
@@ -681,25 +676,16 @@ function handleListLibraries() {
 /// currently-loaded one, reload the embedder first — 1-2s on a
 /// browser-cached model, longer if it needs to be downloaded.
 async function handleActivateLibrary(libraryId: string) {
-  const changed = await _libraryRegistry!.activate(libraryId);
-  if (!changed) {
-    self.postMessage(readyPayload());
-    return;
-  }
-
+  await _libraryRegistry!.activate(libraryId);
   await ensureActiveLibraryEmbedderLoaded();
-
   await loadCorpusIntoMemory();
   self.postMessage(readyPayload());
 }
 
 async function ensureActiveLibraryEmbedderLoaded() {
-  // Reload embedder if the active library uses a different model.
-  // Skip for mock mode (tests pin _embedder to mockEmbedder and don't
-  // want it replaced by a jsdelivr import).
   const targetModelKey = _libraryModelKey(_libraryRegistry!.activeId);
   if (_metadataOnly) { _applyModelSpec(targetModelKey); return; }
-  if (targetModelKey !== _modelKey && !isMockMode()) {
+  if ((!_embedder || targetModelKey !== _modelKey) && !isMockMode()) {
     console.log(`[lens-local] Library model change: ${_modelKey} → ${targetModelKey}, reloading embedder`);
     await _loadEmbedder(targetModelKey);
   }
@@ -739,11 +725,9 @@ async function handleRenameLibrary(libraryId: string, name: unknown) {
 /// would leave zero libraries, auto-create a default so the UI always
 /// has something to show.
 async function handleDeleteLibrary(libraryId: string) {
-  const { wasActive, cleanupPending } = await _libraryRegistry!.delete(libraryId);
-  if (wasActive || _libraryRegistry!.libraries.length === 1) {
-    await ensureActiveLibraryEmbedderLoaded();
-    await loadCorpusIntoMemory();
-  }
+  const { cleanupPending } = await _libraryRegistry!.delete(libraryId);
+  await ensureActiveLibraryEmbedderLoaded();
+  await loadCorpusIntoMemory();
   self.postMessage({
     type: 'library_deleted',
     id: libraryId, cleanupPending,
@@ -788,6 +772,7 @@ async function persistCorpusState(state: CorpusState) {
     activeSlot: _corpusSlot,
     revision: _corpusRevision,
     writeBytes,
+    validateWrites: (writes) => assertCorpusSnapshotBudget(writes),
   });
   _corpusSlot = committed.slot;
   _corpusRevision = committed.revision;

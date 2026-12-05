@@ -23,7 +23,8 @@ export function cacheGet(k: string) {
 }
 
 export function cacheSet(k: string, v: LensCacheValue) {
-  if (_cache.size >= CACHE_MAX) {
+  if (_cache.has(k)) _cache.delete(k);
+  else if (_cache.size >= CACHE_MAX) {
     const oldest = _cache.keys().next().value!;
     _cache.delete(oldest);
   }

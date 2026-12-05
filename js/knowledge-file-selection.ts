@@ -50,7 +50,9 @@ export function createKnowledgeFileSelections(extract: Extractor = extractNative
       check(scope);
       const bytes = new Uint8Array(await file.arrayBuffer()); check(scope);
       if (bytes.length !== file.size) throw failure('A chosen file changed while it was being read. Choose it again.');
-      const contentHash = librarySourceDigest(bytes), parsed = await extract(file, scope.signal); check(scope);
+      const contentHash = librarySourceDigest(bytes);
+      const snapshotFile = new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+      const parsed = await extract(snapshotFile, scope.signal); check(scope);
       if (!Array.isArray(parsed) || !parsed.length || parsed.length + contents.length > KNOWLEDGE_FILE_LIMITS.documents) throw failure('The selection needs usable documents, with at most 100 documents per review.');
       for (const doc of parsed) {
         if (!doc || !safeName(doc.name) || typeof doc.text !== 'string' || !doc.text.trim()) throw failure('A chosen document has no usable text or indexed filename.');
