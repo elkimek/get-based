@@ -96,11 +96,19 @@ export function getOllamaConfig() {
 export function saveOllamaConfig(config: Record<string, unknown> & { url: unknown }) {
   return enqueueEncryptedWrite('labcharts-ollama', async () => {
     const nextUrl = cleanLocalAiServerUrl(config.url);
-    if (!localStorage.getItem('labcharts-ollama-pii-url')) {
-      const prevOrigin = normalizedLocalAiOrigin(getOllamaConfig().url);
-      const nextOrigin = normalizedLocalAiOrigin(nextUrl);
-      const storedPiiKey = getCachedKey('labcharts-ollama-pii-key') || '';
-      if (prevOrigin !== nextOrigin && storedPiiKey && !storedPiiKey.startsWith(OLLAMA_PII_KEY_PREFIX)) {
+    const prevOrigin = normalizedLocalAiOrigin(getOllamaConfig().url);
+    const nextOrigin = normalizedLocalAiOrigin(nextUrl);
+    const initialPiiKey = getCachedKey('labcharts-ollama-pii-key') || '';
+    if (
+      prevOrigin !== nextOrigin
+      && !localStorage.getItem('labcharts-ollama-pii-url')
+      && initialPiiKey
+      && !initialPiiKey.startsWith(OLLAMA_PII_KEY_PREFIX)
+    ) {
+      await enqueueEncryptedWrite('labcharts-ollama-pii-key', async () => {
+        if (localStorage.getItem('labcharts-ollama-pii-url')) return;
+        const storedPiiKey = getCachedKey('labcharts-ollama-pii-key') || '';
+        if (!storedPiiKey || storedPiiKey.startsWith(OLLAMA_PII_KEY_PREFIX)) return;
         const bound = boundOllamaPIIKey(prevOrigin, storedPiiKey);
         if (bound) {
           await encryptedSetProviderItemRuntime('labcharts-ollama-pii-key', bound);
@@ -109,7 +117,7 @@ export function saveOllamaConfig(config: Record<string, unknown> & { url: unknow
           localStorage.removeItem('labcharts-ollama-pii-key');
           updateKeyCache('labcharts-ollama-pii-key', '');
         }
-      }
+      });
     }
     const json = JSON.stringify({ ...config, url: nextUrl });
     await encryptedSetProviderItemRuntime('labcharts-ollama', json);

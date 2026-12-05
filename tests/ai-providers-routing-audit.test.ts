@@ -1047,4 +1047,37 @@ describe('P3-18: Serialized concurrent encrypted writes in api-provider-storage'
     await Promise.all([pii1, pii2]);
     expect(getOllamaPIIApiKey()).toBe('pii-2');
   });
+
+  it('serializes legacy PII key migration in saveOllamaConfig behind concurrent saveOllamaPIIConnection writes', async () => {
+    // Seed main Ollama config on host-a with an unbound legacy PII key and no explicit PII URL.
+    updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'http://host-a:11434', model: 'm1', mode: 'ollama', apiKey: '' }));
+    updateKeyCache('labcharts-ollama-pii-key', 'legacy-unbound-key');
+
+    const piiConnectionWrite = deferred<void>();
+    const piiWrites: string[] = [];
+    configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: vi.fn(async (storageKey: string, value: unknown) => {
+        if (storageKey === 'labcharts-ollama-pii-key') {
+          piiWrites.push(String(value));
+          if (piiWrites.length === 1) await piiConnectionWrite.promise;
+        }
+      }),
+    });
+
+    // Start saving a new explicit PII connection, then concurrently change the main Ollama host.
+    const piiSave = saveOllamaPIIConnection('http://host-b:11434', 'fresh-pii-key');
+    const configSave = saveOllamaConfig({ url: 'http://host-c:11434', model: 'm1', mode: 'ollama', apiKey: '' });
+    await Promise.resolve();
+    // saveOllamaConfig must wait for the in-flight labcharts-ollama-pii-key write instead of racing it.
+    expect(piiWrites).toHaveLength(1);
+
+    piiConnectionWrite.resolve();
+    await Promise.all([piiSave, configSave]);
+
+    // Because saveOllamaPIIConnection finished first, saveOllamaConfig must not overwrite the new PII key with the legacy one.
+    expect(piiWrites).toHaveLength(1);
+    expect(getOllamaPIIUrl()).toBe('http://host-b:11434');
+    expect(getOllamaPIIApiKey()).toBe('fresh-pii-key');
+    expect(getOllamaConfig().url).toBe('http://host-c:11434');
+  });
 });
