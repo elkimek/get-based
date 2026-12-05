@@ -216,6 +216,77 @@ describe('P1-1: deleted conversation persistence & rollback safety', () => {
       configureChatThreadDeps(prevDeps);
     }
   });
+
+  it('preserves existing messages when a history write rolls back during a failed deleteThread index save', async () => {
+    const historyGate = deferred();
+    const indexGate = deferred();
+    const { state } = await import('../js/state.js');
+    const { configureChatThreadDeps, deleteThread, getChatThreadKey } = await import('../js/chat-threads.js');
+    const { saveChatHistory } = await import('../js/chat-history.js');
+    const { markProfileChatIndexReady } = await import('../js/profile-chat-state.js');
+    const cryptoMod = await import('../js/crypto.js');
+    const utils = await import('../js/utils.js');
+    vi.spyOn(utils, 'showConfirmDialog').mockResolvedValue(true);
+    vi.spyOn(utils, 'showNotification').mockImplementation(() => {});
+
+    state.currentProfile = 'p-del-fail';
+    markProfileChatIndexReady('p-del-fail');
+    state.currentThreadId = 't-keep';
+    state.chatHistory = [{ role: 'user', content: 'updated message' }];
+    (state as { chatThreads: unknown }).chatThreads = [
+      { id: 't-keep', name: 'Keep', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 1 },
+    ];
+    const key = getChatThreadKey('t-keep');
+    const originalBytes = JSON.stringify([{ role: 'user', content: 'original saved message' }]);
+    localStorage.setItem(key, originalBytes);
+
+    let historyWriteInFlight = false;
+    let indexWriteInFlight = false;
+    const setItemSpy = vi.spyOn(cryptoMod, 'encryptedSetItem').mockImplementationOnce(async (k: string, v: string) => {
+      historyWriteInFlight = true;
+      await historyGate.promise;
+      localStorage.setItem(k, v);
+    });
+    const prepSpy = vi.spyOn(cryptoMod, 'prepareEncryptedLocalStorageValue').mockImplementationOnce(async () => {
+      indexWriteInFlight = true;
+      await indexGate.promise;
+      throw new Error('disk full');
+    });
+    const prevDeps = configureChatThreadDeps({
+      stopChatGeneration: () => {},
+      cleanupDiscussionState: () => {},
+      waitForPendingChatHistoryWrite: async () => {},
+      loadChatHistory: async () => {},
+      renderSavedSummaries: () => {},
+      deleteAttachmentDraft: () => {},
+      restoreDiscussionContinuePrompt: () => {},
+      updateChatHeaderTitle: () => {},
+      updatePersonalityBar: () => {},
+      refreshAttachmentDraft: () => {},
+    });
+    try {
+      const saving = saveChatHistory();
+      await vi.waitFor(() => expect(historyWriteInFlight).toBe(true));
+
+      const deleting = deleteThread('t-keep');
+      await vi.waitFor(() => expect(indexWriteInFlight).toBe(true));
+
+      // Pending history write finishes and rolls back while deleteThread index save is still pending
+      historyGate.resolve();
+      expect(await saving).toBe(false);
+      expect(localStorage.getItem(key)).toBe(originalBytes);
+
+      // Now deleteThread index save fails and restores previousThreads
+      indexGate.resolve();
+      expect(await deleting).toBe(false);
+      expect(state.chatThreads.map(t => t.id)).toEqual(['t-keep']);
+      expect(localStorage.getItem(key)).toBe(originalBytes);
+    } finally {
+      setItemSpy.mockRestore();
+      prepSpy.mockRestore();
+      configureChatThreadDeps(prevDeps);
+    }
+  });
 });
 
 describe('P1-2, P1-4, P3-12: external agent turn sanitization, ACP MCP retention, and Hermes activity', () => {

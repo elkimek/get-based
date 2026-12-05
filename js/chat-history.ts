@@ -16,7 +16,7 @@ import { renderSavedSummaries } from './chat-summaries.js';
 import { getActivePersonality, updateChatHeaderTitle } from './chat-personalities.js';
 import { renderChatMessagesRuntime, stopChatGenerationRuntime, updateDiscussButtonRuntime } from './chat-runtime.js';
 import { normalizeChatMessages } from './chat-storage-safety.js';
-import { nextPersonaMetadataStamp } from './chat-thread-index-storage.js';
+import { isChatThreadDeletePending, nextPersonaMetadataStamp } from './chat-thread-index-storage.js';
 import { supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
 
 const blockedChatHistoryKeys = new Set<string>();
@@ -208,7 +208,9 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
         // the currently selected profile/key. The next queued write waits here.
         try {
           const currentRaw = localStorage.getItem(key);
-          const deleted = profile === state.currentProfile && !state.chatThreads.some(item => item.id === threadId);
+          const deleted = profile === state.currentProfile
+            && !state.chatThreads.some(item => item.id === threadId)
+            && !isChatThreadDeletePending(profile, threadId);
           if (currentRaw === writtenRaw) {
             if (previousRaw === null || deleted) localStorage.removeItem(key);
             else localStorage.setItem(key, previousRaw);

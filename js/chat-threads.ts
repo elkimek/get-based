@@ -12,7 +12,7 @@ import { onChatSaved } from './sync-save-hooks.js';
 import { chatDeletedThreadsKey } from './sync-payload-collectors.js';
 import { renderChatThreadList, configureThreadNavigationActions } from './chat-thread-list-view.js';
 import { encryptedGetItem, encryptedSetItem } from './crypto.js';
-import { markNativeChatThreadIndexLoaded, ownsNativeChatThreadIndex, saveNativeChatThreadIndex } from './chat-thread-index-storage.js';
+import { beginChatThreadDelete, markNativeChatThreadIndexLoaded, ownsNativeChatThreadIndex, saveNativeChatThreadIndex } from './chat-thread-index-storage.js';
 import {
   configureChatThreadProjects, configureChatThreadSearch, createThreadProject,
   deleteThreadProject, deleteThreadProjectPrompt, filterThreadList,
@@ -395,14 +395,19 @@ export async function deleteThread(threadId: string) {
     const previousThreads = state.chatThreads;
     if (threadId === state.currentThreadId) (chatThreadDeps.stopChatGeneration as ChatThreadDependencyMethods['stopChatGeneration'])();
     invalidateThreadContentCache();
-    // Remove from index
-    state.chatThreads = state.chatThreads.filter(t => t.id !== threadId);
-    const saved = await saveChatThreadIndex({ sync: false });
-    if (profile !== state.currentProfile) return false;
-    if (!saved) {
-      state.chatThreads = previousThreads;
-      renderThreadList();
-      return false;
+    // Remove from index while marking deletion pending so concurrent history-write rollbacks preserve previous bytes if index save fails
+    const endPendingDelete = beginChatThreadDelete(profile, threadId);
+    try {
+      state.chatThreads = state.chatThreads.filter(t => t.id !== threadId);
+      const saved = await saveChatThreadIndex({ sync: false });
+      if (profile !== state.currentProfile) return false;
+      if (!saved) {
+        state.chatThreads = previousThreads;
+        renderThreadList();
+        return false;
+      }
+    } finally {
+      endPendingDelete();
     }
     const deletedActive = state.currentThreadId === threadId;
     if (deletedActive) {
