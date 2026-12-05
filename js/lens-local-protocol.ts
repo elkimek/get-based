@@ -20,6 +20,7 @@ export interface ReplyPayloads {
   ingest: { type: 'ingest_done'; stats: IngestStats };
   query: { type: 'query_result'; chunks: LensQueryChunk[] }; stats: StatsReply;
   delete: { type: 'delete_done'; deleted_chunks: number }; clear: { type: 'clear_done' };
+  purge_all: { type: 'purge_all_done'; cleanupPending?: boolean };
   list_libraries: { type: 'libraries_list'; libraries: LibraryRecord[]; activeId: string };
   create_library: { type: 'library_created'; id: string; name: string; model: string; libraries: LibraryRecord[]; activeId: string };
   rename_library: { type: 'library_renamed'; id: string; name: string; libraries: LibraryRecord[]; activeId: string };
