@@ -37,7 +37,7 @@ interface NativeResponse {
   output?: unknown; stats?: Record<string, unknown> | null;
 }
 interface ErrorResponse { error?: unknown }
-interface DiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number }
+interface DiscoveryOptions { baseUrl: string; apiKey?: unknown; timeoutMs?: number; signal?: AbortSignal | undefined }
 interface ContextOptions {
   opts: { preferNativeContext?: boolean }; modelDetail?: LMStudioModel | null;
   requiredContext: number; roundContextLength(required: number, maximum: number): number;
@@ -173,16 +173,27 @@ function mergeLMStudioModelDetails(rawOpenAIModels: Array<Parameters<typeof pars
   return dedupeLMStudioAliases([...openAIDetails, ...nativeOnlyDetails as LMStudioModel[]]);
 }
 
+async function fetchLMStudioWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+  init.signal?.throwIfAborted();
+  const timeoutState = createInitialResponseTimeout(init, timeoutMs);
+  try {
+    return await fetch(url, { ...timeoutState.fetchOptions, redirect: 'error' });
+  } finally {
+    timeoutState.clearRequestTimeout();
+  }
+}
+
 export async function discoverLMStudioProvider({
   baseUrl,
   apiKey = '',
   timeoutMs = LOCAL_AI_DISCOVERY_TIMEOUT_MS,
+  signal,
 }: DiscoveryOptions) {
   try {
-    const response = await fetch(`${baseUrl}/api/v1/models`, {
+    const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models`, {
       headers: createLocalAiHeaders(apiKey),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      signal: signal ?? null,
+    }, timeoutMs);
     if (!response.ok) {
       return {
         ...unavailableLocalAiResult('lmstudio', localAiDiscoveryError('http', {
@@ -262,6 +273,12 @@ export async function inferWithLMStudioNativeProvider({ config, model, opts, pla
     : reasoningPlan.reasoningEffort && reasoningOptions.includes(reasoningPlan.reasoningEffort)
       ? reasoningPlan.reasoningEffort
       : undefined;
+  const requestedTemperature = Number(opts.temperature);
+  const temperature = opts.jsonMode
+    ? 0
+    : (opts.temperature !== undefined && Number.isFinite(requestedTemperature) && requestedTemperature >= 0 && requestedTemperature <= 2
+      ? requestedTemperature
+      : undefined);
   const requestInit = {
     method: 'POST',
     headers: createLocalAiHeaders(config.apiKey, { json: true }),
@@ -269,13 +286,14 @@ export async function inferWithLMStudioNativeProvider({ config, model, opts, pla
       model,
       input: input.length === 1 && input[0]!.type === 'message' ? input[0]!.content : input,
       system_prompt: opts.system || undefined,
-      temperature: opts.jsonMode || opts.temperature === 0 ? 0 : undefined,
+      temperature,
       max_output_tokens: plan.maxTokens,
       reasoning,
       context_length: contextLength,
       stream: false,
       store: false,
     }),
+    redirect: 'error',
     signal: opts.signal,
   } as RequestInit;
   const timeoutState = createInitialResponseTimeout(
@@ -351,18 +369,25 @@ export async function loadLMStudioModelWithContext({
   modelDetail = null,
   contextLength,
   timeoutMs = LMSTUDIO_LOAD_TIMEOUT_MS,
+  signal,
 }: LoadOptions) {
+  signal?.throwIfAborted();
   if (modelDetail?.loaded) {
     let unloaded = false;
     try {
-      unloaded = await unloadLMStudioModel({ baseUrl, apiKey, model, modelDetail });
-    } catch { unloaded = false; }
+      unloaded = await unloadLMStudioModel({ baseUrl, apiKey, model, modelDetail, signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      unloaded = false;
+    }
     if (!unloaded) {
+      signal?.throwIfAborted();
       // A failed unload may just mean the instance already vanished (stale
       // cached state), but only an authoritative discovery response can prove
       // that. Fail closed when residency cannot be verified: loading a second
       // copy of a large model would exhaust unified memory.
-      const check = await discoverLMStudioProvider({ baseUrl, apiKey }).catch(() => null);
+      const check = await discoverLMStudioProvider({ baseUrl, apiKey, signal }).catch(() => null);
+      signal?.throwIfAborted();
       if (!check?.available || !check.runningStatusKnown) {
         throw new Error(`LM Studio could not verify that ${model} was unloaded before reloading it with a larger context. Check the model state in LM Studio, then retry.`);
       }
@@ -373,15 +398,15 @@ export async function loadLMStudioModelWithContext({
       }
     }
   }
-  const response = await fetch(`${baseUrl}/api/v1/models/load`, {
+  const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models/load`, {
     method: 'POST',
     headers: createLocalAiHeaders(apiKey, { json: true }),
     body: JSON.stringify({
       model: modelDetail?.nativeModelKey || model,
       context_length: contextLength,
     }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+    signal: signal ?? null,
+  }, timeoutMs);
   if (!response.ok) {
     const body = await response.json().catch(() => null) as ErrorResponse | null;
     const detail = (body?.error as { message?: unknown } | null | undefined)?.message || response.statusText;
@@ -393,14 +418,14 @@ export async function loadLMStudioModelWithContext({
   return true;
 }
 
-export async function unloadLMStudioModel({ baseUrl, apiKey = '', model, modelDetail = null, timeoutMs = 5000 }: LifecycleOptions) {
+export async function unloadLMStudioModel({ baseUrl, apiKey = '', model, modelDetail = null, timeoutMs = 5000, signal }: LifecycleOptions) {
   const instanceId = modelDetail?.loadedInstanceId || model;
   if (!instanceId) return false;
-  const response = await fetch(`${baseUrl}/api/v1/models/unload`, {
+  const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models/unload`, {
     method: 'POST',
     headers: createLocalAiHeaders(apiKey, { json: true }),
     body: JSON.stringify({ instance_id: instanceId }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+    signal: signal ?? null,
+  }, timeoutMs);
   return response.ok;
 }

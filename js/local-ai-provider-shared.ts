@@ -120,8 +120,11 @@ export function getLocalAiExecutionLocation(url: string, modelName: unknown = ''
   if (isCloudModel(modelName)) return 'cloud';
   try {
     const host = new URL(url).hostname.toLowerCase();
-    if (isLocalAiLoopbackHost(host)) return 'local';
-    if (host.endsWith('.local') || isPrivateIPv4(host) || /^(?:fc|fd|fe8|fe9|fea|feb)/i.test(host.replace(/:/g, ''))) return 'lan';
+    const normalized = host.replace(/^\[|\]$/g, '');
+    if (isLocalAiLoopbackHost(normalized)) return 'local';
+    const isPrivateIPv6 = normalized.includes(':')
+      && /^(?:fc[0-9a-f]{2}|fd[0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(normalized);
+    if (normalized.endsWith('.local') || isPrivateIPv4(normalized) || isPrivateIPv6) return 'lan';
     return 'remote';
   } catch {
     return 'unknown';

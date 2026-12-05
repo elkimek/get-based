@@ -21,7 +21,7 @@ export function hasAssistantFeatureProvider() {
 export function assistantFeatureSupports(modality: 'text' | 'image') {
   if (isAIPaused()) return false;
   const route = getAssistantExecutionRoute();
-  if (route.adapter !== 'codex') return modality === 'text' ? hasAIProvider() : supportsVision();
+  if (route.adapter !== 'codex') return hasAIProvider() && (modality === 'text' || supportsVision());
   return route.available && (modality === 'text' || route.inputModalities?.includes(modality));
 }
 

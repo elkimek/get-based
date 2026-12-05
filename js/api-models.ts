@@ -392,6 +392,8 @@ export function getActiveModelDisplay(provider = getAIProvider()) {
 // Exclude specialized variants not suited for medical analysis.
 const OPENROUTER_EXCLUDE = ['codex', 'audio', 'image', 'oss', 'safeguard', 'coder'];
 
+const MODEL_CATALOG_TIMEOUT_MS = 15000;
+
 export async function fetchOpenRouterModels(key?: string, { isCurrent = () => true }: { isCurrent?: () => boolean } = {}) {
   try {
     let extensionPolicy = getAppExtensionAIModelPolicy({ provider: 'openrouter' });
@@ -406,7 +408,8 @@ export async function fetchOpenRouterModels(key?: string, { isCurrent = () => tr
       ? 'https://openrouter.ai/api/v1/models?zdr=true'
       : 'https://openrouter.ai/api/v1/models';
     const res = await fetch(endpoint, {
-      headers: { 'Authorization': 'Bearer ' + (key || getOpenRouterKey()) }
+      headers: { 'Authorization': 'Bearer ' + (key || getOpenRouterKey()) },
+      signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS),
     });
     if (!res.ok) return [];
     const json = await res.json() as CatalogResponse;
@@ -459,7 +462,8 @@ export async function fetchOpenRouterModelPricing(modelId: string) {
   if (existing) return existing;
   try {
     const res = await fetch('https://openrouter.ai/api/v1/models', {
-      headers: { 'Authorization': 'Bearer ' + getOpenRouterKey() }
+      headers: { 'Authorization': 'Bearer ' + getOpenRouterKey() },
+      signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const json = await res.json() as CatalogResponse;
@@ -483,7 +487,8 @@ export async function fetchOpenRouterModelPricing(modelId: string) {
 export async function validateOpenRouterKey(key: string) {
   try {
     const res = await fetch('https://openrouter.ai/api/v1/models', {
-      headers: { 'Authorization': 'Bearer ' + key }
+      headers: { 'Authorization': 'Bearer ' + key },
+      signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS),
     });
     if (res.ok) return { valid: true };
     if (res.status === 401) return { valid: false, error: 'Invalid API key' };
@@ -513,7 +518,8 @@ export function renderModelPricingHint(provider: string, modelId: string) {
 export async function fetchVeniceModels(key?: string, { isCurrent = () => true }: { isCurrent?: () => boolean } = {}) {
   try {
     const res = await fetch('https://api.venice.ai/api/v1/models', {
-      headers: { 'Authorization': 'Bearer ' + (key || getVeniceKey()) }
+      headers: { 'Authorization': 'Bearer ' + (key || getVeniceKey()) },
+      signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS),
     });
     if (!res.ok) return [];
     const json = await res.json() as CatalogResponse;
@@ -555,7 +561,8 @@ export async function fetchVeniceModels(key?: string, { isCurrent = () => true }
 export async function validateVeniceKey(key: string) {
   try {
     const res = await fetch('https://api.venice.ai/api/v1/models', {
-      headers: { 'Authorization': 'Bearer ' + key }
+      headers: { 'Authorization': 'Bearer ' + key },
+      signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS),
     });
     if (res.ok) return { valid: true };
     if (res.status === 401) return { valid: false, error: 'Invalid API key' };
@@ -581,15 +588,16 @@ export function supportsWebSearch(provider = getAIProvider()) {
 
 function visionIdMatches(modelId: string, vid: string, suffixPattern: RegExp) {
   if (modelId === vid) return true;
-  const base = vid.replace(suffixPattern, '');
-  return !!base && (modelId === base || modelId.startsWith(`${base}:`) || modelId.startsWith(`${base}-`));
+  const modelBase = modelId.replace(suffixPattern, '');
+  const vidBase = vid.replace(suffixPattern, '');
+  return !!vidBase && modelBase === vidBase;
 }
 
 export function supportsVision(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
   if (provider === 'openrouter') {
     try {
       const visionIds: unknown = JSON.parse(localStorage.getItem('labcharts-openrouter-vision-models') || '[]');
-      return (visionIds as { some: typeof Array.prototype.some }).some(function(vid: string) { return visionIdMatches(modelId, vid, /:\d{4}-\d{2}-\d{2}$/); });
+      return (visionIds as { some: typeof Array.prototype.some }).some(function(vid: string) { return visionIdMatches(modelId, vid, /(?::\d{4}-\d{2}-\d{2}|-\d{8})$/); });
     } catch { return false; }
   }
   if (provider === 'venice') {

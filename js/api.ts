@@ -3,7 +3,7 @@
 import { getAIProvider, getRoutstrKey, getCustomApiUrl, getOllamaConfig, isAIPaused } from './api-provider-storage.js';
 import type { ProviderRequestOptions } from './api-openai-compatible.js';
 import type { LocalAiRequestOptions } from './api-local.js';
-import { getVeniceE2EESessionRuntime } from './api-runtime.js';
+import { clearVeniceE2EESessionRuntime } from './api-runtime.js';
 import { state } from './state.js';
 import { getActiveModelId } from './api-models.js';
 
@@ -29,9 +29,10 @@ const loadLocalApi = createProviderLoader(
   () => import('./api-local.js'),
   () => import(('./api-local.js?lazy-retry=1' as string)) as Promise<typeof import('./api-local.js')>,
 );
+let loadedVeniceApi: typeof import('./api-venice.js') | null = null;
 const loadVeniceApi = createProviderLoader(
-  () => import('./api-venice.js'),
-  () => import(('./api-venice.js?lazy-retry=1' as string)) as Promise<typeof import('./api-venice.js')>,
+  () => import('./api-venice.js').then(mod => { loadedVeniceApi = mod; return mod; }),
+  () => (import(('./api-venice.js?lazy-retry=1' as string)) as Promise<typeof import('./api-venice.js')>).then(mod => { loadedVeniceApi = mod; return mod; }),
 );
 const loadOpenRouterApi = createProviderLoader(
   () => import('./api-openrouter.js'),
@@ -90,6 +91,7 @@ export {
   setOllamaPIIUrl,
   getOllamaPIIApiKey,
   saveOllamaPIIApiKey,
+  saveOllamaPIIConnection,
   getOllamaPIIModel,
   setOllamaPIIModel,
   getVeniceKey,
@@ -162,10 +164,12 @@ export async function callOpenAICompatibleLocalAPI(...args: Parameters<typeof im
 }
 
 export function clearVeniceE2EESession() {
-  const e2ee = getVeniceE2EESessionRuntime();
-  if (typeof e2ee?.clearSession !== 'function') return false;
-  e2ee.clearSession();
-  return true;
+  let cleared = false;
+  if (loadedVeniceApi) {
+    cleared = loadedVeniceApi.clearVeniceE2EESession() || cleared;
+  }
+  cleared = clearVeniceE2EESessionRuntime() || cleared;
+  return cleared;
 }
 
 export async function getVeniceBalance(...args: Parameters<typeof import('./api-venice.js').getVeniceBalance>) {
@@ -264,11 +268,13 @@ export async function callClaudeAPI(opts: AIProviderRequestOptions, provider = g
     return '';
   };
   const endpoint = getRecipient();
-  const requestCurrent = () => state.currentProfile === profileId && getAIProvider() === originatingProvider
+  let expectedModelId = modelId;
+  const requestBaseCurrent = () => state.currentProfile === profileId && getAIProvider() === originatingProvider
     && !isAIPaused()
-    && (opts.modelOverride || getActiveModelId(provider)) === modelId
     && getRecipient() === endpoint
     && opts.requestCurrent?.() !== false;
+  const requestCurrent = () => requestBaseCurrent()
+    && (opts.modelOverride || getActiveModelId(provider)) === expectedModelId;
   const assertCurrent = () => {
     opts.signal?.throwIfAborted();
     if (!requestCurrent()) throw new Error('The AI request recipient or owner changed.');
@@ -276,7 +282,17 @@ export async function callClaudeAPI(opts: AIProviderRequestOptions, provider = g
   assertCurrent();
   const dispatchers = {
     ollama: async () => (await loadLocalApi()).callOpenAICompatibleLocalAPI,
-    venice: async () => (await loadVeniceApi()).callVeniceAPI,
+    venice: async () => {
+      const veniceApi = await loadVeniceApi();
+      return (requestOpts: AIProviderRequestOptions) => veniceApi.callVeniceAPI({
+        ...requestOpts,
+        onModelSynced: (fromModel: string, toModel: string) => {
+          if (!opts.modelOverride && requestBaseCurrent() && expectedModelId === fromModel && toModel) {
+            expectedModelId = toModel;
+          }
+        },
+      });
+    },
     openrouter: async () => (await loadOpenRouterApi()).callOpenRouterAPI,
     routstr: async () => (await loadRoutstrApi()).callRoutstrAPI,
     ppq: async () => (await loadPpqApi()).callPpqAPI,

@@ -115,6 +115,7 @@ export async function discoverOllamaProvider({
   const headers = createLocalAiHeaders(apiKey);
   const request = (path: string) => fetch(`${baseUrl}${path}`, {
     headers,
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   });
   const [tagsResult, runningResult] = await Promise.allSettled([
@@ -152,6 +153,7 @@ export async function discoverOllamaProvider({
           method: 'POST',
           headers: showHeaders,
           body: JSON.stringify({ model: name }),
+          redirect: 'error',
           signal: AbortSignal.timeout(Math.min(timeoutMs, 3000)),
         });
         if (!res.ok) return null;
@@ -295,6 +297,7 @@ async function requestOllamaChat(config: OllamaInferenceContext['config'], opts:
     method: 'POST',
     headers: createLocalAiHeaders(config.apiKey, { json: true }),
     body: JSON.stringify(body),
+    redirect: 'error',
     signal: opts.signal,
   } as RequestInit;
   const timeoutState = createInitialResponseTimeout(requestInit, opts.requestTimeoutMs || FETCH_REQUEST_TIMEOUT_MS);
@@ -314,7 +317,11 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
   const options: Record<string, number> = {};
   if (plan?.maxTokens) options.num_predict = plan.maxTokens;
   if (contextLength > 0) options.num_ctx = contextLength;
-  if (opts.jsonMode || opts.temperature === 0) options.temperature = 0;
+  const requestedTemperature = Number(opts.temperature);
+  if (opts.jsonMode) options.temperature = 0;
+  else if (opts.temperature !== undefined && Number.isFinite(requestedTemperature) && requestedTemperature >= 0 && requestedTemperature <= 2) {
+    options.temperature = requestedTemperature;
+  }
   const body: Record<string, unknown> = {
     model,
     messages: normalizeOllamaMessages(opts.system, opts.messages),
@@ -391,22 +398,33 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
     }
   };
   const maxBuffer = 4 * 1024 * 1024;
-  while (true) {
-    // Metadata-only events can precede the first generated token, so retain
-    // the prefill allowance until response content actually arrives.
-    const { done, value } = await readWithStallTimeout(reader, 'Ollama stream',
-      receivedFirstToken ? undefined : LOCAL_AI_FIRST_TOKEN_STALL_MS);
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    if (buffer.length > maxBuffer) {
-      try { reader.cancel(); } catch {}
-      throw new Error(`Ollama stream exceeded ${maxBuffer} bytes without a newline - aborting.`);
+  let streamDone = false;
+  try {
+    while (true) {
+      // Metadata-only events can precede the first generated token, so retain
+      // the prefill allowance until response content actually arrives.
+      const { done, value } = await readWithStallTimeout(reader, 'Ollama stream',
+        receivedFirstToken ? undefined : LOCAL_AI_FIRST_TOKEN_STALL_MS);
+      if (done) {
+        streamDone = true;
+        buffer += decoder.decode();
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.length > maxBuffer) {
+        throw new Error(`Ollama stream exceeded ${maxBuffer} bytes without a newline - aborting.`);
+      }
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) handleNdjsonLine(line, true);
     }
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) handleNdjsonLine(line, true);
+    if (buffer.trim()) handleNdjsonLine(buffer, false);
+  } finally {
+    if (!streamDone) {
+      try { await Promise.resolve(reader.cancel()).catch(() => {}); } catch {}
+    }
+    reader.releaseLock();
   }
-  if (buffer.trim()) handleNdjsonLine(buffer, false);
   if (!fullText.trim()) throw new Error('Ollama stream ended without response content.');
   return normalizedOllamaResult(fullText, finalEvent, requestDiagnostics);
 }
@@ -417,6 +435,7 @@ export async function unloadOllamaModel({ baseUrl, apiKey = '', model, timeoutMs
     method: 'POST',
     headers: createLocalAiHeaders(apiKey, { json: true }),
     body: JSON.stringify({ model, prompt: '', stream: false, keep_alive: 0 }),
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   });
   return response.ok;

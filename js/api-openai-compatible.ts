@@ -72,6 +72,7 @@ export interface OpenAICompatibleOptions {
 export interface ProviderRequestOptions extends OpenAICompatibleOptions {
   modelOverride?: unknown;
   webSearch?: boolean | undefined;
+  onModelSynced?: ((fromModel: string, toModel: string) => void) | undefined;
 }
 export interface OpenAICompatibleTransportOptions {
   useProxy?: boolean; extraBody?: Record<string, unknown>; fetchImpl?: typeof fetch | null;
@@ -125,6 +126,12 @@ function jsonResponseFormat(schema: unknown) {
   };
 }
 
+function isOpenRouterParameterRouting404(res: Response, errorText: string, providerName: string) {
+  return providerName === 'OpenRouter'
+    && res.status === 404
+    && /No endpoints found that can handle the requested parameters\b/i.test(errorText);
+}
+
 function structuredOutputRejected(res: Response, errorText: string) {
   return (res.status === 400 || res.status === 422)
     && /response[_ ]format|json[_ ]schema|structured output|output_config(?:\.format)?\.schema|schema[^\n]{0,120}(?:not supported|unsupported|invalid)|for ['"]?anyof|any[_ ]?of[^\n]{0,160}(?:alongside|only field)|(?:alongside|only field)[^\n]{0,160}any[_ ]?of/i.test(errorText);
@@ -135,9 +142,7 @@ function reasoningControlRejected(res: Response, errorText: string) {
     && /reasoning[_ .-]?(?:effort|control)|invalid.*reasoning|reasoning[^\n]{0,120}(?:mandatory|required|cannot be disabled|can't be disabled|must (?:be|remain) enabled)/i.test(errorText);
 }
 
-function temperatureControlRejected(res: Response, errorText: string, providerName: string) {
-  if (providerName === 'OpenRouter' && res.status === 404
-    && /No endpoints found that can handle the requested parameters\b/i.test(errorText)) return true;
+function temperatureControlRejected(res: Response, errorText: string) {
   return (res.status === 400 || res.status === 422)
     && /temperature[^\n]{0,120}(?:not supported|unsupported|not permitted|not allowed|invalid|fixed)|(?:not supported|unsupported|invalid)[^\n]{0,120}temperature/i.test(errorText);
 }
@@ -220,13 +225,31 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       res = await fetchRequest(requestBody);
       if (res.ok) break;
       const errorText = await res.clone().text();
+      if (isOpenRouterParameterRouting404(res, errorText, providerName)) {
+        if (requestBody.temperature !== undefined) {
+          delete requestBody.temperature;
+          temperatureControlFallback = true;
+          continue;
+        }
+        if (requestBody.reasoning_effort || requestBody.reasoning) {
+          delete requestBody.reasoning_effort;
+          delete requestBody.reasoning;
+          reasoningControlFallback = true;
+          continue;
+        }
+        if (requestBody.response_format?.type === 'json_schema') {
+          delete requestBody.response_format;
+          structuredOutputFallback = true;
+          continue;
+        }
+      }
       if ((requestBody.reasoning_effort || requestBody.reasoning) && reasoningControlRejected(res, errorText)) {
         delete requestBody.reasoning_effort;
         delete requestBody.reasoning;
         reasoningControlFallback = true;
         continue;
       }
-      if (requestBody.temperature !== undefined && temperatureControlRejected(res, errorText, providerName)) {
+      if (requestBody.temperature !== undefined && temperatureControlRejected(res, errorText)) {
         delete requestBody.temperature;
         temperatureControlFallback = true;
         continue;
@@ -259,9 +282,12 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       throw new Error(`${providerName} API error: ${redactApiSecretText(errType, [key])}`);
     }
     if (res.status === 402) {
-      const hint = providerName === 'Routstr' ? ' Top up with Lightning or Cashu.'
-        : providerName === 'PPQ' ? ' Top up in Settings -> AI -> PPQ.'
-        : ' Add credits at openrouter.ai/settings/credits';
+      const hint = providerName === 'OpenRouter' ? ' Add credits at openrouter.ai/settings/credits'
+        : providerName === 'Routstr' ? ' Top up with Lightning or Cashu.'
+        : (providerName === 'PPQ' || providerName === 'PPQ Private') ? ' Top up in Settings -> AI -> PPQ.'
+        : providerName === 'Venice' ? ' Check your Venice balance and credits in Settings -> AI -> Venice.'
+        : providerName === 'Custom' ? ' Check your Custom API account billing or credits.'
+        : ' Check your provider account balance or billing.';
       const modalShown = providerName === 'OpenRouter'
         && showOpenRouterInsufficientBalanceDialogRuntime();
       const balanceErr = new Error(`Insufficient ${providerName} balance.${hint}`) as Error & { _modalShown?: boolean };
@@ -271,8 +297,12 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     if (res.status === 429) throw new Error('Rate limited. Please wait a moment and try again.');
     let errMsg = `${providerName} API error (${res.status})`;
     try {
-      const errBody = await res.json() as CompletionResponse;
-      errMsg += `: ${redactApiSecretText(errBody.error?.message || JSON.stringify(errBody.error), [key])}`;
+      const errBody = await res.json() as CompletionResponse & { message?: unknown; detail?: unknown };
+      const detail = errBody?.error?.message
+        || errBody?.message
+        || errBody?.detail
+        || (errBody?.error ? (typeof errBody.error === 'string' ? errBody.error : JSON.stringify(errBody.error)) : '');
+      if (detail) errMsg += `: ${redactApiSecretText(detail, [key])}`;
     } catch {}
     throw new Error(errMsg);
   }
@@ -293,8 +323,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     let reasoningDetails: unknown[] = [];
     const handleSSELine = (line: string, boundary: boolean) => {
       const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
-      if (!cleanLine.startsWith('data: ')) return;
-      const data = cleanLine.slice(6);
+      if (!cleanLine.startsWith('data:')) return;
+      const data = (cleanLine.startsWith('data: ') ? cleanLine.slice(6) : cleanLine.slice(5)).trim();
       if (data === '[DONE]') return;
       try {
         const event = JSON.parse(data) as CompletionResponse;
@@ -304,7 +334,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         else if (choice?.native_finish_reason) finishReason = choice.native_finish_reason;
         if (delta?.tool_calls !== undefined) { receivedFirstToken = true; toolAccumulator.append(delta.tool_calls); }
-        if (delta?.reasoning_details) {
+        if (Array.isArray(delta?.reasoning_details)) {
           reasoningDetails = [...reasoningDetails, ...delta.reasoning_details];
           if (JSON.stringify(reasoningDetails).length > 128000) throw new Error('AI reasoning metadata exceeded its size limit.');
         }
@@ -355,11 +385,11 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         buffer = lines.pop() || '';
         for (const line of lines) handleSSELine(line, true);
       }
-      if (buffer.startsWith('data: ')) handleSSELine(buffer, false);
-    } catch (streamErr) {
-      if (!streamDone) reader.cancel().catch(() => {});
-      throw streamErr;
+      if (buffer.startsWith('data:')) handleSSELine(buffer, false);
     } finally {
+      if (!streamDone) {
+        try { await Promise.resolve(reader.cancel()).catch(() => {}); } catch {}
+      }
       reader.releaseLock();
     }
     const toolCalls = toolAccumulator.finish();
