@@ -57,8 +57,9 @@ export function stripLensPromptFences(value: unknown) {
   while (current !== prev) {
     prev = current;
     current = current
-      .replace(/\[(?:begin|end)\s+knowledge\s+excerpts\]/gi, '')
-      .replace(/\[\/?section:(?:[^\]]*\]|[^\s\]]*)/gi, '')
+      .replace(/\[\s*(?:begin|end)\s+knowledge\s+excerpts\s*\]?/gi, '')
+      .replace(/\[\s*\/?\s*section\s*:[^\[\]\s]*(?:[^\[\]]*\])?/gi, '')
+      .replace(/#{1,6}\s*retrieved\s+from\s+your\s+knowledge\s+source\s*:?/gi, '')
       .replace(/\s+/g, ' ');
   }
   return current.trim();
