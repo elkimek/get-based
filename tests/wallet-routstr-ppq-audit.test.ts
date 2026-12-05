@@ -880,9 +880,10 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
     // sees inputs spent, then second restore returns the newly signed output -> funds MUST be recovered.
     await store._setMeta('pendingSwap', record);
     stub.spent.add(inputProof.secret);
+    const MintCtor = sdk.Mint!;
     let restoreCalls = 0;
-    const origRestore = sdk.Mint.prototype.restore;
-    sdk.Mint.prototype.restore = async function(req: { outputs: Array<{ B_: string }> }) {
+    const origRestore = MintCtor.prototype.restore;
+    MintCtor.prototype.restore = async function(req: { outputs: Array<{ B_: string }> }) {
       restoreCalls++;
       if (restoreCalls === 1) return { outputs: [], signatures: [] };
       return {
@@ -897,13 +898,13 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
       expect(res.pending).toBe(false);
       expect(await wallet.getWalletBalance()).toBe(50);
     } finally {
-      sdk.Mint.prototype.restore = origRestore;
+      MintCtor.prototype.restore = origRestore;
     }
 
     // Case 2: initial restore returns empty, inputs look spent, second restore throws -> journal MUST be retained.
     await store._setMeta('pendingSwap', record);
     let restoreCalls2 = 0;
-    sdk.Mint.prototype.restore = async function() {
+    MintCtor.prototype.restore = async function() {
       restoreCalls2++;
       if (restoreCalls2 === 1) return { outputs: [], signatures: [] };
       throw new Error('mint unreachable during recheck');
@@ -915,7 +916,7 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
       const retainedEntries = await store._getMetaEntries('pendingReceive:');
       expect(retainedEntries.length).toBe(1);
     } finally {
-      sdk.Mint.prototype.restore = origRestore;
+      MintCtor.prototype.restore = origRestore;
     }
   });
 
