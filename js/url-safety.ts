@@ -20,6 +20,26 @@ export function canonicalRoutstrUrl(raw: unknown): string {
   return url.href.replace(/\/+$/, '');
 }
 
+export function normalizeCustomApiBaseUrl(raw: unknown): { url?: string; error?: string } {
+  const value = String(raw || '').trim();
+  if (!value) return { error: 'Please enter a base URL' };
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { error: 'Enter a valid Custom API base URL (example: https://api.example.com/v1)' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { error: 'Custom API base URL must start with https:// or http://' };
+  }
+  if (parsed.username || parsed.password) {
+    return { error: 'Custom API base URL must not contain embedded credentials' };
+  }
+  parsed.search = '';
+  parsed.hash = '';
+  return { url: parsed.href.replace(/\/+$/, '') };
+}
+
 export function isOfficialGetbasedHost(locationLike: { hostname?: unknown } | null = globalThis.location): boolean {
   const hostname = String(locationLike?.hostname || '').toLowerCase().replace(/\.$/, '');
   return hostname === 'getbased.health'

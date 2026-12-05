@@ -1,5 +1,6 @@
 // api-venice.js - Venice provider adapter, including E2EE mode.
 
+import { AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
 import { getErrorMessage, getErrorName } from './caught-error.js';
 import { readWithStallTimeout, waitForAbort } from './api-transport.js';
 import {
@@ -127,23 +128,35 @@ async function createVeniceE2EESessionWithRetry(client: VeniceClient, modelId: s
 
 export function clearVeniceE2EESession() {
   let cleared = false;
-  for (const client of _veniceE2EEClients.values()) {
-    if (typeof client?.clearSession === 'function') {
+  const seen = new Set<unknown>();
+  const clearClient = (client: VeniceClient | undefined) => {
+    if (!client || seen.has(client)) return;
+    seen.add(client);
+    if (typeof client.clearSession === 'function') {
       client.clearSession();
       cleared = true;
     }
+  };
+  try {
+    for (const client of _veniceE2EEClients.values()) clearClient(client);
+    const liveWindow = typeof window !== 'undefined' ? (window as unknown as VeniceApiWindow) : null;
+    clearClient(apiWindow._veniceE2EE);
+    if (liveWindow && liveWindow !== apiWindow) clearClient(liveWindow._veniceE2EE);
+  } finally {
+    _veniceE2EEClients.clear();
+    delete apiWindow._veniceE2EE;
+    apiWindow._veniceAttestation = null;
+    if (typeof window !== 'undefined') {
+      const liveWindow = window as unknown as VeniceApiWindow;
+      delete liveWindow._veniceE2EE;
+      liveWindow._veniceAttestation = null;
+    }
+    _veniceE2EEKey = null;
   }
-  _veniceE2EEClients.clear();
-  const e2ee = apiWindow._veniceE2EE;
-  if (typeof e2ee?.clearSession === 'function') {
-    e2ee.clearSession();
-    cleared = true;
-  }
-  delete apiWindow._veniceE2EE;
-  apiWindow._veniceAttestation = null;
-  _veniceE2EEKey = null;
   return cleared;
 }
+
+const VENICE_BALANCE_TIMEOUT_MS = 15000;
 
 export async function getVeniceBalance() {
   const key = getVeniceKey();
@@ -152,7 +165,8 @@ export async function getVeniceBalance() {
     const res = await fetch('https://api.venice.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: '' }], max_tokens: 1 })
+      body: JSON.stringify({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: '' }], max_tokens: 1 }),
+      signal: AbortSignal.timeout(VENICE_BALANCE_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     await res.text();
@@ -167,9 +181,15 @@ export async function getVeniceBalance() {
 export async function callVeniceAPI(opts: ProviderRequestOptions) {
   const key = getVeniceKey();
   if (!key) throw new Error('No Venice API key configured. Add your key in Settings.');
+  const veniceRequestCurrent = () => getVeniceKey() === key && opts.requestCurrent?.() !== false;
   const regularModels = readStoredArray('labcharts-venice-models');
   const e2eeModels = readStoredArray('labcharts-venice-e2ee-models');
-  if (regularModels.length || e2eeModels.length) syncVeniceModelSelection(regularModels, e2eeModels);
+  if (regularModels.length || e2eeModels.length) {
+    const modelBeforeSync = getVeniceModel();
+    syncVeniceModelSelection(regularModels, e2eeModels);
+    const modelAfterSync = getVeniceModel();
+    if (modelAfterSync !== modelBeforeSync) opts.onModelSynced?.(modelBeforeSync, modelAfterSync);
+  }
   const modelOverride = String(opts?.modelOverride || '').trim();
   const savedModel = getVeniceModel();
   let modelId = modelOverride || savedModel;
@@ -178,8 +198,22 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   // regular vision model; fail closed below instead of sending it in clear.
   let e2eeRequested = getVeniceE2EE() || isE2EEModel(savedModel) || isE2EEModel(modelId);
   if (!modelOverride && e2eeRequested && veniceModelsCacheStale()) {
-    await fetchVeniceModels(key);
-    modelId = getVeniceModel();
+    const modelBeforeRefresh = getVeniceModel();
+    let refreshCommitted = false;
+    await fetchVeniceModels(key, {
+      isCurrent: () => {
+        const ok = !opts.signal?.aborted && veniceRequestCurrent();
+        if (ok) refreshCommitted = true;
+        return ok;
+      },
+    });
+    opts.signal?.throwIfAborted();
+    const modelAfterRefresh = getVeniceModel();
+    if (refreshCommitted && modelAfterRefresh !== modelBeforeRefresh) {
+      opts.onModelSynced?.(modelBeforeRefresh, modelAfterRefresh);
+    }
+    if (!veniceRequestCurrent()) throw new Error('The AI request recipient or owner changed.');
+    modelId = modelAfterRefresh;
     e2eeRequested = getVeniceE2EE() || isE2EEModel(modelId);
   }
   if (e2eeRequested && !isE2EEModel(modelId)) {
@@ -187,7 +221,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   }
 
   if (!isE2EEModel(modelId)) {
-    let requestOpts = opts;
+    const requestOpts: ProviderRequestOptions = { ...opts, requestCurrent: veniceRequestCurrent };
     const extraBody = {
       ...(opts.webSearch ? { venice_parameters: { enable_web_search: 'on' } } : {}),
       // Venice recommends its provider-level switch over effort "none".
@@ -196,12 +230,14 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
       ...(opts.reasoningEffort === 'none' ? { reasoning: { enabled: false } } : {}),
     };
     if (opts.reasoningEffort === 'none') {
-      requestOpts = { ...opts };
       delete requestOpts.reasoningEffort;
     }
     return callOpenAICompatibleAPI('https://api.venice.ai/api/v1/chat/completions', key, modelId, 'Venice', requestOpts, {}, { useProxy: false, extraBody });
   }
 
+  if (opts.tools?.length) {
+    throw new AIToolsUnsupportedError('Venice E2EE does not support native tools.');
+  }
   if (!crypto?.subtle) throw new Error('E2EE requires a secure context (HTTPS). Cannot encrypt on this page.');
   const [e2eeModule, dcapModule, nvidiaModule] = await Promise.all([
     import('../vendor/venice-e2ee.js'),
@@ -252,11 +288,13 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     ? new Uint8Array(session.privateKey)
     : session.privateKey;
   try {
-    const contentStr = (c: unknown) => typeof c === 'string'
-      ? c
-      : Array.isArray(c)
-        ? c.filter((b: { type?: unknown; text?: unknown }) => b.type === 'text').map((b: { text?: unknown }) => b.text).join('')
-        : String(c);
+    const contentStr = (c: unknown) => c == null
+      ? ''
+      : typeof c === 'string'
+        ? c
+        : Array.isArray(c)
+          ? c.filter((b: { type?: unknown; text?: unknown }) => b?.type === 'text').map((b: { text?: unknown }) => b.text ?? '').join('')
+          : String(c);
     const { system, messages, maxTokens, onStream, signal, forceNonStream, requestTimeoutMs } = opts;
     const apiMessages: Array<{ role: unknown; content: string }> = [];
     if (system) apiMessages.push({ role: 'system', content: await encryptMessage(session.aesKey, session.publicKey, system as string) });
@@ -265,7 +303,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     }
 
     opts.signal?.throwIfAborted();
-    if (opts.requestCurrent && !opts.requestCurrent()) throw new Error('The AI request recipient or owner changed.');
+    if (!veniceRequestCurrent()) throw new Error('The AI request recipient or owner changed.');
     const useStream = !forceNonStream;
     const isGlmE2EE = /(?:^|-)glm(?:-|$)/i.test(modelId);
     const isGlm52E2EE = /(?:^|-)glm-5-2(?:-|$)/i.test(modelId);

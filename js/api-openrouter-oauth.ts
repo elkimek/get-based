@@ -76,7 +76,6 @@ export function hasPendingOpenRouterOAuthSession() {
   return !!(
     sessionStorage.getItem('or_pkce_verifier')
     || sessionStorage.getItem('or_oauth_state')
-    || sessionStorage.getItem(OPENROUTER_OAUTH_PREVIOUS_PROVIDER_KEY)
   );
 }
 
@@ -111,7 +110,8 @@ export async function exchangeOpenRouterCode(code: unknown, returnedState: unkno
       'HTTP-Referer': getApiLocationOriginRuntime(),
       'X-Title': 'getbased'
     },
-    body: JSON.stringify({ code, code_verifier: codeVerifier, code_challenge_method: 'S256' })
+    body: JSON.stringify({ code, code_verifier: codeVerifier, code_challenge_method: 'S256' }),
+    signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
     const errBody = await res.json().catch(() => null) as { error?: { message?: unknown }; message?: unknown } | null;

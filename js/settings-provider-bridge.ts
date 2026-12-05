@@ -11,12 +11,7 @@ import { disposeCustomSettings } from './custom-settings-component.js';
 import { disposePpqSettings } from './ppq-settings-component.js';
 // settings-provider-bridge.js - lazy bridge from Settings to provider panel modules.
 
-import {
-  clearOpenRouterOAuthSession,
-  getAIProvider,
-  getOpenRouterKey,
-  rememberOpenRouterOAuthPreviousProvider,
-} from './api.js';
+import { getAIProvider } from './api.js';
 import { disposeVeniceSettings } from './venice-settings-component.js';
 import { disposeOpenRouterSettings } from './openrouter-settings-component.js';
 import { getChatBackend, setChatBackend } from './agent-chat-settings.js';
@@ -115,8 +110,6 @@ export function switchAIProviderBridge(provider: unknown): void {
   const previousProvider = getAIProvider(), previousActive = getChatBackend() === 'codex' ? 'cli' : previousProvider;
   const owner = captureProviderView();
   if (!owner.panel) return;
-  if (provider === 'openrouter' && previousProvider !== 'openrouter' && !getOpenRouterKey()) rememberOpenRouterOAuthPreviousProvider(previousProvider);
-  else if (provider !== 'openrouter') clearOpenRouterOAuthSession();
   setAiSettingsSelection(provider);
   owner.view?.setProviderStatus('loading');
   disposeProviderChildren();

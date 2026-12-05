@@ -1,4 +1,5 @@
 import type { CustomSettingsSnapshot, CustomSettingsView } from './custom-settings-contract.js';
+import { normalizeCustomApiBaseUrl } from './url-safety.js';
 export interface CustomSettingsServices {
   provider(): string; url(): string; key(): string;
   validate(url: string, key: string): Promise<{ valid: boolean; error?: string | undefined }>;
@@ -18,11 +19,14 @@ export function createCustomSettingsController() {
       return;
     }
     const candidate = view.readConnection();
-    const url = candidate.url.trim().replace(/\/+$/, ''), key = candidate.key.trim();
-    if (!url || !key) { view.setSaveState({ pending: false, text: !url ? 'Please enter a base URL' : 'Please enter an API key', tone: 'danger' }); return; }
+    const rawUrl = candidate.url.trim(), key = candidate.key.trim();
+    if (!rawUrl || !key) { view.setSaveState({ pending: false, text: !rawUrl ? 'Please enter a base URL' : 'Please enter an API key', tone: 'danger' }); return; }
+    const normalized = normalizeCustomApiBaseUrl(rawUrl);
+    if (normalized.error || !normalized.url) { view.setSaveState({ pending: false, text: normalized.error || 'Please enter a valid http(s) base URL', tone: 'danger' }); return; }
+    const url = normalized.url;
     const previousUrl = services.url(), previousKey = services.key();
     const unchanged = () => view.isCurrent() && services.provider() === 'custom' && services.url() === previousUrl && services.key() === previousKey;
-    const candidateUnchanged = () => { const next = view.readConnection(); return next.url.trim().replace(/\/+$/, '') === url && next.key.trim() === key; };
+    const candidateUnchanged = () => { const next = view.readConnection(); return normalizeCustomApiBaseUrl(next.url).url === url && next.key.trim() === key; };
     pending = true; pendingView = view;
     let text = 'Validating...', tone: 'secondary' | 'success' | 'danger' = 'secondary';
     const status = () => view.setSaveState({ pending: true, text, tone }); status();

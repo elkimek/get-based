@@ -24,10 +24,12 @@ import { showNotification } from './utils.js';
 import {
   getAppExtensionAIInsufficientBalanceView,
   hasAppExtensionAIModelSurface,
+  notifyAppExtensionAICredentialChanged,
   notifyAppExtensionAIModelsLoaded,
 } from './app-extension-runtime.js';
 import {
   getVeniceKey, saveVeniceKey, getOpenRouterKey, saveOpenRouterKey, getAIProvider, setAIProvider,
+  markAISettingsLocal,
   validateVeniceKey, validateOpenRouterKey, fetchVeniceModels, fetchOpenRouterModels,
   getOpenRouterBalance, getVeniceBalance,
   getRoutstrKey, saveRoutstrKey,
@@ -246,6 +248,19 @@ let providerSwitchSequence = 0;
 export async function switchAIProvider(provider: unknown, { previousProvider = getAIProvider(), isCurrent = () => true }: { previousProvider?: unknown; isCurrent?: () => boolean } = {}) {
   if (!isCurrent()) return false;
   const sequence = ++providerSwitchSequence;
+  const needsActivation = provider !== previousProvider && provider !== 'ollama' && (hasAIProvider as (provider: unknown) => ReturnType<typeof hasAIProvider>)(provider);
+  if (needsActivation) {
+    const activated = await requestProviderActivation(provider);
+    if (sequence !== providerSwitchSequence || getAIProvider() !== previousProvider) return false;
+    if (!activated || !isCurrent()) {
+      const restoredPanel = isCurrent() ? document.getElementById('ai-provider-panel') : null;
+      if (restoredPanel) { disposeOwnedProviderSettings(); restoredPanel.innerHTML = renderAIProviderPanel(previousProvider); hydrateOwnedProviderSettings(); }
+      if (isCurrent()) setAiSettingsSelection(previousProvider);
+      if (isCurrent()) showNotification('Provider was not changed because AI activation was not approved.', 'info');
+      return false;
+    }
+  }
+  if (sequence !== providerSwitchSequence || !isCurrent()) return false;
   if (provider === 'openrouter' && previousProvider !== 'openrouter' && !getOpenRouterKey()) {
     (rememberOpenRouterOAuthPreviousProvider as (provider: unknown) => ReturnType<typeof rememberOpenRouterOAuthPreviousProvider>)(previousProvider);
   } else if (provider !== 'openrouter') {
@@ -260,18 +275,6 @@ export async function switchAIProvider(provider: unknown, { previousProvider = g
   getAiSettingsView()?.setProviderStatus('ready');
   initSettingsOllamaCheck();
   initSettingsModelFetch();
-  if (provider !== previousProvider && provider !== 'ollama' && (hasAIProvider as (provider: unknown) => ReturnType<typeof hasAIProvider>)(provider)) {
-    const activated = await requestProviderActivation(provider);
-    if (sequence !== providerSwitchSequence || getAIProvider() !== provider) return false;
-    if (!activated || !isCurrent()) {
-      (setAIProvider as (provider: unknown) => ReturnType<typeof setAIProvider>)(previousProvider);
-      const restoredPanel = isCurrent() ? document.getElementById('ai-provider-panel') : null;
-      if (restoredPanel) { disposeOwnedProviderSettings(); restoredPanel.innerHTML = renderAIProviderPanel(previousProvider); hydrateOwnedProviderSettings(); }
-      if (isCurrent()) setAiSettingsSelection(previousProvider);
-      if (isCurrent()) showNotification('Provider was not changed because AI activation was not approved.', 'info');
-      return false;
-    }
-  }
   return true;
 }
 
@@ -285,7 +288,7 @@ export function initSettingsModelFetch() {
   const openRouterView = getOpenRouterSettingsView();
   const openRouterExtension = hasAppExtensionAIModelSurface('openrouter');
   if (orKey && (openRouterView || openRouterExtension)) {
-    fetchOpenRouterModels(orKey).then(models => {
+    fetchOpenRouterModels(orKey, { isCurrent: () => getOpenRouterKey() === orKey }).then(models => {
       if (getOpenRouterKey() !== orKey) return;
       if (openRouterView?.isCurrent() && models.length) renderOpenRouterModelDropdown(models);
       notifyAppExtensionAIModelsLoaded({ provider: 'openrouter', models });
@@ -441,7 +444,10 @@ export function handleRemoveVeniceKey() {
   localStorage.removeItem('labcharts-venice-e2ee-models');
   localStorage.removeItem('labcharts-venice-model-regular');
   localStorage.removeItem('labcharts-venice-model-e2ee');
+  localStorage.removeItem('labcharts-venice-vision-models');
+  localStorage.removeItem('labcharts-venice-pricing');
   (providerPanelDeps as ProviderPanelOperations).clearE2EESession();
+  markAISettingsLocal();
   showNotification('Venice API key removed', 'info');
   (providerPanelDeps as ProviderPanelOperations).openSettingsModal();
 }
@@ -457,7 +463,7 @@ export async function handleSaveOpenRouterKey(): Promise<void> {
     validate: validateOpenRouterKey,
     activate: () => requestProviderActivation('openrouter'),
     save: saveOpenRouterKey,
-    loadModels: fetchOpenRouterModels,
+    loadModels: key => fetchOpenRouterModels(key, { isCurrent: () => getOpenRouterKey() === key }),
     snapshot: buildOpenRouterSettingsSnapshot,
     clearOAuth: clearOpenRouterOAuthSession,
     committed: () => { showNotification('OpenRouter API key saved', 'success'); _returnToChatIfOnboarding(); },
@@ -471,6 +477,9 @@ export function handleRemoveOpenRouterKey() {
   localStorage.removeItem('labcharts-openrouter-models');
   localStorage.removeItem('labcharts-openrouter-model');
   localStorage.removeItem('labcharts-openrouter-pricing');
+  localStorage.removeItem('labcharts-openrouter-vision-models');
+  markAISettingsLocal();
+  void notifyAppExtensionAICredentialChanged({ provider: 'openrouter', source: 'user', hasCredential: false });
   showNotification('OpenRouter API key removed', 'info');
   (providerPanelDeps as ProviderPanelOperations).openSettingsModal();
 }

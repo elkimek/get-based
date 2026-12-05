@@ -50,6 +50,7 @@ async function unslothRuntimeStatus(baseUrl: string, apiKey: unknown, timeoutMs:
   try {
     const response = await fetch(`${baseUrl}/api/inference/status`, {
       headers: createLocalAiHeaders(apiKey),
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
     return response.ok ? await response.json() as UnslothStatus : null;
@@ -89,6 +90,7 @@ export async function discoverOpenAICompatibleProvider({
   try {
     const response = await fetch(`${baseUrl}/v1/models`, {
       headers,
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
