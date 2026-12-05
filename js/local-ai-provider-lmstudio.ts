@@ -173,11 +173,17 @@ function mergeLMStudioModelDetails(rawOpenAIModels: Array<Parameters<typeof pars
   return dedupeLMStudioAliases([...openAIDetails, ...nativeOnlyDetails as LMStudioModel[]]);
 }
 
-async function fetchLMStudioWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+async function withLMStudioTimeout<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  run: (response: Response) => Promise<T> | T,
+): Promise<T> {
   init.signal?.throwIfAborted();
   const timeoutState = createInitialResponseTimeout(init, timeoutMs);
   try {
-    return await fetch(url, { ...timeoutState.fetchOptions, redirect: 'error' });
+    const response = await fetch(url, { ...timeoutState.fetchOptions, redirect: 'error' });
+    return await run(response);
   } finally {
     timeoutState.clearRequestTimeout();
   }
@@ -190,26 +196,27 @@ export async function discoverLMStudioProvider({
   signal,
 }: DiscoveryOptions) {
   try {
-    const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models`, {
+    return await withLMStudioTimeout(`${baseUrl}/api/v1/models`, {
       headers: createLocalAiHeaders(apiKey),
       signal: signal ?? null,
-    }, timeoutMs);
-    if (!response.ok) {
+    }, timeoutMs, async response => {
+      if (!response.ok) {
+        return {
+          ...unavailableLocalAiResult('lmstudio', localAiDiscoveryError('http', {
+            status: response.status,
+            message: response.statusText,
+          })),
+          nativeModels: [],
+        };
+      }
+      const data = await response.json() as { models?: unknown };
+      const nativeModels = Array.isArray(data.models) ? data.models as Array<NativeModel | null | undefined> : [];
+      const modelDetails = mergeLMStudioModelDetails([], nativeModels, baseUrl);
       return {
-        ...unavailableLocalAiResult('lmstudio', localAiDiscoveryError('http', {
-          status: response.status,
-          message: response.statusText,
-        })),
-        nativeModels: [],
+        ...localAiResult('lmstudio', modelDetails, { runningStatusKnown: true }),
+        nativeModels,
       };
-    }
-    const data = await response.json() as { models?: unknown };
-    const nativeModels = Array.isArray(data.models) ? data.models as Array<NativeModel | null | undefined> : [];
-    const modelDetails = mergeLMStudioModelDetails([], nativeModels, baseUrl);
-    return {
-      ...localAiResult('lmstudio', modelDetails, { runningStatusKnown: true }),
-      nativeModels,
-    };
+    });
   } catch (error) {
     return {
       ...unavailableLocalAiResult('lmstudio', localAiFetchFailure(error)),
@@ -398,7 +405,7 @@ export async function loadLMStudioModelWithContext({
       }
     }
   }
-  const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models/load`, {
+  return await withLMStudioTimeout(`${baseUrl}/api/v1/models/load`, {
     method: 'POST',
     headers: createLocalAiHeaders(apiKey, { json: true }),
     body: JSON.stringify({
@@ -406,26 +413,26 @@ export async function loadLMStudioModelWithContext({
       context_length: contextLength,
     }),
     signal: signal ?? null,
-  }, timeoutMs);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as ErrorResponse | null;
-    const detail = (body?.error as { message?: unknown } | null | undefined)?.message || response.statusText;
-    const error = new Error(`LM Studio could not load ${model} (${response.status}): ${redactApiSecretText(detail, [apiKey])}`);
-    (error as Error & { status: number }).status = response.status;
-    throw error;
-  }
-  await response.json().catch(() => null);
-  return true;
+  }, timeoutMs, async response => {
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as ErrorResponse | null;
+      const detail = (body?.error as { message?: unknown } | null | undefined)?.message || response.statusText;
+      const error = new Error(`LM Studio could not load ${model} (${response.status}): ${redactApiSecretText(detail, [apiKey])}`);
+      (error as Error & { status: number }).status = response.status;
+      throw error;
+    }
+    await response.json().catch(() => null);
+    return true;
+  });
 }
 
 export async function unloadLMStudioModel({ baseUrl, apiKey = '', model, modelDetail = null, timeoutMs = 5000, signal }: LifecycleOptions) {
   const instanceId = modelDetail?.loadedInstanceId || model;
   if (!instanceId) return false;
-  const response = await fetchLMStudioWithTimeout(`${baseUrl}/api/v1/models/unload`, {
+  return await withLMStudioTimeout(`${baseUrl}/api/v1/models/unload`, {
     method: 'POST',
     headers: createLocalAiHeaders(apiKey, { json: true }),
     body: JSON.stringify({ instance_id: instanceId }),
     signal: signal ?? null,
-  }, timeoutMs);
-  return response.ok;
+  }, timeoutMs, response => response.ok);
 }
