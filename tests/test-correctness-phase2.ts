@@ -469,7 +469,7 @@ console.log('\n8. SSE robustness');
 const apiOpenAICompatibleSrc = read('js/api-openai-compatible.js');
 const apiVeniceSrc = read('js/api-venice.js');
 assert('SSE handler flushes trailing buffer after done',
-  apiOpenAICompatibleSrc.match(/buffer\.startsWith\('data: '\)\)\s+handleSSELine\(buffer, false\)/),
+  apiOpenAICompatibleSrc.match(/buffer\.startsWith\('data:'\)\)\s+handleSSELine\(buffer, false\)/),
   'final data: event without newline was silently dropped on truncation');
 assert('SSE parse-error filter checks SyntaxError + boundary, not string prefix',
   apiOpenAICompatibleSrc.includes('parseErr instanceof SyntaxError') &&
