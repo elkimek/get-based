@@ -8,6 +8,13 @@ const draftCache = new Map<string, string>();
 const knownDrafts = new Set<string>();
 const writeTimers = new Map<string, ReturnType<typeof globalThis.setTimeout>>();
 const writeChains = new Map<string, Promise<void>>();
+const profileGenerations = new Map<string, number>();
+
+function profileIdFromDraftKey(key: string): string | null {
+  if (!key.startsWith('labcharts-')) return null;
+  const idx = key.indexOf('-chatDraft_', 10);
+  return idx > 10 ? key.slice(10, idx) : null;
+}
 
 export function chatDraftStorageKey(profileId: string, threadId: string) {
   return `labcharts-${profileId}-chatDraft_${threadId}`;
@@ -27,9 +34,14 @@ function enqueueWrite(key: string, operation: () => Promise<void>) {
 
 function queueCachedValue(key: string) {
   const value = draftCache.get(key) || '';
-  return enqueueWrite(key, () => value
-    ? encryptedSetItem(key, value)
-    : encryptedRemoveItem(key));
+  const profileId = profileIdFromDraftKey(key);
+  const generation = profileId ? (profileGenerations.get(profileId) || 0) : 0;
+  return enqueueWrite(key, () => {
+    if (profileId && (profileGenerations.get(profileId) || 0) !== generation) {
+      return encryptedRemoveItem(key);
+    }
+    return value ? encryptedSetItem(key, value) : encryptedRemoveItem(key);
+  });
 }
 
 function cancelScheduledWrite(key: string) {
@@ -47,7 +59,9 @@ export async function loadChatDraft(profileId: string, threadId: string) {
   const key = chatDraftStorageKey(profileId, threadId);
   const cached = getCachedChatDraft(profileId, threadId);
   if (cached !== undefined) return cached;
+  const generation = profileGenerations.get(profileId) || 0;
   const stored = await encryptedGetItem(key);
+  if ((profileGenerations.get(profileId) || 0) !== generation) return '';
   // An edit made while decryption was in flight always wins.
   if (knownDrafts.has(key)) return draftCache.get(key) || '';
   const value = stored || '';
@@ -83,6 +97,34 @@ export function flushStoredChatDraft(profileId: string, threadId: string) {
   const key = chatDraftStorageKey(profileId, threadId);
   cancelScheduledWrite(key);
   return queueCachedValue(key);
+}
+
+export function evictProfileChatDrafts(profileId: string): Promise<void> {
+  if (!profileId) return Promise.resolve();
+  profileGenerations.set(profileId, (profileGenerations.get(profileId) || 0) + 1);
+  const prefix = `labcharts-${profileId}-chatDraft_`;
+  const matchingKeys = new Set<string>();
+  for (const key of draftCache.keys()) if (key.startsWith(prefix)) matchingKeys.add(key);
+  for (const key of knownDrafts) if (key.startsWith(prefix)) matchingKeys.add(key);
+  for (const key of writeTimers.keys()) if (key.startsWith(prefix)) matchingKeys.add(key);
+  for (const key of writeChains.keys()) if (key.startsWith(prefix)) matchingKeys.add(key);
+  const removals: Promise<void>[] = [];
+  for (const key of matchingKeys) {
+    draftCache.delete(key);
+    knownDrafts.delete(key);
+    cancelScheduledWrite(key);
+    if (writeChains.has(key)) {
+      removals.push(enqueueWrite(key, () => encryptedRemoveItem(key)));
+    }
+  }
+  return removals.length ? Promise.all(removals).then(() => {}) : Promise.resolve();
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-deleted', event => {
+    const deletedId = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
+    if (typeof deletedId === 'string' && deletedId) evictProfileChatDrafts(deletedId);
+  });
 }
 
 /** Persist and verify every known composer draft before a full-page migration. */

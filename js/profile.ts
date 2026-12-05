@@ -466,6 +466,11 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
       profileDeps.showNotification('Could not delete all profile data. Close other Get Based tabs and try again.', 'error', 8000);
       return;
     }
+    if (typeof globalThis.CustomEvent === 'function') {
+      try {
+        globalThis.dispatchEvent(new CustomEvent('labcharts-profile-deleted', { detail: { profileId } }));
+      } catch {}
+    }
     await saveProfiles(updated);
     // Propagate the delete to the relay so other devices stop seeing this
     // profile. Without this, a paired device pulling later would resurrect

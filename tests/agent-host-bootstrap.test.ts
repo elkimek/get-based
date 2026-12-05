@@ -37,7 +37,13 @@ beforeEach(() => {
   m.storage.mockReturnValue({ codexHome: '/fixture/codex', token: 'secret-token', codexAuthenticated: true, dataDirectory: '/fixture/state' });
   m.detect.mockReturnValue([agent()]);
   for(const ctor of [m.codex,m.acp,m.claude,m.openclaw,m.hermes]) ctor.mockImplementation(function () { const client = { close: vi.fn<() => Promise<void>>().mockResolvedValue(), restart: vi.fn<() => Promise<void>>().mockResolvedValue() }; m.clients.push(client); return client; });
-  m.service.mockImplementation(options => { m.adapters = options as FixtureAdapters; return { handleRequest: vi.fn().mockResolvedValue(new Response('ok')) }; });
+  m.service.mockImplementation(options => {
+    m.adapters = options as FixtureAdapters;
+    return {
+      handleRequest: vi.fn().mockResolvedValue(new Response('ok')),
+      canAcceptUpload: vi.fn((headers: Headers) => headers.get('authorization') === 'Bearer secret-token'),
+    };
+  });
   m.controller.mockImplementation(options => { m.runtime = options as CompanionRuntimeOptions; return { getInfo: vi.fn(), handle: vi.fn() }; });
   m.http.mockImplementation(options => options);
   m.recover.mockResolvedValue(8324);

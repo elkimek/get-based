@@ -913,7 +913,10 @@ describe('chat discussion round request runtime behavior', () => {
       roundHistory: [{ role: 'user', content: 'compare markers' }],
       signal,
     });
-    const thread = { id: 'thread-1', agentThreadId: 'existing-thread' };
+    const thread = {
+      id: 'thread-1', agentThreadId: 'existing-thread', chatBackend: 'codex',
+      agentModel: 'grok-default', agentProvider: 'grok', agentTarget: 'local',
+    };
     const result = await mod.callDiscussionRoundAssistant({
       request, thread, profileId: 'profile-1', signal, onStream: () => {},
     });
@@ -939,6 +942,7 @@ describe('chat discussion round request runtime behavior', () => {
     }));
     expect(thread).toMatchObject({
       agentThreadId: 'signed-thread', chatBackend: 'codex', agentModel: 'grok-4',
+      agentProvider: 'grok', agentTarget: 'local',
     });
     expect(message).toMatchObject({
       provider: 'codex-agent', agentId: 'grok', modelId: 'grok-4',

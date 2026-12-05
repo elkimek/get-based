@@ -1,17 +1,17 @@
 // Restricted, non-interactive Claude Agent adapter for the getbased companion.
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { Interface } from 'node:readline';
+import type { BoundedLineIterable } from './bounded-line-reader.js';
 import type { ObservedAgentProcess } from './agent-process-lifecycle.js';
 import type { RpcProcessSpawner } from './rpc-client-state.js';
 import type { AgentUsage, AgentTurnEvent, AgentTurnOptions, ProcessAdapterOptions, ProcessAdapterState } from './agent-turn-types.js';
 
 import { assertAgentNotAborted, observeAgentProcess } from './agent-process-lifecycle.js';
+import { readBoundedLines } from './bounded-line-reader.js';
 import { randomUUID } from 'node:crypto';
 import { spawn as spawnChild } from 'node:child_process';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 
 interface ClaudeMessage extends Record<string, unknown> {
   event?: { type?: unknown; delta?: { type?: unknown; text?: unknown } | null; usage?: AgentUsage | null } | null;
@@ -24,6 +24,8 @@ const CLAUDE_MODELS = Object.freeze([
   Object.freeze({ id: 'fable', model: 'fable', displayName: 'Fable (latest)' }),
 ]);
 const CLAUDE_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+const PROMPT_TIMEOUT_MS = 10 * 60_000;
+const POST_EXIT_STDOUT_DRAIN_MS = 2_000;
 
 export function getClaudeModelCatalog() {
   return CLAUDE_MODELS.map(model => ({
@@ -66,13 +68,17 @@ export interface ClaudeAgentClient extends ProcessAdapterState<ChildProcessWitho
 
 export class ClaudeAgentClient {
   declare privateDir: string;
-  constructor(options: ProcessAdapterOptions<RpcProcessSpawner> & { privateDir?: string }) {
+  declare turnTimeoutMs: number;
+  declare stdoutDrainTimeoutMs: number;
+  constructor(options: ProcessAdapterOptions<RpcProcessSpawner> & { privateDir?: string; turnTimeoutMs?: number; stdoutDrainTimeoutMs?: number }) {
     this.command = options.command;
     this.args = options.args || [];
     this.cwd = options.cwd;
     this.privateDir = options.privateDir || options.cwd;
     this.env = options.env;
     this.spawnImpl = options.spawnImpl || spawnChild;
+    this.turnTimeoutMs = options.turnTimeoutMs && options.turnTimeoutMs > 0 ? options.turnTimeoutMs : PROMPT_TIMEOUT_MS;
+    this.stdoutDrainTimeoutMs = options.stdoutDrainTimeoutMs && options.stdoutDrainTimeoutMs > 0 ? options.stdoutDrainTimeoutMs : POST_EXIT_STDOUT_DRAIN_MS;
     this.children = new Set();
     this.cancellations = new Map();
   }
@@ -90,7 +96,8 @@ export class ClaudeAgentClient {
     ]);
     let lifecycle: ObservedAgentProcess | undefined;
     let child: ChildProcessWithoutNullStreams | undefined;
-    let lines: Interface | undefined;
+    let lines: BoundedLineIterable | undefined;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const writes = await Promise.allSettled([
         writeFile(mcpConfigPath, JSON.stringify(options.mcpConfig), { mode: 0o600, flag: 'wx' }),
@@ -119,9 +126,9 @@ export class ClaudeAgentClient {
       this.children.add(child);
       let stderr = '';
       child.stderr.on('data', chunk => { stderr = `${stderr}${String(chunk)}`.slice(-4_000); });
-      lifecycle = observeAgentProcess(child, options.signal);
+      lifecycle = observeAgentProcess(child, options.signal, this.turnTimeoutMs);
       this.cancellations.set(child, lifecycle.stop);
-      lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      lines = readBoundedLines(child.stdout);
       let sawText = false;
       const input = { type: 'user', message: { role: 'user', content: options.prompt } };
       child.stdin.end(`${JSON.stringify(input)}\n`);
@@ -139,15 +146,20 @@ export class ClaudeAgentClient {
           if (event) options.onEvent(event);
         }
       };
-      // Process failure must interrupt a stdout iterator that never closes.
+      // Process failure must interrupt a stdout iterator that never closes, and
+      // clean exit must bound post-exit stdout draining if a grandchild holds fd 1.
       await Promise.race([readOutput(), lifecycle.completion.then(code => {
         if (code !== 0) throw new Error(stderr.trim() || `Claude Agent exited with code ${code ?? 'unknown'}.`);
-        return new Promise(() => {});
+        return new Promise<void>(resolve => {
+          drainTimer = setTimeout(resolve, this.stdoutDrainTimeoutMs);
+          drainTimer.unref?.();
+        });
       })]);
       const code = await lifecycle.completion;
       if (code !== 0) throw new Error(stderr.trim() || `Claude Agent exited with code ${code ?? 'unknown'}.`);
       return { sessionId };
     } finally {
+      clearTimeout(drainTimer);
       lifecycle?.dispose(cleanup);
       lines?.close();
       child?.stdout.destroy();

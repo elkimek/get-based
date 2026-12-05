@@ -78,17 +78,19 @@ import {
 import {
   createChatThinkingIndicator, stopChatThinkingStatus,
 } from './chat-thinking-status.js';
+import { configureChatRuntimeCallbacks } from './chat-runtime.js';
 
 // ═══════════════════════════════════════════════
 // ABORT CONTROLLER (stop streaming)
 // ═══════════════════════════════════════════════
 let _chatAbortController: AbortController|null = null;
+let _chatAbortProfile: string|null = null;
 let chatSendRevision = 0;
 let chatSavePending = false;
 
 let _activeChatGenerationUI: ActiveChatGenerationUI|null = null;
 
-export function isChatStreaming() {
+function resetStaleChatGenerationUI() {
   if (_activeChatGenerationUI && !_activeChatGenerationUI.isCurrent()) {
     _chatAbortController?.abort();
     stopChatThinkingStatus(_activeChatGenerationUI.typingEl);
@@ -96,9 +98,14 @@ export function isChatStreaming() {
     _activeChatGenerationUI.dispose();
     _activeChatGenerationUI = null;
     _chatAbortController = null;
+    _chatAbortProfile = null;
     setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
     setChatStreamStatus('', { busy: false });
   }
+}
+
+export function isChatStreaming() {
+  resetStaleChatGenerationUI();
   return !!_chatAbortController;
 }
 
@@ -108,10 +115,29 @@ export function getChatAbortController() {
 
 export function setChatAbortController(controller: AbortController|null) {
   _chatAbortController = controller;
+  _chatAbortProfile = controller ? (state.currentProfile || null) : null;
 }
 
 export function stopChatGeneration() {
   _chatAbortController?.abort();
+}
+
+configureChatRuntimeCallbacks({ stopChatGeneration });
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', event => {
+    const nextProfile = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
+    const targetProfile = typeof nextProfile === 'string' && nextProfile ? nextProfile : (state.currentProfile || null);
+    resetStaleChatGenerationUI();
+    if (_chatAbortController && _chatAbortProfile !== targetProfile) {
+      chatSendRevision++;
+      _chatAbortController.abort();
+      _chatAbortController = null;
+      _chatAbortProfile = null;
+      setSendButtonMode(document.getElementById('chat-send-btn'), 'idle');
+      setChatStreamStatus('', { busy: false });
+    }
+  });
 }
 
 // Closing the panel deliberately does not stop generation. If reopening (or
@@ -262,7 +288,11 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
   const profile = state.currentProfile;
   let threadId = state.currentThreadId;
   let generationHistory: typeof state.chatHistory | null = null;
-  const scopeIsCurrent = () => (!generationHistory || generationHistory === state.chatHistory) && revision === chatSendRevision && profile === state.currentProfile && threadId === state.currentThreadId;
+  const scopeIsCurrent = () => (!generationHistory || generationHistory === state.chatHistory)
+    && revision === chatSendRevision
+    && profile === state.currentProfile
+    && threadId === state.currentThreadId
+    && (!threadId || state.chatThreads.some(t => t.id === threadId));
   if (useCodexAgent && hasImages && !getAssistantExecutionRoute().inputModalities?.includes('image')) {
     showNotification('The selected CLI model does not report image support.', 'info');
     return;
@@ -354,6 +384,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
   // Switch to stop mode
   const controller = new AbortController();
   _chatAbortController = controller;
+  _chatAbortProfile = profile;
   const generationUI: ActiveChatGenerationUI = {
     container,
     typingEl,
@@ -460,10 +491,14 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       const currentThread = state.chatThreads.find(thread => thread.id === state.currentThreadId);
       const selectedRoute = getAssistantExecutionRoute();
       const selectedAgentModel = selectedRoute.model;
+      const requestedPersona = String(state.currentChatPersonality || personality.name || '');
+      const ownerPersona = typeof currentThread?.agentPersonaId === 'string' && currentThread.agentPersonaId ? currentThread.agentPersonaId : '';
+      const samePersona = ownerPersona ? ownerPersona === requestedPersona : !(Array.isArray(currentThread?.discussionPersonas) && currentThread.discussionPersonas.length >= 2);
       // A native backend may pin its session model. Keep the saved transcript,
-      // but start a fresh backend session when the selected model changed.
+      // but start a fresh backend session when the selected model or persona changed.
       const resumeAgentThread = currentThread?.chatBackend === 'codex' && selectedAgentModel && currentThread.agentModel === selectedAgentModel
         && currentThread.agentProvider === selectedRoute.provider && currentThread.agentTarget === selectedRoute.target
+        && samePersona
         ? currentThread.agentThreadId : undefined;
       // The native sender serializes historical roles without validating their values.
       aiResult = await (callCodexAgent as RawAgentCaller)({
@@ -491,6 +526,8 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
         currentThread.agentModel = aiResult.model;
         currentThread.agentProvider = _msgAgentId;
         currentThread.agentTarget = _msgAgentTarget;
+        if (requestedPersona) currentThread.agentPersonaId = requestedPersona;
+        else delete currentThread.agentPersonaId;
       }
       const agentToolCalls = Array.isArray(aiResult.toolCalls) ? aiResult.toolCalls : [];
       contextSnapshot = mergeAgentContextReceipts(agentToolCalls, contextSnapshot);
@@ -515,7 +552,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       // An intervening API reply is part of the browser transcript, but not an
       // old CLI session. The next CLI turn must rehydrate the full history.
       const currentThread = state.chatThreads.find(thread => thread.id === state.currentThreadId);
-      if (currentThread) currentThread.chatBackend = 'direct';
+      if (currentThread) { currentThread.chatBackend = 'direct'; delete currentThread.agentPersonaId; }
     }
     if (!useCodexAgent) contextSnapshot = mergeAgentContextReceipts(aiResult.toolCalls, contextSnapshot);
     if (useCodexAgent && 'model' in aiResult && aiResult.model) {
@@ -597,6 +634,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       const messageBelongsToActiveThread = () =>
         profile === state.currentProfile
         && threadId === state.currentThreadId
+        && (!threadId || state.chatThreads.some(t => t.id === threadId))
         && state.chatHistory === messageHistory
         && messageHistory[msgIndex] === assistantMsg;
       void recommendationRuntime.loadCatalog().then(async () => {
@@ -694,6 +732,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     liveMessage?.dispose();
     if (_activeChatGenerationUI === generationUI) {
       _chatAbortController = null;
+      _chatAbortProfile = null;
       _activeChatGenerationUI = null;
       setSendButtonMode(sendBtn, 'idle');
       updateDiscussButton();

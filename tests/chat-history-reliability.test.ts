@@ -11,7 +11,7 @@ vi.mock('../js/chat-threads.js', async () => {
 });
 vi.mock('../js/chat-summaries.js', () => ({ renderSavedSummaries: vi.fn() }));
 vi.mock('../js/chat-personalities.js', () => ({ getActivePersonality: () => ({ name: 'Helper', icon: 'H' }), updateChatHeaderTitle: vi.fn() }));
-vi.mock('../js/chat-runtime.js', () => ({ renderChatMessagesRuntime: m.render, updateDiscussButtonRuntime: vi.fn() }));
+vi.mock('../js/chat-runtime.js', () => ({ renderChatMessagesRuntime: m.render, stopChatGenerationRuntime: vi.fn(), updateDiscussButtonRuntime: vi.fn() }));
 import { state } from '../js/state.js';
 import { saveRoundChatHistory } from '../js/chat-discussion-round-state.js';
 import { loadChatHistory, saveChatHistory, canSaveChatHistory, clearChatHistory } from '../js/chat-history.js';

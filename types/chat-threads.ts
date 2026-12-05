@@ -17,6 +17,7 @@ export interface ChatThreadDependencyMethods {
   stopVoiceActivity: () => unknown;
   updateChatHeaderTitle: () => unknown;
   updatePersonalityBar: () => unknown;
+  waitForPendingChatHistoryWrite: (threadId: string) => unknown;
 }
 /** Object.assign accepts raw replacements, including explicit undefined. */
 export type ChatThreadDependencyRegistry = { [Key in keyof ChatThreadDependencyMethods]: unknown };

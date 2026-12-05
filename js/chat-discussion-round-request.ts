@@ -33,7 +33,16 @@ export type DiscussionRoundAssistantResult = Awaited<ReturnType<typeof callDiscu
 interface RoundRequestInput { msgText: unknown; roundHistory: readonly PromptHistoryMessage[]; signal?: AbortSignal | undefined; personalityId?: string }
 interface RoundAssistantInput {
   request: DiscussionRoundRequest;
-  thread?: { agentThreadId?: unknown; chatBackend?: unknown; agentModel?: unknown } | null | undefined;
+  thread?: {
+    agentThreadId?: unknown;
+    agentPersonaId?: unknown;
+    chatBackend?: unknown;
+    agentModel?: unknown;
+    agentProvider?: unknown;
+    agentTarget?: unknown;
+    personality?: unknown;
+    discussionPersonas?: unknown;
+  } | null | undefined;
   profileId: string;
   signal?: AbortSignal | undefined;
   onToolActivity?: Parameters<typeof callCodexAgent>[0]['onToolActivity'];
@@ -114,6 +123,7 @@ export async function buildDiscussionRoundRequest({ msgText, roundHistory, signa
     modelDisplay,
     modelId,
     personality,
+    personalityId: personalityId ?? '',
     provider,
     reasoningEffort,
     systemPrompt,
@@ -140,6 +150,10 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
       reasoningEffort: request.reasoningEffort,
     });
     signal?.throwIfAborted();
+    if (thread) {
+      thread.chatBackend = 'direct';
+      delete thread.agentPersonaId;
+    }
     request.context = mergeAgentContextReceipts(result.toolCalls, request.context);
     return result;
   }
@@ -152,13 +166,32 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
     throw new Error('The CLI agent selection changed. Retry the discussion with the selected agent.');
   }
 
+  const requestedPersona = String(request.personalityId || request.personality.name || '');
+  const ownerPersona = typeof thread?.agentPersonaId === 'string' && thread.agentPersonaId
+    ? thread.agentPersonaId
+    : '';
+  const isDiscussion = Boolean(
+    (Array.isArray(thread?.discussionPersonas) && thread.discussionPersonas.length >= 2)
+    || request.personalityId,
+  );
+  const samePersona = ownerPersona
+    ? ownerPersona === requestedPersona
+    : !isDiscussion;
+  const resumeAgentThread = thread?.chatBackend === 'codex'
+    && Boolean(currentRoute.model)
+    && thread.agentModel === currentRoute.model
+    && thread.agentProvider === currentRoute.provider
+    && thread.agentTarget === currentRoute.target
+    && samePersona
+    ? thread.agentThreadId : undefined;
+
   const result = await (callCodexAgent as (options: Omit<Parameters<typeof callCodexAgent>[0], 'prompt' | 'threadId' | 'history'> & { prompt: unknown; threadId: unknown; history: Array<{ role: unknown; content: unknown }> }) => ReturnType<typeof callCodexAgent>)({
     prompt: request.msgText || 'Continue the discussion.',
     instructions: request.agentInstructions,
     labContext: request.labContext,
     profileId,
     target: request.target,
-    threadId: thread?.agentThreadId,
+    threadId: resumeAgentThread,
     history: request.apiMessages.slice(0, -1)
       .filter(message => typeof message.content === 'string')
       .map(message => ({ role: message.role, content: message.content })),
@@ -170,6 +203,10 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
     thread.agentThreadId = result.threadId;
     thread.chatBackend = 'codex';
     thread.agentModel = result.model;
+    thread.agentProvider = request.agentId;
+    thread.agentTarget = request.target;
+    if (requestedPersona) thread.agentPersonaId = requestedPersona;
+    else delete thread.agentPersonaId;
   }
   if (result.model) {
     request.modelId = result.model;

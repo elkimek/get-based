@@ -11,6 +11,19 @@ export function nextPersonaMetadataStamp(...records: Record<string, unknown>[]) 
 const queues = new Map<string, Promise<unknown>>();
 const publications = new Map<string, { raw: string | null; version: number }>();
 const nativeOwners = new Map<string, { threads: readonly unknown[]; raw: string | null }>();
+const pendingThreadDeletes = new Map<string, number>();
+export function beginChatThreadDelete(profile: string, threadId: string) {
+  const key = `${profile}:${threadId}`;
+  pendingThreadDeletes.set(key, (pendingThreadDeletes.get(key) || 0) + 1);
+  return () => {
+    const next = (pendingThreadDeletes.get(key) || 1) - 1;
+    if (next > 0) pendingThreadDeletes.set(key, next);
+    else pendingThreadDeletes.delete(key);
+  };
+}
+export function isChatThreadDeletePending(profile: string, threadId: string) {
+  return (pendingThreadDeletes.get(`${profile}:${threadId}`) || 0) > 0;
+}
 export function markNativeChatThreadIndexLoaded(profile: string, threads: readonly unknown[], raw = localStorage.getItem(chatThreadIndexStorageKey(profile))) {
   if (nativeOwners.size >= 100 && !nativeOwners.has(profile)) nativeOwners.delete(nativeOwners.keys().next().value!);
   nativeOwners.set(profile, { threads, raw });

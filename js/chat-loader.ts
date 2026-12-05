@@ -172,7 +172,9 @@ export function onContextCardSavedIfLoaded(...args: unknown[]) {
 }
 
 export function handleChatKeydown(event: unknown) {
-  if ((event as { key?: unknown } | null | undefined)?.key !== 'Enter' || (event as { shiftKey?: unknown }).shiftKey) return false;
-  (event as { preventDefault?: (() => unknown) | null }).preventDefault?.();
-  return callChatModule('sendChatMessage', []);
+  const keyEvent = event as { isComposing?: unknown; keyCode?: unknown; key?: unknown; shiftKey?: unknown; preventDefault?: (() => unknown) | null } | null | undefined;
+  if (!keyEvent || keyEvent.isComposing || keyEvent.keyCode === 229) return false;
+  if (keyEvent.key !== 'Enter' || keyEvent.shiftKey) return false;
+  keyEvent.preventDefault?.();
+  return sendChatMessage();
 }

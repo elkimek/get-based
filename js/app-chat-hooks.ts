@@ -86,6 +86,7 @@ export function configureAppChatHooks(deps: unknown = {}) {
     renderChatMessages,
     resumeAI,
     sendChatMessage,
+    stopChatGeneration,
     updateDiscussButton,
     updateChatHeaderModel,
     updateChatNudge,

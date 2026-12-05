@@ -1,12 +1,13 @@
 // Minimal JSON-RPC client for the local `codex app-server` process.
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { BoundedLineHandle } from './bounded-line-reader.js';
 import type { RpcClientOptions, RpcClientState } from './rpc-client-state.js';
 import { rejectPendingRequests } from './rpc-client-state.js';
 
 import { EventEmitter } from 'node:events';
 import { spawn as spawnChild } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { attachBoundedLineReader } from './bounded-line-reader.js';
 
 interface RpcError { message?: unknown; code?: unknown }
 
@@ -34,6 +35,7 @@ function errorMessage(value: unknown) {
 export interface CodexAppServerClient extends RpcClientState<unknown, unknown> {}
 
 export class CodexAppServerClient extends EventEmitter {
+  declare lineReader: BoundedLineHandle | null;
 
   constructor(options: RpcClientOptions = {}) {
     super();
@@ -44,6 +46,7 @@ export class CodexAppServerClient extends EventEmitter {
     this.requestTimeoutMs = options.requestTimeoutMs || DEFAULT_REQUEST_TIMEOUT_MS;
     this.spawnImpl = options.spawnImpl || spawnChild;
     this.child = null;
+    this.lineReader = null;
     this.nextRequestId = 1;
     this.pending = new Map();
     this.initializePromise = null;
@@ -59,9 +62,14 @@ export class CodexAppServerClient extends EventEmitter {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = (child as ChildProcessWithoutNullStreams);
-    const lines = createInterface({ input: this.child.stdout, crlfDelay: Infinity });
-    lines.on('line', line => { if (this.child === child) this.handleLine(line); });
-    this.child.stderr.on('data', chunk => this.emit('diagnostic', String(chunk)));
+    this.lineReader = attachBoundedLineReader(this.child.stdout, line => {
+      if (this.child === child) this.handleLine(line);
+    }, {
+      onOverflow: () => {
+        if (this.child === child) this.emit('protocolError', new CodexAppServerError('Codex app-server line exceeded maximum size.', 'line_too_long'));
+      },
+    });
+    this.child.stderr.on('data', chunk => this.emit('diagnostic', String(chunk).slice(0, 2_000)));
     // A closed pipe emits on stdin, independently of the process error event.
     this.child.stdin.on('error', error => { if (this.child === child) this.handleExit(error); });
     this.child.once('error', error => { if (this.child === child) this.handleExit(error); });
@@ -107,6 +115,8 @@ export class CodexAppServerClient extends EventEmitter {
 
   handleExit(reason: unknown) {
     if (!this.child) return;
+    this.lineReader?.close();
+    this.lineReader = null;
     this.child = null;
     this.initializePromise = null;
     rejectPendingRequests(() => this.pending, () => reason);
@@ -179,6 +189,8 @@ export class CodexAppServerClient extends EventEmitter {
   async close() {
     this.closed = true;
     this.initializePromise = null;
+    this.lineReader?.close();
+    this.lineReader = null;
     const child = this.child;
     this.child = null;
     if (!child) return;

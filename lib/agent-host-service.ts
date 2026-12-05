@@ -126,6 +126,14 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     return !!origin && session.origin === origin;
   }
 
+  function canAcceptUpload(headers: Headers): boolean {
+    const origin = headers.get('Origin');
+    if (origin && !isAllowedAgentHostOrigin(origin, allowedOrigins)) return false;
+    const authorization = headers.get('Authorization') || '';
+    const receivedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    return isAuthorized(receivedToken, origin);
+  }
+
   function cleanupUploads(uploads: HostUpload[]) {
     for (const upload of uploads) {
       clearTimeout(upload.timer);
@@ -136,6 +144,20 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
   function cancelPendingTools(threadId: string, message = 'Error: The agent turn ended before this tool completed.') {
     cancelPendingHostTools(() => pendingTools, () => threadId, () => ({ success: false, contentItems: [{ type: 'inputText', text: message }] }));
   }
+  function declinePendingTurnRequests(active: ActiveHostTurn | undefined) {
+    if (!active?.pendingRequests?.length) return;
+    const queued = active.pendingRequests;
+    active.pendingRequests = undefined;
+    for (const req of queued) {
+      try {
+        appServer?.respond(req.id as string | number, {
+          success: false,
+          contentItems: [{ type: 'inputText', text: 'Error: This getbased tool is not available.' }],
+        });
+      } catch {}
+    }
+  }
+
   function handleServerRequest(request: CodexHostMessage) {
     const method = String(request?.method || '');
     if (method !== 'item/tool/call') {
@@ -147,6 +169,10 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     const threadId = String(params.threadId || '');
     const turnId = String(params.turnId || '');
     const active = activeTurns.get(threadId);
+    if (active && !active.turnId && active.pendingRequests && isAllowedAgentTool(tool) && active.pendingRequests.length < 64) {
+      active.pendingRequests.push(request);
+      return;
+    }
     if (!active || active.turnId !== turnId || !isAllowedAgentTool(tool)) {
       appServer!.respond(request.id as string | number, {
         success: false,
@@ -180,6 +206,12 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     const threadId = String(params.threadId || '');
     const active = activeTurns.get(threadId);
     if (!active) return;
+    if (!active.turnId) {
+      if (active.pendingNotifications && active.pendingNotifications.length < 10_000) {
+        active.pendingNotifications.push(notification);
+      }
+      return;
+    }
     const turnId = String(params.turnId || params.turn?.id || '');
     if (turnId && active.turnId !== turnId) return;
     if (notification.method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
@@ -600,9 +632,10 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
 
     const abort = () => {
       if (threadIdForAbort) {
+        declinePendingTurnRequests(activeTurns.get(threadIdForAbort));
         activeTurns.delete(threadIdForAbort);
         cancelPendingTools(threadIdForAbort, 'Error: The Codex turn was cancelled.');
-        void appServer!.request('turn/interrupt', { threadId: threadIdForAbort, turnId: turnIdForAbort }).catch(() => {});
+        if (turnIdForAbort) void appServer!.request('turn/interrupt', { threadId: threadIdForAbort, turnId: turnIdForAbort }).catch(() => {});
       }
       cleanupTurnUploads();
       close();
@@ -662,6 +695,12 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
           });
         }
         if (closed) return;
+        threadIdForAbort = threadId;
+        const provisionalTurn: ActiveHostTurn = {
+          agentId: 'codex', threadId, turnId: '', send, cleanup: cleanupTurnUploads,
+          pendingNotifications: [], pendingRequests: [],
+        };
+        activeTurns.set(threadId, provisionalTurn);
         const turnResult = await appServer!.request<CodexTurnResult | null>('turn/start', {
           threadId,
           input: [
@@ -678,13 +717,18 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
         });
         const turnId = String(turnResult?.turn?.id || '');
         if (!turnId) throw new Error('Codex did not return a turn ID.');
-        if (closed) {
+        if (closed || activeTurns.get(threadId) !== provisionalTurn) {
+          declinePendingTurnRequests(provisionalTurn);
+          if (activeTurns.get(threadId) === provisionalTurn) activeTurns.delete(threadId);
           await appServer!.request('turn/interrupt', { threadId, turnId }).catch(() => {});
           return;
         }
-        threadIdForAbort = threadId;
         turnIdForAbort = turnId;
-        activeTurns.set(threadId, { agentId: 'codex', threadId, turnId, send, cleanup: cleanupTurnUploads });
+        provisionalTurn.turnId = turnId;
+        const queuedRequests = provisionalTurn.pendingRequests || [];
+        const queuedNotifications = provisionalTurn.pendingNotifications || [];
+        provisionalTurn.pendingRequests = undefined;
+        provisionalTurn.pendingNotifications = undefined;
         send({
           type: 'session',
           threadId: createThreadHandle(threadId, token, 'codex', instanceId, 'local', dynamicTools.length > 0),
@@ -692,9 +736,18 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
           model: String(threadResult?.model || model || 'Codex'),
           resumed,
         });
+        for (const queuedRequest of queuedRequests) {
+          if (activeTurns.get(threadId) !== provisionalTurn) break;
+          handleServerRequest(queuedRequest);
+        }
+        for (const queuedNotification of queuedNotifications) {
+          if (activeTurns.get(threadId) !== provisionalTurn) break;
+          handleNotification(queuedNotification);
+        }
       } catch (error) {
         send({ type: 'error', message: codexTurnErrorMessage(error) });
         if (threadId) {
+          declinePendingTurnRequests(activeTurns.get(threadId));
           activeTurns.delete(threadId);
           cancelPendingTools(threadId);
         }
@@ -711,5 +764,5 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     });
   }
 
-  return { handleRequest };
+  return { handleRequest, canAcceptUpload };
 }

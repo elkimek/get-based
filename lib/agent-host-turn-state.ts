@@ -68,6 +68,8 @@ export interface ActiveHostTurn {
   turnId: string;
   send(event: unknown): void;
   cleanup(): void;
+  pendingNotifications?: CodexHostMessage[] | undefined;
+  pendingRequests?: CodexHostMessage[] | undefined;
 }
 export interface PendingHostTool { threadId: string; timer: ReturnType<typeof setTimeout>; respond(result: unknown): void }
 export interface McpSession {

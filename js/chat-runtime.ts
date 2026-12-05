@@ -13,6 +13,7 @@ export interface ChatRuntimeCallbacks {
   renderChatMessages: (() => unknown) | null;
   resumeAI: (() => unknown) | null;
   sendChatMessage: ((options?: Record<string, unknown>) => unknown) | null;
+  stopChatGeneration: (() => unknown) | null;
   updateChatHeaderModel: (() => unknown) | null;
   updateChatNudge: (() => unknown) | null;
   updateDiscussButton: (() => unknown) | null;
@@ -31,6 +32,7 @@ const chatRuntimeCallbacks: ChatRuntimeCallbacks = {
   renderChatMessages: null,
   resumeAI: null,
   sendChatMessage: null,
+  stopChatGeneration: null,
   updateChatHeaderModel: null,
   updateChatNudge: null,
   updateDiscussButton: null,
@@ -123,6 +125,10 @@ export function closeChatModalRuntime() {
 
 export function isChatRuntimeStreaming() {
   return Boolean(chatRuntimeCallbacks.isChatStreaming?.());
+}
+
+export function stopChatGenerationRuntime() {
+  return callChatRuntimeCallback('stopChatGeneration');
 }
 
 export function getChatRegenerateCallbacks() {

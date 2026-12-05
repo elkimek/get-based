@@ -235,6 +235,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
   try {
     session = await createVeniceE2EESessionWithRetry(client, modelId, opts.signal);
   } catch (e) {
+    if (getErrorName(e) === 'AbortError' || opts.signal?.aborted) throw e;
     throw new Error(`Venice E2EE setup failed: ${redactApiSecretText(getErrorMessage(e), [key])}`);
   }
   if (opts.signal?.aborted) throw veniceRetryAbortError(opts.signal);
@@ -310,6 +311,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
         signal
       } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
     } catch (e) {
+      if (getErrorName(e) === 'AbortError' || signal?.aborted) throw e;
       throw new Error(`Cannot reach Venice API: ${redactApiSecretText(getErrorMessage(e), [key])}`);
     }
 

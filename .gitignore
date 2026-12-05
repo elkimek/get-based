@@ -114,6 +114,7 @@ deploy/profile-share/data/
 /js/wearables-manual-lock.js
 /js/sync-delta-surface-config.js
 /lib/read-bounded-file.js
+/lib/bounded-line-reader.js
 /js/lab-vitamin-d-context.js
 /js/sync-delta-surfaces.js
 /js/sync-delta-registry.js

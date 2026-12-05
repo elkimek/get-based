@@ -5,7 +5,7 @@ import type { FileHandle } from 'node:fs/promises';
 import type { ObservedAgentProcess } from './agent-process-lifecycle.js';
 import type { AgentTurnOptions, AgentMcpConfig, AgentPromptBlock, ProcessAdapterOptions, ProcessAdapterState, FileAgentSpawner } from './agent-turn-types.js';
 
-import { assertAgentNotAborted, observeAgentProcess } from './agent-process-lifecycle.js';
+import { agentAbortError, assertAgentNotAborted, observeAgentProcess } from './agent-process-lifecycle.js';
 import { spawn as spawnChild } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -22,6 +22,8 @@ interface OpenClawClientOptions extends ProcessAdapterOptions<FileAgentSpawner> 
   mode?: 'isolated' | 'gateway';
   gatewayAgentId?: string;
   privateDir?: string;
+  catalogTimeoutMs?: number;
+  turnTimeoutMs?: number;
 }
 type OpenClawModelCatalog = ReturnType<typeof normalizeOpenClawModelCatalog>;
 
@@ -29,6 +31,8 @@ const OPENCLAW_REASONING_EFFORTS = Object.freeze([
   'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'adaptive',
 ]);
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+const MODEL_CATALOG_TIMEOUT_MS = 30_000;
+const PROMPT_TIMEOUT_MS = 10 * 60_000;
 
 function cleanText(value: unknown, max = 500) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -122,6 +126,8 @@ export class OpenClawAgentClient {
   declare privateDir: string;
   declare modelCatalogPromise: Promise<OpenClawModelCatalog> | null;
   declare ambientConfigPath: string;
+  declare catalogTimeoutMs: number;
+  declare turnTimeoutMs: number;
   constructor(options: OpenClawClientOptions) {
     this.command = options.command;
     this.args = options.args || [];
@@ -131,6 +137,8 @@ export class OpenClawAgentClient {
     this.spawnImpl = options.spawnImpl || spawnChild;
     this.mode = options.mode === 'gateway' ? 'gateway' : 'isolated';
     this.gatewayAgentId = cleanText(options.gatewayAgentId, 80);
+    this.catalogTimeoutMs = options.catalogTimeoutMs && options.catalogTimeoutMs > 0 ? options.catalogTimeoutMs : MODEL_CATALOG_TIMEOUT_MS;
+    this.turnTimeoutMs = options.turnTimeoutMs && options.turnTimeoutMs > 0 ? options.turnTimeoutMs : PROMPT_TIMEOUT_MS;
     this.children = new Set();
     this.cancellations = new Map();
     this.modelCatalogPromise = null;
@@ -145,7 +153,7 @@ export class OpenClawAgentClient {
     } finally { await handle.close(); }
   }
 
-  async runCommand(args: string[], signal: AbortSignal | undefined, privatePaths: string[] = []) {
+  async runCommand(args: string[], signal: AbortSignal | undefined, privatePaths: string[] = [], timeoutMs?: number) {
     assertAgentNotAborted(signal);
     const privateId = randomUUID();
     const stdoutPath = join(this.privateDir, `openclaw-stdout-${privateId}.json`);
@@ -178,7 +186,7 @@ export class OpenClawAgentClient {
         cwd: this.cwd, env, stdio: ['ignore', stdoutHandle.fd, stderrHandle.fd],
       });
       this.children.add(child);
-      lifecycle = observeAgentProcess(child, signal);
+      lifecycle = observeAgentProcess(child, signal, timeoutMs);
       this.cancellations.set(child, lifecycle.stop);
       const code = await lifecycle.completion;
       this.children.delete(child);
@@ -188,11 +196,7 @@ export class OpenClawAgentClient {
       const [stdout, stderr] = await Promise.all([
         this.readBoundedOutput(stdoutPath), this.readBoundedOutput(stderrPath),
       ]);
-      if (signal?.aborted) {
-        const error = new Error('OpenClaw request cancelled.');
-        error.name = 'AbortError';
-        throw error;
-      }
+      if (signal?.aborted) throw agentAbortError(signal);
       if (code !== 0) throw new Error(cleanText(stderr, 4_000) || `OpenClaw exited with code ${code ?? 'unknown'}.`);
       return { stdout, stderr };
     } finally {
@@ -207,7 +211,7 @@ export class OpenClawAgentClient {
   }
 
   async loadModelCatalog() {
-    const { stdout } = await this.runCommand(['models', 'list', '--json'], undefined);
+    const { stdout } = await this.runCommand(['models', 'list', '--json'], undefined, [], this.catalogTimeoutMs);
     let payload;
     try { payload = JSON.parse(String(stdout)); } catch { throw new Error('OpenClaw returned an invalid model catalog.'); }
     const catalog = normalizeOpenClawModelCatalog(payload);
@@ -258,7 +262,7 @@ export class OpenClawAgentClient {
           '--cwd', this.cwd, '--message-file', promptPath, '--model', model,
           ...(safeEffort ? ['--thinking', safeEffort] : []),
         ];
-      const { stdout } = await this.runCommand(args, options.signal, [configPath, promptPath]);
+      const { stdout } = await this.runCommand(args, options.signal, [configPath, promptPath], this.turnTimeoutMs);
       let payload;
       try { payload = JSON.parse(stdout); } catch { throw new Error('OpenClaw returned an invalid response.'); }
       const result = extractOpenClawResult(payload);

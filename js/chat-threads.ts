@@ -12,7 +12,7 @@ import { onChatSaved } from './sync-save-hooks.js';
 import { chatDeletedThreadsKey } from './sync-payload-collectors.js';
 import { renderChatThreadList, configureThreadNavigationActions } from './chat-thread-list-view.js';
 import { encryptedGetItem, encryptedSetItem } from './crypto.js';
-import { markNativeChatThreadIndexLoaded, ownsNativeChatThreadIndex, saveNativeChatThreadIndex } from './chat-thread-index-storage.js';
+import { beginChatThreadDelete, markNativeChatThreadIndexLoaded, ownsNativeChatThreadIndex, saveNativeChatThreadIndex } from './chat-thread-index-storage.js';
 import {
   configureChatThreadProjects, configureChatThreadSearch, createThreadProject,
   deleteThreadProject, deleteThreadProjectPrompt, filterThreadList,
@@ -56,6 +56,7 @@ const chatThreadDeps: ChatThreadDependencyRegistry = {
   stopVoiceActivity: noop,
   updateChatHeaderTitle: noop,
   updatePersonalityBar: noop,
+  waitForPendingChatHistoryWrite: asyncNoop,
 };
 
 function applyThreadContext(thread: ChatThread | null | undefined) {
@@ -394,20 +395,34 @@ export async function deleteThread(threadId: string) {
     const previousThreads = state.chatThreads;
     if (threadId === state.currentThreadId) (chatThreadDeps.stopChatGeneration as ChatThreadDependencyMethods['stopChatGeneration'])();
     invalidateThreadContentCache();
-    // Remove from index
-    state.chatThreads = state.chatThreads.filter(t => t.id !== threadId);
-    const saved = await saveChatThreadIndex({ sync: false });
-    if (profile !== state.currentProfile) return false;
-    if (!saved) {
-      state.chatThreads = previousThreads;
-      renderThreadList();
-      return false;
+    // Remove from index while marking deletion pending so concurrent history-write rollbacks preserve previous bytes if index save fails
+    const endPendingDelete = beginChatThreadDelete(profile, threadId);
+    try {
+      state.chatThreads = state.chatThreads.filter(t => t.id !== threadId);
+      const saved = await saveChatThreadIndex({ sync: false });
+      if (profile !== state.currentProfile) return false;
+      if (!saved) {
+        state.chatThreads = previousThreads;
+        renderThreadList();
+        return false;
+      }
+    } finally {
+      endPendingDelete();
+    }
+    const deletedActive = state.currentThreadId === threadId;
+    if (deletedActive) {
+      state.currentThreadId = null;
+      state.chatHistory = [];
+      (chatThreadDeps.cleanupDiscussionState as ChatThreadDependencyMethods['cleanupDiscussionState'])();
     }
     recordDeletedChatThread(threadId);
     onChatSaved();
     await clearChatDraft(threadId);
     if (profile !== state.currentProfile) return false;
     (chatThreadDeps.deleteAttachmentDraft as ChatThreadDependencyMethods['deleteAttachmentDraft'])(threadId);
+    // Drain any in-flight history write for this thread before removing its key.
+    await (chatThreadDeps.waitForPendingChatHistoryWrite as ChatThreadDependencyMethods['waitForPendingChatHistoryWrite'])(threadId);
+    if (profile !== state.currentProfile) return false;
     // Remove per-thread messages
     localStorage.removeItem(getChatThreadKey(threadId));
     // Remove saved summary
@@ -416,9 +431,8 @@ export async function deleteThread(threadId: string) {
       saveImportedData();
     }
     (chatThreadDeps.renderSavedSummaries as ChatThreadDependencyMethods['renderSavedSummaries'])();
-    // If we deleted the active thread, switch
-    if (state.currentThreadId === threadId) {
-      (chatThreadDeps.cleanupDiscussionState as ChatThreadDependencyMethods['cleanupDiscussionState'])();
+    // If we deleted the active thread and nothing else already switched it, select another
+    if (deletedActive && state.currentThreadId === null) {
       if (state.chatThreads.length > 0) {
         const nextThread = state.chatThreads.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
         applyThreadContext(nextThread);
