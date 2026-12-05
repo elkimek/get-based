@@ -67,7 +67,7 @@ export function createProductionDashboardShell(deps: Parameters<Factory>[0], pub
   });
   configureMobileDashboardView({buildDashboardWidgetContext, getDashboardWidgetPrefs, getVisibleDashboardWidgetViews,
     projectDashboardControlButtons, isDashboardOrganizeMode, projectDashboardWidget, setupDropZone, loadCommitHash,
-    navigate, toggleMobileSidebar, loadContextCardTips, loadCatalog, cacheCatalog: setRecommendationsCatalogCache});
+    navigate, toggleMobileSidebar, loadFocusCard, loadContextCardTips, loadCatalog, cacheCatalog: setRecommendationsCatalogCache});
   const emptyPage = createDashboardPageView({
     setupDropZone,
     markerHasData: (marker: unknown) => (marker as {values?: {some(callback: (value: unknown) => boolean): unknown} | null}).values?.some(value => value !== null) ?? false,

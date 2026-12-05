@@ -12,6 +12,7 @@ import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { projectReviewAI } from './light-review-ai-presentation.js';
 import { renderHTML } from './components/LightReviewAI.svelte.html.js';
 import { latestVitaminDContext } from './lab-vitamin-d-context.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { CHANNEL_DISPLAY, formatChannelUnit, rollingChannelTotals, rollingVitaminDIU } from './sun.js';
 import { rollingDeviceTotals } from './light-devices-store.js';
@@ -243,7 +244,7 @@ export function buildDayContext(target: Partial<DayTarget> | null | undefined) {
   if (sd.dailyVitDTargetIU) lines.push(`Separate recorded vitamin-D intake target: ${sd.dailyVitDTargetIU} IU/day (do not compare directly with sunlight IU-equivalent)`);
   if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
 
-  const vitaminD = latestVitaminDContext(state.importedData?.entries);
+  const vitaminD = latestVitaminDContext(createLabContextDisclosure().entries(state.importedData?.entries || []));
   if (vitaminD) lines.push(vitaminD);
 
   const trends = computeLightTrends(targetDate);

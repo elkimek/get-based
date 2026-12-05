@@ -53,7 +53,8 @@ export function createDashboardQuickMarkerCore(renderDashboardAfterChange: () =>
 
   function toggleDashboardQuickMarkerPin(id: unknown) {
     if (!safeMarkerId(id)) return;
-    id = resolveMarkerStorageViewId(getActiveData().categories, id) || id;
+    const categories = getActiveData().categories;
+    id = resolveMarkerStorageViewId(categories, id) || id;
     const pins = getDashboardQuickMarkerPins();
     const existing = pins.indexOf(id as string);
     let pinned = false;
@@ -66,7 +67,10 @@ export function createDashboardQuickMarkerCore(renderDashboardAfterChange: () =>
     saveDashboardQuickMarkerPins(pins);
     showNotification(pinned ? 'Pinned to Quick Markers' : 'Removed from Quick Markers', pinned ? 'success' : 'info');
     if (state.currentView === 'dashboard') rerenderDashboardFromWidgetChange();
-    if (state._activeDetailMarkerId === id) openDashboardMarkerDetail(id as string);
+    const activeDetailId = state._activeDetailMarkerId;
+    if (activeDetailId && (resolveMarkerStorageViewId(categories, activeDetailId) || activeDetailId) === id) {
+      openDashboardMarkerDetail(activeDetailId);
+    }
   }
 
   const toggleDashboardQuickMarkerPinGuarded = (id: unknown) => {

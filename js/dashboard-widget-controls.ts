@@ -325,6 +325,10 @@ export function createDashboardWidgetControls(deps: unknown) {
     void runNativeDashboardPreferenceAction(() => dropDashboardWidget(captured, dropEl.dataset.dashboardWidgetDropId || ''), () => dropEl.isConnected && draggingWidgetId === dragging);
   }
 
+  function handleDashboardWidgetDragEnd() {
+    draggingWidgetId = null;
+  }
+
   function installDashboardWidgetControlDelegates() {
     if (dashboardWidgetDelegatesInstalled || typeof document === 'undefined') return;
     dashboardWidgetDelegatesInstalled = true;
@@ -334,6 +338,7 @@ export function createDashboardWidgetControls(deps: unknown) {
     document.addEventListener('dragstart', handleDashboardWidgetDragStart);
     document.addEventListener('dragover', handleDashboardWidgetDragOver);
     document.addEventListener('drop', handleDashboardWidgetDrop);
+    document.addEventListener('dragend', handleDashboardWidgetDragEnd);
   }
 
   function toggleDashboardOrganizeMode(force?: unknown) {

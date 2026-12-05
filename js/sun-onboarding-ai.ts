@@ -18,6 +18,8 @@ export interface OnboardingDefaults extends SunSetupDefaults {
 
 import { state } from './state.js';
 import { latestVitaminDContext } from './lab-vitamin-d-context.js';
+import { createLabContextDisclosure } from './lab-context-disclosure.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { projectOnboardingAI } from './light-onboarding-ai-presentation.js';
 import { renderHTML } from './components/LightOnboardingAI.svelte.html.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
@@ -64,11 +66,12 @@ const _PSM_LABELS: Record<string, string> = {
 };
 
 export function getDefaultsFingerprint() {
-  if (!_getDefaults()) return '';
+  if (!isLightSunContextEnabled() || !_getDefaults()) return '';
   return hashString(buildOnboardingContext());
 }
 
 export function buildOnboardingContext() {
+  if (!isLightSunContextEnabled()) return '';
   const d = _getDefaults();
   if (!d) return '';
   const lines: string[] = [];
@@ -93,15 +96,17 @@ export function buildOnboardingContext() {
     }
   }
 
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  const sleep = state.importedData?.sleepRest;
-  if (goals || sleep) {
-    lines.push('');
-    lines.push('### User context');
-    if (goals) lines.push(`Health goals: ${String(goals).slice(0, 250)}`);
-    if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
-    if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
-    if (sleep?.wakeup) lines.push(`Reported wake time: ${sleep.wakeup}`);
+  if (isInsightContextCardsEnabled()) {
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const sleep = state.importedData?.sleepRest;
+    if (goals || sleep) {
+      lines.push('');
+      lines.push('### User context');
+      if (goals) lines.push(`Health goals: ${String(goals).slice(0, 250)}`);
+      if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
+      if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
+      if (sleep?.wakeup) lines.push(`Reported wake time: ${sleep.wakeup}`);
+    }
   }
 
   const resolvedCoords = getSunSetupCoords();
@@ -115,7 +120,7 @@ export function buildOnboardingContext() {
     lines.push(`Resolved latitude: ${latitude.toFixed(1)}°${latNote}; source: ${resolvedCoords.source || 'unknown'}`);
   }
 
-  const vitaminD = latestVitaminDContext(state.importedData?.entries);
+  const vitaminD = latestVitaminDContext(createLabContextDisclosure().entries(state.importedData?.entries || []));
   if (vitaminD) lines.push(vitaminD);
 
   return lines.join('\n');
@@ -161,8 +166,8 @@ const engine = createAIVerdict({
   buildContext: () => buildOnboardingContext(),
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 700,
-  canAnalyze: () => !!_getDefaults()?.completedAt,
-  shouldAutoFire: () => !!_getDefaults()?.completedAt,
+  canAnalyze: () => isLightSunContextEnabled() && !!_getDefaults()?.completedAt,
+  shouldAutoFire: () => isLightSunContextEnabled() && !!_getDefaults()?.completedAt,
   parseExtraFields: (parsed) => ({
     actions: Array.isArray(parsed.actions)
       ? parsed.actions.slice(0, 5).map((a: unknown) => String(a).slice(0, 200))

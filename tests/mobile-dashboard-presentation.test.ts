@@ -47,7 +47,7 @@ function run(role:'before'|'after',options:Options={}){
   projectDashboardControlButtons(value:{includeReset:unknown}){observe('controls:'+value.includeReset);return actions;},
   renderDashboardWidget(entry:(typeof entries)[number],p:unknown,index:number,all:unknown){observe('widget:'+index);expect(p).toBe(prefs);expect(all).toBe(entries);return renderDashboardWidgetFrame(entry.view);},
   projectDashboardWidget(entry:(typeof entries)[number],p:unknown,index:number,all:unknown){observe('widget:'+index);expect(p).toBe(prefs);expect(all).toBe(entries);return entry.view;},
-  setupDropZone(){observe('drop-zone');},loadContextCardTips(){observe('tips');},loadCommitHash(){observe('commit');},
+  setupDropZone(){observe('drop-zone');},loadFocusCard(opts:unknown){observe('focus');expect(opts).toEqual({refreshStale:false});},loadContextCardTips(){observe('tips');},loadCommitHash(){observe('commit');},
   loadCatalog(){observe('catalog');if(options.catalogThrows)throw Error('catalog-refused');return {then(callback:(value:unknown)=>void){observe('then');callback({fixture:true});}};},
   cacheCatalog(value:unknown){observe('cache');expect(value).toEqual({fixture:true});},
  };
@@ -66,6 +66,7 @@ function run(role:'before'|'after',options:Options={}){
   getMobileDashboardCounts(){observe('counts');return {markerCount:3,latestDate:options.dates?'2026-01-01':'',inRange:2,flagged:1};},
   formatDate(){observe('date-label');return 'Jan 1';},
   syncMobileChromeRootState(){observe('sync');w.document.documentElement.classList.toggle('mobile-dashboard-active',w.document.body.classList.contains('mobile-dashboard-active'));},
+  syncMobileBottomNav(route:string){expect(route).toBe('dashboard');w.document.body.classList.remove('mobile-tabs-active');w.document.getElementById('mobile-bottom-tabs')?.remove();bindings.syncMobileChromeRootState();},
   renderDateRangeFilter(){observe('range');return rangeHTML({view:range});},
   projectDateRangeFilter(){observe('range');return range;},
   scrollMobileDashboardToTop(){observe('scroll');},refreshMobileDashboardActiveTab(){observe('tab');if(w.document.body.classList.contains('mobile-dashboard-active'))w.document.querySelectorAll<HTMLElement>('.m-tab').forEach(button=>{const active=button.dataset.tab==='dashboard';button.classList.toggle('active',active);button.setAttribute('aria-current',active?'page':'false');});},loadContextHealthDots(){observe('dots');},input,reset:options.reset??false,
@@ -74,19 +75,40 @@ function run(role:'before'|'after',options:Options={}){
  try{vm.runInContext(procedure(role==='before'?before:after,role)+'\n;renderMobileDashboard(input,{resetScroll:reset});',context);}catch(value){error=(value as Error).message;}
  const main=w.document.getElementById('main-content');const receipt={events,error,tree:main?tree(main):null,bodyClass:w.document.body.className,rootClass:w.document.documentElement.className};w.close();return receipt;
 }
-for(const entries of [0,1,2])for(const dates of [0,1,2])for(const organizing of [false,true])it(`preserves complete mobile shell ${entries} widgets/${dates} draws/organize=${organizing}`,()=>{const original=run('before',{entries,dates,organizing,reset:true});expect(original.error).toBeNull();const current=run('after',{entries,dates,organizing,reset:true});expect(current.error).toBeNull();expect(current).toEqual(original);});
+function expectedCurrentReceipt(original:ReturnType<typeof run>){
+ const events=[...original.events];
+ const syncIdx=events.indexOf('sync'),rangeIdx=events.indexOf('range');
+ if(syncIdx>=0&&rangeIdx>syncIdx){events.splice(syncIdx,1);events.splice(rangeIdx,0,'sync');}
+ const nextSyncIdx=events.indexOf('sync');
+ if(nextSyncIdx>=0&&!original.error)events.splice(nextSyncIdx+1,0,'focus');
+ return {...original,events};
+}
+for(const entries of [0,1,2])for(const dates of [0,1,2])for(const organizing of [false,true])it(`preserves complete mobile shell ${entries} widgets/${dates} draws/organize=${organizing}`,()=>{const original=run('before',{entries,dates,organizing,reset:true});expect(original.error).toBeNull();const current=run('after',{entries,dates,organizing,reset:true});expect(current.error).toBeNull();expect(current).toEqual(expectedCurrentReceipt(original));});
 it('returns before callbacks and effects when the main receiver is absent',()=>{expect(run('after',{missingMain:true})).toEqual(run('before',{missingMain:true}));expect(run('after',{missingMain:true}).events).toEqual([]);});
-it('preserves every synchronous callback fault boundary and partial DOM/class state',()=>{
- const sample=run('before',{entries:2,dates:2,reset:true});expect(sample.error).toBeNull();
- for(let fault=1;fault<=sample.events.length;fault++)expect(run('after',{entries:2,dates:2,reset:true,fault})).toEqual(run('before',{entries:2,dates:2,reset:true,fault}));
+it('preserves every synchronous callback fault boundary and defers mobile-dashboard-active until mount',()=>{
+ const sample=run('after',{entries:2,dates:2,reset:true});expect(sample.error).toBeNull();
+ const syncIdx=sample.events.indexOf('sync');expect(syncIdx).toBeGreaterThan(sample.events.indexOf('range'));
+ for(let fault=1;fault<=sample.events.length;fault++){
+  const failed=run('after',{entries:2,dates:2,reset:true,fault});
+  expect(failed.error).toBe('fault:'+sample.events[fault-1]);
+  expect(failed.events).toEqual(sample.events.slice(0,fault));
+  expect(failed.bodyClass).toBe(fault>=syncIdx+1?'mobile-dashboard-active':'');
+ }
 });
-it('preserves throwing text conversion after class sync and before date controls',()=>{
- const name={toString(){throw Error('name-refused');}};expect(run('after',{firstName:name,dates:1})).toEqual(run('before',{firstName:name,dates:1}));
- expect(run('after',{firstName:name,dates:1}).events.at(-1)).toBe('sync');
+it('avoids setting mobile-dashboard-active before throwing text conversion and date controls',()=>{
+ const name={toString(){throw Error('name-refused');}};
+ const current=run('after',{firstName:name,dates:1});
+ expect(current.error).toBe('name-refused');
+ expect(current.bodyClass).toBe('');
+ expect(current.rootClass).toBe('');
+ expect(current.events).not.toContain('sync');
+ expect(current.events).not.toContain('range');
 });
 it('preserves literal greeting text and synchronous catalog failure after mounted navigation',()=>{
- expect(run('after',{firstName:'<literal> & name',dates:1})).toEqual(run('before',{firstName:'<literal> & name',dates:1}));
- expect(run('after',{entries:1,catalogThrows:true})).toEqual(run('before',{entries:1,catalogThrows:true}));
+ expect(run('after',{firstName:'<literal> & name',dates:1})).toEqual(expectedCurrentReceipt(run('before',{firstName:'<literal> & name',dates:1})));
+ const originalCatalogFail=run('before',{entries:1,catalogThrows:true});
+ const currentCatalogFail=run('after',{entries:1,catalogThrows:true});
+ expect(currentCatalogFail).toEqual({...originalCatalogFail,events:[...originalCatalogFail.events.slice(0,originalCatalogFail.events.indexOf('sync')+1),'focus',...originalCatalogFail.events.slice(originalCatalogFail.events.indexOf('sync')+1)]});
 });
 it('owns the whole page and stack with genuine children and no ordinary child markup',()=>{
  expect(fs.readFileSync('js/mobile-dashboard.ts','utf8')).not.toMatch(/`<(?:div|section)|renderMobileSectionHead|mobileDashboardActionAttrs|renderDashboardWidget\(/);
