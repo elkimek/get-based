@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7274 |
+| Internal import edges | 7275 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -76,7 +76,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts) | 63 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
 | [`js/api.ts`](js/api.ts) | 58 | [`js/sync-configure.ts`](js/sync-configure.ts) | 30 |
 | [`js/crypto.ts`](js/crypto.ts) | 52 | [`js/export-import.ts`](js/export-import.ts) | 28 |
-| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 46 | [`js/export.ts`](js/export.ts) | 28 |
+| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 47 | [`js/export.ts`](js/export.ts) | 28 |
 | [`js/schema.ts`](js/schema.ts) | 45 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
 | [`js/data-merge.ts`](js/data-merge.ts) | 44 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 27 |
 | [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 39 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 27 |
@@ -3008,7 +3008,7 @@ Native browser modules shipped with the static application.
 - [`js/light-sun-ai-hooks.ts`](js/light-sun-ai-hooks.ts) → [`js/light-device-ai-analysis.ts`](js/light-device-ai-analysis.ts), [`js/light-devices-store.ts`](js/light-devices-store.ts), [`js/sun-ai-analysis.ts`](js/sun-ai-analysis.ts), [`js/sun-sessions-store.ts`](js/sun-sessions-store.ts)
 - [`js/light-sun-analysis-runtime.ts`](js/light-sun-analysis-runtime.ts) → no in-scope imports
 - [`js/light-sun-loader.ts`](js/light-sun-loader.ts) → [`js/app-light-sun-modules.ts`](js/app-light-sun-modules.ts) *(dynamic)*, [`js/light-device-ai-analysis.ts`](js/light-device-ai-analysis.ts) *(dynamic)*, [`js/light-sun-analysis-runtime.ts`](js/light-sun-analysis-runtime.ts), [`js/state.ts`](js/state.ts), [`js/sun-ai-analysis.ts`](js/sun-ai-analysis.ts) *(dynamic)*
-- [`js/light-today-ai.ts`](js/light-today-ai.ts) → [`js/ai-action-delegates.ts`](js/ai-action-delegates.ts), [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/ai-verdict-engine.ts`](js/ai-verdict-engine.ts), [`js/ai-verdict-owner.ts`](js/ai-verdict-owner.ts), [`js/components/LightReviewAI.svelte`](js/components/LightReviewAI.svelte), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/lab-vitamin-d-context.ts`](js/lab-vitamin-d-context.ts), [`js/light-ai-view-values.ts`](js/light-ai-view-values.ts), [`js/light-devices-store.ts`](js/light-devices-store.ts), [`js/light-env-model.ts`](js/light-env-model.ts), [`js/light-review-ai-presentation.ts`](js/light-review-ai-presentation.ts), [`js/lighting-hardware-caveats.ts`](js/lighting-hardware-caveats.ts), [`js/state.ts`](js/state.ts), [`js/sun-uvdata.ts`](js/sun-uvdata.ts), [`js/sun.ts`](js/sun.ts)
+- [`js/light-today-ai.ts`](js/light-today-ai.ts) → [`js/ai-action-delegates.ts`](js/ai-action-delegates.ts), [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/ai-verdict-engine.ts`](js/ai-verdict-engine.ts), [`js/ai-verdict-owner.ts`](js/ai-verdict-owner.ts), [`js/components/LightReviewAI.svelte`](js/components/LightReviewAI.svelte), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/lab-context-disclosure.ts`](js/lab-context-disclosure.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-vitamin-d-context.ts`](js/lab-vitamin-d-context.ts), [`js/light-ai-view-values.ts`](js/light-ai-view-values.ts), [`js/light-devices-store.ts`](js/light-devices-store.ts), [`js/light-env-model.ts`](js/light-env-model.ts), [`js/light-review-ai-presentation.ts`](js/light-review-ai-presentation.ts), [`js/lighting-hardware-caveats.ts`](js/lighting-hardware-caveats.ts), [`js/state.ts`](js/state.ts), [`js/sun-uvdata.ts`](js/sun-uvdata.ts), [`js/sun.ts`](js/sun.ts)
 - [`js/light-today-presentation.ts`](js/light-today-presentation.ts) → no in-scope imports
 - [`js/light-tool-camera-modal-runtime.ts`](js/light-tool-camera-modal-runtime.ts) → no in-scope imports
 - [`js/light-tool-camera-modals.ts`](js/light-tool-camera-modals.ts) → [`js/light-tool-camera-modal-runtime.ts`](js/light-tool-camera-modal-runtime.ts), [`js/light-tool-cct-meter.ts`](js/light-tool-cct-meter.ts), [`js/light-tool-darkness-meter.ts`](js/light-tool-darkness-meter.ts), [`js/light-tool-flicker-detector.ts`](js/light-tool-flicker-detector.ts), [`js/light-tool-glass-transmission.ts`](js/light-tool-glass-transmission.ts), [`js/light-tool-lux-meter.ts`](js/light-tool-lux-meter.ts), [`js/light-tool-spectrum-classifier.ts`](js/light-tool-spectrum-classifier.ts)
