@@ -9,8 +9,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 
 | Metric | Current |
 | --- | ---: |
-| Modules | 2133 |
-| Internal import edges | 7241 |
+| Modules | 2134 |
+| Internal import edges | 7246 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -67,7 +67,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | --- | ---: | --- | ---: |
 | [`js/state.ts`](js/state.ts) | 342 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
 | [`js/utils.ts`](js/utils.ts) | 274 | [`js/agent-data-bindings.ts`](js/agent-data-bindings.ts) | 46 |
-| [`js/caught-error.ts`](js/caught-error.ts) | 99 | [`js/chat-send.ts`](js/chat-send.ts) | 41 |
+| [`js/caught-error.ts`](js/caught-error.ts) | 99 | [`js/chat-send.ts`](js/chat-send.ts) | 42 |
 | [`js/data.ts`](js/data.ts) | 98 | [`js/agent-tool-bindings.ts`](js/agent-tool-bindings.ts) | 36 |
 | [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts) | 86 | [`js/app-light-sun-modules.ts`](js/app-light-sun-modules.ts) | 36 |
 | [`js/profile.ts`](js/profile.ts) | 73 | [`js/settings.ts`](js/settings.ts) | 35 |
@@ -965,7 +965,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-runtime.ts`](js/chat-runtime.ts) → [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts)
 - [`js/chat-scroll.ts`](js/chat-scroll.ts) → no in-scope imports
 - [`js/chat-send-runtime.ts`](js/chat-send-runtime.ts) → [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/recommendations-runtime.ts`](js/recommendations-runtime.ts)
-- [`js/chat-send.ts`](js/chat-send.ts) → [`js/agent-chat-backend.ts`](js/agent-chat-backend.ts), [`js/agent-chat-context.ts`](js/agent-chat-context.ts), [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/agent-model-catalog.ts`](js/agent-model-catalog.ts), [`js/agent-tool-runtime.ts`](js/agent-tool-runtime.ts), [`js/ai-execution-routing.ts`](js/ai-execution-routing.ts), [`js/api.ts`](js/api.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-composer.ts`](js/chat-composer.ts), [`js/chat-context-summary.ts`](js/chat-context-summary.ts) *(dynamic)*, [`js/chat-continuation.ts`](js/chat-continuation.ts), [`js/chat-discussion.ts`](js/chat-discussion.ts), [`js/chat-history.ts`](js/chat-history.ts), [`js/chat-icons.ts`](js/chat-icons.ts), [`js/chat-images.ts`](js/chat-images.ts), [`js/chat-live-message-component.ts`](js/chat-live-message-component.ts), [`js/chat-message-avatars.ts`](js/chat-message-avatars.ts), [`js/chat-message-edit.ts`](js/chat-message-edit.ts), [`js/chat-model-preferences.ts`](js/chat-model-preferences.ts), [`js/chat-panel.ts`](js/chat-panel.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-prompt-context.ts`](js/chat-prompt-context.ts), [`js/chat-recommendation-disclosure.ts`](js/chat-recommendation-disclosure.ts), [`js/chat-render.ts`](js/chat-render.ts), [`js/chat-scroll.ts`](js/chat-scroll.ts), [`js/chat-send-runtime.ts`](js/chat-send-runtime.ts), [`js/chat-stream-status.ts`](js/chat-stream-status.ts), [`js/chat-system-prompt.ts`](js/chat-system-prompt.ts), [`js/chat-thinking-status.ts`](js/chat-thinking-status.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/chat-turn-recovery.ts`](js/chat-turn-recovery.ts), [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts) *(dynamic)*, [`js/direct-chat-tools.ts`](js/direct-chat-tools.ts), [`js/image-utils.ts`](js/image-utils.ts), [`js/lab-context-output.ts`](js/lab-context-output.ts), [`js/lens.ts`](js/lens.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`js/voice-loader.ts`](js/voice-loader.ts), [`shared/chat-tool-activity.ts`](shared/chat-tool-activity.ts)
+- [`js/chat-send.ts`](js/chat-send.ts) → [`js/agent-chat-backend.ts`](js/agent-chat-backend.ts), [`js/agent-chat-context.ts`](js/agent-chat-context.ts), [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/agent-model-catalog.ts`](js/agent-model-catalog.ts), [`js/agent-tool-runtime.ts`](js/agent-tool-runtime.ts), [`js/ai-execution-routing.ts`](js/ai-execution-routing.ts), [`js/api.ts`](js/api.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-composer.ts`](js/chat-composer.ts), [`js/chat-context-summary.ts`](js/chat-context-summary.ts) *(dynamic)*, [`js/chat-continuation.ts`](js/chat-continuation.ts), [`js/chat-discussion.ts`](js/chat-discussion.ts), [`js/chat-history.ts`](js/chat-history.ts), [`js/chat-icons.ts`](js/chat-icons.ts), [`js/chat-images.ts`](js/chat-images.ts), [`js/chat-live-message-component.ts`](js/chat-live-message-component.ts), [`js/chat-message-avatars.ts`](js/chat-message-avatars.ts), [`js/chat-message-edit.ts`](js/chat-message-edit.ts), [`js/chat-model-preferences.ts`](js/chat-model-preferences.ts), [`js/chat-panel.ts`](js/chat-panel.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-prompt-context.ts`](js/chat-prompt-context.ts), [`js/chat-recommendation-disclosure.ts`](js/chat-recommendation-disclosure.ts), [`js/chat-render.ts`](js/chat-render.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-scroll.ts`](js/chat-scroll.ts), [`js/chat-send-runtime.ts`](js/chat-send-runtime.ts), [`js/chat-stream-status.ts`](js/chat-stream-status.ts), [`js/chat-system-prompt.ts`](js/chat-system-prompt.ts), [`js/chat-thinking-status.ts`](js/chat-thinking-status.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/chat-turn-recovery.ts`](js/chat-turn-recovery.ts), [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts) *(dynamic)*, [`js/direct-chat-tools.ts`](js/direct-chat-tools.ts), [`js/image-utils.ts`](js/image-utils.ts), [`js/lab-context-output.ts`](js/lab-context-output.ts), [`js/lens.ts`](js/lens.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`js/voice-loader.ts`](js/voice-loader.ts), [`shared/chat-tool-activity.ts`](shared/chat-tool-activity.ts)
 - [`js/chat-shell-component.ts`](js/chat-shell-component.ts) → [`js/components/ChatShell.svelte`](js/components/ChatShell.svelte)
 - [`js/chat-speech-component.ts`](js/chat-speech-component.ts) → [`js/chat-speech-view.ts`](js/chat-speech-view.ts), [`js/components/ChatSpeechButton.svelte`](js/components/ChatSpeechButton.svelte), [`js/state.ts`](js/state.ts)
 - [`js/chat-speech-view.ts`](js/chat-speech-view.ts) → [`js/state.ts`](js/state.ts)
@@ -5812,7 +5812,7 @@ Node-only policy and transport code shared by hosted runtimes.
 
 <details><summary><code>acp</code> family — 1 module</summary>
 
-- [`lib/acp-agent-client.ts`](lib/acp-agent-client.ts) → [`lib/rpc-client-state.ts`](lib/rpc-client-state.ts)
+- [`lib/acp-agent-client.ts`](lib/acp-agent-client.ts) → [`lib/bounded-line-reader.ts`](lib/bounded-line-reader.ts), [`lib/rpc-client-state.ts`](lib/rpc-client-state.ts)
 
 </details>
 
@@ -5823,22 +5823,28 @@ Node-only policy and transport code shared by hosted runtimes.
 - [`lib/agent-host-service.ts`](lib/agent-host-service.ts) → [`lib/agent-host-boundary.ts`](lib/agent-host-boundary.ts), [`lib/agent-host-external-turn.ts`](lib/agent-host-external-turn.ts), [`lib/agent-host-turn-state.ts`](lib/agent-host-turn-state.ts), [`lib/companion-management.ts`](lib/companion-management.ts), [`shared/agent-host-protocol.ts`](shared/agent-host-protocol.ts), [`shared/agent-tool-contract.ts`](shared/agent-tool-contract.ts)
 - [`lib/agent-host-storage.ts`](lib/agent-host-storage.ts) → no in-scope imports
 - [`lib/agent-host-turn-state.ts`](lib/agent-host-turn-state.ts) → no in-scope imports
-- [`lib/agent-mcp-bridge.ts`](lib/agent-mcp-bridge.ts) → no in-scope imports
+- [`lib/agent-mcp-bridge.ts`](lib/agent-mcp-bridge.ts) → [`lib/bounded-line-reader.ts`](lib/bounded-line-reader.ts)
 - [`lib/agent-process-lifecycle.ts`](lib/agent-process-lifecycle.ts) → no in-scope imports
 - [`lib/agent-turn-types.ts`](lib/agent-turn-types.ts) → no in-scope imports
 
 </details>
 
+<details><summary><code>bounded</code> family — 1 module</summary>
+
+- [`lib/bounded-line-reader.ts`](lib/bounded-line-reader.ts) → no in-scope imports
+
+</details>
+
 <details><summary><code>claude</code> family — 1 module</summary>
 
-- [`lib/claude-agent-client.ts`](lib/claude-agent-client.ts) → [`lib/agent-process-lifecycle.ts`](lib/agent-process-lifecycle.ts)
+- [`lib/claude-agent-client.ts`](lib/claude-agent-client.ts) → [`lib/agent-process-lifecycle.ts`](lib/agent-process-lifecycle.ts), [`lib/bounded-line-reader.ts`](lib/bounded-line-reader.ts)
 
 </details>
 
 <details><summary><code>codex</code> family — 2 modules</summary>
 
 - [`lib/codex-agent-isolation.ts`](lib/codex-agent-isolation.ts) → no in-scope imports
-- [`lib/codex-app-server-client.ts`](lib/codex-app-server-client.ts) → [`lib/rpc-client-state.ts`](lib/rpc-client-state.ts)
+- [`lib/codex-app-server-client.ts`](lib/codex-app-server-client.ts) → [`lib/bounded-line-reader.ts`](lib/bounded-line-reader.ts), [`lib/rpc-client-state.ts`](lib/rpc-client-state.ts)
 
 </details>
 
