@@ -484,8 +484,11 @@ export function createDashboardLabWidgetRenderers(deps: unknown, quickMarkers: R
     const ys: number[] = [];
     const n = Math.min(aValues?.length || 0, bValues?.length || 0);
     for (let i = 0; i < n; i++) {
-      const x = Number(aValues![i]);
-      const y = Number(bValues![i]);
+      const rawX = aValues![i];
+      const rawY = bValues![i];
+      if (rawX == null || rawY == null || rawX === '' || rawY === '') continue;
+      const x = Number(rawX);
+      const y = Number(rawY);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         xs.push(x);
         ys.push(y);

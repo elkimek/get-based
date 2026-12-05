@@ -98,6 +98,7 @@ export function createDashboardRecommendationWidget({
   showRecommendations,
 }: {markerHasData:unknown;buildDashboardWidgetContext:unknown;showRecommendations?:unknown}) {
   let _recommendationsLoadPromise: unknown = null;
+  let _recommendationsLoadFailed = false;
 
   function recommendationStateStorageKey(kind: unknown) {
     return profileStorageKey(state.currentProfile || 'default', `recommendations-${kind}-v1`);
@@ -127,18 +128,41 @@ export function createDashboardRecommendationWidget({
 
   function getCachedRecommendationsCatalog(): unknown {
     const catalog = getRecommendationsCatalogCache();
-    return (catalog as RecCatalogReader | null)?.slots ? catalog : null;
+    if ((catalog as RecCatalogReader | null)?.slots) {
+      _recommendationsLoadFailed = false;
+      return catalog;
+    }
+    return null;
   }
 
   function refreshRecommendationsWhenCatalogReady() {
     const loadCatalog = getRecommendationModuleFunction('loadCatalog');
-    if (_recommendationsLoadPromise || typeof loadCatalog !== 'function') return;
-    _recommendationsLoadPromise = (loadCatalog as ()=>{then(callback:(catalog:unknown)=>unknown):{finally(callback:()=>unknown):unknown}})()
+    if (_recommendationsLoadPromise) return;
+    if (typeof loadCatalog !== 'function') {
+      _recommendationsLoadFailed = true;
+      return;
+    }
+    _recommendationsLoadFailed = false;
+    let pending: unknown;
+    try {
+      pending = (loadCatalog as () => unknown)();
+    } catch {
+      _recommendationsLoadFailed = true;
+      return;
+    }
+    _recommendationsLoadPromise = Promise.resolve(pending)
       .then(catalog => {
-        (setRecommendationsCatalogCache as (catalog:unknown)=>unknown)(catalog);
+        _recommendationsLoadPromise = null;
+        const valid = !!(catalog as RecCatalogReader | null)?.slots;
+        _recommendationsLoadFailed = !valid;
+        (setRecommendationsCatalogCache as (catalog: unknown) => unknown)(valid ? catalog : null);
         refreshRecommendationSurfaces();
       })
-      .finally(() => { _recommendationsLoadPromise = null; });
+      .catch(() => {
+        _recommendationsLoadPromise = null;
+        _recommendationsLoadFailed = true;
+        refreshRecommendationSurfaces();
+      });
   }
 
   function refreshRecommendationSurfaces() {
@@ -248,9 +272,10 @@ export function createDashboardRecommendationWidget({
       });
     }
 
-    const sessions = (Array.isArray(state.importedData?.sunSessions)
-      ? state.importedData.sunSessions as unknown[]
-      : [] as unknown[]).filter(s => (s as RecSessionReader)?.startedAt || (s as RecSessionReader)?.endedAt);
+    const sessions = [
+      ...(Array.isArray(state.importedData?.sunSessions) ? state.importedData.sunSessions as unknown[] : []),
+      ...(Array.isArray(state.importedData?.deviceSessions) ? state.importedData.deviceSessions as unknown[] : []),
+    ].filter(s => (s as RecSessionReader)?.startedAt || (s as RecSessionReader)?.endedAt);
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const hasRecentLightSession = sessions.some(s => Number((s as RecSessionReader).endedAt || (s as RecSessionReader).startedAt || 0) >= sevenDaysAgo);
     const totals7d = getLoadedRollingChannelTotals(7);
@@ -319,7 +344,8 @@ export function createDashboardRecommendationWidget({
     }
     const catalog = getCachedRecommendationsCatalog() as RecCatalogReader | null;
     if (!catalog) {
-      refreshRecommendationsWhenCatalogReady();
+      if (!_recommendationsLoadFailed) refreshRecommendationsWhenCatalogReady();
+      if (_recommendationsLoadFailed) return {kind: 'empty', empty: projectRecommendationEmpty('Tips catalog is currently unavailable.')};
       return {kind: 'loading'};
     }
     const candidates = getGlobalRecommendationCandidates(ctx, catalog).slice(0, 3);
