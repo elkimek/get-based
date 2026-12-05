@@ -3,7 +3,7 @@ import type { VoiceCatalogueRow, VoiceConnectionOptions, VoiceSynthesisOptions, 
 // voice-provider-cloud-shared.js — direct browser transport for BYOK cloud voice.
 
 import { requireCloudAIConsent } from './cloud-ai-consent.js';
-import { expectVoiceResponseOk } from './voice-response-utils.js';
+import { expectVoiceAudioResponse, expectVoiceResponseOk } from './voice-response-utils.js';
 
 const PROVIDER_LABELS: Readonly<Record<string, string | undefined>> = Object.freeze({
   elevenlabs: 'ElevenLabs',
@@ -160,7 +160,7 @@ export async function directTranscription(provider: string, {
     signal,
     credentials: 'omit',
   } as RequestInit);
-  await expectVoiceResponseOk(response, 'Cloud transcription failed');
+  await expectVoiceResponseOk(response, 'Cloud transcription failed', [apiKey]);
   const result = await response.json() as VoiceTranscript;
   return { text: String(result?.text || '').trim(), language: result?.language_code || result?.language };
 }
@@ -180,7 +180,8 @@ export async function directSynthesis(provider: string, payload: VoiceSynthesisO
     credentials: 'omit',
   } as RequestInit);
   try {
-    await expectVoiceResponseOk(response, 'Cloud speech generation failed');
+    await expectVoiceResponseOk(response, 'Cloud speech generation failed', [payload.apiKey]);
+    await expectVoiceAudioResponse(response, 'Cloud speech provider returned non-audio content.', [payload.apiKey]);
   } catch (error) {
     throw provider === 'openrouter' ? improveOpenRouterError(error) : error;
   }
@@ -204,7 +205,7 @@ export async function directVoices(provider: string, { apiKey, language = 'auto'
     signal,
     credentials: 'omit',
   } as RequestInit);
-  await expectVoiceResponseOk(response, 'Could not list voices');
+  await expectVoiceResponseOk(response, 'Could not list voices', [apiKey]);
   const payload = await response.json() as { voices?: VoiceCatalogueRow[] | null; data?: VoiceCatalogueRow[] | null };
   const rows = provider === 'elevenlabs' ? payload?.voices : payload?.voices || payload?.data;
   const compatibleRows = provider === 'ppq'
@@ -227,6 +228,7 @@ export async function directVoices(provider: string, { apiKey, language = 'auto'
 }
 
 export async function testDirectProvider(provider: string, options: VoiceConnectionOptions = {}) {
+  if (!options.apiKey) throw new Error(connectionError(provider));
   const voices = await directVoices(provider, options);
   return {
     ok: true,

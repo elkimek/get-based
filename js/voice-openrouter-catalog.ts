@@ -117,6 +117,7 @@ export async function fetchOpenRouterVoiceModels(kind: string, options: VoiceCon
     {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
       signal,
+      credentials: 'omit',
     } as RequestInit,
   );
   if (!response.ok) {

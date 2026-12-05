@@ -77,6 +77,7 @@ export async function fetchVeniceKokoroVoices(options: VoiceConnectionOptions = 
   const response = await fetch('https://api.venice.ai/api/v1/models?type=tts', {
     headers: { Authorization: `Bearer ${apiKey}` },
     signal,
+    credentials: 'omit',
   } as RequestInit);
   if (!response.ok) {
     throw new Error(`Venice voice catalogue returned ${response.status}.`);

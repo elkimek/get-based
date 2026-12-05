@@ -242,6 +242,7 @@ function ensureWorker(kind: VoiceKind) {
   if (workers[kind]) return workers[kind];
   const worker = engineDeps.workerFactory(engineDeps.workerUrls[kind]);
   worker.addEventListener('message', event => {
+    if (workers[kind] !== worker) return;
     const message = (event as MessageEvent<VoiceReply>).data || {};
     if (message.type === 'progress') {
       const pending = inflight[kind].get(message.id);
@@ -268,12 +269,15 @@ function ensureWorker(kind: VoiceKind) {
       pending.reject(error);
     } else pending.resolve(message);
   });
-  worker.addEventListener('error', event => {
-    const error = new Error((event as ErrorEvent).message || `Local ${kind} worker failed`);
-    rejectInflight(kind, error);
-    worker.terminate();
+  const onWorkerFailure = (fallbackMessage: string) => (event: Event) => {
+    if (workers[kind] !== worker) return;
+    const error = new Error((event as ErrorEvent).message || fallbackMessage);
     workers[kind] = null;
-  });
+    worker.terminate();
+    rejectInflight(kind, error);
+  };
+  worker.addEventListener('error', onWorkerFailure(`Local ${kind} worker failed`));
+  worker.addEventListener('messageerror', onWorkerFailure(`Local ${kind} worker message failed`));
   workers[kind] = worker;
   return worker;
 }
@@ -281,7 +285,7 @@ function ensureWorker(kind: VoiceKind) {
 function rawWorkerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Transferable[] = [], signal?: AbortSignal, onChunk?: (message: VoiceReply) => void) {
   return new Promise<VoiceReply>((resolve, reject) => {
     if (signal?.aborted) {
-      reject(signal!.reason || new DOMException('Voice operation aborted', 'AbortError'));
+      reject(signal.reason || new DOMException('Voice operation aborted', 'AbortError'));
       return;
     }
     const id = nextRequestId++;
@@ -305,13 +309,22 @@ function rawWorkerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Tran
         reject(error);
       },
     });
-    worker.postMessage({ ...payload, id }, transfer);
+    try {
+      worker.postMessage({ ...payload, id }, transfer);
+    } catch (error) {
+      inflight[kind].delete(id);
+      signal?.removeEventListener('abort', onAbort);
+      reject(error);
+    }
   });
 }
 
 function workerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Transferable[] = [], signal?: AbortSignal, onChunk?: (message: VoiceReply) => void) {
   const result = queues[kind].catch(() => undefined)
     .then(() => {
+      if (signal?.aborted) {
+        return Promise.reject(signal.reason || new DOMException('Voice operation aborted', 'AbortError'));
+      }
       // Whisper and Kokoro are large enough that retaining both workers can
       // exhaust a mobile browser's CPU/GPU memory. Voice turns are sequential,
       // so release the inactive model immediately before allocating this one.
@@ -472,6 +485,13 @@ export function streamLocalSpeech(text: string, {
   signal,
 }: VoiceOptions = {}) {
   let cancelled = false;
+  const streamAbort = new AbortController();
+  const onExternalAbort = () => {
+    streamAbort.abort(signal?.reason || new DOMException('Voice operation aborted', 'AbortError'));
+  };
+  if (signal?.aborted) onExternalAbort();
+  else signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const detachExternalSignal = () => signal?.removeEventListener('abort', onExternalAbort);
   const preferredBackend = preferredLocalVoiceBackend('tts', model, backend);
   const stream = new ReadableStream<{ samples: Float32Array<ArrayBuffer>; sampleRate: number }>({
     start(controller) {
@@ -498,13 +518,14 @@ export function streamLocalSpeech(text: string, {
           text: String(text || ''),
         },
         [],
-        signal,
+        streamAbort.signal,
         onChunk,
       );
       const run = async () => {
         try {
           return await request(backend, preferredBackend, !isAndroidDevice());
         } catch (error) {
+          if (cancelled || streamAbort.signal.aborted) throw error;
           prepareCpuRetry('tts', model, backend, preferredBackend, error, emittedChunks);
           const result = await request('wasm', 'wasm', false);
           result.fallbackReason = String((error as VoiceWorkerError | null | undefined)?.message || 'Graphics processing failed');
@@ -523,11 +544,12 @@ export function streamLocalSpeech(text: string, {
         if (!cancelled) controller.close();
       }).catch(error => {
         if (!cancelled) controller.error(error);
-      });
+      }).finally(detachExternalSignal);
     },
     cancel() {
       cancelled = true;
-      terminateLocalVoiceWorker('tts');
+      detachExternalSignal();
+      streamAbort.abort(new DOMException('Voice operation aborted', 'AbortError'));
     },
   });
   return stream;

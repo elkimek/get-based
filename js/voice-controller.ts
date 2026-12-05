@@ -217,10 +217,15 @@ async function startVoiceRecording() {
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
     setCaptureUi('requesting', 'Requesting microphone access… · tap to cancel');
     const session = new VoiceCaptureSession({
-      maxDurationMs: MAX_RECORDING_MS, onLimit: () => {
+      maxDurationMs: MAX_RECORDING_MS,
+      onLimit: () => {
         if (isCaptureCurrent(operation)) void finishVoiceRecording();
         else if (capture === operation) cancelCapture();
-      }
+      },
+      onError: error => {
+        if (isCaptureCurrent(operation)) captureError(operation, getErrorMessage(error, 'Microphone recording failed.'));
+        else if (capture === operation) cancelCapture();
+      },
     });
     operation.session = session;
     await session.start();
@@ -268,6 +273,15 @@ function stopSpeechPlayback() {
   if (previousIndex !== null) setSpeechButton(previousIndex, 'idle');
 }
 
+function cancelSynthesisStream(result: VoiceSynthesisResult | null | undefined) {
+  if (result?.stream instanceof ReadableStream && !result.stream.locked) {
+    void result.stream.cancel().catch(() => {});
+  }
+  if (result?.pcmStream instanceof ReadableStream && !result.pcmStream.locked) {
+    void result.pcmStream.cancel().catch(() => {});
+  }
+}
+
 export async function readAssistantMessage(messageIndex: number, { automatic = false } = {}) {
   const message = state.chatHistory[messageIndex];
   if (!message || message.role !== 'assistant' || message.error) return false;
@@ -290,6 +304,7 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
   const settings = getVoiceSettings();
   const outputProviderId = getVoiceProviderId('tts', settings);
   settings.outputProvider = outputProviderId;
+  let unlocked = false;
   if (outputProviderId === 'browser-local') {
     let modelReady = isLocalVoiceModelReady(
       'tts',
@@ -297,6 +312,10 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
       settings.localTtsBackend,
     );
     if (modelReady) {
+      if (!automatic) {
+        voicePlayer.unlock();
+        unlocked = true;
+      }
       modelReady = await verifyLocalVoiceModelReady(
         'tts',
         settings.localTtsModel,
@@ -341,15 +360,18 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
     }
     return false;
   }
+  const playbackRate = outputProviderId === 'ppq' ? settings.rate : 1;
   if (!automatic) {
     autoReadActivationNoticeShown = false;
-    voicePlayer.unlock();
-    if (streamsProgressiveAudio) voicePlayer.primeStreamPlayback('audio/mpeg', 1);
+    if (!unlocked) voicePlayer.unlock();
+    if (streamsProgressiveAudio) voicePlayer.primeStreamPlayback('audio/mpeg', playbackRate);
   }
   const controller = new AbortController();
   speechAbortController = controller;
   speakingMessageIndex = messageIndex;
   setSpeechButton(messageIndex, 'busy');
+  let userAborted = false;
+  let playbackFailed = false;
   try {
     const voice = await createVoiceSynthesizer({
       settings,
@@ -365,6 +387,7 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
       const result = await pendingSynthesis;
       if (!isCurrentRequest()) controller.abort();
       if (controller.signal.aborted) {
+        cancelSynthesisStream(result);
         throw controller.signal.reason || new DOMException('Voice operation aborted', 'AbortError');
       }
       const hasStream = result?.stream instanceof ReadableStream;
@@ -397,20 +420,23 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
           await voicePlayer.playStream(result.stream as NonNullable<VoiceSynthesisResult['stream']>, {
             contentType: result.contentType,
             signal: controller.signal,
-            rate: 1,
-            progressive: streamsProgressiveAudio && !automatic,
+            rate: playbackRate,
+            progressive: streamsProgressiveAudio && !automatic && index === 0,
           });
         } else {
           setSpeechButton(messageIndex, 'speaking');
           await voicePlayer.play(result.audio as Blob, {
             signal: controller.signal,
-            rate: 1,
+            rate: playbackRate,
           });
         }
       } catch (error) {
-        // A prefetched segment may reject when Stop aborts the shared signal.
-        // Observe that rejection before propagating the playback failure.
-        await nextSynthesis?.catch(() => undefined);
+        userAborted = controller.signal.aborted;
+        playbackFailed = true;
+        if (!controller.signal.aborted) controller.abort();
+        // Cancel any prefetched segment so playback failure never leaves a
+        // network stream or local Kokoro worker running in the background.
+        cancelSynthesisStream(await nextSynthesis?.catch(() => undefined));
         throw error;
       }
       if (nextSynthesis) pendingSynthesis = nextSynthesis;
@@ -418,7 +444,8 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
     return true;
   } catch (error) {
     const caught = error as { name?: unknown; } | null | undefined;
-    if (caught?.name !== 'AbortError' && !controller.signal.aborted && isCurrentRequest()) {
+    const wasUserAbort = userAborted || (!playbackFailed && controller.signal.aborted);
+    if (!wasUserAbort && caught?.name !== 'AbortError' && isCurrentRequest()) {
       const detail = getErrorMessage(error, 'Speech generation failed');
       showNotification(detail, 'error', 6000);
     }
