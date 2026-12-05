@@ -6,7 +6,7 @@ import type { ReplyPayloads, WorkerReply } from './lens-local-protocol.js';
 import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import { knowledgeLibraryCommandIdentity } from './knowledge-library-source.js';
 import { registerAppErasureHook } from './app-erasure-hooks.js';
-type Command = 'init_metadata' | 'list_libraries' | 'create_library' | 'rename_library' | 'activate_library' | 'delete_library' | 'apply_library_change' | 'confirm_library_change' | 'apply_document_change' | 'confirm_document_change' | 'apply_document_import' | 'confirm_document_import';
+type Command = 'init_metadata' | 'list_libraries' | 'create_library' | 'rename_library' | 'activate_library' | 'delete_library' | 'purge_all' | 'apply_library_change' | 'confirm_library_change' | 'apply_document_change' | 'confirm_document_change' | 'apply_document_import' | 'confirm_document_import';
 const activeSessions = new Set<(error?: Error) => void>();
 let retiredForErasure = false;
 registerAppErasureHook(() => {
@@ -69,6 +69,7 @@ export async function openLocalLibrarySession({ initialize = true, signal, onPro
     renameLibrary: (libraryId: string, name: string) => send('rename_library', { libraryId, name }),
     activateLibrary: (libraryId: string) => send('activate_library', { libraryId }),
     deleteLibrary: (libraryId: string) => send('delete_library', { libraryId }),
+    purgeAll: () => send('purge_all'),
     applyLibraryChange: (proposal: AgentDataProposal, check: () => Promise<boolean>) => send('apply_library_change', { proposal }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),
     confirmLibraryChange: (proposal: AgentDataProposal, check: () => Promise<boolean>) => send('confirm_library_change', { proposal }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),
     applyDocumentImport: (proposal: AgentDataProposal, check: () => Promise<boolean>, files?: LensInputFile[]) => send('apply_document_import', { proposal, ...(files?{files}:{}) }, { commandId: knowledgeLibraryCommandIdentity(proposal).id, check }),

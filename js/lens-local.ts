@@ -279,6 +279,25 @@ export function subscribeProgress(fn: (progress: IngestProgress & { type: 'progr
   return () => _progressSubs.delete(fn);
 }
 
+/// Model-free erasure path so removing Knowledge Base works offline without
+/// downloading or initializing an embedding model.
+export async function purgeLocalLens(): Promise<{ cleanupPending: boolean }> {
+  if (_worker && _ready) {
+    const lens = await _ready;
+    return lens.purgeAll();
+  }
+  const epoch = metadataEpoch;
+  const { openLocalLibrarySession } = await import('./lens-local-library-session.js');
+  const session = await openLocalLibrarySession();
+  try {
+    const reply = await session.purgeAll();
+    if (epoch === metadataEpoch) clearCachedCount();
+    return { cleanupPending: reply.cleanupPending === true };
+  } finally {
+    session.close();
+  }
+}
+
 /// Drop-in for the existing queryLens() in js/lens.js. Returns the same
 /// shape (or null if not configured) so chat.js doesn't need to know
 /// which backend answered. sourceName reflects the ACTIVE library's name

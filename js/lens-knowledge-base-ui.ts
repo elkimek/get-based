@@ -667,8 +667,10 @@ export function createLensKnowledgeBaseUi(deps: LensUiDeps) {
       let localCleanupError: string | null = null;
       if (isBrowser) {
         try {
-          const lens = await _getLocalLens();
-          const result = await lens.purgeAll();
+          const mod = await import('./lens-local.js');
+          const result = typeof mod.purgeLocalLens === 'function'
+            ? await mod.purgeLocalLens()
+            : await (await _getLocalLens()).purgeAll();
           if (result?.cleanupPending) {
             localCleanupError = 'Knowledge Source settings were removed, but some indexed files could not be erased. Reopen Knowledge Base to retry cleanup.';
           }

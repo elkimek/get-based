@@ -7,11 +7,11 @@
       "hashes": {
         "js/lens-local.ts": {
           "original": "e1e8e03abc493b98abf64e05882cdcdc9f23d740cab903913983471867a2dd6c",
-          "reviewed": "87e1964f2d3c7d47de4200211df85b01b52e396c5d8fdd80b6ea6f1a7dc8dfb7"
+          "reviewed": "6178fd10945be84b05d15244b41072659a47b91a5da35cf81c8615db0727933e"
         },
         "js/lens-local.js": {
           "original": "60a26111f7e3d3b1cd440b15960eeeadf855ecad26a72bbefe835a8eb9d94bd9",
-          "reviewed": "fca22131779cacbaf288d6968c30beafb1813a6e0f2810cbbd4a8561a5011ded"
+          "reviewed": "6c8167b52f317451b4adee4baadea6ec85e49bfa94524f106913fa70541bf6c5"
         }
       }
     },
@@ -46,11 +46,11 @@
       "hashes": {
         "js/lens-local-library-registry.ts": {
           "original": "0d1c168bcd89fa5e391cde0326e81629590456f2b639772debac9ebf35853aba",
-          "reviewed": "9e19ea921fe2c19c2748a1ab1f68057d93b6c0832e85f51d05e28b835ded5406"
+          "reviewed": "d60cc32853298ffade57766a9a5944b5cbe306370f988e281727cee403617094"
         },
         "js/lens-local-library-registry.js": {
           "original": "e8ceb7a920780d895fcef978c5807e940fe1016fffd5c3552a9bca27c69590a8",
-          "reviewed": "c6d1a1427b87b26e1877d1cd9bfa312ac00a3a10845755f396344dcf5d260eb8"
+          "reviewed": "1cd66e4d3df2c26ee9b4275d7b2fa58a6d1f811dec86843a7599afd94f0fe004"
         }
       }
     },
