@@ -22,6 +22,7 @@ import {
   switchProfile,
 } from './profile.js';
 import { encryptedGetItem, encryptedSetItem, encryptedRemoveItem } from './crypto.js';
+import { updateKeyCache } from './crypto-key-cache.js';
 import { withCommittedPersonaStorage } from './persona-storage-transaction.js';
 import { clearProfileStorage, listStoredProfileIds } from './profile-storage-cleanup.js';
 import { findOrCreateLabEntry } from './lab-entry-mutations.js';
@@ -407,17 +408,22 @@ export async function clearAllData() {
 
       // Clear wallet, Routstr, and PPQ credentials before sync runs so cleared
       // credentials are never republished into the replacement profile.
-      const syncedWalletCredentialKeys = [
+      const prevRoutstrNode = localStorage.getItem('labcharts-routstr-node');
+      const prevRoutstrClock = Number(localStorage.getItem('labcharts-routstr-session-updated-at') || 0);
+      const prevRoutstrRaw = await encryptedGetItem('labcharts-routstr-sessions') || await encryptedGetItem('labcharts-routstr-key');
+      const emptyTombstoneCredentialKeys = [
         'labcharts-routstr-key',
-        'labcharts-routstr-sessions',
         'labcharts-ppq-key',
         'labcharts-ppq-credit-id',
+      ];
+      const syncedWalletCredentialKeys = [
+        'labcharts-routstr-sessions',
+        ...emptyTombstoneCredentialKeys,
       ];
       const walletAndProviderLocalKeys = [
         'labcharts-cashu-wallet-mint',
         'labcharts-cashu-wallet-backup-pending',
         'labcharts-routstr-node',
-        'labcharts-routstr-session-updated-at',
         'labcharts-routstr-model',
         'labcharts-routstr-models',
         'labcharts-routstr-private-models',
@@ -444,15 +450,26 @@ export async function clearAllData() {
         const sync = await import('./sync.js');
         const syncEnabled = sync.isSyncEnabled();
         if (syncEnabled) {
-          for (const key of syncedWalletCredentialKeys) {
-            if (localStorage.getItem(key) !== null) {
-              try { await encryptedSetItem(key, ''); }
-              catch { await encryptedRemoveItem(key); }
-            } else {
+          keepCredentialTombstones = true;
+          const { buildClearedRoutstrSessionsTombstone } = await import('./routstr-session.js');
+          const { clearedAt, value: clearedSessions } = buildClearedRoutstrSessionsTombstone(prevRoutstrRaw, prevRoutstrNode, prevRoutstrClock);
+          localStorage.setItem('labcharts-routstr-session-updated-at', String(clearedAt));
+          try {
+            await encryptedSetItem('labcharts-routstr-sessions', clearedSessions);
+            updateKeyCache('labcharts-routstr-sessions', clearedSessions);
+          } catch {
+            await encryptedRemoveItem('labcharts-routstr-sessions');
+          }
+          for (const key of emptyTombstoneCredentialKeys) {
+            try {
+              await encryptedSetItem(key, '');
+              updateKeyCache(key, '');
+            } catch {
               await encryptedRemoveItem(key);
             }
           }
         } else {
+          localStorage.removeItem('labcharts-routstr-session-updated-at');
           for (const key of syncedWalletCredentialKeys) await encryptedRemoveItem(key);
         }
         let replacementPublished = false;
@@ -463,13 +480,13 @@ export async function clearAllData() {
         if (replacementPublished) {
           await propagateClearedProfilesToRelay(clearedProfileIds, sync.deleteProfileFromRelay);
         } else if (syncEnabled) {
-          keepCredentialTombstones = true;
           console.warn('[export] Clear-all relay deletes deferred until the fresh profile is published.');
         }
       } catch (syncError) {
         console.warn('[export] Clear-all relay propagation deferred:', syncError);
       }
       if (!keepCredentialTombstones) {
+        localStorage.removeItem('labcharts-routstr-session-updated-at');
         for (const key of syncedWalletCredentialKeys) await encryptedRemoveItem(key);
       }
     } catch (error) {

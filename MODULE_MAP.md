@@ -10,8 +10,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7271 |
-| Dynamic internal edges | 229 |
+| Internal import edges | 7273 |
+| Dynamic internal edges | 230 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
 | Largest cyclic component | 0 |
@@ -73,10 +73,10 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`js/profile.ts`](js/profile.ts) | 74 | [`js/settings.ts`](js/settings.ts) | 35 |
 | [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts) | 66 | [`js/provider-panels.ts`](js/provider-panels.ts) | 34 |
 | [`js/profile-data-writes.ts`](js/profile-data-writes.ts) | 63 | [`js/pdf-import.ts`](js/pdf-import.ts) | 31 |
-| [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts) | 63 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
-| [`js/api.ts`](js/api.ts) | 58 | [`js/sync-configure.ts`](js/sync-configure.ts) | 30 |
-| [`js/crypto.ts`](js/crypto.ts) | 51 | [`js/export-import.ts`](js/export-import.ts) | 28 |
-| [`js/schema.ts`](js/schema.ts) | 45 | [`js/export.ts`](js/export.ts) | 28 |
+| [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts) | 63 | [`js/export.ts`](js/export.ts) | 30 |
+| [`js/api.ts`](js/api.ts) | 58 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
+| [`js/crypto.ts`](js/crypto.ts) | 51 | [`js/sync-configure.ts`](js/sync-configure.ts) | 30 |
+| [`js/schema.ts`](js/schema.ts) | 45 | [`js/export-import.ts`](js/export-import.ts) | 28 |
 | [`js/data-merge.ts`](js/data-merge.ts) | 44 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
 | [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 44 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 27 |
 | [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 39 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 27 |
@@ -2276,7 +2276,7 @@ Native browser modules shipped with the static application.
 - [`js/export-report-summary-html.ts`](js/export-report-summary-html.ts) → [`js/export-report-data.ts`](js/export-report-data.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/export-report.ts`](js/export-report.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/api.ts`](js/api.ts), [`js/cli-agent-brand-assets.ts`](js/cli-agent-brand-assets.ts), [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/cycle.ts`](js/cycle.ts), [`js/data.ts`](js/data.ts), [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/export-report-data.ts`](js/export-report-data.ts), [`js/export-report-sections.ts`](js/export-report-sections.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/profile.ts`](js/profile.ts), [`js/report-ai-request.ts`](js/report-ai-request.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts), [`js/unit-profiles.ts`](js/unit-profiles.ts), [`js/utils.ts`](js/utils.ts), [`js/wearables-formatters.ts`](js/wearables-formatters.ts)
 - [`js/export-runtime.ts`](js/export-runtime.ts) → [`js/cashu-wallet.ts`](js/cashu-wallet.ts) *(dynamic)*, [`js/crypto.ts`](js/crypto.ts), [`js/restored-thread-list-presentation.ts`](js/restored-thread-list-presentation.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts)
-- [`js/export.ts`](js/export.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/clear-all-profile-reset.ts`](js/clear-all-profile-reset.ts), [`js/context-cards.ts`](js/context-cards.ts) *(dynamic)*, [`js/crypto.ts`](js/crypto.ts), [`js/custom-marker-identity.ts`](js/custom-marker-identity.ts), [`js/data.ts`](js/data.ts), [`js/demo-biology-data.ts`](js/demo-biology-data.ts), [`js/demo-nutrition.ts`](js/demo-nutrition.ts), [`js/export-import.ts`](js/export-import.ts) *(dynamic)*, [`js/export-report-builder.ts`](js/export-report-builder.ts) *(dynamic)*, [`js/export-report-html.ts`](js/export-report-html.ts), [`js/export-report.ts`](js/export-report.ts), [`js/export-runtime.ts`](js/export-runtime.ts), [`js/lab-entry-mutations.ts`](js/lab-entry-mutations.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/nostr-discovery.ts`](js/nostr-discovery.ts), [`js/nutrition-store.ts`](js/nutrition-store.ts) *(dynamic)*, [`js/persona-storage-transaction.ts`](js/persona-storage-transaction.ts), [`js/portable-profile-data.ts`](js/portable-profile-data.ts), [`js/profile-storage-cleanup.ts`](js/profile-storage-cleanup.ts), [`js/profile.ts`](js/profile.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`js/sync.ts`](js/sync.ts) *(dynamic)*, [`js/utils.ts`](js/utils.ts)
+- [`js/export.ts`](js/export.ts) → [`js/caught-error.ts`](js/caught-error.ts), [`js/clear-all-profile-reset.ts`](js/clear-all-profile-reset.ts), [`js/context-cards.ts`](js/context-cards.ts) *(dynamic)*, [`js/crypto-key-cache.ts`](js/crypto-key-cache.ts), [`js/crypto.ts`](js/crypto.ts), [`js/custom-marker-identity.ts`](js/custom-marker-identity.ts), [`js/data.ts`](js/data.ts), [`js/demo-biology-data.ts`](js/demo-biology-data.ts), [`js/demo-nutrition.ts`](js/demo-nutrition.ts), [`js/export-import.ts`](js/export-import.ts) *(dynamic)*, [`js/export-report-builder.ts`](js/export-report-builder.ts) *(dynamic)*, [`js/export-report-html.ts`](js/export-report-html.ts), [`js/export-report.ts`](js/export-report.ts), [`js/export-runtime.ts`](js/export-runtime.ts), [`js/lab-entry-mutations.ts`](js/lab-entry-mutations.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/nostr-discovery.ts`](js/nostr-discovery.ts), [`js/nutrition-store.ts`](js/nutrition-store.ts) *(dynamic)*, [`js/persona-storage-transaction.ts`](js/persona-storage-transaction.ts), [`js/portable-profile-data.ts`](js/portable-profile-data.ts), [`js/profile-storage-cleanup.ts`](js/profile-storage-cleanup.ts), [`js/profile.ts`](js/profile.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/routstr-session.ts`](js/routstr-session.ts) *(dynamic)*, [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`js/sync.ts`](js/sync.ts) *(dynamic)*, [`js/utils.ts`](js/utils.ts)
 
 </details>
 

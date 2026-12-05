@@ -88,7 +88,8 @@ export async function handleSavePpqKey(): Promise<void> {
   if (accountController.isPending() || removing) return;
   topupController.cancel();
   const previousKey = getPpqKey();
-  let expectedCreditId = getPpqCreditId();
+  const previousCreditId = getPpqCreditId();
+  let expectedCreditId = previousCreditId;
   await keyController.save(getPpqSettingsView(), {
     currentProvider: () => getPpqCreditId() === expectedCreditId ? getAIProvider() : '', currentKey: getPpqKey,
     validate: async key => {
@@ -97,10 +98,18 @@ export async function handleSavePpqKey(): Promise<void> {
     },
     activate: () => requestProviderActivation('ppq'),
     save: async key => {
-      await savePpqKey(key);
-      if (key !== previousKey && expectedCreditId) {
+      const shouldClearCreditId = key !== previousKey && !!expectedCreditId;
+      if (shouldClearCreditId) {
         await savePpqCreditId('');
         expectedCreditId = '';
+      }
+      try {
+        await savePpqKey(key);
+      } catch (error) {
+        if (shouldClearCreditId) {
+          try { await savePpqCreditId(previousCreditId); expectedCreditId = previousCreditId; } catch {}
+        }
+        throw error;
       }
     },
     loadModels: loadCurrentModels, snapshot: buildPpqSettingsSnapshot,

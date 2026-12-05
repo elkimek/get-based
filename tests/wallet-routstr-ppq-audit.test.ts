@@ -39,7 +39,15 @@ import {
 import { applyAISettings } from '../js/sync-apply.js';
 import { collectAISettings } from '../js/sync-payload-collectors.js';
 import { configureSyncRuntimeCallbacks } from '../js/sync-runtime.js';
-import { getRoutstrSessionKey, saveRoutstrSessionKey } from '../js/routstr-session.js';
+import {
+  buildClearedRoutstrSessionsTombstone,
+  encodeMergedRoutstrSessions,
+  getArchivedRoutstrSessionKeys,
+  getRoutstrSessionKey,
+  parseRoutstrSessions,
+  ROUTSTR_SESSIONS_KEY,
+  saveRoutstrSessionKey,
+} from '../js/routstr-session.js';
 import { setSelectedNodeUrl, clearNodeCache } from '../js/nostr-discovery.js';
 import { _pendingReceiveAmount } from '../js/cashu-wallet-funding-accounting.js';
 import { createWalletFundingController } from '../js/wallet-funding-controller.js';
@@ -400,6 +408,54 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
     expect(getPpqCreditId()).toBe('');
   });
 
+  it('clearAllData() with sync enabled bumps the Routstr clock and propagates erasure of active and archived sessions across peers', async () => {
+    const OTHER_NODE = 'https://other-node.test';
+    await saveRoutstrSessionKey('sk-old-active', NODE);
+    await saveRoutstrSessionKey('sk-new-active', NODE, 'sk-old-active', true);
+    const localClock = Number(localStorage.getItem('labcharts-routstr-session-updated-at') || 0);
+    const tombstone = buildClearedRoutstrSessionsTombstone(
+      await encryptedGetItem(ROUTSTR_SESSIONS_KEY),
+      NODE,
+      localClock,
+    );
+    expect(tombstone.clearedAt).toBeGreaterThan(localClock);
+
+    // Peer B has active + archived sessions on NODE AND an extra node unknown to Peer A.
+    const peerBRaw = JSON.stringify({
+      version: 1,
+      sessions: {
+        [NODE]: { key: 'sk-new-active', updatedAt: localClock, archivedKeys: ['sk-old-active'] },
+        [OTHER_NODE]: { key: 'sk-peer-only', updatedAt: localClock, archivedKeys: ['sk-peer-archived'] },
+      },
+    });
+    const mergedAfterClear = encodeMergedRoutstrSessions(peerBRaw, NODE, tombstone.value, null, localClock, tombstone.clearedAt);
+    const parsedAfterClear = parseRoutstrSessions(mergedAfterClear, NODE);
+    expect(parsedAfterClear[NODE]).toEqual({ key: '', updatedAt: tombstone.clearedAt });
+    expect(parsedAfterClear[OTHER_NODE]).toEqual({ key: '', updatedAt: tombstone.clearedAt });
+
+    // Apply via applyAISettings on Peer B: clock-gated Routstr tombstones win and erase active + archived keys.
+    await encryptedSetCredentialItem(ROUTSTR_SESSIONS_KEY, peerBRaw);
+    localStorage.setItem('labcharts-routstr-session-updated-at', String(localClock));
+    await applyAISettings({
+      [ROUTSTR_SESSIONS_KEY]: tombstone.value,
+      'labcharts-routstr-key': null,
+      'labcharts-routstr-session-updated-at': String(tombstone.clearedAt),
+    });
+    expect(getRoutstrSessionKey(NODE)).toBe('');
+    expect(getArchivedRoutstrSessionKeys(NODE)).toEqual([]);
+    expect(getRoutstrSessionKey(OTHER_NODE)).toBe('');
+    expect(getArchivedRoutstrSessionKeys(OTHER_NODE)).toEqual([]);
+
+    // A genuinely newer post-clear session still wins over clearedAt without resurrecting pre-clear archives.
+    const postClearTs = tombstone.clearedAt + 50;
+    const postClearRaw = JSON.stringify({
+      version: 1,
+      sessions: { [NODE]: { key: 'sk-fresh-post-clear', updatedAt: postClearTs } },
+    });
+    const mergedPostClear = encodeMergedRoutstrSessions(mergedAfterClear, NODE, postClearRaw, NODE, tombstone.clearedAt, postClearTs);
+    expect(parseRoutstrSessions(mergedPostClear, NODE)[NODE]).toEqual({ key: 'sk-fresh-post-clear', updatedAt: postClearTs });
+  });
+
   // P2 #6 & P2 #7
   it('handleSavePpqKey clears stale credit ID on key replacement and handleRemovePpqKey writes sync tombstones', async () => {
     const panels = await import('../js/provider-ppq-panels.js');
@@ -474,6 +530,73 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
     expect(localStorage.getItem('labcharts-ppq-models')).toBeNull();
     expect(localStorage.getItem('labcharts-ppq-private-models')).toBeNull();
     expect(localStorage.getItem('labcharts-ppq-pricing')).toBeNull();
+  });
+
+  it('handleSavePpqKey keeps key and credit ID consistent on partial write failure and clears stale credit ID on retry', async () => {
+    const panels = await import('../js/provider-ppq-panels.js');
+    const { buildPpqSettingsSnapshot } = await import('../js/ppq-settings-view.js');
+    localStorage.setItem('labcharts-ai-provider', 'ppq');
+    await savePpqKey('sk-ppq-account-a');
+    await savePpqCreditId('cred-account-a');
+
+    const host = document.createElement('div');
+    document.body.append(host);
+    const view = mountPpqSettings(host, buildPpqSettingsSnapshot());
+    panels.configurePpqPanels({
+      requestProviderActivation: async () => true,
+      returnToChatIfOnboarding: () => {},
+    });
+    globalThis.fetch = vi.fn(async (url: unknown) => {
+      const href = String(url);
+      if (href.includes('/v1/models')) return jsonResponse({ data: [{ id: 'claude-sonnet-4.6', name: 'Claude' }] });
+      if (href.includes('/credits/balance')) return jsonResponse({ balance: 1.0 });
+      throw new Error('Unexpected fetch: ' + href);
+    });
+
+    // Fail clearing credit ID on attempt 1: old key + old credit ID must remain intact, and retry must succeed cleanly.
+    let failCreditClearOnce = true;
+    const prevDeps = configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: async (k, v) => {
+        if (k === 'labcharts-ppq-credit-id' && v === '' && failCreditClearOnce) {
+          failCreditClearOnce = false;
+          throw new Error('Simulated credit-id write failure');
+        }
+        return encryptedSetCredentialItem(k, v);
+      },
+    });
+    try {
+      view.setStoredKey('sk-ppq-account-b');
+      await panels.handleSavePpqKey();
+      expect(getPpqKey()).toBe('sk-ppq-account-a');
+      expect(getPpqCreditId()).toBe('cred-account-a');
+
+      // Retry Save -> clears stale credit ID and saves new key cleanly.
+      view.setStoredKey('sk-ppq-account-b');
+      await panels.handleSavePpqKey();
+      expect(getPpqKey()).toBe('sk-ppq-account-b');
+      expect(getPpqCreditId()).toBe('');
+    } finally {
+      configureApiProviderStorageRuntimeDeps(prevDeps);
+    }
+
+    // Fail saving new key after clearing credit ID -> rolls back previous credit ID cleanly.
+    await savePpqCreditId('cred-account-b');
+    const prevDeps2 = configureApiProviderStorageRuntimeDeps({
+      encryptedSetItem: async (k, v) => {
+        if (k === 'labcharts-ppq-key' && v === 'sk-ppq-account-c') {
+          throw new Error('Simulated key write failure');
+        }
+        return encryptedSetCredentialItem(k, v);
+      },
+    });
+    try {
+      view.setStoredKey('sk-ppq-account-c');
+      await panels.handleSavePpqKey();
+      expect(getPpqKey()).toBe('sk-ppq-account-b');
+      expect(getPpqCreditId()).toBe('cred-account-b');
+    } finally {
+      configureApiProviderStorageRuntimeDeps(prevDeps2);
+    }
   });
 
   // P2 #8 & P2 #9
