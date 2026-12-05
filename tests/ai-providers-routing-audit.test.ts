@@ -192,9 +192,16 @@ describe('P1-2: Custom API & Local AI base URL validation and redirect: error', 
     expect(setSaveState.mock.calls.at(-1)![0].tone).toBe('danger');
 
     await expect(validateCustomApiKey('/relative/path', 'sk-test')).resolves.toMatchObject({ valid: false });
+    await expect(validateCustomApiKey('http://api.example.com/v1', 'sk-test')).resolves.toMatchObject({ valid: false });
     await expect(fetchCustomApiModels('javascript:alert(1)', 'sk-test')).resolves.toEqual([]);
     await expect(saveCustomApiConnection('https://user:pass@api.example/v1', 'sk-test')).rejects.toThrow(/credentials/i);
+    await expect(saveCustomApiConnection('http://api.example.com/v1', 'sk-test')).rejects.toThrow(/https:\/\//i);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    // Loopback http:// stays allowed for local OpenAI-compatible proxies.
+    expect(normalizeCustomApiBaseUrl('http://localhost:9999/v1')).toEqual({ url: 'http://localhost:9999/v1' });
+    expect(normalizeCustomApiBaseUrl('http://127.0.0.1:8080/v1')).toEqual({ url: 'http://127.0.0.1:8080/v1' });
+    expect(normalizeCustomApiBaseUrl('http://[::1]:8080/v1')).toEqual({ url: 'http://[::1]:8080/v1' });
 
     localStorage.setItem('labcharts-custom-url', 'javascript:alert(1)');
     updateKeyCache('labcharts-custom-key', 'sk-test');
@@ -304,6 +311,30 @@ describe('P1-4: Origin-bound PII Ollama API key and atomic connection save', () 
     expect(getOllamaPIIApiKey()).toBe('legacy-unbound-key');
     setOllamaPIIUrl('http://host-c.local:11434');
     expect(getOllamaPIIApiKey()).toBe('');
+
+    // Inherited PII URL (labcharts-ollama-pii-url absent): changing main Ollama server via saveOllamaConfig must bind legacy PII key to prior origin so it never reaches the new server
+    localStorage.removeItem('labcharts-ollama-pii-url');
+    await saveOllamaConfig({ url: 'http://main-a.local:11434', model: 'llama3.2', mode: 'ollama', apiKey: '' });
+    updateKeyCache('labcharts-ollama-pii-key', 'legacy-inherited-key');
+    expect(getOllamaPIIApiKey()).toBe('legacy-inherited-key');
+    await saveOllamaConfig({ url: 'http://main-b.local:11434', model: 'llama3.2', mode: 'ollama', apiKey: '' });
+    expect(getOllamaPIIApiKey()).toBe('');
+    await saveOllamaConfig({ url: 'http://main-a.local:11434', model: 'llama3.2', mode: 'ollama', apiKey: '' });
+    expect(getOllamaPIIApiKey()).toBe('legacy-inherited-key');
+  });
+
+  it('keeps LM Studio discovery timeout active through response.json() body read', async () => {
+    vi.mocked(globalThis.fetch).mockImplementationOnce((_url, init) => Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: () => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason || new DOMException('Aborted', 'AbortError')), { once: true });
+      }),
+    } as unknown as Response));
+
+    const result = await discoverLMStudioProvider({ baseUrl: 'http://localhost:1234', timeoutMs: 25 });
+    expect(result.available).toBe(false);
   });
 
   it('rolls back encrypted PII key when URL persistence fails and does not mutate URL when key save fails', async () => {

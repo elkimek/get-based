@@ -95,7 +95,23 @@ export function getOllamaConfig() {
 }
 export function saveOllamaConfig(config: Record<string, unknown> & { url: unknown }) {
   return enqueueEncryptedWrite('labcharts-ollama', async () => {
-    const json = JSON.stringify({ ...config, url: cleanLocalAiServerUrl(config.url) });
+    const nextUrl = cleanLocalAiServerUrl(config.url);
+    if (!localStorage.getItem('labcharts-ollama-pii-url')) {
+      const prevOrigin = normalizedLocalAiOrigin(getOllamaConfig().url);
+      const nextOrigin = normalizedLocalAiOrigin(nextUrl);
+      const storedPiiKey = getCachedKey('labcharts-ollama-pii-key') || '';
+      if (prevOrigin !== nextOrigin && storedPiiKey && !storedPiiKey.startsWith(OLLAMA_PII_KEY_PREFIX)) {
+        const bound = boundOllamaPIIKey(prevOrigin, storedPiiKey);
+        if (bound) {
+          await encryptedSetProviderItemRuntime('labcharts-ollama-pii-key', bound);
+          updateKeyCache('labcharts-ollama-pii-key', bound);
+        } else {
+          localStorage.removeItem('labcharts-ollama-pii-key');
+          updateKeyCache('labcharts-ollama-pii-key', '');
+        }
+      }
+    }
+    const json = JSON.stringify({ ...config, url: nextUrl });
     await encryptedSetProviderItemRuntime('labcharts-ollama', json);
     updateKeyCache('labcharts-ollama', json);
     markAISettingsLocal();
