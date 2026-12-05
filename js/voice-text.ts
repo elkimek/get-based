@@ -65,7 +65,12 @@ export function normalizeSpeechText(value: unknown): string {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\((?:[^()]|\([^)]*\))*\)/g, '$1')
     .replace(/<https?:\/\/[^>]+>/g, ' link ')
-    .replace(/https?:\/\/\S+/g, ' link ')
+    .replace(/https?:\/\/\S+/g, match => {
+      let end = match.length;
+      while (end > 0 && '.,;!?'.includes(match[end - 1]!)) end--;
+      const trailing = match.slice(end);
+      return trailing ? ` link${trailing} ` : ' link ';
+    })
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '')
@@ -74,7 +79,8 @@ export function normalizeSpeechText(value: unknown): string {
     .replace(/\|/g, ', ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/[*_~]+/g, '')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, ' and ')
     .replace(/&lt;/gi, ' less than ')
@@ -84,11 +90,11 @@ export function normalizeSpeechText(value: unknown): string {
     // A heading or label without sentence punctuation introduces the next
     // paragraph. Keep it in the same Kokoro chunk instead of making the model
     // play a short title and then pause while generating the paragraph.
-    .replace(/([^\s.!?])\s*\n{2,}\s*/g, '$1: ')
+    .replace(/([^\s.!?:;])\s*\n{2,}\s*/g, '$1: ')
     .replace(/\n/g, ' ')
     .replace(/([.!?])\1+/g, '$1')
-    .replace(/\s+([,.;!?])/g, '$1')
     .replace(/\s{2,}/g, ' ')
+    .replace(/ ([.,;!?])/g, '$1')
     .trim();
 
   if (text.length > MAX_SPEECH_CHARACTERS) {

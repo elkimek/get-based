@@ -2,12 +2,13 @@ import type { VoiceConnectionResult, LocalVoiceConnectionOptions, LocalVoiceSynt
 
 // voice-provider-local-server.js — direct OpenAI-compatible local voice adapter.
 
-import { expectVoiceResponseOk } from './voice-response-utils.js';
+import { expectVoiceAudioResponse, expectVoiceResponseOk } from './voice-response-utils.js';
 import { requireAIProcessingApproval } from './cloud-ai-consent.js';
+import { normalizeLocalVoiceServerUrl } from './voice-settings-storage.js';
 
 function endpoint(baseUrl: string | undefined, path: string) {
-  const base = String(baseUrl || '').replace(/\/+$/, '');
-  if (!base) throw new Error('Set a local voice server URL in Settings → Voice.');
+  const base = normalizeLocalVoiceServerUrl(baseUrl);
+  if (!base) throw new Error('Set a valid http(s) local voice server URL in Settings → Voice.');
   return `${base}${path}`;
 }
 
@@ -18,18 +19,20 @@ function authHeaders(apiKey: string | undefined, extra: Record<string, string> =
 export const localServerVoiceProvider = {
   id: 'local-server',
   async transcribe({ audio, baseUrl, apiKey, modelId = 'whisper-1', language = 'auto', signal }: LocalVoiceTranscriptionOptions) {
-    await requireAIProcessingApproval('local-server', { kind: 'voice-input', endpoint: baseUrl, modelId });
+    const url = endpoint(baseUrl, '/v1/audio/transcriptions');
+    await requireAIProcessingApproval('local-server', { kind: 'voice-input', endpoint: normalizeLocalVoiceServerUrl(baseUrl), modelId });
     const form = new FormData();
     form.append('model', modelId);
     if (language && language !== 'auto') form.append('language', language);
     form.append('file', audio, `recording.${audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
-    const response = await fetch(endpoint(baseUrl, '/v1/audio/transcriptions'), {
+    const response = await fetch(url, {
       method: 'POST',
       headers: authHeaders(apiKey),
       body: form,
       signal,
+      credentials: 'omit',
     } as RequestInit);
-    await expectVoiceResponseOk(response, 'Local transcription failed');
+    await expectVoiceResponseOk(response, 'Local transcription failed', [apiKey]);
     const result = await response.json() as VoiceTranscript;
     return { text: String(result?.text || '').trim(), language: result?.language };
   },
@@ -42,8 +45,9 @@ export const localServerVoiceProvider = {
     rate = 1,
     signal,
   }: LocalVoiceSynthesisOptions) {
-    await requireAIProcessingApproval('local-server', { kind: 'voice-output', endpoint: baseUrl, modelId });
-    const response = await fetch(endpoint(baseUrl, '/v1/audio/speech'), {
+    const url = endpoint(baseUrl, '/v1/audio/speech');
+    await requireAIProcessingApproval('local-server', { kind: 'voice-output', endpoint: normalizeLocalVoiceServerUrl(baseUrl), modelId });
+    const response = await fetch(url, {
       method: 'POST',
       headers: authHeaders(apiKey, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
@@ -54,8 +58,10 @@ export const localServerVoiceProvider = {
         response_format: 'mp3',
       }),
       signal,
+      credentials: 'omit',
     } as RequestInit);
-    await expectVoiceResponseOk(response, 'Local speech generation failed');
+    await expectVoiceResponseOk(response, 'Local speech generation failed', [apiKey]);
+    await expectVoiceAudioResponse(response, 'Local speech server returned non-audio content.', [apiKey]);
     const contentType = response.headers.get('content-type') || 'audio/mpeg';
     if (response.body) {
       return {
@@ -72,8 +78,9 @@ export const localServerVoiceProvider = {
     const response = await fetch(endpoint(baseUrl, '/v1/models'), {
       headers: authHeaders(apiKey),
       signal,
+      credentials: 'omit',
     } as RequestInit);
-    await expectVoiceResponseOk(response, 'Could not list local voice models');
+    await expectVoiceResponseOk(response, 'Could not list local voice models', [apiKey]);
     const payload = await response.json() as { data?: VoiceModelRow[] | null };
     return (Array.isArray(payload?.data) ? payload.data : []).map(model => ({
       id: String(model?.id || ''),

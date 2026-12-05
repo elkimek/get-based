@@ -11,14 +11,15 @@ const voiceModuleLoader = createRetryingModuleLoader<VoiceModule>(
   retry => retry ? loadRetryModule() : import('./voice-controller.js'),
 );
 
-let voiceActivityEpoch = 0;
+let captureActivityEpoch = 0;
+let playbackActivityEpoch = 0;
 
 function captureMessageContext(messageIndex: number) {
   const panel = document.getElementById('chat-panel');
   const message = state.chatHistory[messageIndex];
   if (!panel || !panel.classList.contains('open') || !message) return null;
   return {
-    epoch: voiceActivityEpoch,
+    epoch: playbackActivityEpoch,
     message,
     messageIndex,
     panel,
@@ -28,7 +29,7 @@ function captureMessageContext(messageIndex: number) {
 }
 
 function isMessageContextCurrent(context: NonNullable<ReturnType<typeof captureMessageContext>>) {
-  return context.epoch === voiceActivityEpoch
+  return context.epoch === playbackActivityEpoch
     && context.panel.isConnected
     && document.getElementById('chat-panel') === context.panel
     && context.panel.classList.contains('open')
@@ -47,14 +48,14 @@ export function loadVoiceModule() {
 }
 
 export function toggleVoiceRecording() {
-  const epoch = voiceActivityEpoch;
+  const epoch = captureActivityEpoch;
   const panel = document.getElementById('chat-panel');
   const profile = state.currentProfile, thread = state.currentThreadId;
   const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
   const inputCurrent = input ? captureChatComposerInput(input) : () => false;
   return loadVoiceModule().then(module => {
     if (
-      epoch !== voiceActivityEpoch
+      epoch !== captureActivityEpoch
       || profile !== state.currentProfile || thread !== state.currentThreadId || !inputCurrent()
       || !panel?.isConnected
       || document.getElementById('chat-panel') !== panel
@@ -77,7 +78,8 @@ export function toggleMessageSpeech(messageIndex: number) {
 }
 
 export function stopVoiceActivity(options?: Parameters<VoiceModule['stopVoiceActivity']>[0]) {
-  voiceActivityEpoch += 1;
+  captureActivityEpoch += 1;
+  if (!options?.preservePlayback) playbackActivityEpoch += 1;
   return voiceModuleLoader.module?.stopVoiceActivity(options) || false;
 }
 

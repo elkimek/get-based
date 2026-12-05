@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2135 |
-| Internal import edges | 7270 |
+| Internal import edges | 7271 |
 | Dynamic internal edges | 229 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -5403,7 +5403,7 @@ Native browser modules shipped with the static application.
 - [`js/voice-provider-catalog.ts`](js/voice-provider-catalog.ts) → no in-scope imports
 - [`js/voice-provider-cloud-shared.ts`](js/voice-provider-cloud-shared.ts) → [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts), [`js/voice-response-utils.ts`](js/voice-response-utils.ts)
 - [`js/voice-provider-elevenlabs.ts`](js/voice-provider-elevenlabs.ts) → [`js/voice-provider-cloud-shared.ts`](js/voice-provider-cloud-shared.ts)
-- [`js/voice-provider-local-server.ts`](js/voice-provider-local-server.ts) → [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts), [`js/voice-response-utils.ts`](js/voice-response-utils.ts)
+- [`js/voice-provider-local-server.ts`](js/voice-provider-local-server.ts) → [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts), [`js/voice-response-utils.ts`](js/voice-response-utils.ts), [`js/voice-settings-storage.ts`](js/voice-settings-storage.ts)
 - [`js/voice-provider-registry.ts`](js/voice-provider-registry.ts) → [`js/voice-provider-ai-cloud.ts`](js/voice-provider-ai-cloud.ts) *(dynamic)*, [`js/voice-provider-browser-local.ts`](js/voice-provider-browser-local.ts) *(dynamic)*, [`js/voice-provider-catalog.ts`](js/voice-provider-catalog.ts), [`js/voice-provider-elevenlabs.ts`](js/voice-provider-elevenlabs.ts) *(dynamic)*, [`js/voice-provider-local-server.ts`](js/voice-provider-local-server.ts) *(dynamic)*
 - [`js/voice-response-utils.ts`](js/voice-response-utils.ts) → no in-scope imports
 - [`js/voice-service.ts`](js/voice-service.ts) → [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/cloud-ai-consent.ts`](js/cloud-ai-consent.ts), [`js/voice-ai-provider.ts`](js/voice-ai-provider.ts), [`js/voice-model-catalog.ts`](js/voice-model-catalog.ts), [`js/voice-provider-catalog.ts`](js/voice-provider-catalog.ts), [`js/voice-provider-registry.ts`](js/voice-provider-registry.ts), [`js/voice-settings-storage.ts`](js/voice-settings-storage.ts)

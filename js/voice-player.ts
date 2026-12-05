@@ -14,6 +14,8 @@ type PreparedStream = { audio: HTMLAudioElement; mediaSource: MediaSource; mimeT
 
 // voice-player.js — one-at-a-time blob playback with URL and abort cleanup.
 
+export const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
+
 function abortError(reason?: unknown) {
   return reason instanceof Error
     ? reason
@@ -189,6 +191,14 @@ export class VoicePlayer {
     return this.playbackActivated;
   }
 
+  private ensureAudioContext() {
+    if (!this.audioContext || this.audioContext.state === 'closed') {
+      this.audioContext = this.audioContextFactory();
+      this.audioUnlockPromise = null;
+    }
+    return this.audioContext;
+  }
+
   /**
    * Resume Web Audio while the user click is still active. Model preparation
    * can outlive transient browser activation, so waiting until synthesis
@@ -196,7 +206,7 @@ export class VoicePlayer {
    */
   unlock() {
     try {
-      this.audioContext ||= this.audioContextFactory();
+      this.ensureAudioContext();
       if (!this.audioContext) return false;
       if (this.audioContext.state === 'suspended') {
         this.playbackActivated = true;
@@ -449,11 +459,15 @@ export class VoicePlayer {
     this.rejectCurrent = stop;
     signal?.addEventListener('abort', abort, { once: true });
     const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let receivedBytes = 0;
     try {
       while (true) {
         if (signal?.aborted || controller.signal.aborted || generation !== this.playbackGeneration) throw abortError(signal?.reason);
         const { done, value } = await readStreamChunk(reader, controller.signal);
         if (done) break;
+        if (!value?.byteLength) continue;
+        receivedBytes += value.byteLength;
+        if (receivedBytes > MAX_AUDIO_STREAM_BYTES) throw new Error('Speech audio stream exceeded the 50 MB size limit.');
         chunks.push(value as Uint8Array<ArrayBuffer>);
       }
       if (controller.signal.aborted || generation !== this.playbackGeneration) throw abortError(signal?.reason);
@@ -482,7 +496,7 @@ export class VoicePlayer {
     progressive = true,
   }: VoiceStreamPlaybackOptions = {}) {
     const mimeType = baseMimeType(contentType);
-    if (signal?.aborted) throw abortError(signal.reason);
+    if (signal?.aborted) { if (!stream.locked) void stream.cancel(signal.reason).catch(() => {}); throw abortError(signal.reason); }
     const canStream = progressive && this.supportsStreaming(mimeType);
     const prepared = canStream && this.preparedStream?.mimeType === mimeType
       ? this.preparedStream
@@ -495,7 +509,7 @@ export class VoicePlayer {
       return this.play(blob, { signal, rate });
     }
     const session = prepared || this.preparedStream;
-    if (!session) throw new Error('Streaming audio could not be prepared.');
+    if (!session) { if (!stream.locked) void stream.cancel().catch(() => {}); throw new Error('Streaming audio could not be prepared.'); }
     this.preparedStream = null;
     const {
       audio,
@@ -535,6 +549,7 @@ export class VoicePlayer {
             }
           });
         } else {
+          if (reason && !reader && !readerDone && !stream.locked) void stream.cancel(reason).catch(() => {});
           releaseReader();
         }
         if (sourceBuffer) {
@@ -593,6 +608,7 @@ export class VoicePlayer {
             if (done) break;
             if (!value?.byteLength) continue;
             receivedBytes += value.byteLength;
+            if (receivedBytes > MAX_AUDIO_STREAM_BYTES) throw new Error('Speech audio stream exceeded the 50 MB size limit.');
             await waitForPromise(appendSourceBuffer(sourceBuffer, value, lifecycle.signal),
               120_000, 'A streamed audio segment stopped responding.');
           }
@@ -619,13 +635,19 @@ export class VoicePlayer {
     onPlaybackWaiting,
   }: VoicePcmPlaybackOptions = {}) {
     this.stop();
-    if (signal?.aborted) throw abortError(signal.reason);
-    this.audioContext ||= this.audioContextFactory();
-    const context = this.audioContext;
-    if (!context) throw new Error('Web Audio is unavailable for local speech streaming.');
-    const generation = this.playbackGeneration;
-    await this.ensureAudioContextReady();
-    if (signal?.aborted || generation !== this.playbackGeneration) throw abortError(signal?.reason);
+    let context: AudioContext;
+    try {
+      if (signal?.aborted) throw abortError(signal.reason);
+      const active = this.ensureAudioContext();
+      if (!active) throw new Error('Web Audio is unavailable for local speech streaming.');
+      context = active;
+      const generation = this.playbackGeneration;
+      await this.ensureAudioContextReady();
+      if (signal?.aborted || generation !== this.playbackGeneration) throw abortError(signal?.reason);
+    } catch (error) {
+      if (!stream.locked) void stream.cancel(error).catch(() => {});
+      throw error;
+    }
 
     const internalController = new AbortController();
     const onExternalAbort = () => internalController.abort(signal?.reason);

@@ -23,6 +23,11 @@ export { VOICE_STORAGE_KEYS } from './voice-settings-schema.js';
 
 const PROVIDER_IDS = new Set(VOICE_PROVIDERS.map(provider => provider.id));
 const LANGUAGE_IDS = new Set(VOICE_LANGUAGES.map(language => language.id));
+const OUTPUT_LANGUAGE_IDS = new Set(
+  VOICE_LANGUAGES.filter(language => language.id !== 'auto').map(language => language.id),
+);
+const LOCAL_TTS_MODEL_IDS = new Set(LOCAL_TTS_MODELS.map(model => model.id));
+const LOCAL_VOICE_IDS = new Set(KOKORO_VOICES.map(voice => voice.id));
 const STT_BACKEND_IDS = new Set(['auto', 'webgpu', 'wasm']);
 
 function storageGet(key: string, fallback = '') {
@@ -51,6 +56,18 @@ function normalizeProvider(value: string) {
 
 function normalizeLanguage(value: string) {
   return LANGUAGE_IDS.has(value) ? value : 'auto';
+}
+
+function normalizeOutputLanguage(value: string) {
+  return OUTPUT_LANGUAGE_IDS.has(value) ? value : 'en';
+}
+
+function normalizeLocalTtsModel(value: string) {
+  return LOCAL_TTS_MODEL_IDS.has(value) ? value : LOCAL_TTS_MODELS[0].id;
+}
+
+function normalizeLocalVoice(value: string) {
+  return LOCAL_VOICE_IDS.has(value) ? value : KOKORO_VOICES[0].id;
 }
 
 function normalizeSttBackend(value: string) {
@@ -85,6 +102,7 @@ export function normalizeLocalVoiceServerUrl(value: unknown) {
   try {
     const url = new URL(raw);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    if (url.username || url.password) return '';
     url.hash = '';
     url.search = '';
     url.pathname = url.pathname.replace(/\/v1\/?$/i, '') || '/';
@@ -116,12 +134,12 @@ export function getVoiceSettings() {
       ? storedLinked === 'true'
       : inputProvider === outputProvider,
     inputLanguage: normalizeLanguage(storageGet(VOICE_STORAGE_KEYS.inputLanguage, 'auto')),
-    outputLanguage: normalizeLanguage(storageGet(VOICE_STORAGE_KEYS.outputLanguage, 'en')),
+    outputLanguage: normalizeOutputLanguage(storageGet(VOICE_STORAGE_KEYS.outputLanguage, 'en')),
     localSttModel: getLocalSttModelPreference(),
     localSttBackend: normalizeSttBackend(storageGet(VOICE_STORAGE_KEYS.localSttBackend, 'auto')),
     localTtsBackend: normalizeSttBackend(storageGet(VOICE_STORAGE_KEYS.localTtsBackend, 'auto')),
-    localTtsModel: storageGet(VOICE_STORAGE_KEYS.localTtsModel, LOCAL_TTS_MODELS[0].id),
-    localVoice: storageGet(VOICE_STORAGE_KEYS.localVoice, KOKORO_VOICES[0].id),
+    localTtsModel: normalizeLocalTtsModel(storageGet(VOICE_STORAGE_KEYS.localTtsModel, LOCAL_TTS_MODELS[0].id)),
+    localVoice: normalizeLocalVoice(storageGet(VOICE_STORAGE_KEYS.localVoice, KOKORO_VOICES[0].id)),
     localServerUrl: normalizeLocalVoiceServerUrl(storageGet(VOICE_STORAGE_KEYS.localServerUrl)),
     localServerSttModel: storageGet(VOICE_STORAGE_KEYS.localServerSttModel, 'whisper-1'),
     localServerTtsModel: storageGet(VOICE_STORAGE_KEYS.localServerTtsModel, 'tts-1'),
@@ -150,7 +168,10 @@ export function setVoiceSetting(name: string, value: unknown) {
   let normalized = value;
   if (name === 'inputProvider' || name === 'outputProvider') normalized = normalizeProvider(String(value));
   if (name === 'providersLinked') normalized = value ? 'true' : 'false';
-  if (name === 'inputLanguage' || name === 'outputLanguage') normalized = normalizeLanguage(String(value));
+  if (name === 'inputLanguage') normalized = normalizeLanguage(String(value));
+  if (name === 'outputLanguage') normalized = normalizeOutputLanguage(String(value));
+  if (name === 'localTtsModel') normalized = normalizeLocalTtsModel(String(value));
+  if (name === 'localVoice') normalized = normalizeLocalVoice(String(value));
   if (name === 'openRouterSttModel') normalized = normalizeOpenRouterVoiceModel('stt', String(value));
   if (name === 'openRouterTtsModel') normalized = normalizeOpenRouterVoiceModel('tts', String(value));
   if (name === 'localSttBackend' || name === 'localTtsBackend') normalized = normalizeSttBackend(String(value));

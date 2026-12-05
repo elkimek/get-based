@@ -1,6 +1,6 @@
 export interface VoiceCaptureOptions {
   mediaDevices?: MediaDevices; MediaRecorderClass?: typeof MediaRecorder;
-  maxDurationMs?: number; onLimit?: () => void;
+  maxDurationMs?: number; onLimit?: () => void; onError?: (error: Error) => void;
 }
 
 // voice-capture.js — ephemeral microphone capture with explicit lifecycle cleanup.
@@ -29,23 +29,33 @@ export class VoiceCaptureSession {
   declare MediaRecorderClass: typeof MediaRecorder;
   declare maxDurationMs: number;
   declare onLimit: () => void;
+  declare onError: (error: Error) => void;
   declare stream: MediaStream | null;
   declare recorder: MediaRecorder | null;
   declare chunks: Blob[];
   declare limitTimer: ReturnType<typeof setTimeout> | null;
   declare cancelled: boolean;
   private generation = 0;
+  private stopping = false;
+  private cleanupListeners: Array<() => void> = [];
 
   constructor(options: VoiceCaptureOptions = {}) {
     this.mediaDevices = options.mediaDevices || navigator.mediaDevices;
     this.MediaRecorderClass = options.MediaRecorderClass || globalThis.MediaRecorder;
     this.maxDurationMs = Math.max(1000, Number(options.maxDurationMs) || DEFAULT_MAX_DURATION_MS);
     this.onLimit = typeof options.onLimit === 'function' ? options.onLimit : () => { };
+    this.onError = typeof options.onError === 'function' ? options.onError : () => { };
     this.stream = null;
     this.recorder = null;
     this.chunks = [];
     this.limitTimer = null;
     this.cancelled = false;
+  }
+
+  private detachListeners() {
+    for (const cleanup of this.cleanupListeners.splice(0)) {
+      try { cleanup(); } catch { }
+    }
   }
 
   async start() {
@@ -55,6 +65,7 @@ export class VoiceCaptureSession {
     this.cancel();
     const generation = this.generation;
     this.cancelled = false;
+    this.stopping = false;
     this.chunks = [];
     const stream = await this.mediaDevices.getUserMedia({
       audio: {
@@ -70,13 +81,42 @@ export class VoiceCaptureSession {
     }
     this.stream = stream;
     const mimeType = preferredMimeType(this.MediaRecorderClass);
+    const handleFailure = (error: Error) => {
+      if (this.cancelled || this.stopping || this.generation !== generation) return;
+      this.detachListeners();
+      if (this.limitTimer) clearTimeout(this.limitTimer);
+      this.limitTimer = null;
+      const activeRecorder = this.recorder;
+      this.recorder = null;
+      try {
+        if (activeRecorder && activeRecorder.state !== 'inactive') activeRecorder.stop();
+      } catch { }
+      stopTracks(this.stream);
+      this.stream = null;
+      this.onError(error);
+    };
     try {
-      this.recorder = new this.MediaRecorderClass(stream, mimeType ? { mimeType } : undefined);
-      this.recorder.addEventListener('dataavailable', event => {
+      const recorder = new this.MediaRecorderClass(stream, mimeType ? { mimeType } : undefined);
+      this.recorder = recorder;
+      recorder.addEventListener('dataavailable', event => {
         if (!this.cancelled && this.generation === generation && event.data?.size) this.chunks.push(event.data);
       });
-      this.recorder.start(250);
+      const onRecorderError = (event: Event) => {
+        const err = (event as Event & { error?: unknown; }).error;
+        handleFailure(err instanceof Error ? err : new Error(String(err || 'Microphone recording failed.')));
+      };
+      recorder.addEventListener('error', onRecorderError);
+      this.cleanupListeners.push(() => recorder.removeEventListener('error', onRecorderError));
+      for (const track of stream.getTracks?.() || []) {
+        const onTrackEnded = () => {
+          handleFailure(new Error('Microphone was disconnected or stopped recording.'));
+        };
+        track.addEventListener?.('ended', onTrackEnded, { once: true });
+        this.cleanupListeners.push(() => track.removeEventListener?.('ended', onTrackEnded));
+      }
+      recorder.start(250);
     } catch (error) {
+      this.detachListeners();
       stopTracks(stream);
       this.stream = null;
       this.recorder = null;
@@ -88,6 +128,8 @@ export class VoiceCaptureSession {
   }
 
   stop() {
+    this.stopping = true;
+    this.detachListeners();
     const recorder = this.recorder;
     if (!recorder || recorder.state === 'inactive') {
       if (this.limitTimer) clearTimeout(this.limitTimer);
@@ -126,6 +168,8 @@ export class VoiceCaptureSession {
   cancel() {
     this.generation += 1;
     this.cancelled = true;
+    this.stopping = false;
+    this.detachListeners();
     this.chunks = [];
     if (this.limitTimer) clearTimeout(this.limitTimer);
     this.limitTimer = null;

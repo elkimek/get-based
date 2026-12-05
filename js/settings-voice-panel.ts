@@ -56,11 +56,27 @@ type CatalogContext = { view: VoiceSettingsView; fingerprint: string; options: R
 type PanelCatalogRequest = { context: CatalogContext; promise: Promise<VoiceCatalogEntry[]> };
 const panelCatalogRequests = new WeakMap<HTMLElement, Map<string, PanelCatalogRequest>>();
 let openRouterCatalogueKey = '';
+function secretFingerprint(secret: string): string {
+  if (!secret) return '';
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < secret.length; i += 1) {
+    const c = secret.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return `${secret.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+function clearOpenRouterCatalogCache(): void {
+  openRouterCatalogueKey = '';
+  openRouterLiveModels.stt = [];
+  openRouterLiveModels.tts = [];
+}
 // Requests belong to one mounted view and one connection/selection snapshot.
 // A remount starts its own hydration; late replies cannot persist stale choices.
 function catalogFingerprint(provider: string): string {
   const settings = getVoiceSettings();
-  return JSON.stringify([getVoiceProviderKey(provider), settings.localServerUrl, settings.outputLanguage,
+  return JSON.stringify([secretFingerprint(getVoiceProviderKey(provider)), settings.localServerUrl, settings.outputLanguage,
     settings.openRouterTtsModel, resolveVoiceProviderId('stt', settings.inputProvider),
     resolveVoiceProviderId('tts', settings.outputProvider)]);
 }
@@ -109,6 +125,7 @@ function isPpqCatalogContextCurrent(context: PpqCatalogContext | null) {
 }
 
 function refreshVisibility(panel: HTMLElement) {
+  if (!hasVoiceProviderKey('openrouter')) clearOpenRouterCatalogCache();
   getVoiceSettingsView(panel)?.refresh();
   const settings = getVoiceSettings();
   void refreshSttHardwareDescription(panel, settings);
@@ -206,13 +223,18 @@ function refreshOpenRouterVoicesFromCache(panel: HTMLElement) {
 }
 
 async function hydrateOpenRouterCatalog(panel: HTMLElement, { force = false } = {}) {
+  if (!hasVoiceProviderKey('openrouter')) {
+    clearOpenRouterCatalogCache();
+    return [];
+  }
   const settings = getVoiceSettings();
   const usesStt = resolveVoiceProviderId('stt', settings.inputProvider) === 'openrouter';
   const usesTts = resolveVoiceProviderId('tts', settings.outputProvider) === 'openrouter';
-  if ((!usesStt && !usesTts) || !hasVoiceProviderKey('openrouter')) return [];
+  if (!usesStt && !usesTts) return [];
   const context = catalogContext(panel, 'openrouter');
   if (!context) return [];
-  if (!force && openRouterCatalogueKey === context.options.apiKey && (!usesStt || openRouterLiveModels.stt.length)
+  const keyHash = secretFingerprint(context.options.apiKey);
+  if (!force && openRouterCatalogueKey === keyHash && (!usesStt || openRouterLiveModels.stt.length)
     && (!usesTts || openRouterLiveModels.tts.length)) {
     const selected = usesTts
       ? applyOpenRouterModelCatalog(panel, 'tts', openRouterLiveModels.tts)
@@ -231,7 +253,7 @@ async function hydrateOpenRouterCatalog(panel: HTMLElement, { force = false } = 
       if (!context.current()) return [];
       if (usesStt && !sttModels.length) throw new Error('No curated OpenRouter transcription models are currently available.');
       if (usesTts && !ttsModels.length) throw new Error('No curated OpenRouter speech models are currently available.');
-      openRouterCatalogueKey = context.options.apiKey;
+      openRouterCatalogueKey = keyHash;
       if (usesStt) openRouterLiveModels.stt = sttModels;
       if (usesTts) openRouterLiveModels.tts = ttsModels;
       if (usesStt) applyOpenRouterModelCatalog(panel, 'stt', sttModels);
