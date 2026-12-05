@@ -138,6 +138,15 @@ describe('P1 #1: speech text normalization preserves lab inequalities and polish
     expect(normalizeSpeechText('Check https://example.test/lab?id=42?'))
       .toBe('Check link?');
   });
+
+  it('handles adversarial unclosed HTML tags and URL punctuation in linear time without ReDoS', () => {
+    const start = performance.now();
+    const unclosed = `<a${' '.repeat(50_000)}tail`;
+    const urlNoise = `https://example.test/${'.'.repeat(50_000)}x`;
+    expect(normalizeSpeechText(unclosed)).toBe('<a tail');
+    expect(normalizeSpeechText(urlNoise)).toBe('link');
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
 
 describe('P1 #2: API secret redaction and bounded error extraction', () => {
