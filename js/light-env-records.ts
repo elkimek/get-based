@@ -54,7 +54,8 @@ export function commitReviewedLightEnvironmentRecord(profileId: string, proposal
     if (!profileDataValuesEqual(plan, expected.plan)) conflict();
     const observed = state.importedData;
     if (!authorized()) denied();
-    if (!LIGHT_ENVIRONMENT_FIELDS.every(key => profileDataValuesEqual(observed[key] ?? null, data[key] ?? null))) conflict();
+    const normalizeEmpty = (value: unknown) => Array.isArray(value) && value.length === 0 ? null : value ?? null;
+    if (!LIGHT_ENVIRONMENT_FIELDS.every(key => profileDataValuesEqual(normalizeEmpty(observed[key]), normalizeEmpty(data[key])))) conflict();
     const result = await commitLightEnvironmentWrite(profileId, observed, data, structuredClone(observed), next, authorized);
     if (!result.saved) {
       if (!authorized()) denied();

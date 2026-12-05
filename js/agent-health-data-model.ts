@@ -185,9 +185,11 @@ export function projectAgentDataChange(proposal: AgentDataProposal): { before: u
   validateFieldNames(patch, proposal.operation === 'remove' ? [] : ['date', 'text']);
   if (proposal.operation === 'remove') { if (!before) throw new Error('This note is no longer available.'); return { before, after: null }; }
   if (proposal.operation === 'add' ? before !== null : !before) throw new Error('Read the intended note first.');
-  const after = { ...(before == null ? {} : agentDataObject(before)), ...patch };
+  const previous = before == null ? null : agentDataObject(before);
+  const after = { ...(previous || {}), ...patch };
   if (!validAgentDate(after.date) || typeof after.text !== 'string' || !after.text.trim()) throw new Error('A note needs a real date and nonempty text.');
-  after.text = after.text.trim(); after.updatedAt = proposal.recordedAt;
+  const prevUpdatedAt = typeof previous?.updatedAt === 'number' && Number.isFinite(previous.updatedAt) ? previous.updatedAt : 0;
+  after.text = after.text.trim(); after.updatedAt = Math.max(proposal.recordedAt, prevUpdatedAt + 1);
   return { before, after };
 }
 export function applyAgentDataChange(data: ProfileData, proposal: AgentDataProposal) {

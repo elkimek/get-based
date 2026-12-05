@@ -114,9 +114,21 @@ export function summarizeAgentToolReceipts(toolCalls: AgentToolReceipt[], fullCo
     if (call.tool === 'getbased_search_conversations' || call.tool === 'getbased_read_app' && args.action === 'conversations.search') return [{ label: 'Prior conversations', detail: 'Bounded historical excerpts' }];
     if (broad && !(call.tool === 'getbased_read_app' && args.action === 'wearables.sources')) return [];
     if (call.tool === 'getbased_read_app' && args.action === 'wearables.sources') return [{ label: 'Configured health sources', detail: 'Source freshness metadata' }];
-    if (call.tool === 'getbased_read_context_card') return [{ label: 'Insight Context Cards', detail: `Card: ${clean(args.card) || 'card list'}` }];
+    if (call.tool === 'getbased_read_context_card') return [{ label: args.card === 'lightCircadian' ? 'Light & Sun' : 'Insight Context Cards', detail: `Card: ${clean(args.card) || 'card list'}` }];
     if (call.tool === 'getbased_read_data' && args.resource === 'knowledgeSettings' && !args.create) return [{ label: 'Knowledge Base Preferences', detail: 'Browser-wide retrieval preferences' }];
-    if (call.tool === 'getbased_read_data' && AGENT_DATA_RESOURCES.includes(args.resource as AgentDataResource) && !args.create) return [{ label: args.resource === 'knowledgeLibraries' || args.resource === 'knowledgeDocuments' || args.resource === 'knowledgeImports' ? 'Knowledge Base' : args.resource === 'labSamples' || args.resource === 'labResults' || args.resource === 'markerNotes' || args.resource === 'markerValueNotes' ? 'Lab Markers' : args.resource === 'manualReadings' ? 'Wearables & Manual Readings' : args.resource === 'supplements' ? 'Supplements & Medications' : args.resource === 'nutritionTargets' || args.resource === 'meals' ? 'Meals & Nutrition' : args.resource === 'profile' ? 'Profile Details' : 'Insight Context Cards', detail: `Resource: ${clean(args.resource)}` }];
+    if (call.tool === 'getbased_read_data' && AGENT_DATA_RESOURCES.includes(args.resource as AgentDataResource) && !args.create) {
+      const resource = args.resource as AgentDataResource;
+      const label = resource === 'knowledgeLibraries' || resource === 'knowledgeDocuments' || resource === 'knowledgeImports' ? 'Knowledge Base'
+        : resource === 'labSamples' || resource === 'labResults' || resource === 'labReports' || resource === 'markerNotes' || resource === 'markerValueNotes' || resource === 'markerRanges' || resource === 'customMarkers' || resource === 'markerDisplay' || resource === 'labCategories' ? 'Lab Markers'
+        : resource === 'geneticVariants' || resource === 'maternalHaplogroup' || resource === 'genome' ? 'Genome'
+        : resource.startsWith('light') || resource.startsWith('sun') ? 'Light & Sun'
+        : resource === 'manualReadings' ? 'Wearables & Manual Readings'
+        : resource === 'supplements' ? 'Supplements & Medications'
+        : resource === 'nutritionTargets' || resource === 'meals' ? 'Meals & Nutrition'
+        : resource === 'profile' ? 'Profile Details'
+        : 'Insight Context Cards';
+      return [{ label, detail: `Resource: ${clean(resource)}` }];
+    }
     if (call.tool === 'getbased_navigate' && args.marker) return [{ label: 'Blood marker results', detail: `Opened: ${clean(args.marker)}` }];
     return [];
   });
@@ -444,7 +456,11 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
         }
         if (tool === 'getbased_draft_data') {
           rejectUnknownArguments(args, ['resource', 'snapshotId', 'operation', 'patch', 'reason', 'evidence']);
-          if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), JSON.parse(requiredString(args, 'patch', 16000)))) return failure(CHAT_NATIVE_UI_NOTICE);
+          const rawPatch = requiredString(args, 'patch', 16000);
+          let parsedPatch: unknown;
+          try { parsedPatch = JSON.parse(rawPatch); }
+          catch { throw new Error('patch must be valid JSON.'); }
+          if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), parsedPatch)) return failure(CHAT_NATIVE_UI_NOTICE);
           const evidence = requiredString(args, 'evidence', 1000);
           if (dependencies.userMessage !== undefined && !dependencies.userMessage.includes(evidence)) throw new Error('evidence must quote the current user message exactly.');
           const result = await runDependency('prepareDataChange', {

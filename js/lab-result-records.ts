@@ -4,7 +4,7 @@ import type { LabEntry } from '../types/lab-data.js';
 import type { AgentDataProposal } from '../shared/agent-data-contract.js';
 import type { LabResultRecord, LabResultSnapshot, LabResultValue } from './lab-result-commands.js';
 import { parseAgentDataPatch } from '../shared/agent-data-contract.js';
-import { labToolMarker, labToolRegistry } from './lab-tool-markers.js';
+import { assertDerivedMarkerDisclosure, DERIVED_HOMA_INPUT_KEYS, derivedMarkerInputKeys, labToolMarker, labToolRegistry } from './lab-tool-markers.js';
 import { identifyLabPanels, labPanelId, labPanelJSON } from './lab-panel-identity.js';
 import { labManualOriginal } from './lab-panel-mutations.js';
 import { filterRemovedLabPanels, filterRemovedLabDates, labDateDeletionState } from './lab-panel-deletions.js';
@@ -32,6 +32,7 @@ function sourceKind(source: LabMarkerSource | null | undefined, entry?: LabEntry
 }
 function publicRecord(data: ProfileData, id: string, categories = labToolRegistry(data), selected = select(data, id)): LabResultRecord {
   const { entry, markerKey } = selected, marker = labToolMarker(data, markerKey, categories), value = entry.markers?.[markerKey];
+  assertDerivedMarkerDisclosure(data, entry, markerKey, categories);
   if (typeof value !== 'number' || !Number.isFinite(value) || id.length > 160) throw new Error('Review this result in its normal editor.');
   const original = labManualOriginal(data, entry, markerKey), source = entry.markerSources?.[markerKey], unit = String(marker.value.unit || '');
   return { id, panelId: labPanelId(entry), date: entry.date, markerKey, markerName: marker.name, category: String(marker.category.label || marker.categoryKey), value, unit,
@@ -59,14 +60,17 @@ export function canDiscloseLabResult(data: ProfileData, id: string) {
 }
 export function canDiscloseLabResultReview(data: ProfileData, proposal: AgentDataProposal) {
   try {
-    const snapshot = parseLabResultSnapshot(JSON.parse(proposal.baseline));
-    for (const row of [snapshot.record, ...snapshot.related]) labToolMarker(data, row.markerKey);
+    const snapshot = parseLabResultSnapshot(JSON.parse(proposal.baseline)), categories = labToolRegistry(data);
+    for (const row of [snapshot.record, ...snapshot.related]) labToolMarker(data, row.markerKey, categories);
+    if (snapshot.record.markerKey === 'diabetes.homaIR' && snapshot.record.reported !== true) {
+      for (const key of DERIVED_HOMA_INPUT_KEYS) labToolMarker(data, key, categories);
+    }
     return true;
   } catch { return false; }
 }
 async function snapshot(data: ProfileData, id: string): Promise<LabResultSnapshot> {
   const visible = visibleData(data), { entry, markerKey } = select(visible, id), record = publicRecord(visible, id), related = relatedValues(visible, entry, markerKey), key = `${markerKey}:${entry.date}`;
-  const selected = { rows: data.entries.filter(row => row.date === entry.date), customMarkers: data.customMarkers ?? null, markerLabels: data.markerLabels ?? null,
+  const selected = { rows: (data.entries || []).filter(row => row.date === entry.date), customMarkers: data.customMarkers ?? null, markerLabels: data.markerLabels ?? null,
     categoryLabels: data.categoryLabels ?? null, manualValues: data.manualValues ?? null, note: data.markerValueNotes?.[key] ?? null,
     deletion: labDateDeletionState(data, entry.date), panelStates: data.labPanelTombstones ?? null };
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(labPanelJSON(selected)));
@@ -100,7 +104,11 @@ export async function commitReviewedLabResult(profileId: string, proposal: Agent
   const effects = new Map(projected.effects.map(row => [row.markerKey, row.value]));
   if ((next?.markers?.[command.dotKey] ?? null) !== (projected.after?.value ?? null)
     || expected.related.some(row => (next?.markers?.[row.markerKey] ?? null) !== (effects.has(row.markerKey) ? effects.get(row.markerKey) : row.value))) conflict();
-  const categories = labToolRegistry(base), markerKeys = [expected.record.markerKey, ...expected.related.map(row => row.markerKey)];
+  const categories = labToolRegistry(base);
+  const currentEntry = visibleData(base).entries.find(row => labPanelId(row) === expected.record.panelId);
+  const derivedKeys = currentEntry ? derivedMarkerInputKeys(currentEntry, expected.record.markerKey)
+    : (expected.record.markerKey === 'diabetes.homaIR' && expected.record.reported !== true ? [...DERIVED_HOMA_INPUT_KEYS] : []);
+  const markerKeys = [...new Set([expected.record.markerKey, ...expected.related.map(row => row.markerKey), ...derivedKeys])];
   const labels = markerKeys.flatMap(markerKey => [{ key: 'markerLabels' as const, id: markerKey, value: base.markerLabels?.[markerKey] ?? null },
     { key: 'categoryLabels' as const, id: markerKey.split('.')[0]!, value: base.categoryLabels?.[markerKey.split('.')[0]!] ?? null }]);
   const allowed = () => authorized() && markerKeys.every(key => { try { labToolMarker(base, key, categories); return true; } catch { return false; } });

@@ -20,6 +20,35 @@ export function labToolMarkerGroup(categoryKey: string, category: { contextGroup
   const origin = Object.hasOwn(MARKER_SCHEMA, categoryKey) ? MARKER_SCHEMA[categoryKey]! : category;
   return String('contextGroup' in origin && origin.contextGroup || origin.group || origin.label || '').trim();
 }
+export const DERIVED_HOMA_INPUT_KEYS = ['biochemistry.glucose', 'diabetes.insulin'] as const;
+
+export function derivedMarkerInputKeys(
+  entry: { markerSources?: Record<string, { reported?: unknown; derivedFrom?: unknown } | null | undefined> | null | undefined } | null | undefined,
+  markerKey: string,
+): string[] {
+  const source = entry?.markerSources?.[markerKey];
+  if (source?.reported === true) return [];
+  const keys = new Set<string>();
+  if (Array.isArray(source?.derivedFrom)) {
+    for (const input of source.derivedFrom) {
+      if (typeof input === 'string' && validLabToolMarkerKey(input)) keys.add(input);
+    }
+  }
+  if (markerKey === 'diabetes.homaIR') {
+    for (const key of DERIVED_HOMA_INPUT_KEYS) keys.add(key);
+  }
+  return [...keys];
+}
+
+export function assertDerivedMarkerDisclosure(
+  data: ProfileData,
+  entry: { markerSources?: Record<string, { reported?: unknown; derivedFrom?: unknown } | null | undefined> | null | undefined } | null | undefined,
+  markerKey: string,
+  categories = labToolRegistry(data),
+) {
+  for (const key of derivedMarkerInputKeys(entry, markerKey)) labToolMarker(data, key, categories);
+}
+
 export function labToolMarker(data: ProfileData, markerKey: string, categories = labToolRegistry(data)) {
   if (!validLabToolMarkerKey(markerKey)) throw new Error('Choose a valid marker.');
   const [categoryKey, key] = markerKey.split('.') as [string, string], category = Object.hasOwn(categories, categoryKey) ? categories[categoryKey] : undefined;

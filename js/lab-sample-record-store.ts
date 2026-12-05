@@ -23,7 +23,7 @@ export async function commitLabSampleCommand(profileId: string, observed: Profil
   let changed = false, revoked = false;
   const options: ProfileSaveOptions = { ...expectations, baseData: base, forceProfileScope: true, expectedProfileMapEntries: maps,
     expectedLabPanelRecords: [{ panelId: command.panelId, value: labSampleIdentityRows(observed, command.panelId) }],
-    expectedLabDateRecords: dates.map(date => ({ date, value: observed.entries.filter(entry => entry.date === date), deletion: labDateDeletionState(observed, date) })),
+    expectedLabDateRecords: dates.map(date => ({ date, value: (observed.entries || []).filter(entry => entry.date === date), deletion: labDateDeletionState(observed, date) })),
     canCommit: () => { if (!authorized()) revoked = true; return !revoked; }, onContextFieldConflict: () => { changed = true; } };
   if (!await saveImportedDataForProfile(profileId, next, options)) {
     if (revoked) denied();

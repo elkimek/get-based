@@ -78,14 +78,25 @@ function listOfObjects(value: unknown, allowed: readonly string[], required: rea
 function projectQualityTests(value: unknown, previous: SupplementRecord | null) {
   const original = previous?.qualityTests ?? [];
   if (!Array.isArray(value) || value.length > 100) throw new Error('Supply a bounded list of quality tests.');
-  for (const raw of value) {
+  const visibleIndexMap = new Map<number, number>();
+  const visibleOriginal: Record<string, unknown>[] = [];
+  original.forEach((test, originalIndex) => {
+    if (isSupplementQualityIncludedInAI(test, previous)) {
+      visibleIndexMap.set(originalIndex, visibleOriginal.length);
+      visibleOriginal.push(test as Record<string, unknown>);
+    }
+  });
+  const remapped = value.map(raw => {
     const row = agentDataObject(raw);
-    const targets = row.index !== undefined ? [original[Number(row.index)]]
-      : original.filter(test => test.category === row.category && test.analyte === row.analyte);
-    if (targets.some(test => test && !isSupplementQualityIncludedInAI(test, previous)))
-      throw new Error('An excluded quality test can only be changed in its native editor.');
-  }
-  const updates = listOfObjects(value, ['category', 'analyte', 'resultText', 'comparator', 'value', 'unit', 'basis', 'status', 'includeInAIContext'], [], ['value'], original, ['category', 'analyte']);
+    if (row.index !== undefined) {
+      const idx = Number(row.index);
+      const visibleIndex = Number.isInteger(idx) ? visibleIndexMap.get(idx) : undefined;
+      if (visibleIndex === undefined) throw new Error('Read the original row index first.');
+      return { ...row, index: visibleIndex };
+    }
+    return row;
+  });
+  const updates = listOfObjects(remapped, ['category', 'analyte', 'resultText', 'comparator', 'value', 'unit', 'basis', 'status', 'includeInAIContext'], [], ['value'], visibleOriginal, ['category', 'analyte']);
   let next = 0;
   const result: Record<string, unknown>[] = [];
   for (const test of original) {
@@ -102,8 +113,10 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
   if (operation === 'remove') { validateFieldNames(patch, []); return null; }
   const date = patch.date ?? turnDate;
   if (!validAgentDate(date)) throw new Error('Supply a real effective date.');
+  const previousUpdatedAt = typeof previous?.updatedAt === 'number' && Number.isFinite(previous.updatedAt) ? previous.updatedAt : 0;
+  const nextUpdatedAt = Math.max(recordedAt, previousUpdatedAt + 1);
   const result: SupplementRecord = { ...previous, id: previous ? getSupplementRecordId(previous) || proposal.recordId : proposal.recordId,
-    schemaVersion: previous?.schemaVersion ?? SUPPLEMENT_RECORD_VERSION, name: previous?.name || '', updatedAt: recordedAt };
+    schemaVersion: previous?.schemaVersion ?? SUPPLEMENT_RECORD_VERSION, name: previous?.name || '', updatedAt: nextUpdatedAt };
   let history = previous ? getSupplementPeriods(previous).map(period => ({ ...period })) : [];
   if (['pause', 'stop', 'restart', 'changeDose'].includes(operation)) {
     validateFieldNames(patch, operation === 'changeDose' ? ['date', 'dosage'] : ['date', 'reason']);
@@ -123,11 +136,32 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
           const end = `${dayBefore.getFullYear()}-${String(dayBefore.getMonth() + 1).padStart(2, '0')}-${String(dayBefore.getDate()).padStart(2, '0')}`;
           history.push({ ...open, start: date, dose }); delete history.at(-1)!.ingredientDoses; open.end = end;
         }
-        result.currentDose = dose; result.dosage = dose;
       } else { open.end = date; if (patch.reason !== undefined) open.endReason = string(patch.reason, 'end reason'); }
     }
-    result.lifecycle = { ...previous?.lifecycle, state: operation === 'pause' ? 'paused' : operation === 'stop' ? 'ended' : 'active', changedAt: recordedAt,
-      ...(patch.reason !== undefined ? { reason: string(patch.reason, 'reason') } : {}) };
+    history.sort((a, b) => a.start.localeCompare(b.start));
+    const coversTurnDate = (period: typeof history[number]) =>
+      period.start <= turnDate && (!period.end || period.end > turnDate || (period.end === turnDate && (operation === 'changeDose' || period !== open)));
+    if (operation === 'changeDose') {
+      const latest = history.find(coversTurnDate) ?? history.find(period => !period.end) ?? history.at(-1);
+      if (latest?.dose !== undefined) {
+        result.currentDose = latest.dose;
+        if (typeof latest.dose === 'string') result.dosage = latest.dose;
+      }
+    }
+    const isActive = history.some(coversTurnDate);
+    const isPlanned = !isActive && history.some(period => period.start > turnDate);
+    const hasCurrentOrPlanned = isActive || isPlanned;
+    const lifecycleState = isActive
+      ? 'active'
+      : isPlanned
+        ? 'planned'
+        : operation === 'pause'
+          ? 'paused'
+          : operation === 'stop'
+            ? 'ended'
+            : previous?.lifecycle?.state === 'paused' ? 'paused' : 'ended';
+    result.lifecycle = { ...previous?.lifecycle, state: lifecycleState, changedAt: nextUpdatedAt,
+      ...(!hasCurrentOrPlanned && patch.reason !== undefined ? { reason: string(patch.reason, 'reason') } : {}) };
     if (operation === 'restart' && patch.reason === undefined) delete result.lifecycle.reason;
   } else {
     validateFieldNames(patch, [...textFields, 'startDate', 'periods', 'schedule', 'servingSize', 'ingredients', 'inactiveIngredients', 'qualityTests']);
@@ -161,7 +195,7 @@ export function projectSupplementCommand(before: unknown, proposal: AgentDataPro
       if (!Array.isArray(patch.inactiveIngredients)) throw new Error('Supply an array of inactive ingredients.');
       result.inactiveIngredients = patch.inactiveIngredients.map(value => string(value, 'inactive ingredient'));
     }
-    result.lifecycle = { ...previous?.lifecycle, state: history.some(period => period.start <= turnDate && (!period.end || period.end > turnDate)) ? 'active' : history.some(period => period.start > turnDate) ? 'planned' : previous?.lifecycle?.state || 'ended', changedAt: recordedAt };
+    result.lifecycle = { ...previous?.lifecycle, state: history.some(period => period.start <= turnDate && (!period.end || period.end > turnDate)) ? 'active' : history.some(period => period.start > turnDate) ? 'planned' : previous?.lifecycle?.state || 'ended', changedAt: nextUpdatedAt };
   }
   if (['add', 'update'].includes(operation) && (patch.ingredients !== undefined || patch.schedule !== undefined)) {
     recordIngredientDoseChange({ ...result, periods: history }, date, previous);

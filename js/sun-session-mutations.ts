@@ -84,6 +84,7 @@ export function editSunSessionInputs(row: SunSessionRecord, patch: SunSessionInp
   }
   if (row.eyeExposure?.durationSec != null && (!Number.isFinite(row.eyeExposure.durationSec) || row.eyeExposure.durationSec < 0 || row.eyeExposure.durationSec > row.durationMin! * 60)) throw new Error('Reported eye exposure exceeds the corrected session duration. Correct both facts together.');
   if (physical) { row.exposureSegments = []; resetSunSessionCalculation(row); row.calculationStatus = row.location ? 'pending' : 'needs-location'; }
-  delete row.aiAnalysis; row.updatedAt = at;
+  const prevUpdatedAt = typeof before.updatedAt === 'number' && Number.isFinite(before.updatedAt) ? before.updatedAt : 0;
+  delete row.aiAnalysis; row.updatedAt = Math.max(at, prevUpdatedAt + 1);
   return { changed: !profileDataValuesEqual(before, row), recalculate: physical };
 }

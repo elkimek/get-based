@@ -30,8 +30,8 @@ async function change<T>(mutate: (next: ProfileData) => T, failure: T, after?: (
 }
 const currentSession = (record: DeviceSessionRecord | null, data = state.importedData) => record && getDeviceSessions(data).find(row => row.id === record.id) || record;
 const currentDevice = (record: LightDeviceRecord | null, data = state.importedData) => record && mutations.getDevices(data).find(row => row.id === record.id) || record;
-export function getDevices(): LightDeviceRecord[] { return state.importedData ? mutations.getDevices(state.importedData) : []; }
-export function getDeviceSessions(data: Pick<ProfileData, 'deviceSessions'> = state.importedData): DeviceSessionRecord[] { return data ? mutations.getDeviceSessions(data) : []; }
+export function getDevices(): LightDeviceRecord[] { return Array.isArray(state.importedData?.lightDevices) ? state.importedData.lightDevices : []; }
+export function getDeviceSessions(data: Pick<ProfileData, 'deviceSessions'> = state.importedData): DeviceSessionRecord[] { return Array.isArray(data?.deviceSessions) ? data.deviceSessions : []; }
 export async function addDeviceFromPresetRecord(preset: LightDeviceRecord | null | undefined, overrides: Partial<LightDeviceRecord> = {}, { now = Date.now() } = {}) {
   const data = state.importedData; return currentDevice(await change(next => mutations.addDeviceFromPresetRecord(next, preset, overrides, { now }), null), data);
 }
