@@ -454,6 +454,36 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
     });
     const mergedPostClear = encodeMergedRoutstrSessions(mergedAfterClear, NODE, postClearRaw, NODE, tombstone.clearedAt, postClearTs);
     expect(parseRoutstrSessions(mergedPostClear, NODE)[NODE]).toEqual({ key: 'sk-fresh-post-clear', updatedAt: postClearTs });
+
+    // Offline clear-all with sync enabled must also lock PPQ tombstones via markAISettingsLocal() so a relay pull cannot resurrect PPQ credentials.
+    await savePpqKey('sk-ppq-cleared');
+    await savePpqCreditId('cred-ppq-cleared');
+    localStorage.setItem('labcharts-sync-enabled', 'true');
+    localStorage.setItem('labcharts-profiles', JSON.stringify([{ id: 'default', name: 'Profile 1' }]));
+    localStorage.setItem('labcharts-active-profile', 'default');
+    const syncMod = await import('../js/sync.js');
+    const syncEnabledSpy = vi.spyOn(syncMod, 'isSyncEnabled').mockReturnValue(true);
+    const syncNowSpy = vi.spyOn(syncMod, 'syncNow').mockResolvedValue({ ok: false, reason: 'offline' } as unknown as Awaited<ReturnType<typeof syncMod.syncNow>>);
+    try {
+      const exportMod = await import('../js/export.js');
+      const clearPromise = exportMod.clearAllData();
+      await vi.waitFor(() => {
+        const ok = document.getElementById('confirm-ok');
+        expect(ok).not.toBeNull();
+        ok!.click();
+      });
+      await clearPromise;
+    } finally {
+      syncEnabledSpy.mockRestore();
+      syncNowSpy.mockRestore();
+    }
+    expect(Number(sessionStorage.getItem('labcharts-ai-settings-local-lock-until') || 0)).toBeGreaterThan(Date.now());
+    await applyAISettings({
+      'labcharts-ppq-key': 'sk-ppq-resurrected',
+      'labcharts-ppq-credit-id': 'cred-ppq-resurrected',
+    });
+    expect(getPpqKey()).toBe('');
+    expect(getPpqCreditId()).toBe('');
   });
 
   // P2 #6 & P2 #7

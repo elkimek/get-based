@@ -468,6 +468,8 @@ export async function clearAllData() {
               await encryptedRemoveItem(key);
             }
           }
+          const { markAISettingsLocal } = await import('./api-provider-storage.js');
+          markAISettingsLocal();
         } else {
           localStorage.removeItem('labcharts-routstr-session-updated-at');
           for (const key of syncedWalletCredentialKeys) await encryptedRemoveItem(key);
