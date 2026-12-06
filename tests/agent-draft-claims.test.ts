@@ -37,14 +37,14 @@ it('rejects unreadable encrypted history instead of treating it as empty', async
   await expect(claimAgentDraft('a', 'proposal')).rejects.toThrow('could not be read');
   expect(mocks.set).not.toHaveBeenCalled();
 });
-it('fails closed while profile encryption is locked', async () => {
+it('fails closed while profile encryption is locked without marking a claim attempted', async () => {
   mocks.enabled.mockReturnValue(true); mocks.unlocked.mockReturnValue(false);
-  await expect(claimAgentDraft('a', 'proposal')).rejects.toThrow('Unlock');
+  await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('Unlock'), retryablePrecondition: true });
   expect(mocks.set).not.toHaveBeenCalled();
 });
-it('fails closed when cross-tab locking is unavailable', async () => {
+it('fails closed when cross-tab locking is unavailable without marking a claim attempted', async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
-  await expect(claimAgentDraft('a', 'proposal')).rejects.toThrow('coordinate');
+  await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('coordinate'), retryablePrecondition: true });
   expect(mocks.set).not.toHaveBeenCalled();
 });
 it.each(['__proto__', '', 'bad/id'])('rejects unsafe proposal identifiers: %s', async id => {

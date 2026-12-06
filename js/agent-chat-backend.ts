@@ -33,8 +33,13 @@ export async function callCodexAgent(options: AgentChatOptions) {
   const model = getAgentHostModel() || getAssistantExecutionRoute().model;
   const effort = getAgentHostEffort();
   const authorization = captureChatControlAuthorization();
+  const recentUserMessages = scope.history
+    .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
+    .slice(-6)
+    .map(item => String(item.content));
   const runtime = createAgentToolRuntime({
     userMessage: options.prompt,
+    recentUserMessages,
     readContext: async () => ({
       context: options.labContext,
       profileId: options.profileId || '',

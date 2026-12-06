@@ -1,3 +1,5 @@
+import { appendImportedArrayItem, replaceImportedArrayItem, deleteImportedArrayItem, clearTombstone } from './data-merge.js';
+import { recordAgentDraftUndoReceipt, type AgentDraftUndoReceipt } from './agent-draft-undo.js';
 import { captureChatControlAuthorization } from './chat-control-settings.js';
 import { chatDataPatchAllowed, CHAT_NATIVE_UI_NOTICE } from '../shared/chat-control-policy.js';
 import { isEMFResource } from './emf-record-fields.js';
@@ -23,7 +25,8 @@ import { isGeneticsResource } from './genetics-proposals.js';
 import { readAgentProfileRecords } from './agent-profile-record-store.js';
 
 function conflict(): never { throw Object.assign(new Error('This record changed since the proposal. Ask for a new proposal. No change was applied.'), { noChangeApplied: true }); }
-export async function applyAgentDataProposal(value: unknown, profileId: string, controlsCurrent: () => boolean = () => true) {
+function undoConflict(): never { throw Object.assign(new Error('This record changed after it was applied. Undo it in the native editor.'), { noChangeApplied: true }); }
+export async function applyAgentDataProposal(value: unknown, profileId: string, controlsCurrent: () => boolean = () => true, draftId = '') {
   const authorization = captureChatControlAuthorization(); authorization.assert();
   const proposal = normalizeAgentDataProposal(value);
   if (!proposal) throw new Error('Invalid data proposal.');
@@ -48,8 +51,14 @@ export async function applyAgentDataProposal(value: unknown, profileId: string, 
     projectAgentDataChange(proposal);
     const before: unknown = JSON.parse(proposal.baseline);
     if ((before as { id?: unknown })?.id !== profileId) conflict();
-    const { updates } = projectChatProfileRecord(before, parseAgentDataPatch(proposal.patch), proposal.effectiveDate);
+    const { after, updates } = projectChatProfileRecord(before, parseAgentDataPatch(proposal.patch), proposal.effectiveDate);
     if (!await updateProfileMeta(profileId, updates, { expected: before as StoredProfileRecord, canCommit: authorized })) conflict();
+    if (draftId) {
+      recordAgentDraftUndoReceipt({
+        kind: 'data', profileId, draftId, resource: 'profile', recordId: '', nextRecordId: '',
+        updatedFields: Object.keys(updates), before, after,
+      });
+    }
     try { await refreshProfileMetaRuntime(profileId); notifyProfileDataContextChanged(profileId); } catch { /* Metadata is committed. */ }
     return 'Profile details updated.';
   }
@@ -61,12 +70,13 @@ export async function applyAgentDataProposal(value: unknown, profileId: string, 
   let changed = false, revoked = false;
   options.canCommit = () => { if (!authorized()) revoked = true; return !revoked; };
   options.onContextFieldConflict = () => { changed = true; };
+  let nextId = '';
   if (proposal.resource === 'nutritionTargets') options.expectedContextField = { key: 'nutritionTargets', value: before };
   else if (proposal.resource === 'profileNotes') { options.expectedContextNotes = String(before); options.onContextNotesConflict = () => { changed = true; }; }
   else {
     const key = proposal.resource === 'datedNotes' ? 'notes' : 'supplements';
     options.expectedProfileRecords = [{ key, id: proposal.recordId, value: before }];
-    const nextId = after == null ? '' : agentDataIdentity(proposal.resource, after);
+    nextId = after == null ? '' : agentDataIdentity(proposal.resource, after);
     if (after !== null && nextId !== proposal.recordId) {
       if (findAgentDataRecord(baseData, proposal.resource, nextId) !== null) conflict();
       options.expectedProfileRecords.push({ key, id: nextId, value: null });
@@ -78,6 +88,81 @@ export async function applyAgentDataProposal(value: unknown, profileId: string, 
     if (changed) conflict();
     throw new Error(`Could not save ${AGENT_DATA_LABELS[proposal.resource]}.`);
   }
+  if (draftId && (proposal.resource === 'profileNotes' || proposal.resource === 'datedNotes' || proposal.resource === 'nutritionTargets' || proposal.resource === 'supplements')) {
+    const committedAfter = proposal.resource === 'profileNotes' ? String(next.contextNotes ?? '')
+      : proposal.resource === 'nutritionTargets' ? (next.nutritionTargets ?? null)
+      : after === null ? null : findAgentDataRecord(next, proposal.resource, nextId);
+    recordAgentDraftUndoReceipt({
+      kind: 'data', profileId, draftId, resource: proposal.resource,
+      recordId: proposal.recordId, nextRecordId: nextId,
+      before, after: committedAfter,
+    });
+  }
   try { notifyProfileDataContextChanged(profileId); } catch { /* The domain write is committed. */ }
   return `${AGENT_DATA_LABELS[proposal.resource]} updated (${proposal.operation}).`;
+}
+
+export async function undoAgentDataProposal(receipt: Extract<AgentDraftUndoReceipt, { kind: 'data' }>, profileId: string, controlsCurrent: () => boolean = () => true) {
+  const authorization = captureChatControlAuthorization(receipt.draftId); authorization.assert();
+  const authorized = () => authorization.current() && controlsCurrent() && state.currentProfile === profileId && isAgentDataEnabled(receipt.resource);
+  const denied = (): never => { throw Object.assign(new Error('This profile or data source is disabled or no longer authorized. No change was undone.'), { noChangeApplied: true }); };
+  if (!authorized()) denied();
+  if (receipt.resource === 'profile') {
+    const before = receipt.before as Record<string, unknown>;
+    const after = receipt.after as StoredProfileRecord;
+    const fields = receipt.updatedFields || [];
+    const revertUpdates: Record<string, unknown> = {};
+    for (const field of fields) revertUpdates[field] = Object.hasOwn(before, field) ? before[field] : null;
+    if (!await updateProfileMeta(profileId, revertUpdates, { expected: after, canCommit: authorized })) undoConflict();
+    try { await refreshProfileMetaRuntime(profileId); notifyProfileDataContextChanged(profileId); } catch { /* Metadata is committed. */ }
+    return 'Profile details change undone.';
+  }
+  const baseData = await readAgentProfileRecords(profileId);
+  const next = structuredClone(baseData);
+  const options: ProfileSaveOptions = { baseData, forceProfileScope: true };
+  let changed = false, revoked = false;
+  options.canCommit = () => { if (!authorized()) revoked = true; return !revoked; };
+  options.onContextFieldConflict = () => { changed = true; };
+  if (receipt.resource === 'profileNotes') {
+    if (!profileDataValuesEqual(String(baseData.contextNotes ?? ''), String(receipt.after ?? ''))) undoConflict();
+    options.expectedContextNotes = String(receipt.after ?? '');
+    options.onContextNotesConflict = () => { changed = true; };
+    next.contextNotes = String(receipt.before ?? '');
+  } else if (receipt.resource === 'nutritionTargets') {
+    if (!profileDataValuesEqual(baseData.nutritionTargets ?? null, receipt.after ?? null)) undoConflict();
+    options.expectedContextField = { key: 'nutritionTargets', value: receipt.after ?? null };
+    if (receipt.before == null) delete next.nutritionTargets;
+    else next.nutritionTargets = structuredClone(receipt.before) as NonNullable<typeof next.nutritionTargets>;
+  } else {
+    const key = receipt.resource === 'datedNotes' ? 'notes' : 'supplements';
+    const expected: NonNullable<ProfileSaveOptions['expectedProfileRecords']> = [];
+    if (receipt.after !== null) {
+      if (!profileDataValuesEqual(findAgentDataRecord(baseData, receipt.resource, receipt.nextRecordId), receipt.after)) undoConflict();
+      expected.push({ key, id: receipt.nextRecordId, value: receipt.after });
+    }
+    if (receipt.before !== null && (receipt.after === null || receipt.recordId !== receipt.nextRecordId)) {
+      if (findAgentDataRecord(baseData, receipt.resource, receipt.recordId) !== null) undoConflict();
+      expected.push({ key, id: receipt.recordId, value: null });
+    }
+    options.expectedProfileRecords = expected;
+    const rows = (next[key] || []) as unknown[];
+    const afterIndex = receipt.after === null ? -1 : rows.findIndex(row => agentDataIdentity(receipt.resource, row) === receipt.nextRecordId);
+    if (receipt.before !== null && receipt.after !== null && receipt.recordId === receipt.nextRecordId) {
+      if (afterIndex < 0) undoConflict();
+      replaceImportedArrayItem(next, key, afterIndex, structuredClone(receipt.before) as never);
+    } else {
+      if (afterIndex >= 0) deleteImportedArrayItem(next, key, afterIndex);
+      if (receipt.before !== null) {
+        appendImportedArrayItem(next, key, structuredClone(receipt.before) as never);
+        clearTombstone(next, key, receipt.recordId);
+      }
+    }
+  }
+  if (!await saveImportedDataForProfile(profileId, next, options)) {
+    if (revoked) denied();
+    if (changed) undoConflict();
+    throw new Error(`Could not undo ${AGENT_DATA_LABELS[receipt.resource]}.`);
+  }
+  try { notifyProfileDataContextChanged(profileId); } catch { /* The domain write is committed. */ }
+  return `${AGENT_DATA_LABELS[receipt.resource]} change undone.`;
 }

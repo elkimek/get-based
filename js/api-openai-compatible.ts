@@ -267,10 +267,17 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
   }
 
   if (!res.ok) {
-    if (tools?.length && [400, 422].includes(res.status)) {
-      const detail = await res.clone().text();
-      if (/tools?|tool_choice|function[_ -]?call/i.test(detail) && /not support|unsupported|not allowed|unknown (?:field|parameter)|unrecognized|not available/i.test(detail)) {
-        throw new AIToolsUnsupportedError(`${providerName} does not support native tools for this model.`);
+    if (tools?.length) {
+      if ([400, 422].includes(res.status)) {
+        const detail = await res.clone().text();
+        if (/tools?|tool_choice|function[_ -]?call/i.test(detail) && /not support|unsupported|not allowed|unknown (?:field|parameter)|unrecognized|not available/i.test(detail)) {
+          throw new AIToolsUnsupportedError(`${providerName} does not support native tools for this model.`);
+        }
+      } else if (providerName === 'OpenRouter' && res.status === 404) {
+        const detail = await res.clone().text();
+        if (isOpenRouterParameterRouting404(res, detail, providerName)) {
+          throw new AIToolsUnsupportedError('OpenRouter has no endpoint supporting native tools for this model.');
+        }
       }
     }
     if (res.status === 401) {

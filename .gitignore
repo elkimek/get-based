@@ -4221,3 +4221,5 @@ tests/pwa/sveltekit-island-ownership.spec.js.map
 /tests/migration-handoff.test.js
 /scripts/static-css-encoding.mjs
 /js/table-scroll-sync.js
+/js/agent-draft-undo.js
+/tests/agent-chat-e2e-audit.test.js

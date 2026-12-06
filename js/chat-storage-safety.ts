@@ -20,7 +20,7 @@ interface StoredAgentDraft {
   profileId: string;
   kind: 'note' | 'meal' | 'biometric' | 'supplement' | 'context' | 'data';
   payload: NonNullable<ReturnType<typeof normalizeAgentDraftPayload>>;
-  status: 'pending' | 'applied' | 'discarded' | 'failed' | 'conflict' | 'superseded';
+  status: 'pending' | 'applied' | 'undone' | 'discarded' | 'failed' | 'conflict' | 'superseded';
   summary: string;
   appliedAt?: string;
 }
@@ -101,7 +101,7 @@ export function normalizeAgentThreadHandle(value: unknown) {
   // bounded IDs while also accepting the longer signed handles issued by the
   // companion's multi-adapter protocol.
   const isLegacyHandle = value.length <= 128 && CHAT_ID_RE.test(value);
-  const isSignedHandle = /^v\d+\.[A-Za-z0-9_.:-]+$/.test(value);
+  const isSignedHandle = /^(?:plain\.)?v\d+\.[A-Za-z0-9_.:-]+$/.test(value);
   if ((!isLegacyHandle && !isSignedHandle) || INVALID_RECORD_KEYS.has(value)) return null;
   return value;
 }
@@ -239,7 +239,7 @@ function normalizeAgentDrafts(value: unknown) {
     // In-flight or unrecognized persisted states have an uncertain outcome.
     // Only an explicit pending state may regain review actions after reload.
     const status = draft.status === 'applying' ? 'failed'
-      : ['pending', 'applied', 'discarded', 'failed', 'conflict', 'superseded'].includes(draft.status as string) ? draft.status as StoredAgentDraft['status'] : 'failed';
+      : ['pending', 'applied', 'undone', 'discarded', 'failed', 'conflict', 'superseded'].includes(draft.status as string) ? draft.status as StoredAgentDraft['status'] : 'failed';
     drafts.push({
       id, profileId, kind, payload, status,
       summary: boundedString(draft.summary, 500),

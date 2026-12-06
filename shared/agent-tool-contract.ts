@@ -80,6 +80,18 @@ export function normalizeAgentContextProposal(value: unknown): AgentContextPropo
     reason: source.reason.trim(), evidence: source.evidence.trim() };
 }
 
+function contextChangeTargetKey(change: AgentContextChange): string {
+  if (!change.operation) return `field:${change.field}`;
+  if (change.operation !== 'add') return `record:${change.field}:${change.index}`;
+  const rec = change.record || {};
+  const identity = typeof rec.text === 'string' ? rec.text
+    : typeof rec.name === 'string' ? rec.name
+    : typeof rec.relative === 'string' || typeof rec.condition === 'string' ? `${String(rec.relative || '')}:${String(rec.condition || '')}`
+    : typeof rec.startDate === 'string' ? rec.startDate
+    : JSON.stringify(rec);
+  return `add:${change.field}:${identity.trim().toLowerCase()}`;
+}
+
 /** A later overlapping proposal retires an older pending one, never a saved edit. */
 export function supersedePendingContextProposals(messages: readonly { agentDrafts?: unknown }[]) {
   const newer = new Map<string, Set<string>>();
@@ -92,12 +104,13 @@ export function supersedePendingContextProposals(messages: readonly { agentDraft
       const proposal = normalizeAgentContextProposal(draft.payload);
       if (!proposal) continue;
       const key = `${draft.profileId}/${proposal.card}`;
-      const fields = newer.get(key) || new Set<string>();
-      if (draft.status === 'pending' && proposal.changes.some(change => fields.has(change.field))) {
+      const targets = newer.get(key) || new Set<string>();
+      const changeKeys = proposal.changes.map(contextChangeTargetKey);
+      if (draft.status === 'pending' && changeKeys.some(target => targets.has(target))) {
         draft.status = 'superseded';
       }
-      for (const change of proposal.changes) fields.add(change.field);
-      newer.set(key, fields);
+      for (const target of changeKeys) targets.add(target);
+      newer.set(key, targets);
     }
   }
 }

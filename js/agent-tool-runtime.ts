@@ -57,12 +57,41 @@ export type AgentToolDependencies = {
 } & {
   readContext: () => string | AgentContextSnapshot | Promise<string | AgentContextSnapshot>;
   userMessage?: string;
+  recentUserMessages?: readonly string[];
   canUseTools?: () => boolean;
   onToolActivity?: ((activity: ChatToolActivity) => void) | undefined;
   onDraftCreated?: (draft: AgentDraft) => void | Promise<void>;
   canDiscloseDraftReview?: (draft: AgentDraft) => boolean;
   createId?: () => string;
 };
+
+function normalizeEvidenceText(value: string): string {
+  return value
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase();
+}
+
+function matchesUserEvidence(evidence: string, userMessage: string | undefined, recentUserMessages: readonly string[] | undefined): boolean {
+  if (userMessage === undefined && recentUserMessages === undefined) return true;
+  const sources = [...(recentUserMessages || []), ...(userMessage !== undefined ? [userMessage] : [])];
+  if (sources.some(source => source.includes(evidence))) return true;
+  const normalizedEvidence = normalizeEvidenceText(evidence);
+  if (!normalizedEvidence) return false;
+  const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
+  if (normalizedSources.some(source => source.includes(normalizedEvidence))) return true;
+  // Support multi-turn clarification quotes joined with common separators
+  // (e.g. "My digestion changed; I get bloated after dairy"), requiring every
+  // quoted span to come from an actual recent user message.
+  const segments = evidence
+    .split(/\s*(?:;|\||\n+|—|--)\s*/)
+    .map(normalizeEvidenceText)
+    .filter(Boolean);
+  return segments.length >= 2 && segments.every(segment => segment.length >= 2 && normalizedSources.some(source => source.includes(segment)));
+}
 interface ToolResult {success: boolean; contentItems: [{type: 'inputText'; text: string}]}
 
 function uniqueReceipts(receipts: AgentContextReceipt[], limit: number) {
@@ -158,7 +187,7 @@ function successJson(value: unknown) {
   if (value && typeof value === 'object' && 'available' in value && value.available === false) {
     return failure('reason' in value && typeof value.reason === 'string' ? value.reason : 'This data source is unavailable.');
   }
-  return success(JSON.stringify(value, null, 2));
+  return success(JSON.stringify(value));
 }
 
 function failure(message: string): ToolResult {
@@ -419,7 +448,7 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           const snapshotId = requiredString(args, 'snapshotId', 128);
           const reason = requiredString(args, 'reason', 500);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (dependencies.userMessage !== undefined && !dependencies.userMessage.includes(evidence)) {
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) {
             throw new Error('evidence must quote the current user message exactly.');
           }
           if (!Array.isArray(args.changes)) throw new Error('changes must be a nonempty array of fields.');
@@ -462,7 +491,7 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           catch { throw new Error('patch must be valid JSON.'); }
           if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), parsedPatch)) return failure(CHAT_NATIVE_UI_NOTICE);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (dependencies.userMessage !== undefined && !dependencies.userMessage.includes(evidence)) throw new Error('evidence must quote the current user message exactly.');
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) throw new Error('evidence must quote the current user message exactly.');
           const result = await runDependency('prepareDataChange', {
             resource: enumValue(args, 'resource', [...AGENT_DATA_RESOURCES]) as AgentDataResource,
             snapshotId: requiredString(args, 'snapshotId', 128), operation: enumValue(args, 'operation', [...CHAT_DATA_OPERATIONS]) as AgentDataOperation,
@@ -502,8 +531,9 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
   });
   let sequence = 0;
   return Object.freeze({ ...runtime, async execute(call: AgentToolInvocation | null | undefined) {
-    let card: unknown; try { card = parseToolArguments(call?.arguments).card; } catch { /* The executor reports invalid arguments. */ }
-    const record = normalizeChatToolActivity([{ id: String(++sequence), tool: call?.tool, card, status: 'running' }], true)[0];
+    let card: unknown, resource: unknown;
+    try { const parsed = parseToolArguments(call?.arguments); card = parsed.card; resource = parsed.resource; } catch { /* The executor reports invalid arguments. */ }
+    const record = normalizeChatToolActivity([{ id: String(++sequence), tool: call?.tool, card, resource, status: 'running' }], true)[0];
     const publish = (status: ChatToolActivity['status']) => { if (record) try { dependencies.onToolActivity?.({ ...record, status }); } catch { /* UI must not alter execution. */ } };
     publish('running');
     try {
