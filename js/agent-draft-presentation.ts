@@ -35,8 +35,10 @@ function formatDoseObject(dose: unknown): string {
   if (typeof dose === 'string') return dose;
   if (!dose || typeof dose !== 'object') return '';
   const d = dose as { text?: unknown; value?: unknown; unit?: unknown; ingredient?: unknown; basis?: unknown; source?: unknown };
-  const amount = d.text ? String(d.text) : d.value != null ? `${d.value}${d.unit ? ` ${d.unit}` : ''}` : '';
-  return [d.ingredient ? String(d.ingredient) : '', amount, d.basis ? `(${d.basis})` : ''].filter(Boolean).join(' ') || JSON.stringify(dose);
+  const numeric = d.value != null ? `${d.value}${d.unit ? ` ${d.unit}` : ''}` : '';
+  const text = d.text ? String(d.text) : '';
+  const amount = text && numeric && text !== numeric ? `${text} (${numeric})` : text || numeric;
+  return [d.ingredient ? String(d.ingredient) : '', amount, d.basis ? `(${d.basis})` : '', d.source ? `[${d.source}]` : ''].filter(Boolean).join(' ') || JSON.stringify(dose);
 }
 function formatScheduleObject(schedule: unknown): string {
   if (!schedule || typeof schedule !== 'object') return '';
@@ -90,7 +92,12 @@ function describeSupplement(value: unknown): string {
   }
   const ingredients = Array.isArray(row.ingredients) ? row.ingredients as Array<{ name?: unknown; amount?: unknown; amountValue?: unknown; amountUnit?: unknown; timesPerDay?: unknown }> : [];
   if (ingredients.length) {
-    lines.push(`Ingredients: ${ingredients.map(i => `${i.name}${i.amount ? ` ${i.amount}` : i.amountValue != null ? ` ${i.amountValue}${i.amountUnit ? ` ${i.amountUnit}` : ''}` : ''}${typeof i.timesPerDay === 'number' ? ` (${i.timesPerDay}×/day)` : ''}`).join(', ')}`);
+    lines.push(`Ingredients: ${ingredients.map(i => {
+      const numeric = i.amountValue != null ? `${i.amountValue}${i.amountUnit ? ` ${i.amountUnit}` : ''}` : '';
+      const text = i.amount ? String(i.amount) : '';
+      const qty = text && numeric && text !== numeric ? `${text} (${numeric})` : text || numeric;
+      return `${i.name}${qty ? ` ${qty}` : ''}${typeof i.timesPerDay === 'number' ? ` (${i.timesPerDay}×/day)` : ''}`;
+    }).join(', ')}`);
   }
   if (Array.isArray(row.inactiveIngredients) && row.inactiveIngredients.length) {
     lines.push(`Inactive ingredients: ${row.inactiveIngredients.map(String).join(', ')}`);
@@ -99,8 +106,11 @@ function describeSupplement(value: unknown): string {
   const qualityTests = Array.isArray(row.qualityTests) ? row.qualityTests as Array<Record<string, unknown>> : [];
   if (qualityTests.length) {
     lines.push(`Quality tests: ${qualityTests.map(t => {
-      const result = t.resultText ? String(t.resultText) : t.value != null ? `${t.comparator ? `${t.comparator} ` : ''}${t.value}${t.unit ? ` ${t.unit}` : ''}` : '';
-      return [t.category, t.analyte, result, t.basis, t.status ? `[${t.status}]` : ''].filter(Boolean).join(' ');
+      const numeric = t.value != null ? `${t.comparator ? `${t.comparator} ` : ''}${t.value}${t.unit ? ` ${t.unit}` : ''}` : (t.comparator ? String(t.comparator) : '');
+      const text = t.resultText ? String(t.resultText) : '';
+      const result = text && numeric && text !== numeric ? `${text} (${numeric})` : text || numeric;
+      const aiFlag = typeof t.includeInAIContext === 'boolean' ? (t.includeInAIContext ? '(AI visible)' : '(AI hidden)') : '';
+      return [t.category, t.analyte, result, t.basis, t.status ? `[${t.status}]` : '', aiFlag].filter(Boolean).join(' ');
     }).join('; ')}`);
   }
   if (row.reason) lines.push(`Reason: ${row.reason}`);
