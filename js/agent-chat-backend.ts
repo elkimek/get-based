@@ -35,7 +35,7 @@ export async function callCodexAgent(options: AgentChatOptions) {
   const authorization = captureChatControlAuthorization();
   const recentUserMessages = scope.history
     .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
-    .slice(-6)
+    .slice(-2)
     .map(item => String(item.content));
   const runtime = createAgentToolRuntime({
     userMessage: options.prompt,

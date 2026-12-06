@@ -52,7 +52,7 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
   if (reviewRequested && !authorization.current()) return { text: CHAT_CONTROLS_NOTICE, drafts: [], toolCalls: [], usage: { inputTokens: 0, outputTokens: 0 }, truncated: false, finishReason: 'stop' };
   const recentUserMessages = history
     .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
-    .slice(-6)
+    .slice(-2)
     .map(item => String(item.content));
   const runtime = createAgentToolRuntime({ userMessage: prompt, recentUserMessages,
     readContext: () => ({ context: labContext, profileId }),
