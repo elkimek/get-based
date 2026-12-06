@@ -471,20 +471,63 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
     return {classes,label,count:countLabel,impact,rows};
   }
 
-  function refreshDashboardGenomeWidgetWhenDataReady({ needsSnps = false, needsMtdna = false, needsEvidence = false }: {needsSnps?:unknown;needsMtdna?:unknown;needsEvidence?:unknown} = {}) {
-    if (_dashboardGenomeDataLoadPromise) return;
-    _dashboardGenomeDataLoadPromise = Promise.all([
+  let _dashboardGenomeInFlight = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+  let _dashboardGenomePendingNeeds = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+  let _dashboardGenomeWaitingOwner: { profile: unknown; importedData: unknown } | null = null;
+  function refreshDashboardGenomeWidgetWhenDataReady({ needsSnps = false, needsMtdna = false, needsEvidence = false, waitingOwner }: {needsSnps?:unknown;needsMtdna?:unknown;needsEvidence?:unknown;waitingOwner?: { profile: unknown; importedData: unknown } | null} = {}) {
+    if (waitingOwner === undefined) {
+      _dashboardGenomeWaitingOwner = { profile: state.currentProfile, importedData: state.importedData };
+    } else {
+      _dashboardGenomeWaitingOwner = waitingOwner;
+    }
+    if (_dashboardGenomeDataLoadPromise) {
+      if (needsSnps && !_dashboardGenomeInFlight.needsSnps) _dashboardGenomePendingNeeds.needsSnps = true;
+      if (needsMtdna && !_dashboardGenomeInFlight.needsMtdna) _dashboardGenomePendingNeeds.needsMtdna = true;
+      if (needsEvidence && !_dashboardGenomeInFlight.needsEvidence) _dashboardGenomePendingNeeds.needsEvidence = true;
+      return;
+    }
+    _dashboardGenomePendingNeeds = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+    _dashboardGenomeInFlight = { needsSnps: Boolean(needsSnps), needsMtdna: Boolean(needsMtdna), needsEvidence: Boolean(needsEvidence) };
+    const loadPromise = Promise.all([
       needsSnps ? ensureSNPTable() : Promise.resolve(null),
       needsMtdna ? ensureHaplogroupTable() : Promise.resolve(null),
       needsEvidence ? loadDnaModule() : Promise.resolve(null),
     ])
       .then(() => {
-        _dashboardGenomeDataLoadPromise = null;
+        _dashboardGenomeInFlight = { needsSnps: false, needsMtdna: false, needsEvidence: false };
         _dashboardGenomeEvidence = getDashboardGenomeEvidence();
-        const body = document.querySelector?.('.dashboard-widget[data-widget-id="genome"] .dashboard-widget-body');
-        if (body) body.innerHTML = renderDashboardGenomeWidget();
+        const pending = _dashboardGenomePendingNeeds;
+        _dashboardGenomePendingNeeds = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+        const owner = _dashboardGenomeWaitingOwner;
+        _dashboardGenomeWaitingOwner = null;
+        const ownerStillActive = !!owner && state.currentProfile === owner.profile && state.importedData === owner.importedData;
+        const nextSnps = pending.needsSnps && !getDashboardSnpTableCache();
+        const nextMtdna = pending.needsMtdna && !getDashboardHaplogroupTableCache();
+        const nextEvidence = pending.needsEvidence && !_dashboardGenomeEvidence;
+        if (ownerStillActive) {
+          const body = document.querySelector?.('.dashboard-widget[data-widget-id="genome"] .dashboard-widget-body');
+          if (body) body.innerHTML = renderDashboardGenomeWidget();
+        }
+        _dashboardGenomePendingNeeds = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+        _dashboardGenomeDataLoadPromise = null;
+        if (nextSnps || nextMtdna || nextEvidence) {
+          refreshDashboardGenomeWidgetWhenDataReady({
+            needsSnps: nextSnps,
+            needsMtdna: nextMtdna,
+            needsEvidence: nextEvidence,
+            waitingOwner: ownerStillActive ? owner : null,
+          });
+        }
       })
       .catch(() => { _dashboardGenomeDataLoadPromise = null; });
+    _dashboardGenomeDataLoadPromise = loadPromise;
+    void loadPromise.finally(() => {
+      if (_dashboardGenomeDataLoadPromise === null) {
+        _dashboardGenomeInFlight = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+        _dashboardGenomePendingNeeds = { needsSnps: false, needsMtdna: false, needsEvidence: false };
+        _dashboardGenomeWaitingOwner = null;
+      }
+    });
   }
 
   function projectDashboardGenomeWidget(): DashboardGenomeWidgetView {
@@ -495,9 +538,13 @@ export function createDashboardWidgetRenderers(deps: unknown, quickMarkers: Retu
     const haplogroupTable = getDashboardHaplogroupTableCache() as GenomeHaplogroupTable | null;
     const snpCount = Object.keys(snps).length;
     _dashboardGenomeEvidence ||= getDashboardGenomeEvidence();
+    const hasGeneticsData = !!(snpCount || apoe || genetics?.mtdna);
     const needsSnps = !!snpCount && !snpTable;
     const needsMtdna = !!genetics?.mtdna && !haplogroupTable;
-    const needsEvidence = !_dashboardGenomeEvidence;
+    const needsEvidence = hasGeneticsData && !_dashboardGenomeEvidence;
+    if (!hasGeneticsData && !_dashboardGenomeEvidence) {
+      return {kind:'empty',contributionHref:null};
+    }
     if (needsMtdna) refreshDashboardGenomeWidgetWhenDataReady({ needsSnps, needsMtdna, needsEvidence });
     if (needsSnps || needsEvidence) {
       refreshDashboardGenomeWidgetWhenDataReady({ needsSnps, needsMtdna, needsEvidence });

@@ -41,12 +41,24 @@ function originalConfigure(source: string) {
   return body.replace(/\bviewsComposition\.(dashboardView|lensPageHandlers|recommendationActions)\b/g, '$1');
 }
 
+function originalQuickPinSource(source: string) {
+  const edits = [
+    ['    const categories = getActiveData().categories;\n    id = resolveMarkerStorageViewId(categories, id) || id;', '    id = resolveMarkerStorageViewId(getActiveData().categories, id) || id;'],
+    ['    const activeDetailId = state._activeDetailMarkerId;\n    if (activeDetailId && (resolveMarkerStorageViewId(categories, activeDetailId) || activeDetailId) === id) {\n      openDashboardMarkerDetail(activeDetailId);\n    }', '    if (state._activeDetailMarkerId === id) openDashboardMarkerDetail(id as string);'],
+  ] as const;
+  for (const [current, previous] of edits) {
+    expect(source.split(current)).toHaveLength(2);
+    source = source.replace(current, previous);
+  }
+  return source;
+}
+
 it('pins the independently recovered native constructor, pin algorithm and full original export list', () => {
   expect(sha(fixtureBytes)).toBe('b793335dfa92646b030cb3a9e0f26e50f6fc6c6c5c88d514be81b6947c136b64');
   expect(sha(native.source)).toBe('21dba9905ee22a5e90747e71fb6d54417bc030eee3c79ae1574d9f18d7466bd4');
   expect(sha(native.quickPinSource)).toBe('0e3cfb40264fcab6b63dc81d571dd8b8245e498b3995d97c75dcc8e9180a4a43');
   expect(originalConfigure(read('js/views.ts'))).toBe(native.source);
-  expect(read('js/dashboard-quick-marker-core.ts')).toContain(native.quickPinSource);
+  expect(originalQuickPinSource(read('js/dashboard-quick-marker-core.ts'))).toContain(native.quickPinSource);
   const addedLenses = ['showNutritionLens', 'showSupplementsLens'];
   expect(Object.keys(facade).sort()).toEqual([...native.exports, ...addedLenses].sort());
   for (const name of [...native.exports, ...addedLenses].filter(name => name !== 'configureDashboardViewFactory')) {

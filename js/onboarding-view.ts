@@ -182,24 +182,29 @@ export function setOnboardingFocus(mode: unknown) {
     localStorage.setItem('labcharts-chat-fullscreen', 'false');
   }
   if (mode === 'cards') {
-    sessionStorage.setItem(`chat-onboard-force-context-cards-${state.currentProfile}`, '1');
+    const profileId = state.currentProfile;
+    const dataOwner = state.importedData;
+    const ownsView = () => state.currentProfile === profileId && state.importedData === dataOwner;
+    sessionStorage.setItem(`chat-onboard-force-context-cards-${profileId}`, '1');
     const cards = document.querySelector('.profile-context-cards');
     if (cards) {
-      setTimeout(() => cards.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      setTimeout(() => { if (ownsView()) cards.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 100);
     } else {
       const openChatPanel = openOnboardingChatPanelRuntime();
       if (!openChatPanel) return;
       body.classList.remove('cards-focus');
-      openChatPanel.then(() => {
+      Promise.resolve(openChatPanel).then(() => {
+        if (!ownsView()) return;
         if (!document.querySelector('#chat-panel .chat-context-cards') && state.chatHistory.length > 0 && createOnboardingChatThreadRuntime()) {
           // Thread creation re-renders the empty-state card set.
         } else {
           renderOnboardingChatMessagesRuntime();
         }
         setTimeout(() => {
+          if (!ownsView()) return;
           document.querySelector('#chat-panel .chat-context-cards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 100);
-      });
+      }).catch(() => {});
     }
   } else if (mode === 'import') {
     setTimeout(() => document.querySelector('.welcome-direct-import-btn, .welcome-primary-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);

@@ -38,6 +38,8 @@ export interface FocusCardOptions { refreshStale?: unknown; userInitiated?: unkn
 
 const focusCardActionDelegateRoots = new WeakSet();
 const FOCUS_CARD_ACTION_ATTR = 'data-focus-card-action';
+let focusCardRequestSeq = 0;
+let focusCardAbortController: AbortController | null = null;
 
 function closestFocusCardAction(target: FocusActionTarget | null) {
   return (
@@ -70,6 +72,7 @@ function getFocusFlaggedMarkers(data: FocusData) {
 }
 
 export function projectFocusCard(): FocusCardView {
+  if (!isLabMarkersContextEnabled()) return { body: { kind: 'message', text: 'No insight available' } };
   if (getEncryptionEnabled()) return { body: { kind: 'shimmer' } };
   const cacheKey = profileStorageKey(state.currentProfile, 'focusCard');
   const cached: FocusCacheReader | null = (() => { try { return JSON.parse(localStorage.getItem(cacheKey) || 'null'); } catch(e) { return null; } })();
@@ -214,53 +217,65 @@ function canRunAutomaticFocusLensQuery() {
 export async function loadFocusCard(opts: FocusCardOptions = {}) {
   const el = document.getElementById('focus-card-body');
   if (!el) return;
-  const refreshStale = opts.refreshStale !== false;
-  const profileId = state.currentProfile;
-  const profileData = state.importedData;
-  const cacheKey = profileStorageKey(profileId, 'focusCard');
-  const fp = getFocusCardFingerprint();
-  const current = () => state.currentProfile === profileId && state.importedData === profileData
-    && document.getElementById('focus-card-body') === el && getFocusCardFingerprint() === fp;
-  let cached: FocusCacheReader | null = null;
+  const seq = ++focusCardRequestSeq;
+  focusCardAbortController?.abort();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  focusCardAbortController = controller;
   try {
-    cached = JSON.parse(await encryptedGetItem(cacheKey) || 'null') as FocusCacheReader | null;
-  } catch { /* Regenerate unavailable cache entries. */ }
-  if (!current()) return;
-  if (cached?.text && (!cached.fingerprint || cached.fingerprint === fp)) {
-    replaceFocusCardBody(el, projectFocusCardMarkdown(cached.text));
-    // Hand-authored prefill (demo profiles only) ships without a
-    // fingerprint; never auto-refresh. The manual refresh button still
-    // works because refreshFocusCard clears the cache entirely.
-    if (!cached.fingerprint) return;
-    return;
-  }
-  if (cached?.text && !refreshStale) {
-    replaceFocusCardBody(el, {kind: 'message', text: 'Your data changed since this insight was generated. Refresh to update it.'});
-    return;
-  }
-  if (!hasAssistantFeatureProvider()) {
-    replaceFocusCardBody(el, {kind: 'message', text: 'Enable AI to generate insights'});
-    return;
-  }
-  replaceFocusCardBody(el, {kind: 'message', text: '\uD83D\uDD0D Looking into your results\u2026'});
-  try {
-    let ctx = buildFocusContext();
-    if (!ctx) {
+    if (!isLabMarkersContextEnabled()) {
       replaceFocusCardBody(el, {kind: 'message', text: 'No insight available'});
       return;
     }
-    if (canQueryLens()) {
-      if (opts.userInitiated || canRunAutomaticFocusLensQuery()) {
-        const data = getActiveData();
-        const includeInsightCards = isInsightContextCardsEnabled();
-        const goals = includeInsightCards ? (state.importedData.healthGoals || []).map(g => g.text).slice(0, 3).join('; ') : '';
-        const flags = getFocusFlaggedMarkers(data).slice(0, 5).map(f => f.name).join(', ');
-        const hint = [goals && 'Goals: ' + goals, flags && 'Flagged: ' + flags].filter(Boolean).join(' | ') || 'prioritize and summarize lab findings';
-        const lensResult = await queryLens(hint);
-        if (lensResult) ctx = injectLensChunks(ctx, lensResult);
-      }
+    const refreshStale = opts.refreshStale !== false;
+    const profileId = state.currentProfile;
+    const profileData = state.importedData;
+    const cacheKey = profileStorageKey(profileId, 'focusCard');
+    const fp = getFocusCardFingerprint();
+    const current = () => seq === focusCardRequestSeq
+      && !controller?.signal.aborted
+      && isLabMarkersContextEnabled()
+      && state.currentProfile === profileId && state.importedData === profileData
+      && document.getElementById('focus-card-body') === el && getFocusCardFingerprint() === fp;
+    let cached: FocusCacheReader | null = null;
+    try {
+      cached = JSON.parse(await encryptedGetItem(cacheKey) || 'null') as FocusCacheReader | null;
+    } catch { /* Regenerate unavailable cache entries. */ }
+    if (!current()) return;
+    if (cached?.text && (!cached.fingerprint || cached.fingerprint === fp)) {
+      replaceFocusCardBody(el, projectFocusCardMarkdown(cached.text));
+      // Hand-authored prefill (demo profiles only) ships without a
+      // fingerprint; never auto-refresh. The manual refresh button still
+      // works because refreshFocusCard clears the cache entirely.
+      if (!cached.fingerprint) return;
+      return;
     }
-    const focusSystem = `You summarize blood work for a personal health dashboard card. Write 3-5 clear, natural sentences, no more. Rules:
+    if (cached?.text && !refreshStale) {
+      replaceFocusCardBody(el, {kind: 'message', text: 'Your data changed since this insight was generated. Refresh to update it.'});
+      return;
+    }
+    if (!hasAssistantFeatureProvider()) {
+      replaceFocusCardBody(el, {kind: 'message', text: 'Enable AI to generate insights'});
+      return;
+    }
+    replaceFocusCardBody(el, {kind: 'message', text: '\uD83D\uDD0D Looking into your results\u2026'});
+    try {
+      let ctx = buildFocusContext();
+      if (!ctx) {
+        replaceFocusCardBody(el, {kind: 'message', text: 'No insight available'});
+        return;
+      }
+      if (canQueryLens()) {
+        if (opts.userInitiated || canRunAutomaticFocusLensQuery()) {
+          const data = getActiveData();
+          const includeInsightCards = isInsightContextCardsEnabled();
+          const goals = includeInsightCards ? (state.importedData.healthGoals || []).map(g => g.text).slice(0, 3).join('; ') : '';
+          const flags = getFocusFlaggedMarkers(data).slice(0, 5).map(f => f.name).join(', ');
+          const hint = [goals && 'Goals: ' + goals, flags && 'Flagged: ' + flags].filter(Boolean).join(' | ') || 'prioritize and summarize lab findings';
+          const lensResult = await queryLens(hint, { signal: controller?.signal });
+          if (lensResult) ctx = injectLensChunks(ctx, lensResult);
+        }
+      }
+      const focusSystem = `You summarize blood work for a personal health dashboard card. Write 3-5 clear, natural sentences, no more. Rules:
 - Start with the single most notable out-of-range finding and why it matters for this person's goals or context
 - Then mention 1-2 secondary findings worth keeping an eye on
 - End with one practical next step to explore (such as a follow-up check, lifestyle habit, or question for their doctor)
@@ -272,65 +287,69 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
 - Never attribute changes to supplements started after the last lab date
 - CRITICAL: Output ONLY the insight text. No thinking, no reasoning, no "Let me analyze", no numbered analysis steps, no preamble. Start directly with your finding.`;
 
-    if (!current()) return;
-    const stream = createFocusCardStream(el);
-    let target = '', displayed = 0, timer: ReturnType<typeof setTimeout> | null = null;
-    function tick() {
-      if (!current()) { timer = null; return; }
-      if (displayed >= target.length) { timer = null; return; }
-      const batch = Math.max(1, Math.ceil((target.length - displayed) * 0.3));
-      displayed = Math.min(displayed + batch, target.length);
-      stream.setText(target.slice(0, displayed));
-      timer = setTimeout(tick, 16);
-    }
-
-    const { text: fullText, usage } = await callAssistantFeatureAI({
-      system: focusSystem,
-      messages: [{ role: 'user', content: ctx }],
-      maxTokens: 500,
-      consentKind: opts.userInitiated ? 'text' : 'automatic-insight',
-      requestCurrent: current,
-      // A thinking model spends this 500-token cap on reasoning and finishes
-      // with `length` before writing any content, leaving the card empty.
-      reasoningEffort: 'none',
-      onStream(text) {
-        if (!current()) return;
-        if (text.length < target.length) displayed = 0;
-        target = text;
-        stream.attach();
-        if (!timer) tick();
-      }
-    }) as FocusResponseReader;
-    if (timer) { clearTimeout(timer); timer = null; }
-    if (!current()) return;
-
-    if (usage && !getAssistantFeatureIdentity().subscription) {
-      (trackUsage as (provider: Parameters<typeof trackUsage>[0], modelId: Parameters<typeof trackUsage>[1], inputTokens: unknown, outputTokens: unknown) => ReturnType<typeof trackUsage>)(getAIProvider(), getActiveModelId(), (usage as { inputTokens?: unknown }).inputTokens || 0, (usage as { outputTokens?: unknown }).outputTokens || 0);
-    }
-    let trimmed = ((fullText || '') as string)
-      .replace(/<think>[\s\S]*?<\/think>/g, '')
-      .trim();
-    const lines = trimmed.split('\n');
-    const thinkingPattern = /^(Let me |I need to |I should |I'll |Key findings|The user |Looking at the|Now |First,|So |OK |Alright|\d+\.\s+\w+:)/i;
-    let startIdx = 0;
-    while (startIdx < lines.length && (thinkingPattern.test(lines[startIdx]!.trim()) || lines[startIdx]!.trim() === '')) startIdx++;
-    if (startIdx > 0 && startIdx < lines.length) trimmed = lines.slice(startIdx).join('\n').trim();
-    if (trimmed.length > 1500) { const cut = trimmed.slice(0, 1500).lastIndexOf('.'); if (cut > 100) trimmed = trimmed.slice(0, cut + 1); }
-    if (trimmed) {
-      await encryptedSetItem(cacheKey, JSON.stringify({ fingerprint: fp, text: trimmed }));
       if (!current()) return;
-      replaceFocusCardBody(el, projectFocusCardMarkdown(trimmed));
-    } else {
-      replaceFocusCardBody(el, {kind: 'message', text: 'No insight available'});
+      const stream = createFocusCardStream(el);
+      let target = '', displayed = 0, timer: ReturnType<typeof setTimeout> | null = null;
+      function tick() {
+        if (!current()) { timer = null; return; }
+        if (displayed >= target.length) { timer = null; return; }
+        const batch = Math.max(1, Math.ceil((target.length - displayed) * 0.3));
+        displayed = Math.min(displayed + batch, target.length);
+        stream.setText(target.slice(0, displayed));
+        timer = setTimeout(tick, 16);
+      }
+
+      const { text: fullText, usage } = await callAssistantFeatureAI({
+        system: focusSystem,
+        messages: [{ role: 'user', content: ctx }],
+        maxTokens: 500,
+        consentKind: opts.userInitiated ? 'text' : 'automatic-insight',
+        requestCurrent: current,
+        signal: controller?.signal,
+        // A thinking model spends this 500-token cap on reasoning and finishes
+        // with `length` before writing any content, leaving the card empty.
+        reasoningEffort: 'none',
+        onStream(text) {
+          if (!current()) return;
+          if (text.length < target.length) displayed = 0;
+          target = text;
+          stream.attach();
+          if (!timer) tick();
+        }
+      }) as FocusResponseReader;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!current()) return;
+
+      if (usage && !getAssistantFeatureIdentity().subscription) {
+        (trackUsage as (provider: Parameters<typeof trackUsage>[0], modelId: Parameters<typeof trackUsage>[1], inputTokens: unknown, outputTokens: unknown) => ReturnType<typeof trackUsage>)(getAIProvider(), getActiveModelId(), (usage as { inputTokens?: unknown }).inputTokens || 0, (usage as { outputTokens?: unknown }).outputTokens || 0);
+      }
+      let trimmed = ((fullText || '') as string)
+        .replace(/<think>[\s\S]*?<\/think>/g, '')
+        .trim();
+      const lines = trimmed.split('\n');
+      const thinkingPattern = /^(Let me |I need to |I should |I'll |Key findings|The user |Looking at the|Now |First,|So |OK |Alright|\d+\.\s+\w+:)/i;
+      let startIdx = 0;
+      while (startIdx < lines.length && (thinkingPattern.test(lines[startIdx]!.trim()) || lines[startIdx]!.trim() === '')) startIdx++;
+      if (startIdx > 0 && startIdx < lines.length) trimmed = lines.slice(startIdx).join('\n').trim();
+      if (trimmed.length > 1500) { const cut = trimmed.slice(0, 1500).lastIndexOf('.'); if (cut > 100) trimmed = trimmed.slice(0, cut + 1); }
+      if (trimmed) {
+        await encryptedSetItem(cacheKey, JSON.stringify({ fingerprint: fp, text: trimmed }));
+        if (!current()) return;
+        replaceFocusCardBody(el, projectFocusCardMarkdown(trimmed));
+      } else {
+        replaceFocusCardBody(el, {kind: 'message', text: 'No insight available'});
+      }
+    } catch(e) {
+      if (!current()) return;
+      // Show why. The transport raises actionable messages here (e.g. a local
+      // model spending its output budget on reasoning); collapsing them all to
+      // "Could not load insight" sends people debugging the network instead.
+      console.error('Focus card insight failed:', e);
+      const reason = e instanceof Error && e.message ? e.message : '';
+      replaceFocusCardBody(el, {kind: 'message', text: 'Could not load insight' + (reason ? ' — ' + String(reason) : '')});
     }
-  } catch(e) {
-    if (!current()) return;
-    // Show why. The transport raises actionable messages here (e.g. a local
-    // model spending its output budget on reasoning); collapsing them all to
-    // "Could not load insight" sends people debugging the network instead.
-    console.error('Focus card insight failed:', e);
-    const reason = e instanceof Error && e.message ? e.message : '';
-    replaceFocusCardBody(el, {kind: 'message', text: 'Could not load insight' + (reason ? ' — ' + String(reason) : '')});
+  } finally {
+    if (focusCardAbortController === controller) focusCardAbortController = null;
   }
 }
 

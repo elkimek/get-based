@@ -352,6 +352,7 @@ export function createDashboardViewComposition({
       loadCommitHash,
       navigate,
       toggleMobileSidebar,
+      loadFocusCard,
       loadContextCardTips,
       loadCatalog,
       cacheCatalog: setRecommendationsCatalogCache,

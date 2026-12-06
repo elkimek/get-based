@@ -3,6 +3,7 @@ import { customMarkerState } from './custom-marker-core.js';
 import { applyLabOrderingToView } from './lab-ordering-view.js';
 import { isHormonalContraception } from './cycle-summary.js';
 import { computeCyclePhase, getRecordedDrawPhase, getRecordedDrawPhaseForDate, isNonCyclingOrHormonalContext } from './cycle-draw-phases.js';
+import { getContextDisclosureFingerprint } from './lab-context-settings.js';
 // Canonical data projection and serialized profile saves, with explicit service ports.
 import { buildMarkerBaselines } from './marker-baseline.js';
 import { healthGoalList } from './health-goals-utils.js';
@@ -315,20 +316,16 @@ export function createDataCore(ports: DataCorePorts) {
   }
 
   function getFocusCardFingerprint() {
-    const parts = [
-      JSON.stringify(ports.state.importedData.entries || []),
-      ports.state.profileSex || '',
-      ports.state.profileDob || '',
-      JSON.stringify(ports.state.importedData.diagnoses || null),
-      healthGoalList(ports.state.importedData.healthGoals).map(g => g.severity + ':' + g.text).join(','),
-      ports.state.importedData.interpretiveLens || '',
-      ports.state.importedData.contextNotes || '',
-      JSON.stringify(ports.state.importedData.supplements || []),
-      JSON.stringify(ports.state.importedData.markerNotes || {}),
-      JSON.stringify(ports.state.importedData.refOverrides || {}),
-      JSON.stringify(ports.state.importedData.contextSourceSettings || {})
-    ];
-    return (0, ports.hashString)(parts.join('|'));
+    const d = ports.state.importedData;
+    return (0, ports.hashString)([
+      JSON.stringify(d.entries || []), ports.state.profileSex || '', ports.state.profileDob || '',
+      ports.state.unitSystem || '', ports.state.rangeMode || '', JSON.stringify(d.diagnoses || null),
+      healthGoalList(d.healthGoals).map(g => g.severity + ':' + g.text).join(','), d.interpretiveLens || '', d.contextNotes || '',
+      JSON.stringify(d.supplements || []), JSON.stringify(d.markerNotes || {}), JSON.stringify(d.refOverrides || {}),
+      JSON.stringify(d.contextSourceSettings || {}), JSON.stringify(d.labPanelTombstones || {}),
+      JSON.stringify(d._deleted || null), JSON.stringify(d._deletedAt || null), JSON.stringify(d._deletedClearedAt || null),
+      JSON.stringify(d.customMarkers || {}), JSON.stringify(d.markerPlacements || {}), getContextDisclosureFingerprint(),
+    ].join('|'));
   }
 
   // ═══════════════════════════════════════════════
