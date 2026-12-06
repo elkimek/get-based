@@ -34,6 +34,7 @@ export interface SwapContext extends Record<string, unknown> {
   journalKey?: string;
   incomingToken?: string;
   incomingAmount?: unknown;
+  spentElsewhere?: boolean;
 }
 interface JournalBase extends SwapContext {
   version: number; mint: string; createdAt: number; keysetId: string;
@@ -56,7 +57,7 @@ export interface PendingTokenView {
   token?: unknown; recoveryToken?: unknown;
 }
 export interface PendingDeposit extends Record<string, unknown> {
-  nodeUrl: string; token: string; recoveryToken?: string; localCommit?: boolean;
+  nodeUrl: string; token: string; recoveryToken?: string; localCommit?: boolean; mint?: string;
   existingKey?: string; candidateKey?: string; submitted?: boolean; completed?: boolean; apiKey?: string;
 }
 export interface FundingPoll extends Record<string, unknown> {
@@ -66,4 +67,4 @@ export interface ApprovedWithdraw { mint: string; invoice: string; amount: numbe
 export interface FeeMeltJournal { mint: string; quoteId: string; outputs: Cashu.SerializedOutputData[]; inputs: WalletProof[] }
 export interface NodeRefund { nodeUrl: string; key: string; createdAt: number; token?: string; generation?: string }
 
-export interface RecoveryResult { recovered: number; pending: boolean; notSubmitted?: boolean; error?: string; operation?: unknown; mint?: unknown }
+export interface RecoveryResult { recovered: number; pending: boolean; notSubmitted?: boolean; spentElsewhere?: boolean; error?: string; operation?: unknown; mint?: unknown }

@@ -59,6 +59,7 @@ const ENCRYPTED_AI_KEYS = [
   'labcharts-routstr-key',
   ROUTSTR_SESSIONS_KEY,
   'labcharts-ppq-key',
+  'labcharts-ppq-credit-id',
   'labcharts-ollama',
   'labcharts-ollama-pii-key',
   'labcharts-lens-key',

@@ -380,6 +380,19 @@ export function _resumeDurableMint(cashuts: CashuStorageSdk, record: MintJournal
   };
 }
 
+async function _matchingIncomingTokenPendingKeys(incomingToken: string | undefined) {
+  if (!incomingToken) return [];
+  const matched: string[] = [];
+  for (const key of ['pendingDeposit', 'pendingWithdraw', ...(await _getMetaEntries('pendingNodeRefund')).map(entry => entry.key)]) {
+    let pending = await _getMeta(key);
+    if (typeof pending === 'string') { try { pending = JSON.parse(pending); } catch {} }
+    if (pending === incomingToken || (pending as { token?: unknown } | null)?.token === incomingToken || (pending as { recoveryToken?: unknown } | null)?.recoveryToken === incomingToken) {
+      matched.push(key);
+    }
+  }
+  return matched;
+}
+
 export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) {
   const record = await _getMeta<DurableJournal>(recordKey);
   if (!record) return { recovered: 0, pending: false };
@@ -387,16 +400,23 @@ export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) 
   if (!isValidExternalUrl(mintUrl) || !Array.isArray(record.outputs) || !record.outputs.length) {
     throw new Error('Cashu recovery journal is malformed; local proofs were left untouched');
   }
+  if (record.operation === 'receive' && record.spentElsewhere === true) {
+    return { recovered: 0, pending: false, spentElsewhere: true };
+  }
   const cashuts = await storeRuntime.cashuLib();
   if (!cashuts.OutputData || !cashuts.Mint) throw new Error('Cashu runtime cannot restore the pending operation');
   const outputData = record.outputs.map(output => cashuts.OutputData.deserialize(output));
   const wallet = await storeRuntime.getWallet(mintUrl);
   const mint = new cashuts.Mint(mintUrl);
-  const response = await mint.restore({ outputs: outputData.map(output => output.blindedMessage) });
-  const signaturesByOutput = new Map<string, Cashu.SerializedBlindedSignature | undefined>();
-  for (let index = 0; index < (response.outputs || []).length; index++) {
-    signaturesByOutput.set(response.outputs[index]!.B_, response.signatures?.[index]);
-  }
+  const readRestoreSignatures = async () => {
+    const response = await mint.restore({ outputs: outputData.map(output => output.blindedMessage) });
+    const map = new Map<string, Cashu.SerializedBlindedSignature | undefined>();
+    for (let index = 0; index < (response.outputs || []).length; index++) {
+      map.set(response.outputs[index]!.B_, response.signatures?.[index]);
+    }
+    return map;
+  };
+  let signaturesByOutput = await readRestoreSignatures();
   if (!signaturesByOutput.size) {
     if (record.operation === 'mint') {
       const quote = await wallet.checkMintQuoteBolt11(record.quoteId);
@@ -407,22 +427,57 @@ export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) 
       }
     }
     if (record.operation === 'receive') {
-      // Retain incoming outputs separately for exact retry without blocking outgoing funds.
-      if (recordKey === PENDING_SWAP_KEY) {
-        const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
-        await _replaceProofs([], [], mintUrl, { meta: { [key]: record }, deleteKeys: [PENDING_SWAP_KEY] });
+      if (record.inputs?.length) {
+        let allSpent = false;
+        try {
+          const { spent, pending, unspent } = await wallet.groupProofsByState(record.inputs);
+          allSpent = spent.length === record.inputs.length && !pending.length && !unspent.length;
+        } catch {}
+        if (allSpent) {
+          // Re-check restore after observing spent inputs: our own timed-out swap may
+          // have just completed on the mint between the initial restore and state check.
+          let recheckVerified = false;
+          try {
+            signaturesByOutput = await readRestoreSignatures();
+            recheckVerified = true;
+          } catch {}
+          if (recheckVerified && !signaturesByOutput.size) {
+            const referenced = (await _matchingIncomingTokenPendingKeys(record.incomingToken)).length > 0;
+            if (!referenced) {
+              await _deleteMeta(recordKey);
+              return { recovered: 0, pending: false, spentElsewhere: true };
+            }
+            const marked: SwapJournal = { ...record, spentElsewhere: true };
+            if (recordKey === PENDING_SWAP_KEY) {
+              const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
+              await _replaceProofs([], [], mintUrl, { meta: { [key]: marked }, deleteKeys: [PENDING_SWAP_KEY] });
+            } else {
+              await _setMeta(recordKey, marked);
+            }
+            return { recovered: 0, pending: false, spentElsewhere: true };
+          }
+        }
       }
-      return { recovered: 0, pending: true };
-    }
-    const inputs = record.localInputs || [];
-    if (inputs.length) {
-      const { unspent, pending } = await wallet.groupProofsByState(inputs);
-      if (unspent.length === inputs.length && !pending.length) {
-        await _deleteMeta(recordKey);
-        return { recovered: 0, pending: false, notSubmitted: true };
+      if (!signaturesByOutput.size) {
+        // Retain incoming outputs separately for exact retry without blocking outgoing funds.
+        if (recordKey === PENDING_SWAP_KEY) {
+          const key = PENDING_RECEIVE_PREFIX + await _digestStorageKey(JSON.stringify(record.outputs));
+          await _replaceProofs([], [], mintUrl, { meta: { [key]: record }, deleteKeys: [PENDING_SWAP_KEY] });
+        }
+        return { recovered: 0, pending: true };
       }
     }
-    throw new Error('Cashu operation is still pending at the mint; local proofs were left untouched');
+    if (!signaturesByOutput.size) {
+      const inputs = record.localInputs || [];
+      if (inputs.length) {
+        const { unspent, pending } = await wallet.groupProofsByState(inputs);
+        if (unspent.length === inputs.length && !pending.length) {
+          await _deleteMeta(recordKey);
+          return { recovered: 0, pending: false, notSubmitted: true };
+        }
+      }
+      throw new Error('Cashu operation is still pending at the mint; local proofs were left untouched');
+    }
   }
   // NUT-09 may return a subset. Never replace input value with partial outputs.
   if (outputData.some(output => !signaturesByOutput.get(output.blindedMessage.B_))) {
@@ -445,11 +500,7 @@ export async function _recoverPendingSwapUnlocked(recordKey = PENDING_SWAP_KEY) 
   // Recovery restores proofs at their original mint and preserves the selected mint.
   const meta: Record<string, null> = {};
   if (record.operation === 'receive' && record.incomingToken) {
-    for (const key of ['pendingDeposit', 'pendingWithdraw', ...(await _getMetaEntries('pendingNodeRefund')).map(entry => entry.key)]) {
-      let pending = await _getMeta(key);
-      if (typeof pending === 'string') { try { pending = JSON.parse(pending); } catch {} }
-      if (pending === record.incomingToken || (pending as { token?: unknown } | null)?.token === record.incomingToken || (pending as { recoveryToken?: unknown } | null)?.recoveryToken === record.incomingToken) meta[key] = null;
-    }
+    for (const key of await _matchingIncomingTokenPendingKeys(record.incomingToken)) meta[key] = null;
   }
   if (record.operation === 'deposit') meta.pendingDeposit = null;
   if (record.operation === 'withdraw' || record.operation === 'send') meta.pendingWithdraw = null;
@@ -665,6 +716,9 @@ export async function migrateCashuWalletStorage(mode: string) {
       changes.push({ previousKey: row.secret, next: await _proofForStorage(proof, proof._mint || DEFAULT_MINT, mode) });
     }
   }
+  const mintRow = metaRows.find(row => row?.key === 'mintUrl');
+  const rawConfiguredMint = mintRow ? await _metaFromStorage<string>(mintRow) : null;
+  const configuredMint = _normalizeMintUrl(typeof rawConfiguredMint === 'string' && rawConfiguredMint ? rawConfiguredMint : DEFAULT_MINT);
   const metaChanges: StorageChange<StoredMeta>[] = [];
   for (const row of metaRows) {
     if (String(row?.key || '').startsWith('counter:')) continue;
@@ -673,11 +727,15 @@ export async function migrateCashuWalletStorage(mode: string) {
       && String(row?.key || '').startsWith(PENDING_QUOTE_PREFIX)
       && !String(row.key).startsWith(PENDING_QUOTE_PREFIX + 'v2:');
     if (protectedForMode && !legacyQuoteKey) continue;
-    const value = await _metaFromStorage(row);
+    let value = await _metaFromStorage(row);
     let key = row.key;
     if (legacyQuoteKey) {
-      const details = _pendingQuoteDetails({ key, value }, DEFAULT_MINT);
-      if (details.quote) key = await _pendingQuoteKey(details.mint, details.quote);
+      const details = _pendingQuoteDetails({ key, value }, configuredMint);
+      if (details.quote) {
+        key = await _pendingQuoteKey(details.mint, details.quote);
+        if (!value || typeof value !== 'object') value = { ...details };
+        else if (!(value as { mint?: unknown }).mint) value = { ...(value as Record<string, unknown>), mint: details.mint };
+      }
     }
     metaChanges.push({ previousKey: row.key, next: await _metaForStorage(key, value, mode) });
   }

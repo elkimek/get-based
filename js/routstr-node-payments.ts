@@ -1,7 +1,8 @@
 // Node custody transitions retain their token/credential before and after HTTP.
-import { _getMeta, _setMeta, _getMetaEntries, _digestStorageKey } from './cashu-wallet-store.js';
+import { _getMeta, _setMeta, _getMetaEntries, _digestStorageKey, _normalizeMintUrl } from './cashu-wallet-store.js';
 import { canonicalRoutstrUrl, tokenAccountKey } from './routstr-validation.js';
 import { getRoutstrSessionKey, saveRoutstrSessionKey } from './routstr-session.js';
+import { isValidExternalUrl } from './url-safety.js';
 
 import type { PendingDeposit, NodeRefund } from './cashu-wallet-storage-types.js';
 interface NodePaymentResponse extends Record<string, unknown> { api_key?: unknown }
@@ -91,13 +92,14 @@ export async function reconcileRoutstrDeposit() {
   }
   return record;
 }
-export async function depositExternalTokenToNode(nodeUrl: string, token: string, expectedKey?: string) {
+export async function depositExternalTokenToNode(nodeUrl: string, token: string, expectedKey?: string, tokenMint?: string) {
   nodeUrl = canonicalRoutstrUrl(nodeUrl);
   if (await _getMeta('pendingDeposit') as PendingDeposit | string | null) throw new Error('Reconcile the previous node deposit before importing another token');
   const existingKey = getRoutstrSessionKey(nodeUrl);
   if (expectedKey !== undefined && existingKey !== expectedKey) throw new Error('Node session changed before token import. The token was not submitted.');
   await verifyNodeDepositSession(nodeUrl, existingKey);
-  const record = { nodeUrl, token, recoveryToken: token, localCommit: true, existingKey, createdAt: Date.now() };
+  const mint = typeof tokenMint === 'string' && isValidExternalUrl(tokenMint) ? _normalizeMintUrl(tokenMint) : undefined;
+  const record: PendingDeposit = { nodeUrl, token, recoveryToken: token, localCommit: true, existingKey, ...(mint ? { mint } : {}), createdAt: Date.now() };
   await _setMeta('pendingDeposit', record);
   return submitRoutstrDeposit(record);
 }

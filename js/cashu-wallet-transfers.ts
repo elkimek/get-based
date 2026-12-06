@@ -6,6 +6,7 @@ import type { PendingDeposit, ApprovedWithdraw, FeeMeltJournal, WalletProof } fr
 import type { CashuRuntime, CashuWalletTransferDeps, PendingWithdraw, MeltQuote } from './cashu-wallet-runtime-types.js';
 
 import { positiveSats, canonicalRoutstrUrl, validateLightningInvoice } from './routstr-validation.js';
+import { isValidExternalUrl } from './url-safety.js';
 import { getRoutstrSessionKey } from './routstr-session.js';
 import { submitRoutstrDeposit, reconcileRoutstrDeposit, depositExternalTokenToNode, requestNodeRefund, completeNodeRefund, verifyNodeDepositSession, prepareNewNodeSession, pendingNodeRefundForSession, pendingNodeRefundsForNode } from './routstr-node-payments.js';
 import { getErrorMessage } from './caught-error.js';
@@ -13,6 +14,7 @@ import {
   PENDING_SWAP_KEY,
   _amountToNumber,
   _normalizeMintUrl,
+  _getAllProofs,
   _getAllFeeProofs,
   _getMeta,
   _setMeta,
@@ -178,9 +180,14 @@ export async function depositToNode(nodeUrl: string, amountSats: number, existin
 async function reconcileSubmittedTopupDepositUnlocked(pending: PendingDeposit | string | null) {
   if (!pending || typeof pending === 'string') return pending;
   if (!pending.submitted || !pending.existingKey || !pending.localCommit || !pending.token) return pending;
-  const mintUrl = typeof pending.mint === 'string' && pending.mint ? pending.mint : await getMintUrl();
-  const wallet = await _getWallet(mintUrl);
   const cashuts = await _cashuLib();
+  const extractedMint = _extractTokenMintUrl(cashuts, pending.token);
+  const mintUrl = typeof pending.mint === 'string' && isValidExternalUrl(pending.mint)
+    ? _normalizeMintUrl(pending.mint)
+    : extractedMint && isValidExternalUrl(extractedMint)
+      ? _normalizeMintUrl(extractedMint)
+      : await getMintUrl();
+  const wallet = await _getWallet(mintUrl);
   const decoded = cashuts.getDecodedToken(pending.token, wallet.keyChain.getKeysets().map(keyset => keyset.id));
   if (!Array.isArray(decoded?.proofs) || !decoded.proofs.length) return pending;
   const state = await wallet.groupProofsByState(decoded.proofs);
@@ -232,14 +239,15 @@ export async function _recoverPendingWithdrawUnlocked() {
   if (pending.quoteId && Array.isArray(pending.meltOutputs)) {
     // An unavailable quote is ambiguous, never proof that the melt failed.
     const quote = await wallet.checkMeltQuoteBolt11(pending.quoteId);
-    if (quote.state === 'PAID') {
+    const quoteState = String(quote.state || '').toUpperCase();
+    if (quoteState === 'PAID') {
       for (const signature of quote.change || []) await wallet.keyChain.ensureKeysetKeys(signature.id);
       const outputData = pending.meltOutputs.map(output => cashuts.OutputData.deserialize(output));
       const change = wallet.createMeltChangeProofs(outputData, quote.change || []);
       await _replaceProofs([], change, pending.mint, { deleteKeys: ['pendingWithdraw', 'withdrawQuote:' + pending.quoteId] });
       return null;
     }
-    if (quote.state !== 'UNPAID') return null;
+    if (quoteState !== 'UNPAID') return null;
   }
   const token = (pending.localCommit ? pending.token : pending.recoveryToken) || pending.token;
   if (!token) return null;
@@ -308,7 +316,7 @@ export async function executeWithdraw(quoteId: string, expectedMint?: string) {
     if (!approved || approved.mint !== mintUrl) throw new Error('Withdrawal quote is not approved for this mint');
     validateLightningInvoice(approved.invoice);
     const quote = await wallet.checkMeltQuoteBolt11(quoteId) as MeltQuote;
-    if (quote.state !== 'UNPAID' || _amountToNumber(quote.amount) !== approved.amount || _amountToNumber(quote.fee_reserve) !== approved.feeReserve || (quote.request && quote.request.toLowerCase() !== approved.invoice)) throw new Error('Withdrawal quote changed or is no longer unpaid');
+    if (String(quote.state || '').toUpperCase() !== 'UNPAID' || _amountToNumber(quote.amount) !== approved.amount || _amountToNumber(quote.fee_reserve) !== approved.feeReserve || (quote.request && quote.request.toLowerCase() !== approved.invoice)) throw new Error('Withdrawal quote changed or is no longer unpaid');
     const amountNeeded = _amountToNumber(quote.amount) + _amountToNumber(quote.fee_reserve);
     const proofs = await _pruneSpentProofs(true, mintUrl);
     const total = _sumProofsAsNumber(cashuts, proofs);
@@ -360,26 +368,63 @@ export async function executeWithdraw(quoteId: string, expectedMint?: string) {
   });
 }
 
+async function _estimateMintInputFees(mint: string) {
+  try {
+    return await _withWalletLock(async () => {
+      await transferMint(mint);
+      const wallet = await _getWallet(mint);
+      const proofs = await _getAllProofs(mint);
+      return _amountToNumber(wallet.getFeesForProofs?.(proofs) || 0);
+    });
+  } catch {
+    return 0;
+  }
+}
+
+function _isInsufficientSwapBalanceError(error: unknown) {
+  const message = getErrorMessage(error, String(error || ''));
+  return /insufficient|not enough|balance too low|funds/i.test(message);
+}
+
 /** Withdraw to a Lightning address (user@domain).
- *  Auto-reduces amount if balance can't cover fee reserve.
+ *  Auto-reduces amount if balance can't cover fee reserve or mint input fees.
  *  Returns { paid, amount, balance } */
 export async function withdrawToAddress(address: string, amountSats: number, expectedMint?: string) {
   positiveSats(amountSats);
   const mint = await transferMint(expectedMint);
   const balance = await getWalletBalance();
   await transferMint(mint);
-  // Try full amount first, reduce if fee reserve exceeds balance
+  // Try full amount first, reduce if fee reserve or mint input fees exceed balance
   let tryAmount = amountSats;
   for (let attempt = 0; attempt < 3; attempt++) {
     const invoice = await _lnAddressToInvoice(address, tryAmount);
     if (!invoice) throw new Error('Amount out of range for this Lightning address');
     const quote = await createWithdrawQuote(invoice, mint);
-    if (quote.amount !== tryAmount) throw new Error('Invoice does not match the requested withdrawal amount');
-    const needed = quote.amount + quote.fee_reserve;
-    if (balance >= needed) {
-      const result = await executeWithdraw(quote.quote, mint);
-      return { paid: true, amount: tryAmount, balance: result.change };
+    const quoteMetaKey = 'withdrawQuote:' + quote.quote;
+    if (quote.amount !== tryAmount) {
+      await _withWalletLock(() => _deleteMeta(quoteMetaKey)).catch(() => {});
+      throw new Error('Invoice does not match the requested withdrawal amount');
     }
+    const inputFees = await _estimateMintInputFees(mint);
+    const needed = quote.amount + quote.fee_reserve + inputFees;
+    if (balance >= needed) {
+      try {
+        const result = await executeWithdraw(quote.quote, mint);
+        return { paid: true, amount: tryAmount, balance: result.change };
+      } catch (error) {
+        const hasPending = await _withWalletLock(async () => Boolean(await _getMeta('pendingWithdraw') || await _getMeta(PENDING_SWAP_KEY)));
+        if (!hasPending) {
+          await _withWalletLock(() => _deleteMeta(quoteMetaKey)).catch(() => {});
+          if (_isInsufficientSwapBalanceError(error) && attempt < 2) {
+            tryAmount = tryAmount - Math.max(1, inputFees) - 2;
+            if (tryAmount < 1) throw new Error('Balance too low to cover Lightning routing fees');
+            continue;
+          }
+        }
+        throw error;
+      }
+    }
+    await _withWalletLock(() => _deleteMeta(quoteMetaKey)).catch(() => {});
     // Reduce by the fee reserve shortfall + small buffer
     tryAmount = tryAmount - (needed - balance) - 2;
     if (tryAmount < 1) throw new Error('Balance too low to cover Lightning routing fees');
@@ -417,7 +462,7 @@ export async function retryFeeAutoMelt(operationMint: string | undefined = undef
         const needed = _amountToNumber(quote.amount) + _amountToNumber(quote.fee_reserve) + fees;
         if (needed > total) { amount -= needed - total; if (amount < 1) break; continue; }
         await _meltFeePool(wallet, cashuts, mintUrl, inputs, quote);
-        return { melted: amount, remaining: await getFeeBalance() };
+        return { melted: amount, remaining: await getFeeBalance(mintUrl) };
       }
       return { melted: 0, remaining: total, reason: 'insufficient routing fee reserve' };
     } catch (error) { return { melted: 0, remaining: total, reason: getErrorMessage(error), error: true }; }
@@ -505,14 +550,15 @@ async function _reconcileFeeMelt(mintUrl: string) {
   const wallet = await _getWallet(mintUrl);
   const cashuts = await _cashuLib();
   const quote = await wallet.checkMeltQuoteBolt11(record.quoteId);
-  if (quote.state === 'PAID') {
+  const quoteState = String(quote.state || '').toUpperCase();
+  if (quoteState === 'PAID') {
     for (const signature of quote.change || []) await wallet.keyChain.ensureKeysetKeys(signature.id);
     const outputs = record.outputs.map(output => cashuts.OutputData.deserialize(output));
     const change = wallet.createMeltChangeProofs(outputs, quote.change || []);
     await _replaceFeeProofs(record.inputs, change, mintUrl, ['pendingFeeMelt']);
     return;
   }
-  if (quote.state === 'UNPAID') {
+  if (quoteState === 'UNPAID') {
     const state = await wallet.groupProofsByState(record.inputs);
     if (state.unspent.length === record.inputs.length && !state.pending.length) {
       await _deleteMeta('pendingFeeMelt');
@@ -531,7 +577,7 @@ async function _meltFeePool(wallet: Cashu.Wallet, cashuts: CashuRuntime, mintUrl
     outputs: preview.outputData.map(output => cashuts.OutputData.serialize(output)),
   });
   const result = await wallet.completeMelt(preview);
-  if (result.quote?.state !== 'PAID') throw new Error('Fee payment is not confirmed paid');
+  if (String(result.quote?.state || '').toUpperCase() !== 'PAID') throw new Error('Fee payment is not confirmed paid');
   await _replaceFeeProofs(inputs, result.change || [], mintUrl, ['pendingFeeMelt']);
 }
 
@@ -557,8 +603,8 @@ export async function _autoMeltFees(feeProofs: WalletProof[], operationMint?: st
     _recordAutoMeltResult(mintUrl, !!result?.error);
   }).catch(() => { if (mintUrl) _recordAutoMeltResult(mintUrl, true); });
 }
-export async function getFeeBalance() {
-  return _sumProofsAsNumber(await _cashuLib(), await _getAllFeeProofs());
+export async function getFeeBalance(forMint?: string) {
+  return _sumProofsAsNumber(await _cashuLib(), await _getAllFeeProofs(forMint));
 }
 export async function redeemFees(bolt11Invoice: string) {
   const invoice = validateLightningInvoice(bolt11Invoice);
@@ -576,7 +622,14 @@ export async function redeemFees(bolt11Invoice: string) {
   }));
 }
 export function depositTokenToNode(nodeUrl: string, token: string, expectedKey?: string) {
-  return _withWalletLock(() => depositExternalTokenToNode(nodeUrl, token, expectedKey));
+  return _withWalletLock(async () => {
+    let tokenMint: string | undefined;
+    try {
+      const extracted = _extractTokenMintUrl(await _cashuLib(), token);
+      if (extracted && isValidExternalUrl(extracted)) tokenMint = _normalizeMintUrl(extracted);
+    } catch {}
+    return depositExternalTokenToNode(nodeUrl, token, expectedKey, tokenMint);
+  });
 }
 export function refundNodeToToken(nodeUrl: unknown, recoveryId?: string, recoveryToken?: string, generation?: string, expectedKey?: string) {
   return _withWalletLock(async () => { await _ensureNoPendingSwap(); return requestNodeRefund(nodeUrl, recoveryId, recoveryToken, generation, expectedKey); });

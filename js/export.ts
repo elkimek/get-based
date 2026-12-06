@@ -22,6 +22,7 @@ import {
   switchProfile,
 } from './profile.js';
 import { encryptedGetItem, encryptedSetItem, encryptedRemoveItem } from './crypto.js';
+import { updateKeyCache } from './crypto-key-cache.js';
 import { withCommittedPersonaStorage } from './persona-storage-transaction.js';
 import { clearProfileStorage, listStoredProfileIds } from './profile-storage-cleanup.js';
 import { findOrCreateLabEntry } from './lab-entry-mutations.js';
@@ -405,35 +406,96 @@ export async function clearAllData() {
       const saved = await saveImportedData({ immediate: true, reason: 'clear-all' });
       if (!saved) throw new Error('Could not persist the cleared profile.');
 
+      // Clear wallet, Routstr, and PPQ credentials before sync runs so cleared
+      // credentials are never republished into the replacement profile.
+      const prevRoutstrNode = localStorage.getItem('labcharts-routstr-node');
+      const prevRoutstrClock = Number(localStorage.getItem('labcharts-routstr-session-updated-at') || 0);
+      const prevRoutstrRaw = await encryptedGetItem('labcharts-routstr-sessions') || await encryptedGetItem('labcharts-routstr-key');
+      const emptyTombstoneCredentialKeys = [
+        'labcharts-routstr-key',
+        'labcharts-ppq-key',
+        'labcharts-ppq-credit-id',
+      ];
+      const syncedWalletCredentialKeys = [
+        'labcharts-routstr-sessions',
+        ...emptyTombstoneCredentialKeys,
+      ];
+      const walletAndProviderLocalKeys = [
+        'labcharts-cashu-wallet-mint',
+        'labcharts-cashu-wallet-backup-pending',
+        'labcharts-routstr-node',
+        'labcharts-routstr-model',
+        'labcharts-routstr-models',
+        'labcharts-routstr-private-models',
+        'labcharts-routstr-pricing',
+        'labcharts-routstr-vision-models',
+        'labcharts-ppq-model',
+        'labcharts-ppq-models',
+        'labcharts-ppq-private-models',
+        'labcharts-ppq-model-regular',
+        'labcharts-ppq-model-private',
+        'labcharts-ppq-private-mode',
+        'labcharts-ppq-pricing',
+        'labcharts-ppq-vision-models',
+        'labcharts-ppq-private-vision-models',
+      ];
+      await encryptedRemoveItem('labcharts-cashu-wallet-mnemonic');
+      for (const key of walletAndProviderLocalKeys) localStorage.removeItem(key);
+
       // Tombstone every old relay profile after the fresh local identity is
       // durable. If sync is paused or offline, the delete-intent keys above
       // keep old live rows blocked and retry their deletion on a later pull.
+      let keepCredentialTombstones = false;
       try {
         const sync = await import('./sync.js');
+        const syncEnabled = sync.isSyncEnabled();
+        if (syncEnabled) {
+          keepCredentialTombstones = true;
+          const { buildClearedRoutstrSessionsTombstone } = await import('./routstr-session.js');
+          const { clearedAt, value: clearedSessions } = buildClearedRoutstrSessionsTombstone(prevRoutstrRaw, prevRoutstrNode, prevRoutstrClock);
+          localStorage.setItem('labcharts-routstr-session-updated-at', String(clearedAt));
+          try {
+            await encryptedSetItem('labcharts-routstr-sessions', clearedSessions);
+            updateKeyCache('labcharts-routstr-sessions', clearedSessions);
+          } catch {
+            await encryptedRemoveItem('labcharts-routstr-sessions');
+          }
+          for (const key of emptyTombstoneCredentialKeys) {
+            try {
+              await encryptedSetItem(key, '');
+              updateKeyCache(key, '');
+            } catch {
+              await encryptedRemoveItem(key);
+            }
+          }
+          const { markAISettingsLocal } = await import('./api-provider-storage.js');
+          markAISettingsLocal();
+        } else {
+          localStorage.removeItem('labcharts-routstr-session-updated-at');
+          for (const key of syncedWalletCredentialKeys) await encryptedRemoveItem(key);
+        }
         let replacementPublished = false;
-        if (sync.isSyncEnabled()) {
+        if (syncEnabled) {
           const publishResult = await sync.syncNow();
           replacementPublished = publishResult?.ok === true;
         }
         if (replacementPublished) {
           await propagateClearedProfilesToRelay(clearedProfileIds, sync.deleteProfileFromRelay);
-        } else if (sync.isSyncEnabled()) {
+        } else if (syncEnabled) {
           console.warn('[export] Clear-all relay deletes deferred until the fresh profile is published.');
         }
       } catch (syncError) {
         console.warn('[export] Clear-all relay propagation deferred:', syncError);
+      }
+      if (!keepCredentialTombstones) {
+        localStorage.removeItem('labcharts-routstr-session-updated-at');
+        for (const key of syncedWalletCredentialKeys) await encryptedRemoveItem(key);
       }
     } catch (error) {
       console.warn('[export] Clear-all storage cleanup failed:', error);
       showNotification('Data clearing was incomplete. Close other Get Based tabs and try again.', 'error', 8000);
       return;
     }
-    localStorage.removeItem('labcharts-cashu-wallet-mint');
-    localStorage.removeItem('labcharts-cashu-wallet-mnemonic');
-    localStorage.removeItem('labcharts-routstr-node');
-    localStorage.removeItem('labcharts-routstr-key');
-    localStorage.removeItem('labcharts-routstr-model');
-    localStorage.removeItem('labcharts-routstr-models');
     await refreshImportRuntimeShell({ chat: true, profileButton: true });
     showNotification('All data cleared', 'info');
   }
