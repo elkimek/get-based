@@ -146,6 +146,35 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
     expect(invented.success).toBe(false);
     expect(invented.contentItems[0].text).toContain('quote the current user message');
   });
+
+  it('rejects spliced, out-of-order, negated-prefix, and mid-word fabricated composite quotes', async () => {
+    const single = makeRuntime('I do not want to stop vitamin D', ['I do not want to stop vitamin D']);
+    const splicedSingle = await single.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+        reason: 'Spliced single message.', evidence: 'I do not; want to stop vitamin D',
+      },
+    });
+    expect(splicedSingle.success).toBe(false);
+
+    const multi = makeRuntime('health check', ['I do not want to stop vitamin D', 'health check']);
+    for (const forged of [
+      'hea; lth',
+      'want to stop vitamin D; health check',
+      'health check; I do not want to stop vitamin D',
+      'I do not; want to stop vitamin D',
+    ]) {
+      const res = await multi.execute({
+        tool: 'getbased_draft_context',
+        arguments: {
+          card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+          reason: 'Forged quote.', evidence: forged,
+        },
+      });
+      expect(res.success, `should reject forged evidence: ${forged}`).toBe(false);
+    }
+  });
 });
 
 describe('P2 #4: same-card context supersession and disjoint rebasing', () => {

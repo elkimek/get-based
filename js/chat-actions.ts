@@ -25,6 +25,7 @@ import { chatDataPatchAllowed, CHAT_NATIVE_UI_NOTICE } from '../shared/chat-cont
 import { applyAgentDraft, undoAgentDraft } from './agent-drafts.js';
 import { agentContextCardModel, projectContextChanges } from './agent-context-fields.js';
 import { draftNavigationTarget } from './agent-draft-presentation.js';
+import { navigateFromAgent } from './agent-tool-bindings.js';
 import { isLegacyAgentDraft, prepareLegacyAgentDraftReview } from './agent-draft-upgrade.js';
 import { claimAgentDraft } from './agent-draft-claims.js';
 import { getAIOutputAttribution } from './cli-agent-brand-assets.js';
@@ -331,8 +332,6 @@ async function openDraftDestination(actionEl: HTMLElement) {
   const thread = state.currentThreadId;
   const isCurrent = () => profile === state.currentProfile && thread === state.currentThreadId;
   try {
-    const { navigateFromAgent } = await import('./agent-tool-bindings.js');
-    if (!isCurrent()) return true;
     const result = await navigateFromAgent({ view: target.view, marker: target.marker || '', ...(target.card ? { card: target.card } : {}) }, isCurrent);
     if (isCurrent() && !result.changed && 'reason' in result && result.reason) {
       showNotification(String(result.reason), 'info');

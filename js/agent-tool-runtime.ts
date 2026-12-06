@@ -75,22 +75,64 @@ function normalizeEvidenceText(value: string): string {
     .toLocaleLowerCase();
 }
 
+function isWordChar(ch: string | undefined): boolean {
+  return !!ch && /[\p{L}\p{N}_]/u.test(ch);
+}
+
+/** Match a multi-turn segment only as a full message or a sentence-boundary-aligned phrase. */
+function matchesMultiTurnSegment(source: string, segment: string): boolean {
+  if (!segment) return false;
+  if (source === segment) return true;
+  if (segment.length < 6) return false;
+  let from = 0;
+  while (from <= source.length - segment.length) {
+    const idx = source.indexOf(segment, from);
+    if (idx < 0) return false;
+    const before = idx > 0 ? source[idx - 1] : undefined;
+    const after = idx + segment.length < source.length ? source[idx + segment.length] : undefined;
+    const startOk = idx === 0
+      || (before === ' ' && idx >= 2 && /[.!?\n;:]/.test(source[idx - 2]!))
+      || /[.!?\n;:]/.test(before || '');
+    const endOk = !isWordChar(after);
+    if (startOk && endOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
 function matchesUserEvidence(evidence: string, userMessage: string | undefined, recentUserMessages: readonly string[] | undefined): boolean {
   if (userMessage === undefined && recentUserMessages === undefined) return true;
-  const sources = [...(recentUserMessages || []), ...(userMessage !== undefined ? [userMessage] : [])];
+  const sources = [...(recentUserMessages || [])];
+  if (userMessage !== undefined && sources.at(-1) !== userMessage) sources.push(userMessage);
   if (sources.some(source => source.includes(evidence))) return true;
   const normalizedEvidence = normalizeEvidenceText(evidence);
   if (!normalizedEvidence) return false;
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
   if (normalizedSources.some(source => source.includes(normalizedEvidence))) return true;
-  // Support multi-turn clarification quotes joined with common separators
-  // (e.g. "My digestion changed; I get bloated after dairy"), requiring every
-  // quoted span to come from an actual recent user message.
+  // Support multi-turn clarification quotes joined with explicit separators
+  // (e.g. "My digestion changed; I get bloated after dairy"), requiring each
+  // segment to come from a strictly later distinct user message and align to a
+  // full message or sentence boundary so fragments cannot be spliced into a
+  // misleading quote.
+  if (normalizedSources.length < 2) return false;
   const segments = evidence
     .split(/\s*(?:;|\||\n+|—|--)\s*/)
     .map(normalizeEvidenceText)
     .filter(Boolean);
-  return segments.length >= 2 && segments.every(segment => segment.length >= 2 && normalizedSources.some(source => source.includes(segment)));
+  if (segments.length < 2 || segments.length > normalizedSources.length) return false;
+  let minSourceIndex = 0;
+  for (const segment of segments) {
+    let matchedIndex = -1;
+    for (let index = minSourceIndex; index < normalizedSources.length; index++) {
+      if (matchesMultiTurnSegment(normalizedSources[index]!, segment)) {
+        matchedIndex = index;
+        break;
+      }
+    }
+    if (matchedIndex < 0) return false;
+    minSourceIndex = matchedIndex + 1;
+  }
+  return true;
 }
 interface ToolResult {success: boolean; contentItems: [{type: 'inputText'; text: string}]}
 
