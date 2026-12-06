@@ -580,7 +580,7 @@ describe('Deeper agentic upgrades: Post-Apply Undo, selective change removal, Op
     expect(secondRaw.length).toBeLessThan(firstRaw.length);
   });
 
-  it('unwraps ToolResult payloads without double-JSON-escaping and compacts structured tool declarations', async () => {
+  it('preserves native tool-result wire contract while compacting structured tool declarations', async () => {
     const toolDef = {
       type: 'function' as const,
       function: {
@@ -591,7 +591,7 @@ describe('Deeper agentic upgrades: Post-Apply Undo, selective change removal, Op
     };
     const payload = JSON.stringify({ resource: 'meals', items: [{ id: 'm1', name: 'Oats' }] });
 
-    // Native tool loop: role:'tool' receives raw compact JSON (no contentItems wrapper or escaped quotes).
+    // Native tool loop preserves the ToolResult JSON envelope expected by provider/E2E contracts.
     let nativeSent: Array<{ role: string; content?: unknown }> = [];
     let nativeRound = 0;
     await runChatToolLoop({
@@ -610,13 +610,10 @@ describe('Deeper agentic upgrades: Post-Apply Undo, selective change removal, Op
       },
     });
     const toolMsg = nativeSent.find(m => m.role === 'tool');
-    expect(toolMsg?.content).toBe(payload);
-    expect(String(toolMsg?.content)).not.toContain('contentItems');
-    expect(String(toolMsg?.content)).not.toContain('\\"');
+    expect(JSON.parse(String(toolMsg?.content))).toEqual({ success: true, contentItems: [{ type: 'inputText', text: payload }] });
 
-    // Structured tool loop: compacts tool definitions and parses JSON payload cleanly without double-encoding.
+    // Structured tool loop strips redundant type:"function" and additionalProperties:false boilerplate from tool declarations.
     let structuredSystem = '';
-    let structuredMsgs: Array<{ role: string; content?: unknown }> = [];
     let structuredRound = 0;
     await runChatToolLoop({
       messages: [{ role: 'user', content: 'Check meals' }],
@@ -624,28 +621,19 @@ describe('Deeper agentic upgrades: Post-Apply Undo, selective change removal, Op
       tools: [toolDef],
       protocol: 'structured',
       isCurrent: () => true,
-      execute: async call => call.arguments.includes('err')
-        ? { success: false, contentItems: [{ type: 'inputText', text: 'Error: Not found.' }] }
-        : { success: true, contentItems: [{ type: 'inputText', text: payload }] },
+      execute: async () => ({ success: true, contentItems: [{ type: 'inputText', text: payload }] }),
       complete: async req => {
         structuredRound++;
         structuredSystem = String(req.system || '');
-        structuredMsgs = req.messages as Array<{ role: string; content?: unknown }>;
         if (structuredRound === 1) {
-          return { text: JSON.stringify({ reply: '', calls: [{ id: 's1', name: 'getbased_read_data', arguments: '{"resource":"meals"}' }, { id: 's2', name: 'getbased_read_data', arguments: '{"resource":"err"}' }] }) };
+          return { text: JSON.stringify({ reply: '', calls: [{ id: 's1', name: 'getbased_read_data', arguments: '{"resource":"meals"}' }] }) };
         }
         return { text: JSON.stringify({ reply: 'Done.', calls: [] }) };
       },
     });
     expect(structuredSystem).not.toContain('"additionalProperties":false');
     expect(structuredSystem).not.toContain('"type":"function"');
-    const okMsg = String(structuredMsgs.find(m => m.role === 'user' && typeof m.content === 'string' && m.content.includes('"s1"'))?.content || '');
-    const errMsg = String(structuredMsgs.find(m => m.role === 'user' && typeof m.content === 'string' && m.content.includes('"s2"'))?.content || '');
-    expect(okMsg).toContain('"ok":true');
-    expect(okMsg).toContain('"name":"Oats"');
-    expect(okMsg).not.toContain('\\"name\\"');
-    expect(errMsg).toContain('"ok":false');
-    expect(errMsg).toContain('Error: Not found.');
+    expect(structuredSystem).toContain('"name":"getbased_read_data"');
   });
 
   it('advances updatedAt on supplement Undo, shows all supplement fields in review cards, and bounds oversized pending reviews to 100 KB', async () => {
