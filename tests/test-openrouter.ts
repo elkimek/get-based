@@ -176,7 +176,7 @@ assert('openrouter-key-input element', openRouterComponentSrc.includes('<input t
 assert('openrouter-model-area element', openRouterComponentSrc.includes('id="openrouter-model-area"'));
 assert('openrouter-model-pricing element', openRouterComponentSrc.includes('id="openrouter-model-pricing"'));
 assert('OpenRouter link to openrouter.ai/keys', openRouterComponentSrc.includes('href="https://openrouter.ai/keys"'));
-assert('initSettingsModelFetch fetches OpenRouter', ppSrc.includes('fetchOpenRouterModels(orKey)'));
+assert('initSettingsModelFetch fetches OpenRouter', ppSrc.includes('fetchOpenRouterModels(orKey, { isCurrent: () => getOpenRouterKey() === orKey })'));
 const orPanelIdx = providerRenderSrc.indexOf("provider === 'openrouter'");
 const venicePanelIdx = providerRenderSrc.indexOf("provider === 'venice'");
 assert('renderAIProviderPanel: openrouter before venice', orPanelIdx < venicePanelIdx, `openrouter@${orPanelIdx}, venice@${venicePanelIdx}`);

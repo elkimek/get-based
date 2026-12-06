@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ config: { url: 'http://localhost:11434', apiKey: 'KEY', model: 'old', mode: 'ollama' }, selected: 'old', provider: 'ollama', backend: 'direct', discover: vi.fn(), hardware: vi.fn(), cached: null as unknown }));
-vi.mock('../js/api.js', () => ({ getOllamaConfig: () => state.config, getOllamaMainModel: () => state.selected, setOllamaMainModel: vi.fn((value: string) => { state.selected = value; }), getAIProvider: () => state.provider, getOllamaPIIUrl: () => 'http://other.test', getOllamaPIIApiKey: () => '', getOllamaPIIModel: () => '', saveOllamaConfig: vi.fn(), saveOllamaPIIApiKey: vi.fn(), setOllamaPIIModel: vi.fn(), setOllamaPIIUrl: vi.fn() }));
+vi.mock('../js/api.js', () => ({ getOllamaConfig: () => state.config, getOllamaMainModel: () => state.selected, setOllamaMainModel: vi.fn((value: string) => { state.selected = value; }), getAIProvider: () => state.provider, getOllamaPIIUrl: () => 'http://other.test', getOllamaPIIApiKey: () => '', getOllamaPIIModel: () => '', saveOllamaConfig: vi.fn(), saveOllamaPIIApiKey: vi.fn(), saveOllamaPIIConnection: vi.fn(), setOllamaPIIModel: vi.fn(), setOllamaPIIUrl: vi.fn() }));
 vi.mock('../js/agent-chat-settings.js', () => ({ getChatBackend: () => state.backend }));
 vi.mock('../js/local-ai-discovery.js', async original => ({ ...await original<typeof import('../js/local-ai-discovery.js')>(), discoverLocalAI: state.discover, getCachedLocalAiDiscovery: () => state.cached }));
 vi.mock('../js/hardware.js', async original => ({ ...await original<typeof import('../js/hardware.js')>(), detectHardware: state.hardware }));

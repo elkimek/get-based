@@ -27,10 +27,10 @@ it('serializes connection writes and rolls back credential persistence if endpoi
   finally { configureApiProviderStorageRuntimeDeps(previous); }
 });
 
-it('invalidates old endpoint capabilities while preserving the user selected model', async () => {
+it('invalidates old endpoint model and capabilities when the endpoint changes', async () => {
   const previous = configureApiProviderStorageRuntimeDeps({ encryptedSetItem: vi.fn(async () => {}) });
   for (const key of ['model','models','vision-models']) localStorage.setItem('labcharts-custom-'+key,'KEEP');
-  try { await saveCustomApiConnection('https://new.test','NEW'); expect(localStorage.getItem('labcharts-custom-model')).toBe('KEEP'); expect(localStorage.getItem('labcharts-custom-models')).toBeNull(); expect(localStorage.getItem('labcharts-custom-vision-models')).toBeNull(); }
+  try { await saveCustomApiConnection('https://new.test','NEW'); expect(localStorage.getItem('labcharts-custom-model')).toBeNull(); expect(localStorage.getItem('labcharts-custom-models')).toBeNull(); expect(localStorage.getItem('labcharts-custom-vision-models')).toBeNull(); }
   finally { configureApiProviderStorageRuntimeDeps(previous); }
 });
 

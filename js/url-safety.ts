@@ -20,6 +20,44 @@ export function canonicalRoutstrUrl(raw: unknown): string {
   return url.href.replace(/\/+$/, '');
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const octets = ipv4.slice(1, 5);
+    if (octets.every(o => !(o.length > 1 && o[0] === '0') && +o <= 255) && Number(octets[0]) === 127) return true;
+  }
+  if (host.includes(':')) {
+    const words = parseIPv6Words(host);
+    if (words && words.slice(0, 7).every(w => w === 0) && words[7] === 1) return true;
+  }
+  return false;
+}
+
+export function normalizeCustomApiBaseUrl(raw: unknown): { url?: string; error?: string } {
+  const value = String(raw || '').trim();
+  if (!value) return { error: 'Please enter a base URL' };
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { error: 'Enter a valid Custom API base URL (example: https://api.example.com/v1)' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { error: 'Custom API base URL must start with https:// or http://' };
+  }
+  if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) {
+    return { error: 'Custom API base URL must use https:// (http:// is allowed only for localhost)' };
+  }
+  if (parsed.username || parsed.password) {
+    return { error: 'Custom API base URL must not contain embedded credentials' };
+  }
+  parsed.search = '';
+  parsed.hash = '';
+  return { url: parsed.href.replace(/\/+$/, '') };
+}
+
 export function isOfficialGetbasedHost(locationLike: { hostname?: unknown } | null = globalThis.location): boolean {
   const hostname = String(locationLike?.hostname || '').toLowerCase().replace(/\.$/, '');
   return hostname === 'getbased.health'

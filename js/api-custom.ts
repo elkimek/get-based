@@ -9,22 +9,26 @@ import {
   setCustomApiModel,
 } from './api-provider-storage.js';
 import { GPT_62_DEFAULT_CANDIDATES, findPreferredModel, modelMetadataIsAvailable, modelMetadataSupportsVision } from './api-models.js';
-import { callOpenAICompatibleAPI } from './api-openai-compatible.js';
+import { callOpenAICompatibleAPI, redactApiSecretText } from './api-openai-compatible.js';
+import { normalizeCustomApiBaseUrl } from './url-safety.js';
 
 import type { CatalogModel } from './api-models.js';
 import type { ProviderRequestOptions } from './api-openai-compatible.js';
 
 const CUSTOM_DEFAULT_CANDIDATES = [...GPT_62_DEFAULT_CANDIDATES, 'openai/gpt-5.5', 'gpt-5.5', 'anthropic/claude-sonnet-5', 'claude-sonnet-5', 'anthropic/claude-sonnet-4.6', 'claude-sonnet-4.6'];
+const CUSTOM_METADATA_TIMEOUT_MS = 15000;
 
 function _customApiFetchModels(url: string, key: unknown) {
   return fetch(url, {
     headers: { 'Authorization': 'Bearer ' + key },
     credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(CUSTOM_METADATA_TIMEOUT_MS),
   });
 }
 
-function customBrowserConnectionError(error: unknown) {
-  const detail = getErrorMessage(error);
+function customBrowserConnectionError(error: unknown, secrets: unknown[] = []) {
+  const detail = redactApiSecretText(getErrorMessage(error), secrets);
   return new Error(
     'This Custom API could not be reached directly from your browser. '
     + 'The provider may not support browser-based inference. Ask the provider to allow browser access for getbased, '
@@ -39,9 +43,12 @@ export async function fetchCustomApiModels(baseUrl?: string, key?: string, optio
   const originalUrl = getCustomApiUrl(), originalKey = getCustomApiKey(), request = ++customCatalogRequest;
   const current = () => request === customCatalogRequest && getCustomApiUrl() === originalUrl && getCustomApiKey() === originalKey && (!options.isCurrent || options.isCurrent());
   try {
-    const url = (baseUrl || getCustomApiUrl()).replace(/\/+$/, '');
+    const rawUrl = baseUrl || getCustomApiUrl();
     const k = key || getCustomApiKey();
-    if (!url || !k) return [];
+    if (!rawUrl || !k) return [];
+    const normalized = normalizeCustomApiBaseUrl(rawUrl);
+    if (!normalized.url) return [];
+    const url = normalized.url;
     let res = await _customApiFetchModels(url + '/models', k);
     if (!res.ok && res.status === 404) {
       const parent = url.replace(/\/[^/]+\/v\d+$/, '/v1');
@@ -81,7 +88,11 @@ export async function fetchCustomApiModels(baseUrl?: string, key?: string, optio
 
 export async function validateCustomApiKey(baseUrl: string, key: string) {
   try {
-    const url = baseUrl.replace(/\/+$/, '');
+    const normalized = normalizeCustomApiBaseUrl(baseUrl);
+    if (normalized.error || !normalized.url) {
+      return { valid: false, error: normalized.error || 'Enter a valid Custom API base URL' };
+    }
+    const url = normalized.url;
     const res = await _customApiFetchModels(url + '/models', key);
     let noModels = false;
     if (res.status === 401 || res.status === 403) return { valid: false, error: 'Invalid API key' };
@@ -94,26 +105,39 @@ export async function validateCustomApiKey(baseUrl: string, key: string) {
         headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: probeBody,
         credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(CUSTOM_METADATA_TIMEOUT_MS),
       };
       const probe = await fetch(url + '/chat/completions', probeOpts);
       if (probe.status === 401 || probe.status === 403) {
+        let errBody: { error?: { type?: unknown; code?: unknown } } | null = null;
         try {
-          const errBody = await probe.json();
-          const errType = errBody?.error?.type || '';
-          if (errType === 'AuthError' || errType === 'authentication_error') return { valid: false, error: 'Invalid API key' };
-        } catch {}
+          errBody = await probe.json() as { error?: { type?: unknown; code?: unknown } };
+        } catch {
+          return { valid: false, error: 'Invalid API key' };
+        }
+        const errType = errBody?.error?.type || '';
+        const errCode = errBody?.error?.code || '';
+        if (!errType || errType === 'AuthError' || errType === 'authentication_error' || errCode === 'invalid_api_key') {
+          return { valid: false, error: 'Invalid API key' };
+        }
       }
     }
     return noModels ? { valid: true, noModels: true } : { valid: true };
   } catch (e) {
-    return { valid: false, error: customBrowserConnectionError(e).message };
+    return { valid: false, error: customBrowserConnectionError(e, [key]).message };
   }
 }
 
 export async function callCustomAPI(opts: ProviderRequestOptions) {
-  const baseUrl = getCustomApiUrl().replace(/\/+$/, '');
+  const rawUrl = getCustomApiUrl();
   const key = getCustomApiKey();
-  if (!baseUrl) throw new Error('No Custom API URL configured. Set it in Settings.');
+  if (!rawUrl) throw new Error('No Custom API URL configured. Set it in Settings.');
+  const normalized = normalizeCustomApiBaseUrl(rawUrl);
+  if (normalized.error || !normalized.url) {
+    throw new Error(normalized.error || 'Invalid Custom API URL configured. Set a valid http(s) URL in Settings.');
+  }
+  const baseUrl = normalized.url;
   if (!key) throw new Error('No Custom API key configured. Add your key in Settings.');
   try {
     return await callOpenAICompatibleAPI(
@@ -127,7 +151,7 @@ export async function callCustomAPI(opts: ProviderRequestOptions) {
     );
   } catch (error) {
     if (/Cannot reach Custom API/i.test(getErrorMessage(error))) {
-      throw customBrowserConnectionError(error);
+      throw customBrowserConnectionError(error, [key]);
     }
     throw error;
   }

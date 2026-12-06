@@ -36,7 +36,7 @@ export const LOCAL_AI_FIRST_TOKEN_STALL_MS = 900000;
 export function readWithStallTimeout<T>(reader: ApiStreamReader<T>, label = 'AI stream', timeoutMs = STREAM_STALL_TIMEOUT_MS) {
   return new Promise<ReadableStreamReadResult<T>>((resolve, reject) => {
     const timer = setTimeout(() => {
-      try { reader.cancel(); } catch (e) {}
+      try { Promise.resolve(reader.cancel()).catch(() => {}); } catch (e) {}
       reject(new Error(`${label} stalled — no data for ${Math.round(timeoutMs / 1000)}s. Check your connection, tap Stop in the chat header, then try again.`));
     }, timeoutMs);
     reader.read().then(
@@ -118,6 +118,41 @@ export function createInitialResponseTimeout(options: RequestInit, requestTimeou
   };
 }
 
+const MAX_RETRY_AFTER_MS = 60000;
+
+export function parseRetryAfterMs(headerValue: string | null, maxMs = MAX_RETRY_AFTER_MS): number {
+  const raw = String(headerValue || '').trim();
+  if (!raw) return 0;
+  if (/^-?\d+(?:\.\d+)?$/.test(raw)) {
+    const seconds = Number(raw);
+    if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+    return Math.min(Math.round(seconds * 1000), maxMs);
+  }
+  const parsedDate = Date.parse(raw);
+  if (!Number.isFinite(parsedDate)) return 0;
+  const deltaMs = parsedDate - Date.now();
+  if (!Number.isFinite(deltaMs) || deltaMs <= 0) return 0;
+  return Math.min(deltaMs, maxMs);
+}
+
+function sleepWithAbort(delayMs: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  if (!Number.isFinite(delayMs) || delayMs <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function fetchWithRetry(
   url: RequestInfo | URL,
   options: RequestInit,
@@ -148,7 +183,7 @@ export async function fetchWithRetry(
       if ((isTimeout || isNetwork) && i < retries) {
         const delay = (i + 1) * 1500; // 1.5s, 3s
         if (debug()) console.log(`[API] Network error ${getErrorName(e) || getErrorMessage(e)}, retry ${i + 1}/${retries} in ${delay}ms`);
-        await new Promise(r => setTimeout(r, delay));
+        await sleepWithAbort(delay, options.signal);
         continue;
       }
       if (isTimeout) {
@@ -164,11 +199,10 @@ export async function fetchWithRetry(
       requestState.clearRequestTimeout();
     }
     if (res.status !== 429 || i === retries) return res;
-    const retryAfter = parseInt(res.headers.get('retry-after') || '0', 10);
-    const delay = Math.max(retryAfter * 1000, (i + 1) * 5000);
+    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
+    const delay = Math.min(Math.max(retryAfterMs, (i + 1) * 5000), MAX_RETRY_AFTER_MS);
     if (debug()) console.log(`[API] Rate limited, retry ${i + 1}/${retries} in ${delay / 1000}s`);
-    if (options.signal?.aborted) return res;
-    await new Promise(r => setTimeout(r, delay));
+    await sleepWithAbort(delay, options.signal);
   }
   throw new Error('request retry loop exhausted unexpectedly');
 }

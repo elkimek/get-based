@@ -28,10 +28,9 @@ import {
   getOllamaPIIApiKey,
   getOllamaPIIUrl,
   saveOllamaConfig,
-  saveOllamaPIIApiKey,
+  saveOllamaPIIConnection,
   setOllamaMainModel,
   setOllamaPIIModel,
-  setOllamaPIIUrl,
 } from './api.js';
 import {
   getCachedLocalAiDiscovery, discoverLocalAI,
@@ -203,6 +202,9 @@ function normalizeLocalAiBaseUrl(rawUrl: string) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return { error: 'Local AI URL must start with http:// or https://' };
   }
+  if (parsed.username || parsed.password) {
+    return { error: 'Local AI URL must not contain embedded credentials' };
+  }
   parsed.hash = '';
   parsed.search = '';
   parsed.pathname = parsed.pathname.replace(/\/(?:v1(?:\/(?:models|chat\/completions))?|api\/v1\/models)\/?$/i, '') || '/';
@@ -302,7 +304,7 @@ export async function testOllamaConnection(): Promise<void> {
     normalize: normalizeLocalAiBaseUrl, mixedContent: isHttpsToNonLocalhost,
     sharesMachine: localAiEndpointsShareMachine,
     preflight: async (url, apiKey) => {
-      try { await fetch(`${url}/v1/models`, { method: 'HEAD', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
+      try { await fetch(`${url}/v1/models`, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
       catch (error) { return getLocalAiPreflightHelp(error, url); }
       return null;
     },
@@ -337,7 +339,7 @@ export async function testPIIOllamaConnection() {
     return;
   }
   try {
-    try { await fetch(`${url}/v1/models`, { method: 'HEAD', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
+    try { await fetch(`${url}/v1/models`, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
     catch (preErr) {
       const help = await getLocalAiPreflightHelp(preErr, url);
       if (!current()) return;
@@ -353,8 +355,7 @@ export async function testPIIOllamaConnection() {
         ? 'Connected, but only cloud/embedding models were found. Privacy protection requires an on-device text model.'
         : 'Connected but no eligible text-generation models were found.');
     } else {
-      setOllamaPIIUrl(url);
-      await saveOllamaPIIApiKey(apiKey);
+      await saveOllamaPIIConnection(url, apiKey);
       if (!current()) return;
       let currentPII = getOllamaPIIModel();
       if (!models.includes(currentPII)) { currentPII = models[0] as string; setOllamaPIIModel(currentPII); }
