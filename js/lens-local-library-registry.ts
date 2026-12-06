@@ -218,6 +218,35 @@ export class LensLocalLibraryRegistry {
     catch (error) { return !(error instanceof DOMException && error.name === 'NotFoundError'); }
   }
 
+  async purgeAll() {
+    if (this.needsReload) throw unconfirmedWrite();
+    const targets = new Set<string>(this.libraries.map((lib) => lib.id));
+    for (const legacyFile of [FILE_MANIFEST, FILE_VECTORS, FILE_CHUNKS]) targets.add(legacyFile);
+    let scanIncomplete = typeof this.rootDir.entries !== 'function';
+    if (typeof this.rootDir.entries === 'function') {
+      try {
+        for await (const [name] of this.rootDir.entries()) {
+          if (name === FILE_LIBRARIES || name === FILE_LIBRARIES_BACKUP) continue;
+          targets.add(name);
+        }
+      } catch {
+        scanIncomplete = true;
+      }
+    }
+    const replacement = { ...this.defaultLibrary(), id: createUniqueId('lib-') };
+    await this.persistState([replacement], replacement.id, { extensions: {} });
+    this.libraries = [replacement];
+    this.activeId = replacement.id;
+    this.extensions = {};
+    let cleanupPending = scanIncomplete;
+    for (const name of targets) {
+      if (name === replacement.id || name === FILE_LIBRARIES || name === FILE_LIBRARIES_BACKUP) continue;
+      try { await this.rootDir.removeEntry(name, { recursive: true }); }
+      catch (error) { if (!(error instanceof DOMException && error.name === 'NotFoundError')) cleanupPending = true; }
+    }
+    return { cleanupPending };
+  }
+
   async commitState(libraries: LibraryRecord[], activeId: string, extensions: Record<string, unknown>, beforeCommit: () => Promise<void>) {
     await this.persistState(libraries, activeId, { extensions, beforeCommit });
     this.libraries = libraries; this.activeId = activeId; this.extensions = extensions;

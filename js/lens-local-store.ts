@@ -8,6 +8,7 @@ export interface OpfsSyncHandle {
 }
 export interface OpfsDirectory {
   getFileHandle(name: string, options?: { create?: boolean }): Promise<{ createSyncAccessHandle(): Promise<OpfsSyncHandle> }>;
+  removeEntry?(name: string, options?: { recursive?: boolean }): Promise<void>;
 }
 export interface LibraryRecord extends Record<string, unknown> { id: string; name: string; createdAt: number; model: string | undefined }
 interface LibraryRecordView { id?: unknown; name?: unknown; createdAt?: unknown; model?: unknown }
@@ -30,6 +31,8 @@ export const FILE_CHUNKS = 'chunks.json';
 export const FILE_LIBRARIES = '_libraries.json';
 export const FILE_LIBRARIES_BACKUP = '_libraries.backup.json';
 export const DEFAULT_LIBRARY_NAME = 'My Library';
+export const MAX_CORPUS_FILE_BYTES = 32 * 1024 * 1024;
+export const MAX_CORPUS_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 const CORPUS_SNAPSHOT_SCHEMA = 1;
 
 const CORPUS_SLOT_FILES = {
@@ -248,6 +251,27 @@ export async function readLatestCorpusSnapshot(dir: OpfsDirectory, expected: { d
   }
 }
 
+export function assertCorpusSnapshotBudget(files: ReadonlyMap<string, Uint8Array>, maxBytes = MAX_CORPUS_SNAPSHOT_BYTES) {
+  let total = 0;
+  for (const bytes of files.values()) {
+    if (bytes.byteLength > MAX_CORPUS_FILE_BYTES) {
+      throw Object.assign(new Error('This library would exceed the 32 MB local index file limit. Remove unused documents or split them across separate libraries.'), { noChangeApplied: true as const });
+    }
+    total += bytes.byteLength;
+  }
+  if (total > maxBytes) {
+    throw Object.assign(new Error('This library would exceed the 32 MB local index size limit. Remove unused documents or split them across separate libraries.'), { noChangeApplied: true as const });
+  }
+}
+
+export async function removeInactiveCorpusSlotFiles(dir: OpfsDirectory, activeSlot: CorpusSlot) {
+  if (typeof dir.removeEntry !== 'function') return;
+  const inactive = corpusSlotFiles(activeSlot === 'a' ? 'b' : 'a');
+  for (const name of [inactive.manifest, inactive.vectors, inactive.chunks, FILE_MANIFEST, FILE_VECTORS, FILE_CHUNKS]) {
+    try { await dir.removeEntry(name); } catch {}
+  }
+}
+
 /**
  * Persist a complete corpus to the inactive generation slot. The returned
  * state becomes canonical only after the manifest commit record is flushed.
@@ -276,5 +300,10 @@ export async function writeCorpusSnapshot(dir: OpfsDirectory, state: CorpusState
   const writes=new Map([[files.vectors,vectorBytes],[files.chunks,chunkBytes],[files.manifest,new TextEncoder().encode(JSON.stringify(manifest))]]);
   await options.validateWrites?.(writes);
   for(const [name,bytes] of writes)await writeBytes(dir,name,bytes);
+  if (typeof dir.removeEntry === 'function') {
+    for (const legacyFile of [FILE_MANIFEST, FILE_VECTORS, FILE_CHUNKS]) {
+      try { await dir.removeEntry(legacyFile); } catch {}
+    }
+  }
   return { slot, revision, state: { ...state, manifest } };
 }

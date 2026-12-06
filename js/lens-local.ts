@@ -27,6 +27,7 @@ interface LocalLens extends Omit<ReadyReply, 'type'> {
   getStats(): Promise<Omit<StatsReply, 'type'>>;
   deleteDocument(source: unknown, options?: { expectedLibraryId?: string }): Promise<number>;
   clear(options?: { expectedLibraryId?: string }): Promise<void>;
+  purgeAll(): Promise<{ cleanupPending: boolean }>;
   listLibraries(): Promise<Omit<ReplyPayloads['list_libraries'], 'type'>>;
   activateLibrary(libraryId: unknown): Promise<Omit<ReadyReply, 'type' | 'activeModel' | 'models' | 'embedder'>>;
   createLibrary(name: unknown, model?: string): Promise<Omit<ReplyPayloads['create_library'], 'type' | 'activeId'>>;
@@ -69,6 +70,7 @@ function ensureWorker() {
       case 'stats_result':
       case 'delete_done':
       case 'clear_done':
+      case 'purge_all_done':
       case 'libraries_list':
       case 'library_created':
       case 'library_renamed':
@@ -89,6 +91,16 @@ function ensureWorker() {
       _inflight = null;
     }
   });
+  try {
+    worker.addEventListener('messageerror', () => {
+      if (_worker !== worker) return;
+      retireWorker(worker);
+      if (_inflight) {
+        _inflight.reject(new Error('Worker message deserialization failed'));
+        _inflight = null;
+      }
+    });
+  } catch { /* Minimal Worker test doubles may only support message and error. */ }
   return _worker;
 }
 
@@ -132,6 +144,10 @@ export function acceptLocalLibraryMetadata(count: number) { metadataEpoch++; wri
 
 function writeCachedCount(n: unknown) {
   try { localStorage.setItem(CORPUS_COUNT_KEY, String(Number(n) || 0)); } catch {}
+}
+
+function clearCachedCount() {
+  try { localStorage.removeItem(CORPUS_COUNT_KEY); } catch {}
 }
 
 /// Synchronous peek at the last known corpus size. Returns 0 if unknown.
@@ -178,7 +194,7 @@ export async function openLocalLens(expected: { expectedLibraryId?: string; expe
       // Fire-and-forget side-channel signal. Skips the serial queue so
       // it can interrupt an in-flight ingest; the worker polls the flag
       // between batches and discards the pending transaction.
-      abort: () => { try { ensureWorker().postMessage({ type: 'abort' }); } catch {} },
+      abort: () => { try { _worker?.postMessage({ type: 'abort' }); } catch {} },
       query: (text: unknown, topK = 10, expected: { expectedLibraryId?: string; expectedSourceRevision?: string } = {}) => send({ type: 'query', text, topK, ...expected }).then((r) => r.chunks),
       getStats: async () => {
         const epoch = metadataEpoch;
@@ -204,6 +220,12 @@ export async function openLocalLens(expected: { expectedLibraryId?: string; expe
         const epoch = metadataEpoch;
         await send({ type: 'clear', ...options });
         if (epoch === metadataEpoch) writeCachedCount(0);
+      },
+      purgeAll: async () => {
+        const epoch = metadataEpoch;
+        const r = await send({ type: 'purge_all' });
+        if (epoch === metadataEpoch) clearCachedCount();
+        return { cleanupPending: r.cleanupPending === true };
       },
 
       // Library management — metadata ops on the library registry.
@@ -255,6 +277,25 @@ export async function openLocalLens(expected: { expectedLibraryId?: string; expe
 export function subscribeProgress(fn: (progress: IngestProgress & { type: 'progress' }) => void) {
   _progressSubs.add(fn);
   return () => _progressSubs.delete(fn);
+}
+
+/// Model-free erasure path so removing Knowledge Base works offline without
+/// downloading or initializing an embedding model.
+export async function purgeLocalLens(): Promise<{ cleanupPending: boolean }> {
+  if (_worker && _ready) {
+    const lens = await _ready;
+    return lens.purgeAll();
+  }
+  const epoch = metadataEpoch;
+  const { openLocalLibrarySession } = await import('./lens-local-library-session.js');
+  const session = await openLocalLibrarySession();
+  try {
+    const reply = await session.purgeAll();
+    if (epoch === metadataEpoch) clearCachedCount();
+    return { cleanupPending: reply.cleanupPending === true };
+  } finally {
+    session.close();
+  }
 }
 
 /// Drop-in for the existing queryLens() in js/lens.js. Returns the same

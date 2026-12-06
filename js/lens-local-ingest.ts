@@ -1,6 +1,7 @@
 // Pure transactional ingest planning for the browser Knowledge Base worker.
 
 import { chunkText } from './lens-local-utils.js';
+import { MAX_CORPUS_SNAPSHOT_BYTES } from './lens-local-store.js';
 
 import type { CorpusChunk, CorpusState, CorpusManifest } from './lens-local-store.js';
 export interface LensInputFile { name?: string; text?: string }
@@ -8,6 +9,7 @@ export type LensEmbedder = (input: string | string[] | undefined, options: { poo
 export type IngestProgress = { stage: 'start' | 'saving' | 'loading'; total: number } | { stage: 'embed'; total: number; index: number; source: string };
 export interface IngestOptions {
   files: LensInputFile[]; embedder: LensEmbedder; backend: string; dim: number; current: CorpusState;
+  maxCorpusBytes?: number;
   postProgress(progress: IngestProgress): void; yieldTask(): Promise<void>; isAbortRequested(): boolean;
 }
 
@@ -73,6 +75,15 @@ export async function buildLocalIngestTransaction(options: IngestOptions) {
     };
   }
 
+  const replacedSources = new Set(changedWithChunks.map((file) => file.name));
+  const maxCorpusBytes = options.maxCorpusBytes ?? MAX_CORPUS_SNAPSHOT_BYTES;
+  let keptCount = 0;
+  for (const chunk of current.chunks) if (!replacedSources.has(chunk.source)) keptCount += 1;
+  const projectedVectorBytes = (keptCount + allChunks.length) * dim * Float32Array.BYTES_PER_ELEMENT;
+  if (projectedVectorBytes > maxCorpusBytes) {
+    throw Object.assign(new Error('This library would exceed the 32 MB local index size limit. Remove unused documents or split them across separate libraries.'), { noChangeApplied: true as const });
+  }
+
   const batchSize = backend === 'webgpu' ? 8 : 4;
   const newVectors = new Float32Array(allChunks.length * dim);
   let indexed = 0;
@@ -108,10 +119,7 @@ export async function buildLocalIngestTransaction(options: IngestOptions) {
     };
   }
 
-  const replacedSources = new Set(changedWithChunks.map((file) => file.name));
   const replacedDocuments = current.manifest.docs.filter((doc) => replacedSources.has(doc.source)).length;
-  let keptCount = 0;
-  for (const chunk of current.chunks) if (!replacedSources.has(chunk.source)) keptCount += 1;
 
   const mergedVectors = new Float32Array((keptCount + allChunks.length) * dim);
   const mergedChunks = new Array<CorpusChunk>(keptCount + allChunks.length);
@@ -149,10 +157,20 @@ export async function buildLocalIngestTransaction(options: IngestOptions) {
   };
 }
 
+function assertFiniteVectorValues(data: ArrayLike<number>): ArrayLike<number> {
+  for (let i = 0; i < data.length; i++) {
+    const value = data[i];
+    if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+      throw new Error('The embedding model returned invalid values (non-finite vector). Nothing was saved.');
+    }
+  }
+  return data;
+}
+
 async function embedTexts(embedder: LensEmbedder, texts: string[], dim: number): Promise<ArrayLike<number>> {
   const input = texts.length === 1 ? texts[0] : texts;
   const out = await embedder(input, { pooling: 'mean', normalize: true });
-  if (out?.data?.length === texts.length * dim) return out!.data!;
+  if (out?.data?.length === texts.length * dim) return assertFiniteVectorValues(out.data);
 
   // Compatibility for older/custom wrappers that only accept one string.
   const vectors = new Float32Array(texts.length * dim);
@@ -161,6 +179,7 @@ async function embedTexts(embedder: LensEmbedder, texts: string[], dim: number):
     if (!single?.data || single.data.length !== dim) {
       throw new Error('Embedding model returned an unexpected vector shape');
     }
+    assertFiniteVectorValues(single.data);
     vectors.set(single.data, i * dim);
   }
   return vectors;

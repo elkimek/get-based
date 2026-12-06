@@ -47,7 +47,11 @@ export function createLensLibraryHandlers({
     if (cfg.backend === 'in-browser') {
       const lens = await getLocalLens();
       const created = await lens.createLibrary(name, model);
-      await lens.activateLibrary(created.id);
+      try {
+        await lens.activateLibrary(created.id);
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { libraryCreated: true });
+      }
       return created;
     }
     throw new Error('Libraries are not supported for this backend');
@@ -146,6 +150,11 @@ export function createLensLibraryHandlers({
       if (cfg.backend === 'in-browser') await loadLocalLensStats();
       updateLensStatusChip();
     } catch (e) {
+      if (e && typeof e === 'object' && 'libraryCreated' in e && (e as { libraryCreated?: boolean }).libraryCreated) {
+        clearLensCache();
+        try { await _loadLibraryPicker(); } catch {}
+        updateLensStatusChip();
+      }
       showNotification(`Couldn't create library: ${getErrorMessage(e, e)}.`, 'error');
     } finally {
       _setNewLibraryBusy(false);

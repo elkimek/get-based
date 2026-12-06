@@ -90,6 +90,45 @@ export async function readKnowledgeLibraryCorpus(io: KnowledgeLibraryIO, library
   if (!snapshot && [...bytes.values()].some(value => value !== null)) throw needsReview();
   return snapshot;
 }
+function parseQuerySlotManifest(bytes: Uint8Array | null, model: { id: string; dim: number }): { manifest: CorpusManifest; revision: number } | null {
+  if (bytes === null) return null;
+  let value: unknown;
+  try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { return null; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const manifest = value as CorpusManifest;
+  const storage = manifest.storage;
+  if (storage?.schemaVersion !== 1 || !Number.isInteger(storage.revision) || storage.revision <= 0) return null;
+  if (typeof storage.vectorsChecksum !== 'string' || typeof storage.chunksChecksum !== 'string') return null;
+  if (manifest.dim !== model.dim || manifest.modelId !== model.id) return null;
+  if (!Array.isArray(manifest.docs) || !Number.isSafeInteger(manifest.numChunks) || manifest.numChunks < 0) return null;
+  return { manifest, revision: storage.revision };
+}
+async function readKnowledgeLibraryQueryManifest(io: KnowledgeLibraryIO, library: LibraryRecord): Promise<{ manifest: CorpusManifest | null; proofEntries: Array<[string, string | null]> }> {
+  const model = MODELS[library.model!]!;
+  const slotA = await io.read([library.id, 'manifest.a.json']);
+  const slotB = await io.read([library.id, 'manifest.b.json']);
+  const candidates: Array<{ path: string; bytes: Uint8Array; manifest: CorpusManifest; revision: number }> = [];
+  for (const [name, bytes] of [['manifest.a.json', slotA], ['manifest.b.json', slotB]] as const) {
+    const parsed = parseQuerySlotManifest(bytes, model);
+    if (parsed && bytes) candidates.push({ path: `${library.id}/${name}`, bytes, manifest: parsed.manifest, revision: parsed.revision });
+  }
+  candidates.sort((a, b) => b.revision - a.revision);
+  if (candidates[0]) {
+    return { manifest: candidates[0].manifest, proofEntries: [[candidates[0].path, librarySourceDigest(candidates[0].bytes)]] };
+  }
+  const legacyManifest = await io.read([library.id, 'manifest.json']);
+  if (legacyManifest !== null) {
+    const snapshot = await readKnowledgeLibraryCorpus(io, library);
+    const prefix = `${library.id}/`;
+    const proofEntries: Array<[string, string | null]> = [];
+    for (const [path, bytes] of io.files) {
+      if (path.startsWith(prefix)) proofEntries.push([path, bytes === null ? null : librarySourceDigest(bytes)]);
+    }
+    return { manifest: snapshot?.state.manifest ?? null, proofEntries };
+  }
+  if (slotA !== null || slotB !== null) throw needsReview();
+  return { manifest: null, proofEntries: [[`${library.id}/manifest.a.json`, null], [`${library.id}/manifest.b.json`, null]] };
+}
 export async function readKnowledgeLibrarySource(io: KnowledgeLibraryIO, libraryId: string, create = false, query = false) {
   if (!isSafeLibraryId(libraryId)) throw needsReview();
   const registry = await readKnowledgeLibraryRegistry(io), rows = registry?.libraries ?? [];
@@ -97,6 +136,22 @@ export async function readKnowledgeLibrarySource(io: KnowledgeLibraryIO, library
   if (create && (selected || await io.directoryExists(libraryId))) throw librarySourceConflict();
   const next = !query && selected && selected.id === active?.id ? rows.find(row => row.id !== selected.id) ?? null : null;
   const records = new Map<string, KnowledgeLibraryRecord>(), manifests = new Map<string, CorpusManifest | null>();
+  if (query) {
+    const proofEntries: Array<[string, string | null]> = [
+      [FILE_LIBRARIES, io.files.get(FILE_LIBRARIES) ? librarySourceDigest(io.files.get(FILE_LIBRARIES)!) : null],
+      [FILE_LIBRARIES_BACKUP, io.files.get(FILE_LIBRARIES_BACKUP) ? librarySourceDigest(io.files.get(FILE_LIBRARIES_BACKUP)!) : null],
+    ];
+    for (const row of [selected, active]) if (row && !records.has(row.id)) {
+      const queried = await readKnowledgeLibraryQueryManifest(io, row);
+      manifests.set(row.id, queried.manifest);
+      records.set(row.id, { ...publicKnowledgeLibrary(row, registry!.activeId), documentCount: queried.manifest?.docs.length ?? 0, chunkCount: queried.manifest?.numChunks ?? 0 });
+      for (const entry of queried.proofEntries) proofEntries.push(entry);
+    }
+    const revision = librarySourceDigest(JSON.stringify(proofEntries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+    const snapshot: KnowledgeLibrarySnapshot = { version: 1, scope: 'browser', revision, record: selected ? records.get(selected.id)! : null, active: active ? records.get(active.id)! : null, next: null,
+      replacementId: selected && rows.length === 1 ? `lib-${librarySourceDigest(`replacement:${revision}:${selected.id}`).slice(0, 40)}` : null };
+    return { registry, snapshot, manifests };
+  }
   for (const row of [selected, active, next]) if (row && !records.has(row.id)) { const manifest = (await readKnowledgeLibraryCorpus(io, row))?.state.manifest ?? null; manifests.set(row.id, manifest); records.set(row.id, { ...publicKnowledgeLibrary(row, registry!.activeId), documentCount: manifest?.docs.length ?? 0, chunkCount: manifest?.numChunks ?? 0 }); }
   const revision = librarySourceDigest(JSON.stringify([...io.files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([path, bytes]) => [path, bytes === null ? null : librarySourceDigest(bytes)])));
   const snapshot: KnowledgeLibrarySnapshot = { version: 1, scope: 'browser', revision, record: selected ? records.get(selected.id)! : null, active: active ? records.get(active.id)! : null, next: next ? records.get(next.id)! : null,
