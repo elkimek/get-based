@@ -24,6 +24,23 @@ import { isLightEnvironmentResource } from './light-env-mutations.js';
 import { isGeneticsResource } from './genetics-proposals.js';
 import { readAgentProfileRecords } from './agent-profile-record-store.js';
 
+function parseTimestampMs(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return Date.parse(value);
+  return 0;
+}
+
+/** Restore prior fields with a strictly newer updatedAt so sync merges keep the undone state. */
+function freshRestoredRecord(before: unknown, after: unknown): unknown {
+  const cloned = structuredClone(before);
+  if (!cloned || typeof cloned !== 'object' || Array.isArray(cloned)) return cloned;
+  const record = cloned as Record<string, unknown>;
+  const afterRecord = after && typeof after === 'object' && !Array.isArray(after) ? after as Record<string, unknown> : null;
+  const freshMs = Math.max(Date.now(), parseTimestampMs(afterRecord?.updatedAt) + 1, parseTimestampMs(record.updatedAt) + 1);
+  record.updatedAt = freshMs;
+  return record;
+}
+
 function conflict(): never { throw Object.assign(new Error('This record changed since the proposal. Ask for a new proposal. No change was applied.'), { noChangeApplied: true }); }
 function undoConflict(): never { throw Object.assign(new Error('This record changed after it was applied. Undo it in the native editor.'), { noChangeApplied: true }); }
 export async function applyAgentDataProposal(value: unknown, profileId: string, controlsCurrent: () => boolean = () => true, draftId = '') {
@@ -149,11 +166,11 @@ export async function undoAgentDataProposal(receipt: Extract<AgentDraftUndoRecei
     const afterIndex = receipt.after === null ? -1 : rows.findIndex(row => agentDataIdentity(receipt.resource, row) === receipt.nextRecordId);
     if (receipt.before !== null && receipt.after !== null && receipt.recordId === receipt.nextRecordId) {
       if (afterIndex < 0) undoConflict();
-      replaceImportedArrayItem(next, key, afterIndex, structuredClone(receipt.before) as never);
+      replaceImportedArrayItem(next, key, afterIndex, freshRestoredRecord(receipt.before, receipt.after) as never);
     } else {
       if (afterIndex >= 0) deleteImportedArrayItem(next, key, afterIndex);
       if (receipt.before !== null) {
-        appendImportedArrayItem(next, key, structuredClone(receipt.before) as never);
+        appendImportedArrayItem(next, key, freshRestoredRecord(receipt.before, receipt.after) as never);
         clearTombstone(next, key, receipt.recordId);
       }
     }

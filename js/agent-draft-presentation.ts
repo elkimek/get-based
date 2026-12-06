@@ -31,43 +31,86 @@ import type { AgentDraft } from './agent-tool-runtime.js';
 import { AGENT_CONTEXT_CARD_LABELS, normalizeAgentContextProposal } from '../shared/agent-tool-contract.js';
 export interface DraftReader { profileId?: unknown; status?: unknown; kind?: unknown; payload?: unknown; id?: unknown; summary?: unknown; }
 type DraftPayload = Readonly<AgentDraft['payload']>;
+function formatDoseObject(dose: unknown): string {
+  if (typeof dose === 'string') return dose;
+  if (!dose || typeof dose !== 'object') return '';
+  const d = dose as { text?: unknown; value?: unknown; unit?: unknown; ingredient?: unknown; basis?: unknown; source?: unknown };
+  const amount = d.text ? String(d.text) : d.value != null ? `${d.value}${d.unit ? ` ${d.unit}` : ''}` : '';
+  return [d.ingredient ? String(d.ingredient) : '', amount, d.basis ? `(${d.basis})` : ''].filter(Boolean).join(' ') || JSON.stringify(dose);
+}
+function formatScheduleObject(schedule: unknown): string {
+  if (!schedule || typeof schedule !== 'object') return '';
+  const s = schedule as { mode?: unknown; timesPerDay?: unknown; details?: unknown; daysOfWeek?: unknown[]; intervalDays?: unknown; maxPerDay?: unknown };
+  const parts: string[] = [];
+  if (s.mode && s.mode !== 'other') parts.push(String(s.mode));
+  if (typeof s.timesPerDay === 'number') parts.push(`${s.timesPerDay}×/day`);
+  if (typeof s.intervalDays === 'number') parts.push(`every ${s.intervalDays}d`);
+  if (Array.isArray(s.daysOfWeek) && s.daysOfWeek.length) {
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    parts.push(s.daysOfWeek.map(d => days[Number(d)] ?? String(d)).join(', '));
+  }
+  if (typeof s.maxPerDay === 'number') parts.push(`max ${s.maxPerDay}/day`);
+  if (s.details) parts.push(String(s.details));
+  return parts.join(' · ');
+}
 function describeSupplement(value: unknown): string {
   if (value === null) return 'Not recorded / removed';
   const row = agentDataDisplay('supplements', value) as Record<string, unknown>;
   const lines: string[] = [];
+  const handled = new Set<string>(['name', 'type', 'lifecycle', 'brand', 'genericName', 'dosageForm', 'route', 'dosage', 'currentDose', 'servingSize', 'labelDirections', 'schedule', 'periods', 'startDate', 'endDate', 'ingredients', 'inactiveIngredients', 'qualityEvidenceScope', 'qualityTests', 'reason', 'prescriber', 'sourceUrl', 'note']);
   const name = String(row.name || 'Unnamed');
   const type = row.type ? ` · ${row.type}` : '';
   const status = (row.lifecycle as { state?: unknown } | undefined)?.state;
   lines.push(`${name}${type}${status ? ` (${status})` : ''}`);
   if (row.brand) lines.push(`Brand: ${row.brand}`);
+  if (row.genericName) lines.push(`Generic name: ${row.genericName}`);
+  if (row.dosageForm) lines.push(`Form: ${row.dosageForm}`);
+  if (row.route) lines.push(`Route: ${row.route}`);
   if (row.dosage) lines.push(`Dosage: ${row.dosage}`);
-  if (row.currentDose && typeof row.currentDose === 'string' && row.currentDose !== row.dosage) lines.push(`Current dose: ${row.currentDose}`);
-  const schedule = row.schedule as { mode?: unknown; timesPerDay?: unknown; details?: unknown; daysOfWeek?: unknown[]; intervalDays?: unknown; maxPerDay?: unknown } | undefined;
-  if (schedule && typeof schedule === 'object') {
-    const parts: string[] = [];
-    if (schedule.mode && schedule.mode !== 'other') parts.push(String(schedule.mode));
-    if (typeof schedule.timesPerDay === 'number') parts.push(`${schedule.timesPerDay}×/day`);
-    if (typeof schedule.intervalDays === 'number') parts.push(`every ${schedule.intervalDays}d`);
-    if (Array.isArray(schedule.daysOfWeek) && schedule.daysOfWeek.length) {
-      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      parts.push(schedule.daysOfWeek.map(d => days[Number(d)] ?? String(d)).join(', '));
-    }
-    if (typeof schedule.maxPerDay === 'number') parts.push(`max ${schedule.maxPerDay}/day`);
-    if (schedule.details) parts.push(String(schedule.details));
-    lines.push(`Schedule: ${parts.join(' · ') || 'Not reported'}`);
+  const currentDose = formatDoseObject(row.currentDose);
+  if (currentDose && currentDose !== row.dosage) lines.push(`Current dose: ${currentDose}`);
+  const serving = row.servingSize as { value?: unknown; unit?: unknown } | undefined;
+  if (serving && typeof serving === 'object' && (serving.value != null || serving.unit)) {
+    lines.push(`Serving size: ${[serving.value, serving.unit].filter(v => v != null && v !== '').join(' ')}`);
   }
-  const periods = Array.isArray(row.periods) ? row.periods as Array<{ start?: unknown; end?: unknown; dose?: unknown; endReason?: unknown }> : [];
+  if (row.labelDirections) lines.push(`Directions: ${row.labelDirections}`);
+  if (row.schedule && typeof row.schedule === 'object') {
+    lines.push(`Schedule: ${formatScheduleObject(row.schedule) || 'Not reported'}`);
+  }
+  const periods = Array.isArray(row.periods) ? row.periods as Array<{ start?: unknown; end?: unknown; dose?: unknown; endReason?: unknown; schedule?: unknown; ingredientDoses?: unknown[] }> : [];
   if (periods.length) {
-    lines.push(`Periods: ${periods.map(p => `${p.start || '?'} → ${p.end || 'ongoing'}${p.dose ? ` (${p.dose})` : ''}${p.endReason ? ` [${p.endReason}]` : ''}`).join('; ')}`);
+    lines.push(`Periods: ${periods.map(p => {
+      const dose = formatDoseObject(p.dose);
+      const sched = formatScheduleObject(p.schedule);
+      const ingDoses = Array.isArray(p.ingredientDoses) && p.ingredientDoses.length ? p.ingredientDoses.map(formatDoseObject).filter(Boolean).join(', ') : '';
+      return `${p.start || '?'} → ${p.end || 'ongoing'}${dose ? ` (${dose})` : ''}${sched ? ` · ${sched}` : ''}${ingDoses ? ` · ${ingDoses}` : ''}${p.endReason ? ` [${p.endReason}]` : ''}`;
+    }).join('; ')}`);
   } else if (row.startDate || row.endDate) {
     lines.push(`Dates: ${row.startDate || '?'} → ${row.endDate || 'ongoing'}`);
   }
-  const ingredients = Array.isArray(row.ingredients) ? row.ingredients as Array<{ name?: unknown; amount?: unknown; amountValue?: unknown; amountUnit?: unknown }> : [];
+  const ingredients = Array.isArray(row.ingredients) ? row.ingredients as Array<{ name?: unknown; amount?: unknown; amountValue?: unknown; amountUnit?: unknown; timesPerDay?: unknown }> : [];
   if (ingredients.length) {
-    lines.push(`Ingredients: ${ingredients.map(i => `${i.name}${i.amount ? ` ${i.amount}` : i.amountValue != null ? ` ${i.amountValue}${i.amountUnit ? ` ${i.amountUnit}` : ''}` : ''}`).join(', ')}`);
+    lines.push(`Ingredients: ${ingredients.map(i => `${i.name}${i.amount ? ` ${i.amount}` : i.amountValue != null ? ` ${i.amountValue}${i.amountUnit ? ` ${i.amountUnit}` : ''}` : ''}${typeof i.timesPerDay === 'number' ? ` (${i.timesPerDay}×/day)` : ''}`).join(', ')}`);
+  }
+  if (Array.isArray(row.inactiveIngredients) && row.inactiveIngredients.length) {
+    lines.push(`Inactive ingredients: ${row.inactiveIngredients.map(String).join(', ')}`);
+  }
+  if (row.qualityEvidenceScope) lines.push(`Quality evidence scope: ${row.qualityEvidenceScope}`);
+  const qualityTests = Array.isArray(row.qualityTests) ? row.qualityTests as Array<Record<string, unknown>> : [];
+  if (qualityTests.length) {
+    lines.push(`Quality tests: ${qualityTests.map(t => {
+      const result = t.resultText ? String(t.resultText) : t.value != null ? `${t.comparator ? `${t.comparator} ` : ''}${t.value}${t.unit ? ` ${t.unit}` : ''}` : '';
+      return [t.category, t.analyte, result, t.basis, t.status ? `[${t.status}]` : ''].filter(Boolean).join(' ');
+    }).join('; ')}`);
   }
   if (row.reason) lines.push(`Reason: ${row.reason}`);
+  if (row.prescriber) lines.push(`Prescriber: ${row.prescriber}`);
+  if (row.sourceUrl) lines.push(`Source: ${row.sourceUrl}`);
   if (row.note) lines.push(`Note: ${row.note}`);
+  for (const [key, val] of Object.entries(row)) {
+    if (handled.has(key) || val == null || val === '' || (Array.isArray(val) && !val.length)) continue;
+    lines.push(`${key}: ${typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean' ? String(val) : JSON.stringify(val)}`);
+  }
   return lines.join('\n');
 }
 function describeNutritionTargets(value: unknown): string {
@@ -80,6 +123,9 @@ function describeNutritionTargets(value: unknown): string {
   if (typeof row.proteinFixedG === 'number') parts.push(`Protein: ${row.proteinFixedG} g`);
   for (const field of NUTRIENT_DEFINITIONS) {
     if (typeof row[field.key] === 'number') parts.push(`${field.label}: ${row[field.key]} ${field.unit}`);
+  }
+  if (Array.isArray(row.widgetNutrients) && row.widgetNutrients.length) {
+    parts.push(`Widget nutrients: ${row.widgetNutrients.map(String).join(', ')}`);
   }
   return parts.length ? parts.join(' · ') : 'Default targets';
 }

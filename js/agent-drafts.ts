@@ -12,6 +12,7 @@ import { saveImportedDataForProfile, notifyProfileDataContextChanged, refreshDat
 import { normalizeAgentContextProposal } from '../shared/agent-tool-contract.js';
 import { normalizeAgentDataProposal, parseAgentDataPatch } from '../shared/agent-data-contract.js';
 import { agentContextCardModel, applyAgentContextChanges, contextFieldValue, environmentEMFMode, usesEnvironmentEMFQuickFields } from './agent-context-fields.js';
+import { clearTombstone, getAt, getConfiguredArrayItemId, recordArrayItemTombstone } from './data-merge.js';
 import { profileDataValuesEqual } from './profile-data-writes.js';
 import { recordContextCardChange } from './context-cards-runtime.js';
 import { CONTEXT_SOURCE_IDS, isContextSourceEnabled } from './context-source-registry.js';
@@ -116,6 +117,63 @@ async function applyContext(payload: unknown, profileId: string, controlsCurrent
   return `${agentContextCardModel(proposal.card).title} updated.`;
 }
 
+function parseRecordTimestampMs(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return Date.parse(value);
+  return 0;
+}
+
+const CONTEXT_COLLECTION_PATHS: Readonly<Partial<Record<import('../shared/agent-tool-contract.js').AgentContextCard, readonly string[]>>> = {
+  healthGoals: ['healthGoals'],
+  diagnoses: ['diagnoses.conditions', 'diagnoses.familyHistory'],
+  menstrualCycle: ['menstrualCycle.periods'],
+};
+
+/** Reconcile sync tombstones and freshness timestamps when Undo restores a context card. */
+function reconcileContextCardUndo(next: Awaited<ReturnType<typeof readAgentProfileRecords>>, card: import('../shared/agent-tool-contract.js').AgentContextCard, before: unknown, after: unknown) {
+  const paths = CONTEXT_COLLECTION_PATHS[card];
+  if (!paths) return;
+  const beforeWrap = { [card]: before };
+  const afterWrap = { [card]: after };
+  for (const path of paths) {
+    const restoredList = getAt(next, path);
+    const restoredRows = Array.isArray(restoredList) ? restoredList.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object') : [];
+    const beforeList = getAt(beforeWrap, path);
+    const beforeRows = Array.isArray(beforeList) ? beforeList as Record<string, unknown>[] : [];
+    const afterList = getAt(afterWrap, path);
+    const afterRows = Array.isArray(afterList) ? afterList as Record<string, unknown>[] : [];
+    const afterById = new Map<string, Record<string, unknown>>();
+    for (const row of afterRows) {
+      const id = getConfiguredArrayItemId(path, row);
+      if (id) afterById.set(id, row);
+    }
+    const beforeIds = new Set<string>();
+    for (const row of beforeRows) {
+      const id = getConfiguredArrayItemId(path, row);
+      if (id) beforeIds.add(id);
+    }
+    // Record deletions for rows added or renamed by Apply that Undo is removing.
+    for (const row of afterRows) {
+      const id = getConfiguredArrayItemId(path, row);
+      if (id && !beforeIds.has(id)) recordArrayItemTombstone(next, path, row);
+    }
+    // Clear tombstones and advance updatedAt for rows restored or reverted by Undo.
+    for (const row of restoredRows) {
+      const id = getConfiguredArrayItemId(path, row);
+      if (id) clearTombstone(next, path, id);
+      const afterRow = id ? afterById.get(id) : undefined;
+      if (!afterRow || !profileDataValuesEqual(row, afterRow)) {
+        const freshMs = Math.max(
+          Date.now(),
+          parseRecordTimestampMs(afterRow?.updatedAt) + 1,
+          parseRecordTimestampMs(row.updatedAt) + 1,
+        );
+        row.updatedAt = card === 'menstrualCycle' ? new Date(freshMs).toISOString() : freshMs;
+      }
+    }
+  }
+}
+
 async function undoContext(receipt: Extract<AgentDraftUndoReceipt, { kind: 'context' }>, profileId: string, controlsCurrent: () => boolean) {
   const cardEnabled = () => receipt.card === 'lightCircadian'
     ? isLightSunContextEnabled()
@@ -141,6 +199,7 @@ async function undoContext(receipt: Extract<AgentDraftUndoReceipt, { kind: 'cont
   const next = structuredClone(baseData);
   if (receipt.before === null || receipt.before === undefined) delete next[receipt.card];
   else Object.assign(next, { [receipt.card]: structuredClone(receipt.before) });
+  reconcileContextCardUndo(next, receipt.card, receipt.before, receipt.after);
   recordContextCardChange(receipt.card, next);
   const saved = await saveImportedDataForProfile(profileId, next, {
     forceProfileScope: true, baseData,

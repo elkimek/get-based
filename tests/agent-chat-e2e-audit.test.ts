@@ -14,7 +14,7 @@ import { applyAgentDraft, undoAgentDraft } from '../js/agent-drafts.js';
 import { canUndoAgentDraft, clearAllAgentDraftUndoReceipts, getAgentDraftUndoReceipt, recordAgentDraftUndoReceipt } from '../js/agent-draft-undo.js';
 import { draftNavigationTarget, projectAgentDraftCards } from '../js/agent-draft-presentation.js';
 import { normalizeChatMessages } from '../js/chat-storage-safety.js';
-import { setChatControlsEnabled } from '../js/chat-control-settings.js';
+import { setChatControlsEnabled, captureChatControlAuthorization } from '../js/chat-control-settings.js';
 import { saveProfiles } from '../js/profile.js';
 import { renderAgentDraftCards } from '../js/agent-draft-component.js';
 import { state } from '../js/state.js';
@@ -644,5 +644,85 @@ describe('Deeper agentic upgrades: Post-Apply Undo, selective change removal, Op
     expect(okMsg).not.toContain('\\"name\\"');
     expect(errMsg).toContain('"ok":false');
     expect(errMsg).toContain('Error: Not found.');
+  });
+
+  it('advances updatedAt on supplement Undo, shows all supplement fields in review cards, and bounds oversized pending reviews to 100 KB', async () => {
+    // 1. Supplement update + Undo advances updatedAt strictly past the applied record (sync-safe).
+    state.importedData.supplements = [{
+      id: 'sup-sync', name: 'Vitamin D', type: 'supplement', dosage: '2000 IU', route: 'oral',
+      startDate: '2026-01-01', updatedAt: 5000,
+      periods: [{ start: '2026-01-01', end: null, dose: '2000 IU' }],
+    }];
+    await saveImportedData();
+    const runtime = createAgentToolRuntime({
+      readContext: () => '',
+      userMessage: 'Switch Vitamin D to sublingual, 1 drop daily, prescribed by Dr. Kim, serving 1 drop, USP pass',
+      ...createBrowserAgentToolDependencies(profileId),
+    });
+    const read = JSON.parse((await runtime.execute({ tool: 'getbased_read_data', arguments: { resource: 'supplements', recordId: 'sup-sync' } })).contentItems[0].text) as { snapshotId: string };
+    const patch = JSON.stringify({
+      route: 'sublingual',
+      labelDirections: '1 drop daily with food',
+      prescriber: 'Dr. Kim',
+      servingSize: { value: 1, unit: 'drop' },
+      qualityTests: [{ category: 'purity', analyte: 'Heavy metals', resultText: 'Pass', status: 'pass', includeInAIContext: true }],
+    });
+    const res = await runtime.execute({
+      tool: 'getbased_draft_data',
+      arguments: { resource: 'supplements', operation: 'update', snapshotId: read.snapshotId, patch, reason: 'Update supplement details', evidence: 'Switch Vitamin D to sublingual, 1 drop daily, prescribed by Dr. Kim, serving 1 drop, USP pass' },
+    });
+    expect(res.success).toBe(true);
+    const draft = { ...runtime.getDrafts().at(-1)!, profileId };
+
+    // 2. Review card shows route, directions, prescriber, servingSize, and qualityTests (never hiding edits).
+    const card = projectAgentDraftCards({ agentDrafts: [draft] })[0]!;
+    const currentText = card.rows.find(r => r.label === 'Current')!.value;
+    const proposedText = card.rows.find(r => r.label === 'Proposed')!.value;
+    expect(currentText).toContain('Route: oral');
+    expect(proposedText).toContain('Route: sublingual');
+    expect(proposedText).toContain('Directions: 1 drop daily with food');
+    expect(proposedText).toContain('Prescriber: Dr. Kim');
+    expect(proposedText).toContain('Serving size: 1 drop');
+    expect(proposedText).toContain('Quality tests:');
+    expect(proposedText).toContain('Heavy metals');
+    expect(currentText).not.toBe(proposedText);
+
+    await applyAgentDraft(draft);
+    const appliedRow = state.importedData.supplements!.find(s => s.id === 'sup-sync') as { route?: string; updatedAt?: number };
+    expect(appliedRow.route).toBe('sublingual');
+    const appliedTs = Number(appliedRow.updatedAt || 0);
+    await undoAgentDraft({ ...draft, status: 'applied' });
+    const undoneRow = state.importedData.supplements!.find(s => s.id === 'sup-sync') as { route?: string; updatedAt?: number };
+    expect(undoneRow.route).toBe('oral');
+    expect(Number(undoneRow.updatedAt || 0)).toBeGreaterThan(appliedTs);
+
+    // 3. Pending reviews alone exceeding 100 KB are bounded strictly within AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS.
+    const auth = captureChatControlAuthorization();
+    const hugePending = Array.from({ length: 15 }, (_, idx) => ({
+      id: auth.createId(),
+      kind: 'data',
+      status: 'pending',
+      summary: `Update supplement ${idx}`,
+      payload: {
+        resource: 'supplements',
+        operation: 'update',
+        recordId: `sup-${idx}`,
+        baseline: JSON.stringify({ id: `sup-${idx}`, name: `Sup ${idx}` }),
+        patch: JSON.stringify({
+          note: 'N'.repeat(3900),
+          reason: 'R'.repeat(3900),
+          labelDirections: 'L'.repeat(3900),
+        }),
+        reason: 'Large update',
+        evidence: 'Update note',
+        effectiveDate: '2026-01-01',
+        recordedAt: 1,
+      },
+    }));
+    const encoded = buildAgentApplicationContext('X'.repeat(20000), [{ agentDrafts: hugePending }]);
+    expect(encoded.length).toBeLessThanOrEqual(AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS);
+    const parsed = JSON.parse(encoded) as { proposalReviewStatus: Array<{ id: string; status: string }> };
+    expect(parsed.proposalReviewStatus.length).toBeGreaterThan(0);
+    expect(parsed.proposalReviewStatus.every(r => r.status === 'pending')).toBe(true);
   });
 });

@@ -516,4 +516,69 @@ describe('context rebase and post-Apply Undo coverage', () => {
     await expect(undoAgentDraft({ id: 'note-undo-1', profileId: 'a', kind: 'data', status: 'applied' })).resolves.toBe('Profile Context Note change undone.');
     expect(mocks.save.mock.calls.at(-1)![1].contextNotes).toBe('Old note');
   });
+
+  it('reconciles sync tombstones and advances updatedAt when undoing healthGoals and menstrualCycle edits', async () => {
+    mocks.save.mockImplementation(async (_p, next) => {
+      state.importedData = structuredClone(next);
+      return true;
+    });
+
+    const goalRows = () => state.importedData.healthGoals as unknown as Array<{ text: string; severity: string; updatedAt: number }>;
+    // 1. Health Goal remove -> Apply tombstones it -> Undo clears tombstone and advances updatedAt.
+    state.importedData.healthGoals = [{ text: 'Sleep 8h', severity: 'mild', updatedAt: 1000 }] as never;
+    const rt1 = createAgentToolRuntime({ userMessage: 'Remove my Sleep 8h goal', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead1 = JSON.parse((await rt1.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt1.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead1.snapshotId, changes: [{ field: 'goals', operation: 'remove', index: 0 }], reason: 'Remove goal', evidence: 'Remove my Sleep 8h goal' } });
+    const dRem = { ...rt1.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dRem);
+    expect(state.importedData._deleted?.healthGoals?.length).toBeGreaterThan(0);
+    await undoAgentDraft({ ...dRem, status: 'applied' });
+    expect(state.importedData._deleted?.healthGoals).toBeUndefined();
+    expect(goalRows()[0]!.text).toBe('Sleep 8h');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(1000);
+
+    // 2. Health Goal rename -> Apply tombstones old & adds new -> Undo tombstones new, clears old, advances updatedAt.
+    const beforeRename = structuredClone(goalRows());
+    const rt2 = createAgentToolRuntime({ userMessage: 'Rename Sleep 8h to Deep Sleep', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead2 = JSON.parse((await rt2.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt2.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead2.snapshotId, changes: [{ field: 'goals', operation: 'update', index: 0, record: { text: 'Deep Sleep', severity: 'major' } }], reason: 'Rename goal', evidence: 'Rename Sleep 8h to Deep Sleep' } });
+    const dRen = { ...rt2.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dRen);
+    const appliedRenameUpdatedAt = goalRows()[0]!.updatedAt;
+    await undoAgentDraft({ ...dRen, status: 'applied' });
+    expect(goalRows()[0]!.text).toBe('Sleep 8h');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(beforeRename[0]!.updatedAt);
+    const renamedId = getConfiguredArrayItemId('healthGoals', { text: 'Deep Sleep' });
+    const originalId = getConfiguredArrayItemId('healthGoals', { text: 'Sleep 8h' });
+    expect(state.importedData._deleted?.healthGoals).toContain(renamedId);
+    expect(state.importedData._deleted?.healthGoals).not.toContain(originalId);
+
+    // 3. Health Goal same-identity update -> Undo advances updatedAt strictly past applied updatedAt.
+    const rt3 = createAgentToolRuntime({ userMessage: 'Make Sleep 8h high priority', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead3 = JSON.parse((await rt3.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt3.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead3.snapshotId, changes: [{ field: 'goals', operation: 'update', index: 0, record: { severity: 'major' } }], reason: 'Raise priority', evidence: 'Make Sleep 8h high priority' } });
+    const dUpd = { ...rt3.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dUpd);
+    const appliedUpdTs = goalRows()[0]!.updatedAt;
+    expect(appliedUpdTs).toBeGreaterThanOrEqual(appliedRenameUpdatedAt);
+    await undoAgentDraft({ ...dUpd, status: 'applied' });
+    expect(goalRows()[0]!.severity).toBe('mild');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(appliedUpdTs);
+
+    // 4. Menstrual Cycle period update -> Undo advances ISO-string updatedAt strictly past applied ISO timestamp.
+    state.importedData.menstrualCycle = {
+      schemaVersion: 2,
+      periods: [{ id: 'p-1', startDate: '2026-01-01', endDate: '', endDateKnown: false, flow: '', flowKnown: false, source: 'manual', confidence: 'observed', updatedAt: '2026-01-01T00:00:00.000Z' }],
+    } as never;
+    const rt4 = createAgentToolRuntime({ userMessage: 'My period ended 2026-01-05', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const cRead = JSON.parse((await rt4.execute({ tool: 'getbased_read_context_card', arguments: { card: 'menstrualCycle' } })).contentItems[0].text) as { snapshotId: string };
+    await rt4.execute({ tool: 'getbased_draft_context', arguments: { card: 'menstrualCycle', snapshotId: cRead.snapshotId, changes: [{ field: 'periods', operation: 'update', index: 0, record: { endDate: '2026-01-05' } }], reason: 'Period ended', evidence: 'My period ended 2026-01-05' } });
+    const dCyc = { ...rt4.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dCyc);
+    const appliedCycleIso = (state.importedData.menstrualCycle as { periods: Array<{ updatedAt: string }> }).periods[0]!.updatedAt;
+    await undoAgentDraft({ ...dCyc, status: 'applied' });
+    const undonePeriod = (state.importedData.menstrualCycle as { periods: Array<{ endDate: string; updatedAt: string }> }).periods[0]!;
+    expect(undonePeriod.endDate).toBe('');
+    expect(Date.parse(undonePeriod.updatedAt)).toBeGreaterThan(Date.parse(appliedCycleIso));
+  });
 });
