@@ -114,8 +114,8 @@ export async function renameImportedEntryDate(oldDate: string, expectedProfileId
     return false;
   }
   const rollback = snapshotImportedData();
-  recordTombstone(targetData, 'entries', oldDate);
-  clearTombstone(targetData, 'entries', newDate);
+  recordTombstone(state.importedData, 'entries', oldDate);
+  clearTombstone(state.importedData, 'entries', newDate);
   entry.date = newDate;
   entry.updatedAt = Date.now();
   // manualValues are keyed markerKey:date; remap to preserve provenance.

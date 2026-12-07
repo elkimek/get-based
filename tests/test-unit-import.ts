@@ -123,7 +123,7 @@ const importCssSrc = read('css/import.css');
   assert('Settings Data remove refreshes only after successful delete',
     /removeImportedEntryFromSettings[\s\S]{0,240}const ok = await removeImportedEntry\(date\)[\s\S]{0,80}if \(ok\) refreshDataEntriesSection\(\)/.test(settingsDataSrc));
   assert('Settings Data rename refreshes only after successful save',
-    /renameImportedEntryDateFromSettings[\s\S]{0,260}const ok = await renameImportedEntryDate\(date\)[\s\S]{0,80}if \(ok\) refreshDataEntriesSection\(\)/.test(settingsDataSrc));
+    /renameImportedEntryDateFromSettings[\s\S]{0,260}const ok = await renameImportedEntryDate\(date,\s*profileId\)[\s\S]{0,80}if \(ok && state\.currentProfile === profileId\)\s+refreshDataEntriesSection\(\)/.test(settingsDataSrc));
   assert('Settings Data Review & Edit lazy-loads the complete import UI before opening snapshot review',
     /loadImportUI\(\)[\s\S]{0,160}closeSettingsModal\(\)[\s\S]{0,120}openImportReviewFromSnapshot\(actionEl\.dataset\.snapId/.test(settingsSrc)
       && /data-settings-action=\"review-import\"/.test(settingsRecordsMarkup)
