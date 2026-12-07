@@ -71,13 +71,16 @@ export function maybeShowChangelog() {
   const appVersion = getAppVersionRuntime();
   // First visit — no changelog, just mark as seen.
   if (!seen) { markChangelogSeen(); return; }
-  // Only show What's New on minor/major bumps, not ordinary patches or downgrades.
+  // Never auto-open release notes on a version downgrade (seen > appVersion),
+  // including for FORCE_SHOW_VERSIONS notices.
+  if (appVersion && _semverGt(seen, appVersion)) return;
+  // Only show What's New on minor/major bumps, not ordinary patches.
   if (appVersion && getMajorMinor(seen) !== getMajorMinor(appVersion) && _semverGt(appVersion, seen)) {
     return openChangelog(false);
   }
   // Critical patch notices stay eager as compact version metadata while their
   // full release-note content remains deferred.
-  if (FORCE_SHOW_VERSIONS.some(version => _semverGt(version, seen))) {
+  if (FORCE_SHOW_VERSIONS.some(version => _semverGt(version, seen) && (!appVersion || !_semverGt(version, appVersion)))) {
     return openChangelog(false);
   }
 }

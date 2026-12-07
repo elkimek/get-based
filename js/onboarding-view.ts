@@ -173,7 +173,11 @@ export function dismissOnboarding() {
 }
 
 export function projectAIConnectionReminder(): DashboardOnboardingReminderView | null {
-  if (hasChatResponseBackend()) return null;
+  try {
+    if (hasChatResponseBackend()) return null;
+  } catch {
+    return null;
+  }
   const skipKey = `labcharts-onboard-provider-skipped-${state.currentProfile}`;
   const skipped = safeLocalGet(skipKey);
   if (!skipped) return null;

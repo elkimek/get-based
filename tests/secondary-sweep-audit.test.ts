@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => ({
   updateProfileMeta: vi.fn(),
   profiles: [{ id: 'audit-profile', name: 'Audit User', sex: null, dob: null }] as Array<{ id: string; name: string; sex: string | null; dob: string | null }>,
   hasChatBackend: false,
+  useRealChatBackend: false,
   startupNudgeBlocked: false,
 }));
 
@@ -42,10 +43,13 @@ vi.mock('../js/api.js', async importOriginal => ({
   getAIProvider: () => hoisted.provider(),
 }));
 
-vi.mock('../js/chat-backend-selection.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../js/chat-backend-selection.js')>(),
-  hasChatResponseBackend: () => hoisted.hasChatBackend,
-}));
+vi.mock('../js/chat-backend-selection.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../js/chat-backend-selection.js')>();
+  return {
+    ...actual,
+    hasChatResponseBackend: () => (hoisted.useRealChatBackend ? actual.hasChatResponseBackend() : hoisted.hasChatBackend),
+  };
+});
 
 vi.mock('../js/profile.js', async importOriginal => ({
   ...await importOriginal<typeof import('../js/profile.js')>(),
@@ -297,14 +301,16 @@ describe('Onboarding audit fixes', () => {
     const remSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
     });
+    hoisted.useRealChatBackend = true;
     try {
       expect(() => projectOnboardingBanner()).not.toThrow();
-      expect(() => projectAIConnectionReminder()).not.toThrow();
+      expect(projectAIConnectionReminder()).toBeNull();
       expect(() => dismissOnboarding()).not.toThrow();
       expect(() => dismissAIReminder()).not.toThrow();
       expect(() => setOnboardingFocus('import')).not.toThrow();
       expect(() => openChatProviderQuiz()).not.toThrow();
     } finally {
+      hoisted.useRealChatBackend = false;
       getSpy.mockRestore();
       setSpy.mockRestore();
       remSpy.mockRestore();
@@ -464,8 +470,12 @@ describe('Changelog audit fixes', () => {
     expect(_semverGt('1.10.0', 'corrupt')).toBe(false);
     expect(_semverGt('1.13.1', '1.13.0')).toBe(true);
 
-    // Downgrade (seen > appVersion) must NOT auto-open What's New
+    // Downgrade (seen > appVersion) must NOT auto-open What's New — even when
+    // FORCE_SHOW_VERSIONS contains a version newer than `seen` (e.g. 1.13.1).
     document.body.innerHTML = '<div id="changelog-modal-overlay"><div id="changelog-modal"></div></div>';
+    localStorage.setItem('labcharts-changelog-seen', '1.12.0');
+    hoisted.appVersion = '1.11.0';
+    expect(maybeShowChangelog()).toBeUndefined();
     localStorage.setItem('labcharts-changelog-seen', '2.0.0');
     hoisted.appVersion = '1.28.0';
     maybeShowChangelog();
