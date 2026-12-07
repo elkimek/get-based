@@ -13,14 +13,18 @@ function actionId(value: unknown): string | undefined {
 
 export function projectSavedSummaries(summaries: readonly SavedSummaryDisplayInput[]) {
   return summaries.slice().sort((a, b) =>
-    (b.createdAt as { localeCompare(value: unknown): number }).localeCompare(a.createdAt)
-  ).map(summary => ({
-    id: actionId(summary.id),
-    name: String(summary.threadName ?? ''),
-    meta: new Date(summary.createdAt as ConstructorParameters<typeof Date>[0])
-      .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-      + (summary.model ? ' · ' + String(summary.model) : ''),
-  }));
+    String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))
+  ).map(summary => {
+    const parsed = summary.createdAt ? new Date(summary.createdAt as ConstructorParameters<typeof Date>[0]) : null;
+    const dateLabel = parsed && Number.isFinite(parsed.getTime())
+      ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : '';
+    return {
+      id: actionId(summary.id),
+      name: String(summary.threadName ?? ''),
+      meta: dateLabel + (summary.model ? (dateLabel ? ' · ' : '') + String(summary.model) : ''),
+    };
+  });
 }
 export type SavedSummaryView = ReturnType<typeof projectSavedSummaries>[number];
 

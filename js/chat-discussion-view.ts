@@ -83,6 +83,9 @@ export function closeOwnedDiscussionPicker(root: HTMLElement, focus = false): vo
   publish({ ...view, picker: null });
   if (focus) root.ownerDocument.getElementById('chat-discuss-btn')?.focus();
 }
+export function closeDiscussionPickerView(): void {
+  if (view.picker) publish({ ...view, picker: null });
+}
 /** Do not let controls retained from another conversation dispatch domain actions. */
 export function guardDiscussionAction(root: HTMLElement, event: MouseEvent): void {
   if (owner?.root !== root || !currentChatDiscussion() || currentChatDiscussion()?.round?.saving) {

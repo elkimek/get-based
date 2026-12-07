@@ -14,7 +14,7 @@
   function key(event: KeyboardEvent) { if (event.key === 'Escape' && open) { event.preventDefault(); event.stopImmediatePropagation(); closeMenu(true); } }
   function toggleMenu(event: MouseEvent) { event.preventDefault(); open = !open; menu.open = open; }
 </script>
-<svelte:document onclick={outside} onkeydowncapture={key}/>
+<svelte:document onclickcapture={outside} onkeydowncapture={key}/>
 <div bind:this={root} use:register data-chat-header-view class={HEADER}>
   <div class="chat-header-left gb:header:flex gb:header:items-center gb:header:gap-2.5 gb:header:min-w-0 gb:header:flex-1">
     <button type="button" class="chat-rail-toggle {HEADER_BUTTON}" data-chat-action="toggle-thread-rail" title="Conversations" aria-label="Toggle conversations" aria-expanded={layout.railOpen} aria-controls="chat-thread-rail" onclick={()=>chatHeaderActions(root)?.act('rail')}>

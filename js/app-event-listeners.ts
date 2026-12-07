@@ -241,6 +241,13 @@ function handleAppKeydown(e: KeyboardEvent) {
       confirmOverlay.classList.remove("show");
       return;
     }
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLInputElement && activeEl.id === 'chat-thread-search' && activeEl.value) {
+      e.preventDefault();
+      activeEl.value = '';
+      activeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     for (const [id, actionName] of ESCAPE_CLOSE_ACTIONS) {
       const overlay = document.getElementById(id);
       const openClass = id === 'chat-panel' ? 'open' : 'show';
@@ -278,11 +285,22 @@ function handleAppKeydown(e: KeyboardEvent) {
   }
   // Skip shortcuts when typing in an input/textarea or when modifier keys are held.
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-  if (e.key === "c" || e.key === "C") { e.preventDefault(); appEventListenerDeps.toggleChatPanel(); }
+  const active = document.activeElement;
+  const tag = active?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (active instanceof HTMLElement && active.isContentEditable)) return;
+  const openChatPanel = document.getElementById('chat-panel')?.classList.contains('open') ? document.getElementById('chat-panel') : null;
+  if (e.key === "c" || e.key === "C") {
+    if (openChatPanel && active instanceof Node && openChatPanel.contains(active)) return;
+    e.preventDefault();
+    appEventListenerDeps.toggleChatPanel();
+  }
   if (e.key === "/") {
     e.preventDefault();
+    if (openChatPanel) {
+      const railOpen = document.getElementById('chat-thread-rail')?.classList.contains('open');
+      const target = (railOpen ? document.getElementById('chat-thread-search') : document.getElementById('chat-input')) as HTMLInputElement | HTMLTextAreaElement | null;
+      if (target && !target.disabled) { target.focus(); if ('select' in target && railOpen) target.select(); return; }
+    }
     const sb = (document.getElementById("sidebar-search") as HTMLInputElement | null);
     if (sb) { sb.focus(); sb.select(); }
   }

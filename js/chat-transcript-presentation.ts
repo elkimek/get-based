@@ -23,6 +23,7 @@ export interface ChatTranscriptMessage {
   label: string;
   body: string;
   error: string | null;
+  errorDetail?: string;
   auto: boolean;
   stopped: boolean;
   truncated: boolean;
@@ -65,6 +66,9 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
   return {
     key: message, index, role, label: role === 'user' ? 'You' : message.personalityName || 'AI response',
     body: message.error ? '' : renderMarkdown(message.content), error: message.error ? String(message.content || '') : null,
+    ...(Object.hasOwn(message, 'errorDetail') && typeof message.errorDetail === 'string' && message.errorDetail.trim() && message.errorDetail.trim() !== String(message.content || '').trim()
+      ? { errorDetail: message.errorDetail.trim() }
+      : {}),
     auto: !!message.auto, stopped: !!message.stopped, truncated: !!message.truncated,
     avatar: projectChatMessageAvatar({ role, personalityName: message.personalityName, personalityIcon: message.personalityIcon, agentId: message.agentId }),
     ...(role === 'assistant' && Object.hasOwn(message, 'toolActivity') && Array.isArray(message.toolActivity) ? { toolActivity: normalizeChatToolActivity(message.toolActivity) } : {}),
@@ -88,7 +92,11 @@ export function projectChatTranscript(start: number, attentionMessage?: object):
     if (message.role === 'assistant') previousPersona = message.personalityName || null;
     entries.push({ key: message, persona, message: projectChatTranscriptMessage(message, index, message === attentionMessage) });
   }
+  let earlier = 0;
+  for (let i = 0; i < start; i++) {
+    if (!state.chatHistory[i]?.hidden) earlier += 1;
+  }
   const thread = state.chatThreads.find(item => item.id === state.currentThreadId);
   const source = state.chatThreads.find(item => item.id === thread?.forkedFromThreadId);
-  return { entries, earlier: start, fork: thread?.forkedFromThreadId ? { name: source ? source.name || 'conversation' : null, threadId: source?.id || null } : null };
+  return { entries, earlier, fork: thread?.forkedFromThreadId ? { name: source ? source.name || 'conversation' : null, threadId: source?.id || null } : null };
 }

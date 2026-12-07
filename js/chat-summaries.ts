@@ -376,24 +376,38 @@ export function copySummary() {
   const text = _activeSummary.attribution
     ? `${_activeSummary.content}\n\n${_activeSummary.attribution}`
     : _activeSummary.content;
-  (navigator.clipboard.writeText as (text: unknown) => ReturnType<typeof navigator.clipboard.writeText>)(text).then(() => {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') {
+    showNotification('Could not copy summary to clipboard', 'error');
+    return;
+  }
+  Promise.resolve((writeText as (text: unknown) => Promise<void>).call(navigator.clipboard, text)).then(() => {
     showNotification('Summary copied to clipboard', 'info');
+  }).catch(() => {
+    showNotification('Could not copy summary to clipboard', 'error');
   });
 }
 
 export function downloadSummary() {
   if (!_activeSummary?.content) return;
   const name = _activeSummary.name || 'summary';
-  const filename = (name as { replace(pattern: RegExp, replacement: string): unknown }).replace(/[^a-zA-Z0-9_-]/g, '_') + '_summary.md';
-  const dateLine = _activeSummary.date ? `_Summarized ${new Date(_activeSummary.date as ConstructorParameters<typeof Date>[0]).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}${_activeSummary.model ? ' \u00b7 ' + _activeSummary.model : ''}_` : '';
+  const slug = String(name).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeBase = slug.replace(/_+/g, '') ? slug : 'summary';
+  const filename = safeBase + '_summary.md';
+  const parsedDate = _activeSummary.date ? new Date(_activeSummary.date as ConstructorParameters<typeof Date>[0]) : null;
+  const validDate = parsedDate && Number.isFinite(parsedDate.getTime())
+    ? parsedDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : '';
+  const dateLine = validDate ? `_Summarized ${validDate}${_activeSummary.model ? ' \u00b7 ' + _activeSummary.model : ''}_` : '';
   const header = `# ${name}\n\n${dateLine}\n\n---\n\n`;
   const attribution = _activeSummary.attribution ? `\n\n${_activeSummary.attribution}` : '';
   const blob = new Blob([header + _activeSummary.content + attribution], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function printSummary() {

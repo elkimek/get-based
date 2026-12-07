@@ -53,5 +53,5 @@
             </div>
           </div>
         </div>
-        <ChatVoiceStatus view={voice}/>
+        <ChatVoiceStatus view={voice} {root}/>
       </div>

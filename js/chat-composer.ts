@@ -13,6 +13,7 @@ import {
 
 let composerInput: HTMLTextAreaElement | null = null;
 let releaseComposerInput: (() => void) | null = null;
+let composerResizeObserver: ResizeObserver | null = null;
 let draftRestoreRequest = 0;
 
 const composerDeps: { updateSendButtonState: () => unknown } = {
@@ -128,9 +129,17 @@ export function initChatComposer() {
   if (!input) return false;
   if (composerInput !== input) {
     releaseComposerInput?.();
+    composerResizeObserver?.disconnect();
+    composerResizeObserver = null;
     composerInput = input;
     draftRestoreRequest += 1;
     releaseComposerInput = ownChatComposerInput(input, handleComposerInput);
+    if (typeof ResizeObserver === 'function') {
+      composerResizeObserver = new ResizeObserver(() => {
+        if (composerInput === input && input.isConnected) resizeChatInput(input);
+      });
+      composerResizeObserver.observe(input);
+    }
   }
   refreshChatComposer();
   return true;

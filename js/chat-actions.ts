@@ -364,6 +364,11 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
     }).catch(() => showNotification('The app control could not be opened. Check Display settings.', 'error'));
   } else if (action === 'regenerate-last-message') {
     regenerateLastMessage();
+  } else if (action === 'continue-truncated') {
+    if (isChatRuntimeStreaming()) return false;
+    const callbacks = getChatRegenerateCallbacks();
+    if (!callbacks) return false;
+    void callbacks.sendChatMessage({ retry: { content: 'Continue', attachments: [] } });
   } else if (action === 'copy-message') {
     const index = readMessageIndex(actionEl);
     if (index == null) return false;

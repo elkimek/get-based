@@ -12,7 +12,7 @@
   </header>
   <div class="gb:summary:p-6 gb:summary:max-[600px]:p-4 gb:summary:[overflow-wrap:anywhere]">
     <div class="summary-modal-meta gb:summary:mb-4 gb:summary:text-xs gb:summary:text-secondary">{view.name}{view.meta}</div>
-    <div id="summary-modal-body" class="summary-modal-body gb:summary:text-sm gb:summary:leading-[1.7] gb:summary:text-ink">
+    <div id="summary-modal-body" class="summary-modal-body gb:summary:max-h-[55dvh] gb:summary:overflow-y-auto gb:summary:pr-1 gb:summary:text-sm gb:summary:leading-[1.7] gb:summary:text-ink">
       {#if view.loading}
         <div class="typing-indicator gb:summary:my-5 gb:summary:mx-auto gb:summary:flex gb:summary:w-fit gb:summary:gap-1.5" data-chat-message-content role="status" aria-label="Generating summary">
           <span aria-hidden="true" class={THINKING_DOT}></span><span aria-hidden="true" class={`${THINKING_DOT} gb:message-content:[animation-delay:.2s]`}></span><span aria-hidden="true" class={`${THINKING_DOT} gb:message-content:[animation-delay:.4s]`}></span>

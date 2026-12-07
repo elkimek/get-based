@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7306 |
+| Internal import edges | 7314 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -65,7 +65,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 
 | High fan-in | Dependants | High fan-out | Imports |
 | --- | ---: | --- | ---: |
-| [`js/state.ts`](js/state.ts) | 343 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
+| [`js/state.ts`](js/state.ts) | 344 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
 | [`js/utils.ts`](js/utils.ts) | 275 | [`js/agent-data-bindings.ts`](js/agent-data-bindings.ts) | 46 |
 | [`js/caught-error.ts`](js/caught-error.ts) | 99 | [`js/chat-send.ts`](js/chat-send.ts) | 42 |
 | [`js/data.ts`](js/data.ts) | 98 | [`js/agent-tool-bindings.ts`](js/agent-tool-bindings.ts) | 37 |
@@ -74,7 +74,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts) | 66 | [`js/provider-panels.ts`](js/provider-panels.ts) | 34 |
 | [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts) | 64 | [`js/export.ts`](js/export.ts) | 31 |
 | [`js/profile-data-writes.ts`](js/profile-data-writes.ts) | 63 | [`js/pdf-import.ts`](js/pdf-import.ts) | 31 |
-| [`js/api.ts`](js/api.ts) | 58 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
+| [`js/api.ts`](js/api.ts) | 59 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
 | [`js/crypto.ts`](js/crypto.ts) | 51 | [`js/sync-configure.ts`](js/sync-configure.ts) | 30 |
 | [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 47 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 29 |
 | [`js/data-merge.ts`](js/data-merge.ts) | 46 | [`js/export-import.ts`](js/export-import.ts) | 28 |
@@ -900,10 +900,10 @@ Native browser modules shipped with the static application.
 - [`js/chat-header-contract.ts`](js/chat-header-contract.ts) → no in-scope imports
 - [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts) → [`js/api.ts`](js/api.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-context-status.ts`](js/chat-context-status.ts), [`js/chat-header-contract.ts`](js/chat-header-contract.ts), [`js/chat-header-view.ts`](js/chat-header-view.ts), [`js/chat-personality-models.ts`](js/chat-personality-models.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/state.ts`](js/state.ts)
 - [`js/chat-header-view.ts`](js/chat-header-view.ts) → no in-scope imports
-- [`js/chat-history.ts`](js/chat-history.ts) → [`js/chat-header-view.ts`](js/chat-header-view.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-storage-safety.ts`](js/chat-storage-safety.ts), [`js/chat-summaries.ts`](js/chat-summaries.ts), [`js/chat-thread-index-storage.ts`](js/chat-thread-index-storage.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/crypto.ts`](js/crypto.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts), [`shared/agent-tool-contract.ts`](shared/agent-tool-contract.ts)
+- [`js/chat-history.ts`](js/chat-history.ts) → [`js/chat-header-view.ts`](js/chat-header-view.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-storage-safety.ts`](js/chat-storage-safety.ts), [`js/chat-summaries.ts`](js/chat-summaries.ts), [`js/chat-thread-index-storage.ts`](js/chat-thread-index-storage.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/crypto.ts`](js/crypto.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`js/voice-loader.ts`](js/voice-loader.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts), [`shared/agent-tool-contract.ts`](shared/agent-tool-contract.ts)
 - [`js/chat-icons.ts`](js/chat-icons.ts) → no in-scope imports
 - [`js/chat-image-lightbox-component.ts`](js/chat-image-lightbox-component.ts) → [`js/chat-attachment-view.ts`](js/chat-attachment-view.ts), [`js/components/ChatImageLightbox.svelte`](js/components/ChatImageLightbox.svelte), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts)
-- [`js/chat-images.ts`](js/chat-images.ts) → [`js/ai-execution-routing.ts`](js/ai-execution-routing.ts), [`js/api.ts`](js/api.ts), [`js/chat-attachment-drafts.ts`](js/chat-attachment-drafts.ts), [`js/chat-attachment-view.ts`](js/chat-attachment-view.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-image-lightbox-component.ts`](js/chat-image-lightbox-component.ts), [`js/image-utils.ts`](js/image-utils.ts), [`js/import-file-input.ts`](js/import-file-input.ts), [`js/migration-navigation.ts`](js/migration-navigation.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-images.ts`](js/chat-images.ts) → [`js/ai-execution-routing.ts`](js/ai-execution-routing.ts), [`js/api.ts`](js/api.ts), [`js/chat-attachment-drafts.ts`](js/chat-attachment-drafts.ts), [`js/chat-attachment-view.ts`](js/chat-attachment-view.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-discussion-view.ts`](js/chat-discussion-view.ts), [`js/chat-image-lightbox-component.ts`](js/chat-image-lightbox-component.ts), [`js/image-utils.ts`](js/image-utils.ts), [`js/import-file-input.ts`](js/import-file-input.ts), [`js/migration-navigation.ts`](js/migration-navigation.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-layout-classes.ts`](js/chat-layout-classes.ts) → no in-scope imports
 - [`js/chat-layout-view.ts`](js/chat-layout-view.ts) → no in-scope imports
 - [`js/chat-layout.ts`](js/chat-layout.ts) → [`js/chat-layout-view.ts`](js/chat-layout-view.ts)
@@ -931,7 +931,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-model-picker-presentation.ts`](js/chat-model-picker-presentation.ts) → [`js/chat-model-control-state.ts`](js/chat-model-control-state.ts)
 - [`js/chat-model-picker-view.ts`](js/chat-model-picker-view.ts) → no in-scope imports
 - [`js/chat-model-preferences.ts`](js/chat-model-preferences.ts) → no in-scope imports
-- [`js/chat-nudge.ts`](js/chat-nudge.ts) → [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts)
+- [`js/chat-nudge.ts`](js/chat-nudge.ts) → [`js/api.ts`](js/api.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts)
 - [`js/chat-onboarding-classes.ts`](js/chat-onboarding-classes.ts) → no in-scope imports
 - [`js/chat-onboarding-host-bindings.ts`](js/chat-onboarding-host-bindings.ts) → [`js/chat-onboarding.ts`](js/chat-onboarding.ts)
 - [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts) → no in-scope imports
@@ -939,10 +939,10 @@ Native browser modules shipped with the static application.
 - [`js/chat-optional-onboarding-classes.ts`](js/chat-optional-onboarding-classes.ts) → no in-scope imports
 - [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts) → [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts)
 - [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts) → [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts), [`js/components/ChatOptionalSetup.svelte`](js/components/ChatOptionalSetup.svelte), [`js/genetics-import-events.ts`](js/genetics-import-events.ts), [`js/state.ts`](js/state.ts)
-- [`js/chat-panel.ts`](js/chat-panel.ts) → [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/api.ts`](js/api.ts), [`js/assistant-preferences.ts`](js/assistant-preferences.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-composer.ts`](js/chat-composer.ts), [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts), [`js/chat-history.ts`](js/chat-history.ts), [`js/chat-images.ts`](js/chat-images.ts), [`js/chat-layout.ts`](js/chat-layout.ts), [`js/chat-mobile-viewport.ts`](js/chat-mobile-viewport.ts), [`js/chat-model-controls.ts`](js/chat-model-controls.ts), [`js/chat-nudge.ts`](js/chat-nudge.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-personality-picker-view.ts`](js/chat-personality-picker-view.ts), [`js/chat-summaries.ts`](js/chat-summaries.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/profile-chat-state.ts`](js/profile-chat-state.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-panel.ts`](js/chat-panel.ts) → [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/api.ts`](js/api.ts), [`js/assistant-preferences.ts`](js/assistant-preferences.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-composer.ts`](js/chat-composer.ts), [`js/chat-discussion-view.ts`](js/chat-discussion-view.ts), [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts), [`js/chat-history.ts`](js/chat-history.ts), [`js/chat-images.ts`](js/chat-images.ts), [`js/chat-layout.ts`](js/chat-layout.ts), [`js/chat-mobile-viewport.ts`](js/chat-mobile-viewport.ts), [`js/chat-model-controls.ts`](js/chat-model-controls.ts), [`js/chat-nudge.ts`](js/chat-nudge.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-personality-picker-view.ts`](js/chat-personality-picker-view.ts), [`js/chat-summaries.ts`](js/chat-summaries.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/profile-chat-state.ts`](js/profile-chat-state.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-persona-editor-component.ts`](js/chat-persona-editor-component.ts) → [`js/components/ChatPersonalityEditor.svelte`](js/components/ChatPersonalityEditor.svelte), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts)
 - [`js/chat-persona-editor-contract.ts`](js/chat-persona-editor-contract.ts) → no in-scope imports
-- [`js/chat-personalities.ts`](js/chat-personalities.ts) → [`js/chat-context-status.ts`](js/chat-context-status.ts), [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts), [`js/chat-layout-view.ts`](js/chat-layout-view.ts), [`js/chat-personality-editing.ts`](js/chat-personality-editing.ts), [`js/chat-personality-models.ts`](js/chat-personality-models.ts), [`js/chat-personality-picker-view.ts`](js/chat-personality-picker-view.ts), [`js/chat-personality-policy.ts`](js/chat-personality-policy.ts), [`js/chat-personality-selection.ts`](js/chat-personality-selection.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/constants.ts`](js/constants.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-personalities.ts`](js/chat-personalities.ts) → [`js/chat-context-status.ts`](js/chat-context-status.ts), [`js/chat-discussion-view.ts`](js/chat-discussion-view.ts), [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts), [`js/chat-layout-view.ts`](js/chat-layout-view.ts), [`js/chat-personality-editing.ts`](js/chat-personality-editing.ts), [`js/chat-personality-models.ts`](js/chat-personality-models.ts), [`js/chat-personality-picker-view.ts`](js/chat-personality-picker-view.ts), [`js/chat-personality-policy.ts`](js/chat-personality-policy.ts), [`js/chat-personality-selection.ts`](js/chat-personality-selection.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/constants.ts`](js/constants.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-personality-classes.ts`](js/chat-personality-classes.ts) → no in-scope imports
 - [`js/chat-personality-editing.ts`](js/chat-personality-editing.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/chat-persona-editor-component.ts`](js/chat-persona-editor-component.ts), [`js/chat-personality-editor.ts`](js/chat-personality-editor.ts), [`js/chat-personality-models.ts`](js/chat-personality-models.ts), [`js/chat-personality-picker-view.ts`](js/chat-personality-picker-view.ts), [`js/chat-personality-selection.ts`](js/chat-personality-selection.ts), [`js/chat-personality-storage.ts`](js/chat-personality-storage.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`shared/persona-control-contract.ts`](shared/persona-control-contract.ts)
 - [`js/chat-personality-editor.ts`](js/chat-personality-editor.ts) → [`js/chat-persona-editor-component.ts`](js/chat-persona-editor-component.ts), [`js/chat-persona-editor-contract.ts`](js/chat-persona-editor-contract.ts), [`js/chat-personality-policy.ts`](js/chat-personality-policy.ts)
@@ -957,7 +957,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-profile-onboarding-controller.ts`](js/chat-profile-onboarding-controller.ts) → no in-scope imports
 - [`js/chat-profile-onboarding.ts`](js/chat-profile-onboarding.ts) → [`js/chat-profile-onboarding-controller.ts`](js/chat-profile-onboarding-controller.ts), [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts), [`js/constants.ts`](js/constants.ts), [`js/data.ts`](js/data.ts), [`js/profile.ts`](js/profile.ts), [`js/state.ts`](js/state.ts), [`js/wearables-manual.ts`](js/wearables-manual.ts)
 - [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts) → [`js/components/ChatProfileSetup.svelte`](js/components/ChatProfileSetup.svelte), [`js/state.ts`](js/state.ts)
-- [`js/chat-prompt-context.ts`](js/chat-prompt-context.ts) → [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-context.ts`](js/lab-context.ts)
+- [`js/chat-prompt-context.ts`](js/chat-prompt-context.ts) → [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-context.ts`](js/lab-context.ts), [`js/state.ts`](js/state.ts), [`js/supplement-context.ts`](js/supplement-context.ts)
 - [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts) → [`js/components/ChatProviderSetup.svelte`](js/components/ChatProviderSetup.svelte), [`js/state.ts`](js/state.ts)
 - [`js/chat-recommendation-disclosure.ts`](js/chat-recommendation-disclosure.ts) → no in-scope imports
 - [`js/chat-render-range.ts`](js/chat-render-range.ts) → no in-scope imports
@@ -1251,7 +1251,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>ChatVoiceStatus.svelte</code> family — 1 module</summary>
 
-- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → no in-scope imports
+- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → [`js/chat-voice-view.ts`](js/chat-voice-view.ts)
 
 </details>
 

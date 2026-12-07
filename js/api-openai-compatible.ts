@@ -327,7 +327,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     let performance: PerformanceDiagnostics | null = null;
     let receivedFirstToken = false;
     const toolAccumulator = createAIToolCallAccumulator();
-    let reasoningDetails: unknown[] = [];
+    const reasoningDetails: unknown[] = [];
+    let reasoningDetailsBytes = 2;
     const handleSSELine = (line: string, boundary: boolean) => {
       const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
       if (!cleanLine.startsWith('data:')) return;
@@ -342,8 +343,12 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         else if (choice?.native_finish_reason) finishReason = choice.native_finish_reason;
         if (delta?.tool_calls !== undefined) { receivedFirstToken = true; toolAccumulator.append(delta.tool_calls); }
         if (Array.isArray(delta?.reasoning_details)) {
-          reasoningDetails = [...reasoningDetails, ...delta.reasoning_details];
-          if (JSON.stringify(reasoningDetails).length > 128000) throw new Error('AI reasoning metadata exceeded its size limit.');
+          for (const item of delta.reasoning_details) {
+            const itemSize = (JSON.stringify(item) ?? 'null').length + (reasoningDetails.length > 0 ? 1 : 0);
+            reasoningDetailsBytes += itemSize;
+            if (reasoningDetailsBytes > 128000) throw new Error('AI reasoning metadata exceeded its size limit.');
+            reasoningDetails.push(item);
+          }
         }
         if (delta?.content) {
           receivedFirstToken = true;

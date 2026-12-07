@@ -55,7 +55,7 @@
     <div class={PROFILE_FORM} aria-busy={pending}>
       <div class={PROFILE_ROW}>
         <label class={PROFILE_LABEL} for="chat-onboard-name">Name</label>
-        <input class={PROFILE_INPUT} id="chat-onboard-name" placeholder="your name"
+        <input class={PROFILE_INPUT} id="chat-onboard-name" placeholder="your name" aria-required="true"
           value={fields.name} bind:this={nameInput} data-chat-empty-action="save-profile"
           oninput={() => { enabled = Boolean(nameInput.value.trim() && sex); }}/>
       </div>
@@ -114,7 +114,7 @@
             <input class={PROFILE_INPUT} id="chat-onboard-country" placeholder="e.g. Germany"
               value={fields.country} bind:this={countryInput} data-chat-empty-action="save-location"/>
           </div>
-          <div id="chat-onboard-lat" class="chat-onboard-lat gb:onboarding:min-h-4 gb:onboarding:text-xs {latitude ? 'gb:onboarding:text-success' : 'gb:onboarding:text-muted'}">{latitude}</div>
+          <div id="chat-onboard-lat" role="status" aria-live="polite" class="chat-onboard-lat gb:onboarding:min-h-4 gb:onboarding:text-xs {latitude ? 'gb:onboarding:text-success' : 'gb:onboarding:text-muted'}">{latitude}</div>
           <div class="chat-onboard-help gb:onboarding:text-muted gb:onboarding:text-[11px] gb:onboarding:leading-[1.35]">
             Latitude affects vitamin D, circadian rhythm, and seasonal health patterns.
           </div>

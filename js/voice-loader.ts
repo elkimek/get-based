@@ -13,6 +13,8 @@ const voiceModuleLoader = createRetryingModuleLoader<VoiceModule>(
 
 let captureActivityEpoch = 0;
 let playbackActivityEpoch = 0;
+let pendingCaptureLoad: Promise<boolean> | null = null;
+let pendingSpeechLoad: { messageIndex: number; promise: Promise<boolean> } | null = null;
 
 function captureMessageContext(messageIndex: number) {
   const panel = document.getElementById('chat-panel');
@@ -48,12 +50,13 @@ export function loadVoiceModule() {
 }
 
 export function toggleVoiceRecording() {
+  if (!voiceModuleLoader.module && pendingCaptureLoad) return pendingCaptureLoad;
   const epoch = captureActivityEpoch;
   const panel = document.getElementById('chat-panel');
   const profile = state.currentProfile, thread = state.currentThreadId;
   const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
   const inputCurrent = input ? captureChatComposerInput(input) : () => false;
-  return loadVoiceModule().then(module => {
+  const task = loadVoiceModule().then(module => {
     if (
       epoch !== captureActivityEpoch
       || profile !== state.currentProfile || thread !== state.currentThreadId || !inputCurrent()
@@ -65,16 +68,29 @@ export function toggleVoiceRecording() {
     }
     return module.toggleVoiceRecording();
   });
+  if (!voiceModuleLoader.module) {
+    const pending = task.finally(() => { if (pendingCaptureLoad === pending) pendingCaptureLoad = null; });
+    pendingCaptureLoad = pending;
+    return pending;
+  }
+  return task;
 }
 
 export function toggleMessageSpeech(messageIndex: number) {
+  if (!voiceModuleLoader.module && pendingSpeechLoad?.messageIndex === messageIndex) return pendingSpeechLoad.promise;
   const context = captureMessageContext(messageIndex);
   if (!context) return Promise.resolve(false);
-  return loadVoiceModule().then(module => (
+  const task = loadVoiceModule().then(module => (
     isMessageContextCurrent(context)
       ? module.toggleMessageSpeech(messageIndex)
       : false
   ));
+  if (!voiceModuleLoader.module) {
+    const entry = { messageIndex, promise: task.finally(() => { if (pendingSpeechLoad === entry) pendingSpeechLoad = null; }) };
+    pendingSpeechLoad = entry;
+    return entry.promise;
+  }
+  return task;
 }
 
 export function stopVoiceActivity(options?: Parameters<VoiceModule['stopVoiceActivity']>[0]) {

@@ -2,7 +2,19 @@
 
 import { state } from './state.js';
 import { getProfiles } from './profile.js';
+import { isAIPaused } from './api.js';
 import { hasChatResponseBackend } from './chat-backend-selection.js';
+
+const NUDGE_LABELS: Record<string, string> = {
+  profile: 'Ask AI — finish setting up your profile',
+  api: 'Ask AI — connect an AI provider',
+  data: 'Ask AI — import lab data to get started',
+  context: 'Ask AI — add lifestyle context for better insights',
+};
+
+function chatNudgeStorageKey() {
+  return `labcharts-chat-nudge-${state.currentProfile || 'default'}`;
+}
 
 /**
  * Show/hide the unread badge + gentle pulse on the chat FAB.
@@ -17,23 +29,32 @@ export function setChatNudge(stage: string | null | undefined) {
   const fab = document.getElementById('chat-fab');
   if (!fab) return;
   let badge = fab.querySelector('.chat-fab-badge');
+  const key = chatNudgeStorageKey();
   if (stage) {
     if (!badge) {
       badge = document.createElement('span');
       badge.className = 'chat-fab-badge';
+      badge.setAttribute('aria-hidden', 'true');
       fab.appendChild(badge);
     }
     fab.classList.add('chat-fab-nudge');
+    const label = NUDGE_LABELS[stage] || 'Ask AI';
+    fab.setAttribute('aria-label', label);
+    fab.setAttribute('title', label);
+    localStorage.setItem(key, stage);
     localStorage.setItem('labcharts-chat-nudge', stage);
   } else {
     if (badge) badge.remove();
     fab.classList.remove('chat-fab-nudge');
+    fab.setAttribute('aria-label', 'Ask AI');
+    fab.setAttribute('title', 'Ask AI');
+    localStorage.removeItem(key);
     localStorage.removeItem('labcharts-chat-nudge');
   }
 }
 
 export function dismissCurrentChatNudge() {
-  const currentNudge = localStorage.getItem('labcharts-chat-nudge');
+  const currentNudge = localStorage.getItem(chatNudgeStorageKey()) || localStorage.getItem('labcharts-chat-nudge');
   if (currentNudge && currentNudge !== 'profile') {
     localStorage.setItem(`labcharts-chat-nudge-dismissed-${state.currentProfile}`, currentNudge);
     setChatNudge(null);
@@ -42,6 +63,10 @@ export function dismissCurrentChatNudge() {
 
 /** Check state and show appropriate nudge if user hasn't dismissed it. */
 export function updateChatNudge() {
+  if (isAIPaused()) {
+    setChatNudge(null);
+    return;
+  }
   const dismissed = localStorage.getItem(`labcharts-chat-nudge-dismissed-${state.currentProfile}`);
   const hasData = state.importedData?.entries?.length! > 0;
   const currentP = getProfiles().find(p => p.id === state.currentProfile);

@@ -12,9 +12,15 @@ const queues = new Map<string, Promise<unknown>>();
 const publications = new Map<string, { raw: string | null; version: number }>();
 const nativeOwners = new Map<string, { threads: readonly unknown[]; raw: string | null }>();
 const pendingThreadDeletes = new Map<string, number>();
+const threadDeleteListeners = new Set<(profile: string, threadId: string) => void>();
+export function onChatThreadDelete(listener: (profile: string, threadId: string) => void) {
+  threadDeleteListeners.add(listener);
+  return () => { threadDeleteListeners.delete(listener); };
+}
 export function beginChatThreadDelete(profile: string, threadId: string) {
   const key = `${profile}:${threadId}`;
   pendingThreadDeletes.set(key, (pendingThreadDeletes.get(key) || 0) + 1);
+  for (const listener of threadDeleteListeners) listener(profile, threadId);
   return () => {
     const next = (pendingThreadDeletes.get(key) || 1) - 1;
     if (next > 0) pendingThreadDeletes.set(key, next);
@@ -85,6 +91,7 @@ export async function saveNativeChatThreadIndex(profile: string, threads: readon
     const before = localStorage.getItem(key), publication = publications.get(profile);
     const owner = nativeOwners.get(profile);
     if (!current()) throw new ChatThreadIndexConflict('The originating conversation view changed before saving. Nothing was written.');
+    if (!owner && before !== null) throw new ChatThreadIndexConflict('Conversation storage was not loaded in this view. Reload it before saving.');
     if (owner && owner.raw !== before) throw new ChatThreadIndexConflict('Conversation storage changed outside this view. Reload it before saving.');
     if (before !== observed && !(publication && publication.version !== version && publication.raw === before)) throw new ChatThreadIndexConflict('Another conversation writer replaced this save baseline. Reload before saving.');
     for (let attempt = 0; attempt < 3; attempt++) {

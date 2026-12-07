@@ -393,7 +393,10 @@ export async function deleteThread(threadId: string) {
   if (await showConfirmDialog('Delete this conversation? This cannot be undone.')) {
     if (profile !== state.currentProfile) return false;
     const previousThreads = state.chatThreads;
-    if (threadId === state.currentThreadId) (chatThreadDeps.stopChatGeneration as ChatThreadDependencyMethods['stopChatGeneration'])();
+    if (threadId === state.currentThreadId) {
+      (chatThreadDeps.stopVoiceActivity as ChatThreadDependencyMethods['stopVoiceActivity'])();
+      (chatThreadDeps.stopChatGeneration as ChatThreadDependencyMethods['stopChatGeneration'])();
+    }
     invalidateThreadContentCache();
     // Remove from index while marking deletion pending so concurrent history-write rollbacks preserve previous bytes if index save fails
     const endPendingDelete = beginChatThreadDelete(profile, threadId);
@@ -410,6 +413,7 @@ export async function deleteThread(threadId: string) {
       endPendingDelete();
     }
     const deletedActive = state.currentThreadId === threadId;
+    (chatThreadDeps.deleteAttachmentDraft as ChatThreadDependencyMethods['deleteAttachmentDraft'])(threadId);
     if (deletedActive) {
       state.currentThreadId = null;
       state.chatHistory = [];
@@ -419,7 +423,6 @@ export async function deleteThread(threadId: string) {
     onChatSaved();
     await clearChatDraft(threadId);
     if (profile !== state.currentProfile) return false;
-    (chatThreadDeps.deleteAttachmentDraft as ChatThreadDependencyMethods['deleteAttachmentDraft'])(threadId);
     // Drain any in-flight history write for this thread before removing its key.
     await (chatThreadDeps.waitForPendingChatHistoryWrite as ChatThreadDependencyMethods['waitForPendingChatHistoryWrite'])(threadId);
     if (profile !== state.currentProfile) return false;
@@ -489,6 +492,7 @@ export function autoNameThread(threadId: string, firstMessage: string) {
   if (!thread || thread.name !== 'New Conversation') return;
   // Extract first 40 chars from the message, trimmed at word boundary
   let excerpt = firstMessage.replace(/\s+/g, ' ').trim();
+  if (!excerpt) return;
   if (excerpt.length > 40) {
     excerpt = excerpt.slice(0, 40);
     const lastSpace = excerpt.lastIndexOf(' ');

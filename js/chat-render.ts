@@ -97,12 +97,18 @@ export function showEarlierChatMessages() {
   const visibleStart = rendered?.profile === state.currentProfile && rendered?.thread === state.currentThreadId ? rendered.start : undefined;
   const nextStart = expandChatRenderWindow(state.currentThreadId, state.chatHistory.length, visibleStart);
   renderChatMessages({ preserveScroll: true });
-  requestAnimationFrame(() => {
-    container.scrollTop = previousTop + Math.max(0, container.scrollHeight - previousHeight);
-    if (nextStart > 0) (
-      container.querySelector<HTMLElement>('.chat-history-earlier')
-    )?.focus();
-  });
+  // Restore scroll position synchronously so newly prepended messages never flash at scrollTop = 0,
+  // and keep focus changes from yanking the scroll container back to the top.
+  container.scrollTop = previousTop + Math.max(0, container.scrollHeight - previousHeight);
+  if (nextStart > 0) {
+    container.querySelector<HTMLElement>('.chat-history-earlier')?.focus({ preventScroll: true });
+  } else {
+    const firstMsg = container.querySelector<HTMLElement>('.chat-msg');
+    if (firstMsg) {
+      if (!firstMsg.hasAttribute('tabindex')) firstMsg.setAttribute('tabindex', '-1');
+      firstMsg.focus({ preventScroll: true });
+    }
+  }
   return true;
 }
 

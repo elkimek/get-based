@@ -18,7 +18,7 @@
     return ownChatMessageEditorHost(root, next => flushSync(() => { editor = next; editorBusy = false; }), value => flushSync(() => { editorBusy = value; }));
   }
 </script>
-<ChatToolActivity activity={liveText !== null ? activity : view.toolActivity} live={liveText !== null} />
+<ChatToolActivity activity={liveText !== null ? activity : view.toolActivity} live={liveText !== null && (liveText === '' || activity.some(step => step.status === 'running'))} />
 <div class="chat-msg chat-{view.role === 'user' ? 'user' : 'ai'} chat-avatar-anchor {MESSAGE_BUBBLE} {view.auto ? AUTO_BUBBLE : NORMAL_BUBBLE + ' ' + (view.role === 'user' ? USER_BUBBLE : ASSISTANT_BUBBLE)}"
   class:chat-msg-auto={view.auto} class:chat-avatar-photo={view.avatar.photo} class:chat-avatar-branded={view.avatar.branded}
   id={view.index >= 0 ? `chat-msg-${view.index}` : undefined} role="article" aria-label={view.label}
@@ -32,9 +32,17 @@
     <div class="gb:transcript:whitespace-pre-wrap">{liveText}</div>
   {:else}
     {#if view.images}<ChatStoredImages view={view.images}/>{/if}
-    {#if view.error !== null}<span class="gb:transcript:text-[var(--red)]">{view.error}</span>{:else}{@html view.body}{/if}
+    {#if view.error !== null}
+      <span class="gb:transcript:text-[var(--red)]">{view.error}</span>
+      {#if view.errorDetail}
+        <details class="chat-error-details gb:transcript:mt-1.5 gb:transcript:text-xs gb:transcript:text-secondary">
+          <summary class="gb:transcript:cursor-pointer gb:transcript:select-none gb:transcript:hover:text-ink">Error details</summary>
+          <p class="gb:transcript:mt-1 gb:transcript:mb-0 gb:transcript:font-mono gb:transcript:text-[11px] gb:transcript:whitespace-pre-wrap gb:transcript:[overflow-wrap:anywhere]">{view.errorDetail}</p>
+        </details>
+      {/if}
+    {:else}<div class="chat-msg-body">{@html view.body}</div>{/if}
     {#if view.stopped}<div class="chat-stopped-note gb:transcript:mt-1.5 gb:transcript:italic gb:transcript:text-[11px] gb:transcript:text-secondary">[stopped]</div>{/if}
-    {#if view.truncated}<div class="chat-stopped-note gb:transcript:mt-1.5 gb:transcript:italic gb:transcript:text-[11px] gb:transcript:text-secondary">[output limit reached - ask "continue" to finish]</div>{/if}
+    {#if view.truncated}<div class="chat-stopped-note gb:transcript:mt-1.5 gb:transcript:flex gb:transcript:flex-wrap gb:transcript:items-center gb:transcript:gap-2 gb:transcript:italic gb:transcript:text-[11px] gb:transcript:text-secondary"><span>[output limit reached - ask "continue" to finish]</span>{#if view.actions?.retry}<button type="button" class="chat-continue-truncated gb:transcript:not-italic gb:transcript:rounded-control gb:transcript:border gb:transcript:border-accent gb:transcript:bg-transparent gb:transcript:px-2 gb:transcript:py-0.5 gb:transcript:text-[11px] gb:transcript:font-semibold gb:transcript:text-accent gb:transcript:cursor-pointer gb:transcript:hover:bg-accent gb:transcript:hover:text-on-accent gb:transcript:focus-visible:outline-2 gb:transcript:focus-visible:outline-accent" data-chat-message-action="continue-truncated">Continue</button>{/if}</div>{/if}
     {#if view.usage}<div class="chat-cost-footnote gb:transcript:mt-1.5 gb:transcript:text-[11px] gb:transcript:text-secondary">{view.usage.text}{#if view.usage.receipt}<ChatAttestationBadge view={view.usage.receipt.badge} footnote/>{/if}</div>{/if}
     {#if view.attribution}<div class="chat-provider-attribution gb:transcript:font-[650] gb:transcript:mt-1.5 gb:transcript:text-[11px] gb:transcript:text-secondary">{view.attribution}</div>{/if}
     {#if view.actions}<ChatMessageActions view={view.actions}/>{/if}

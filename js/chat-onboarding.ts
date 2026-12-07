@@ -231,7 +231,11 @@ function clearForcedOnboardingStep() {
 
 export function useChatPrompt(text: string) {
   if (!hasChatResponseBackend()) {
-    showNotification('Connect an AI provider first — open Settings → AI to set one up.', 'info');
+    showNotification('Connect an AI provider first to start chatting.', 'info');
+    if (!openChatProviderQuiz()) {
+      sessionStorage.setItem(`chat-onboard-provider-requested-${state.currentProfile}`, '1');
+      renderChatMessages();
+    }
     return;
   }
   const input = textControlById('chat-input');

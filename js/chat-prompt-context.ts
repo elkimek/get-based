@@ -1,7 +1,9 @@
 // chat-prompt-context.js - chat API prompt and message-context helpers
 
 import { buildLabContext } from './lab-context.js';
-import { isNutritionContextEnabled } from './lab-context-settings.js';
+import { isNutritionContextEnabled, isSupplementsMedsContextEnabled } from './lab-context-settings.js';
+import { resolveSupplementContextMode } from './supplement-context.js';
+import { state } from './state.js';
 import type { ChatPersonality } from './constants.js';
 import type { StoredCustomPersonality } from './chat-storage-safety.js';
 import type { LensQueryChunk } from './lens-local-protocol.js';
@@ -28,7 +30,12 @@ function nutritionHistoryRequestFromQuery(queryText: unknown = '') {
 
 export function buildChatLabContext(queryText: unknown = '', options: Parameters<typeof buildLabContext>[0] = {}) {
   const history = isNutritionContextEnabled() ? nutritionHistoryRequestFromQuery(queryText) : null;
-  const context = (buildLabContext as (options: Omit<NonNullable<Parameters<typeof buildLabContext>[0]>, 'queryText'> & { queryText: unknown }) => ReturnType<typeof buildLabContext>)({ ...options, queryText, nutritionHistoryLabel: history?.label || '' });
+  const supps = state.importedData.supplements || [];
+  const effectiveQueryText = (options.ignoreContextToggles || isSupplementsMedsContextEnabled())
+    && supps.length > 0 && resolveSupplementContextMode(queryText, supps) === 'detail'
+    ? queryText
+    : undefined;
+  const context = (buildLabContext as (options: Omit<NonNullable<Parameters<typeof buildLabContext>[0]>, 'queryText'> & { queryText: unknown }) => ReturnType<typeof buildLabContext>)({ ...options, queryText: effectiveQueryText, nutritionHistoryLabel: history?.label || '' });
   if (!history) return context;
   return context + `[section:nutritionHistory]\n## Meals & Nutrition — ${history.label} one-off history\nOne-off aggregate is in the editable user message; automatic nutrition summary is omitted. Individual meals, names, notes, ingredients, and photos are not included.\n[/section:nutritionHistory]\n\n`;
 }

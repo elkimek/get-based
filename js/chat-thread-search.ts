@@ -33,6 +33,7 @@ const threadSearchCallbacks: ThreadSearchCallbacks = {
 
 let _threadSearchTimer: ReturnType<typeof setTimeout> | null = null;
 let _threadContentCache: { profileId: string | null; threads: Map<string, SearchMessage[]> } | null = null; // { profileId, threads: Map<threadId, messages[]> }
+const threadCacheRevisions = new Map<string, number>();
 let searchRevision = 0;
 // Saving the departing thread invalidates reads, but must not cancel its jump.
 let jumpRevision = 0;
@@ -202,10 +203,11 @@ async function getThreadMessages(threadId: string) {
   }
   if (_threadContentCache.threads.has(threadId)) return _threadContentCache.threads.get(threadId) || [];
   const cache = _threadContentCache;
+  const threadRevision = threadCacheRevisions.get(threadId) || 0;
   try {
     const key = threadSearchCallbacks.getChatThreadKey(threadId);
     const raw = getEncryptionEnabled() ? await encryptedGetItem(key) : localStorage.getItem(key);
-    if (cache !== _threadContentCache || cache.profileId !== state.currentProfile) return [];
+    if (cache !== _threadContentCache || cache.profileId !== state.currentProfile || (threadCacheRevisions.get(threadId) || 0) !== threadRevision) return [];
     const messages: unknown = raw ? JSON.parse(raw) : [];
     const valid = Array.isArray(messages) ? messages.filter((message: unknown) => message && typeof (message as { content?: unknown }).content === 'string') as SearchMessage[] : [];
     cache.threads.set(threadId, valid);
@@ -228,12 +230,27 @@ export async function readStoredThreadSearchMessages(threadId: string, maxCharac
   catch { return { messages: [] as unknown[], characters: raw.length, skipped: true }; }
 }
 
-// Invalidate cache when messages change
-export function invalidateThreadContentCache() {
-  _threadContentCache = null;
+// Invalidate cache when messages change (targeted by threadId when provided).
+export function invalidateThreadContentCache(threadId?: string) {
+  if (threadId && _threadContentCache) {
+    threadCacheRevisions.set(threadId, (threadCacheRevisions.get(threadId) || 0) + 1);
+    _threadContentCache.threads.delete(threadId);
+  } else {
+    _threadContentCache = null;
+    threadCacheRevisions.clear();
+  }
   searchRevision += 1;
   // An invalidated read cannot finish its progress or keep obsolete snippets.
   getChatThreadNavigationView()?.setSearch({ phase: 'idle', progress: '', results: [], truncated: false });
+}
+
+function clearSearchMarks() {
+  document.querySelectorAll('.chat-search-mark').forEach(mark => {
+    const parent = mark.parentNode;
+    mark.replaceWith(document.createTextNode(mark.textContent || ''));
+    parent?.normalize();
+  });
+  document.querySelectorAll('.chat-msg-highlight').forEach(m => m.classList.remove('chat-msg-highlight'));
 }
 
 export function filterThreadList(value: string | null | undefined) {
@@ -245,8 +262,7 @@ export function filterThreadList(value: string | null | undefined) {
   _threadSearchTimer = null;
   if (!value || !value.trim()) {
     // Clear highlights when search is cleared
-    document.querySelectorAll('.chat-search-mark').forEach(m => m.replaceWith(m.textContent!));
-    document.querySelectorAll('.chat-msg-highlight').forEach(m => m.classList.remove('chat-msg-highlight'));
+    clearSearchMarks();
     threadSearchCallbacks.renderThreadList();
     return;
   }
@@ -277,7 +293,7 @@ async function searchThreadContent(query: string, revision = ++searchRevision, v
     scannedThreads += 1;
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i]!;
-      if (!m.content) continue;
+      if (!m.content || m.hidden || m.auto || m.joined) continue;
       const idx = m.content.toLowerCase().indexOf(q);
       if (idx === -1) continue;
       // Extract snippet around match
@@ -336,8 +352,7 @@ export async function jumpToSearchResult(threadId: string, msgIndex: number, con
     }
     if (!msgEl) return;
     // Remove stale marks from previous search
-    document.querySelectorAll('.chat-search-mark').forEach(m => m.replaceWith(m.textContent!));
-    document.querySelectorAll('.chat-msg-highlight').forEach(m => m.classList.remove('chat-msg-highlight'));
+    clearSearchMarks();
     if (query) highlightInMessage(msgEl, query);
     const mark = msgEl.querySelector('.chat-search-mark');
     (mark || msgEl).scrollIntoView({ behavior: preferredChatScrollBehavior(), block: 'center' });
@@ -346,7 +361,18 @@ export async function jumpToSearchResult(threadId: string, msgIndex: number, con
 }
 
 function highlightInMessage(el: Element, query: string) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  // Restrict text-node highlighting to rendered message prose so Svelte-owned
+  // action buttons, proposal cards, citations, and footnotes are never mutated.
+  const body = el.querySelector('.chat-msg-body') || el;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (parent?.closest('[data-chat-message-actions-view], .chat-action-bar, .chat-agent-draft, .chat-app-control, .chat-citations, .chat-cost-footnote, .chat-provider-attribution, .chat-emf-hint, .rec-chat-wrapper, .chat-error-details')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
   const q = query.toLowerCase();
   const qLen = query.length;
   const nodes: Node[] = [];

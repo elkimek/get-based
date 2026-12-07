@@ -15,8 +15,9 @@ import {
 import { renderSavedSummaries } from './chat-summaries.js';
 import { getActivePersonality, updateChatHeaderTitle } from './chat-personalities.js';
 import { renderChatMessagesRuntime, stopChatGenerationRuntime, updateDiscussButtonRuntime } from './chat-runtime.js';
+import { stopVoiceActivity } from './voice-loader.js';
 import { normalizeChatMessages } from './chat-storage-safety.js';
-import { isChatThreadDeletePending, nextPersonaMetadataStamp } from './chat-thread-index-storage.js';
+import { isChatThreadDeletePending, nextPersonaMetadataStamp, onChatThreadDelete } from './chat-thread-index-storage.js';
 import { supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
 
 const blockedChatHistoryKeys = new Set<string>();
@@ -24,6 +25,27 @@ const notifiedChatHistoryKeys = new Set<string>();
 let historyLoadRevision = 0;
 const pendingHistoryWrites = new Map<string, Promise<boolean>>();
 const clearingHistoryKeys = new Set<string>();
+let lastSavedDigest: { key: string; rawDigest: string; valueDigest: string } | null = null;
+const digestEncoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+
+async function digestText(input: string): Promise<string | null> {
+  if (!digestEncoder || !globalThis.crypto?.subtle?.digest) return null;
+  try {
+    const buffer = await globalThis.crypto.subtle.digest('SHA-256', digestEncoder.encode(input));
+    return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+}
+
+function clearSavedDigest(key?: string) {
+  if (!key || lastSavedDigest?.key === key) lastSavedDigest = null;
+}
+
+onChatThreadDelete(() => clearSavedDigest());
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('labcharts-profile-switched', () => clearSavedDigest());
+}
 
 function clearChatHistoryWriteBlock(key: string) {
   blockedChatHistoryKeys.delete(key);
@@ -75,6 +97,7 @@ export async function loadChatHistory() {
   try {
     const storedRaw = localStorage.getItem(key);
     if (storedRaw === null) {
+      clearSavedDigest(key);
       const thread = state.chatThreads.find(item => item.id === threadId);
       if ((Number(thread?.messageCount) || 0) > 0) {
         blockChatHistoryWrites(key);
@@ -97,6 +120,12 @@ export async function loadChatHistory() {
     if (!isCurrent()) return false;
     state.chatHistory = history;
     clearChatHistoryWriteBlock(key);
+    clearSavedDigest();
+    const loadedJson = JSON.stringify(history);
+    const [rawDigest, valueDigest] = await Promise.all([digestText(storedRaw), digestText(loadedJson)]);
+    if (rawDigest && valueDigest && state.currentProfile === profile && state.currentThreadId === threadId && localStorage.getItem(key) === storedRaw) {
+      lastSavedDigest = { key, rawDigest, valueDigest };
+    }
   } catch {
     if (!isCurrent()) return false;
     blockChatHistoryWrites(key);
@@ -145,7 +174,6 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
     && state.chatThreads.some(t => t.id === threadId)
     && ownsHistory();
   if (!isCurrent()) return false;
-  invalidateThreadContentCache();
   supersedePendingContextProposals(history);
   supersedePendingDataProposals(history);
   const value = JSON.stringify(history);
@@ -164,12 +192,34 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
     try {
       if (previous) await previous;
       if (!isCurrent()) return false;
-      const previousValue = await encryptedGetItem(key);
-      if (!isCurrent()) return false;
       previousRaw = localStorage.getItem(key);
-      await encryptedSetItem(key, value);
-      bodyWritten = true;
-      writtenRaw = localStorage.getItem(key);
+      const [previousRawDigest, nextValueDigest] = previousRaw !== null
+        ? await Promise.all([digestText(previousRaw), digestText(value)])
+        : [null, null];
+      if (!isCurrent()) return false;
+      const digestHit = previousRawDigest !== null
+        && nextValueDigest !== null
+        && lastSavedDigest?.key === key
+        && lastSavedDigest.rawDigest === previousRawDigest;
+      const bodyUnchanged = digestHit
+        ? lastSavedDigest!.valueDigest === nextValueDigest
+        : (await encryptedGetItem(key)) === value;
+      if (!isCurrent()) return false;
+      thread = state.chatThreads.find(t => t.id === threadId);
+      if (!thread) return false;
+      const mayNeedPersonaInit = !!p && mayInitializePersona && thread === targetThread && hasNoPersona(thread);
+      if (previousRaw !== null && bodyUnchanged && thread.messageCount === messageCount && !mayNeedPersonaInit) {
+        if (previousRawDigest && nextValueDigest) lastSavedDigest = { key, rawDigest: previousRawDigest, valueDigest: nextValueDigest };
+        return true;
+      }
+      if (!bodyUnchanged) invalidateThreadContentCache(threadId);
+      if (previousRaw === null || !bodyUnchanged) {
+        await encryptedSetItem(key, value);
+        bodyWritten = true;
+        writtenRaw = localStorage.getItem(key);
+      } else {
+        writtenRaw = previousRaw;
+      }
       if (!isCurrent()) return false;
       thread = state.chatThreads.find(t => t.id === threadId);
       if (!thread) return false;
@@ -177,7 +227,7 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
       const personaStamp = initializePersona ? nextPersonaMetadataStamp(thread) : null;
       const fields = ['updatedAt', 'messagesUpdatedAt', 'messageCount', ...(initializePersona ? personaFields : [])];
       for (const field of fields) previousMetadata[field] = thread[field];
-      if (previousValue !== value || thread.messageCount !== messageCount) {
+      if (!bodyUnchanged || thread.messageCount !== messageCount) {
         const bodyTime = Math.max(Date.now(), (Date.parse(String(thread.messagesUpdatedAt || '')) || 0) + 1);
         const previousGeneralTime = Date.parse(String(thread.updatedAt || '')) || 0, personaTime = Date.parse(String(thread.personalityUpdatedAt || '')) || 0;
         const generalTime = Math.max(bodyTime, previousGeneralTime, personaTime);
@@ -196,6 +246,13 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
       const saved = await saveChatThreadIndex();
       if (!saved) return false;
       committed = true;
+      if (writtenRaw !== null) {
+        const writtenRawDigest = writtenRaw === previousRaw && previousRawDigest ? previousRawDigest : await digestText(writtenRaw);
+        const committedValueDigest = nextValueDigest ?? await digestText(value);
+        if (writtenRawDigest && committedValueDigest && isCurrent()) {
+          lastSavedDigest = { key, rawDigest: writtenRawDigest, valueDigest: committedValueDigest };
+        }
+      }
       if (!isCurrent()) return false;
       renderThreadList();
       return true;
@@ -245,6 +302,7 @@ export async function clearChatHistory() {
     clearingHistoryKeys.add(clearKey);
     try {
       stopChatGenerationRuntime();
+      stopVoiceActivity();
       const pending = pendingHistoryWrites.get(clearKey);
       if (pending) await pending;
       if (!isCurrent()) return false;
@@ -275,7 +333,9 @@ export async function clearChatHistory() {
             return false;
           }
           localStorage.removeItem(key);
+          clearSavedDigest(key);
           clearChatHistoryWriteBlock(key);
+          invalidateThreadContentCache(state.currentThreadId);
           renderThreadList();
           if (state.importedData.chatSummaries) {
             deleteImportedArrayItems(state.importedData, 'chatSummaries', s => s.threadId === state.currentThreadId);
@@ -285,7 +345,9 @@ export async function clearChatHistory() {
         } else {
           state.chatHistory = [];
           localStorage.removeItem(key);
+          clearSavedDigest(key);
           clearChatHistoryWriteBlock(key);
+          invalidateThreadContentCache(state.currentThreadId);
         }
       } else {
         state.chatHistory = [];
