@@ -228,11 +228,12 @@ async function persistProfiles(profiles: StoredProfileRecord[]) {
 }
 
 export async function saveProfiles(profiles: StoredProfileRecord[]) {
-  const base = getProfileSnapshotOrigin(profiles) || getProfiles();
+  const trackedBase = getProfileSnapshotOrigin(profiles);
   const desired = cloneProfiles(profiles);
   await enqueueProfileWrite(async () => {
-    const rebased = rebaseProfiles(base, desired, await readDurableProfiles());
-    await persistProfiles(rebased);
+    const current = await readDurableProfiles();
+    const next = trackedBase ? rebaseProfiles(trackedBase, desired, current) : desired;
+    await persistProfiles(next);
   });
 }
 

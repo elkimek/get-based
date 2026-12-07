@@ -127,6 +127,7 @@ export async function seedBenchmarkProfile({fixture, now, provider = 'openai'}:
   const {state} = stateModule;
   const preferences = {'labcharts-profiles': JSON.stringify([{id: 'default', name: 'Synthetic Alex', sex: 'male', dob: '1987-11-22', createdAt: 1}]),
     'labcharts-active-profile': 'default', 'labcharts-ai-provider': provider, 'labcharts-ai-paused': 'true', 'labcharts-encryption-nudge-dismissed': 'true',
+    'labcharts-last-manual-backup': now,
     'labcharts-default-lastViewV1': fixture.initialView, 'labcharts-default-onboarded': 'profile-set', 'labcharts-default-emptyTour': 'completed',
     'labcharts-default-tour': 'completed', 'labcharts-default-ai-reminder-dismissed': '1', 'labcharts-onboard-extras-done-default': '1',
     'labcharts-onboard-provider-skipped-default': '1', 'labcharts-analytics-consent-seen': '1',
