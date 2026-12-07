@@ -2,7 +2,7 @@
 (() => {
   const extraThemes = ['cyberterm', 'glass', 'synth-sunrise', 'neuromancer'];
   const selectedTheme = document.documentElement.dataset.theme;
-  if (!selectedTheme || !extraThemes.includes(selectedTheme)) return;
+  if (!selectedTheme || selectedTheme === 'light' || !extraThemes.includes(selectedTheme)) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = 'themes-extra.css';

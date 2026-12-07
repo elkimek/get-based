@@ -48,7 +48,8 @@ function startupRuntime() {
 }
 
 function currentPathname() {
-  return startupRuntime().location?.pathname || '/';
+  const raw = String(startupRuntime().location?.pathname || '/');
+  return raw.startsWith('/') && !raw.startsWith('//') ? raw : '/' + raw.replace(/^\/+/, '');
 }
 
 function currentSearch() {
@@ -73,17 +74,11 @@ export function hasPendingWearableOAuthCallback(search: unknown = currentSearch(
   return false;
 }
 
-function safePathname() {
-  const raw = String(currentPathname() || '/');
-  if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
-  return '/' + raw.replace(/^\/+/, '');
-}
-
 function replaceCurrentUrl() {
   const historyApi = startupRuntime().history;
   if (historyApi && typeof historyApi.replaceState === 'function') {
     try {
-      (historyApi.replaceState as (data: null, unused: string, url: unknown) => unknown)(null, '', safePathname());
+      (historyApi.replaceState as (data: null, unused: string, url: unknown) => unknown)(null, '', currentPathname());
     } catch {}
   }
 }

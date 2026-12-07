@@ -111,15 +111,16 @@ function isPublicDemoStartup(): boolean {
 }
 
 function scheduleDeferredSyncAndCatalogWarmup() {
-  const runWarmup = () => setTimeout(() => {
+  const schedule = typeof requestAnimationFrame === 'function'
+    ? (cb: () => void) => requestAnimationFrame(cb)
+    : (cb: () => void) => cb();
+  schedule(() => setTimeout(() => {
     if (!isPublicDemoStartup() && isSyncConfigured()) void import('./sync.js')
       .then(module => module.initSync())
       .then(() => renderSyncIndicator())
       .catch(e => console.warn('[sync] deferred init failed:', e));
     Promise.resolve(ensureDnaTablesForPersistedState()).catch(() => {});
-  }, 0);
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runWarmup);
-  else runWarmup();
+  }, 0));
 }
 
 function scheduleStartupNudges() {
