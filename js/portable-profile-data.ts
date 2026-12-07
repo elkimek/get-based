@@ -18,10 +18,19 @@ const fields = [
   'nutritionTargets', 'importSnapshots', '_deleted',
 ] as const;
 
+const UNSAFE_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizePlainMap(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !UNSAFE_MAP_KEYS.has(key)));
+}
+
 export function projectPortableProfileData(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid profile data.');
   const record = value as Record<string, unknown>;
-  const portable = Object.fromEntries(fields.filter(key => Object.hasOwn(record, key)).map(key => [key, record[key]]));
+  const portable = Object.fromEntries(fields.filter(key => Object.hasOwn(record, key)).map(key => [key, sanitizePlainMap(record[key])]));
   if (Object.hasOwn(portable, 'manualBodyReadings')) {
     const mirror = portable.manualBodyReadings;
     portable.manualBodyReadings = Object.fromEntries(Object.entries(mirror && typeof mirror === 'object' && !Array.isArray(mirror) ? mirror : {}).flatMap(([key, raw]) => {

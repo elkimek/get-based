@@ -30,14 +30,18 @@ export interface NativeCustomMarkerReview {
 }
 export async function reviewNativeCustomMarker(data: ProfileData, key: string): Promise<NativeCustomMarkerReview> {
   if (!validCustomMarkerKey(key) || isBuiltinMarkerKey(key)) fail('Choose an exact custom marker; built-in markers cannot be removed here.');
-  const definition = customMarkerMap(data, 'customMarkers')[key], id = customMarkerDefinitionId(data, key), catalog = customMarkerCatalog(data), categoryKey = key.split('.')[0]!, category = catalog[categoryKey];
+  const definitions = customMarkerMap(data, 'customMarkers');
+  const definition = Object.hasOwn(definitions, key) ? definitions[key] : undefined, id = customMarkerDefinitionId(data, key), catalog = customMarkerCatalog(data), categoryKey = key.split('.')[0]!, category = Object.hasOwn(catalog, categoryKey) ? catalog[categoryKey] : undefined;
   if (!object(definition) || !id || !category || !Object.hasOwn(category.markers, key.split('.')[1]!)) fail('This custom marker is unavailable or was removed.');
-  if (Object.entries(customMarkerMap(data, 'customMarkers')).filter(([other]) => customMarkerDefinitionId(data, other) === id).length !== 1) fail('This custom marker identity is ambiguous. Review it in its native editor.');
-  const name = typeof data.markerLabels?.[key] === 'string' ? data.markerLabels[key]! : definition.name;
+  if (Object.entries(definitions).filter(([other]) => customMarkerDefinitionId(data, other) === id).length !== 1) fail('This custom marker identity is ambiguous. Review it in its native editor.');
+  const markerLabels = customMarkerMap(data, 'markerLabels');
+  const name = Object.hasOwn(markerLabels, key) && typeof markerLabels[key] === 'string' ? markerLabels[key]! : definition.name;
   if (typeof name !== 'string' || !name.trim() || name.length > 160 || typeof definition.name !== 'string' || typeof definition.unit !== 'string' || definition.unit.length > 80) fail('Review this marker definition in its native editor.');
+  const refMin = typeof definition.refMin === 'number' && Number.isFinite(definition.refMin) ? definition.refMin : null;
+  const refMax = typeof definition.refMax === 'number' && Number.isFinite(definition.refMax) ? definition.refMax : null;
   return { version: 1, markerKey: key, markerId: id, name, definitionName: definition.name, unit: definition.unit,
     category: { key: categoryKey, label: category.label, group: String(category.contextGroup || category.group || category.label) },
-    definition: { refMin: typeof definition.refMin === 'number' ? definition.refMin : null, refMax: typeof definition.refMax === 'number' ? definition.refMax : null },
+    definition: { refMin, refMax },
     effects: customMarkerRemovalEffects(data, key), revision: await customMarkerRevision(customMarkerState(data, key)) };
 }
 export async function readNativeCustomMarker(profileId: string, key: string, allowed?: () => boolean) {

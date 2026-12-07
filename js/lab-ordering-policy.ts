@@ -10,8 +10,9 @@ import { state } from './state.js';
 export function labOrderingPolicy(data: ProfileData, scope: NativeLabOrderScope) {
   const enabled = isContextSourceEnabled(CONTEXT_SOURCE_IDS.LAB_MARKERS), catalog = labToolRegistry(data);
   const source = (key: string) => { try { labToolMarker(data, key, catalog); return true; } catch { return false; } };
-  const category = scope.kind === 'markers' ? catalog[scope.id.slice('markers.'.length)] : null;
-  const scopeAllowed = enabled && (!category || isGroupInAIContext(labToolMarkerGroup(scope.id.slice('markers.'.length), category)));
+  const categoryKey = scope.kind === 'markers' ? scope.id.slice('markers.'.length) : '';
+  const category = scope.kind === 'markers' && Object.hasOwn(catalog, categoryKey) ? catalog[categoryKey] : null;
+  const scopeAllowed = enabled && (!category || isGroupInAIContext(labToolMarkerGroup(categoryKey, category)));
   const decisions = scope.items.map(item => ({ id: item.id, allowed: scopeAllowed && item.sourceKeys.length > 0 && item.sourceKeys.every(source) }));
   const visible = new Set(decisions.filter(row => row.allowed).map(row => row.id));
   const items = scope.items.filter(item => visible.has(item.id)).map(({ id, label }) => ({ id, label }));

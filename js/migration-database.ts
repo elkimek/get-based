@@ -160,6 +160,8 @@ export async function writeMigrationDatabase(snapshot: MigrationDatabase): Promi
     const request = indexedDB.open(snapshot.name, snapshot.version);
     request.onupgradeneeded = () => {
       const database = request.result;
+      // Clear any pre-existing stores from an older empty destination schema before recreating.
+      for (const existing of [...database.objectStoreNames]) database.deleteObjectStore(existing);
       for (const store of snapshot.stores) {
         const created = database.createObjectStore(store.name, {keyPath: store.keyPath, autoIncrement: store.autoIncrement});
         for (const index of store.indexes) created.createIndex(index.name, index.keyPath, {unique: index.unique, multiEntry: index.multiEntry});

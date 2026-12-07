@@ -154,7 +154,7 @@ export function parseAutoImportFeed(doc: unknown, feedUrl: string): AutoImportFe
     try { url = new URL(entry.url.trim(), feedUrl); } catch (_) { continue; }
     if (!isAllowedUrl(url, trusted)) continue;
     seen.add(id);
-    const title = typeof entry.title === 'string' && entry.title.trim() ? entry.title.trim() : `Report ${id}`;
+    const title = typeof entry.title === 'string' && entry.title.trim() ? entry.title.trim().slice(0, MAX_ID_LENGTH) : `Report ${id}`;
     items.push({ id, title, url: url.href, created: itemCreated(entry.created) });
   }
   return items
@@ -187,15 +187,22 @@ export function orderAutoImportPending(items: readonly AutoImportFeedItem[], fai
   return fresh.concat(retries);
 }
 
-/** A safe download name for the review flow, always ending in `.pdf`. */
-export function autoImportFileName(item: Pick<AutoImportFeedItem, 'id' | 'title'>): string {
-  const base = item.title
-    .replace(/\.pdf$/i, '')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+function sanitizeFileNameSegment(value: string): string {
+  return value
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\.{2,}/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 120);
-  return `${base || `report-${item.id}`}.pdf`;
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+}
+
+/** A safe download name for the review flow, always ending in `.pdf`. */
+export function autoImportFileName(item: Pick<AutoImportFeedItem, 'id' | 'title'>): string {
+  const base = sanitizeFileNameSegment(item.title.replace(/\.pdf$/i, '')).slice(0, 120);
+  if (base) return `${base}.pdf`;
+  const safeId = sanitizeFileNameSegment(item.id).slice(0, 110);
+  return `report-${safeId || 'item'}.pdf`;
 }
 
 /** True when the bytes start with the PDF signature. */

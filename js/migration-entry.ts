@@ -138,6 +138,7 @@ const actions: MigrationActions = {
     update({status: 'Checking the destination and preparing recovery tools…'});
     try {
       inspected = await restoreMigrationArchive(selected, password, original, status => update({status}));
+      selected = null;
       update({summary: summary(inspected), complete: true, pending: false, pendingHandoff: false, status: 'Recovery passed verification. Your source records have not been erased.'});
     } finally {
       const remaining = await getPendingMigration();
@@ -207,15 +208,19 @@ void run(async () => {
   if (canAcceptIncomingHandoff && incomingHandoff) {
     try {
       const received = await receiveHandoffPayload(incomingHandoff);
+      const verified = await inspectMigrationArchive(received.blob, received.password);
       selected = received.blob;
       handoffPassword = received.password;
-      inspected = await inspectMigrationArchive(received.blob, received.password);
+      inspected = verified;
       update({
         handoffMode: 'ready',
         summary: summary(inspected),
         status: `Received and verified encrypted data from ${received.sourceOrigin}. Review the summary below and restore.`,
       });
     } catch (error) {
+      selected = null;
+      handoffPassword = null;
+      inspected = null;
       update({
         handoffMode: 'idle',
         handoffOrigin: null,

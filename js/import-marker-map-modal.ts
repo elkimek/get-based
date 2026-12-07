@@ -36,8 +36,8 @@ function titleizeKey(value: unknown) {
 
 function categoryLabelForKey(key: string) {
   const [catKey] = String(key || '').split('.');
-  return MARKER_SCHEMA[catKey!]?.label
-    || SPECIALTY_MARKER_DEFS[key]?.categoryLabel
+  return (catKey && Object.hasOwn(MARKER_SCHEMA, catKey) ? MARKER_SCHEMA[catKey]?.label : undefined)
+    || (Object.hasOwn(SPECIALTY_MARKER_DEFS, key) ? SPECIALTY_MARKER_DEFS[key]?.categoryLabel : undefined)
     || titleizeKey(catKey);
 }
 
@@ -125,15 +125,19 @@ function closeImportMarkerMapModal() {
 }
 
 function selectKey(key: string) {
-  if (typeof activeOnSelect === 'function') activeOnSelect(key);
-  closeImportMarkerMapModal();
+  const overlay = activeOverlay;
+  try {
+    if (typeof activeOnSelect === 'function') activeOnSelect(key);
+  } finally {
+    if (activeOverlay === overlay) closeImportMarkerMapModal();
+  }
 }
 
 export function openImportMarkerMapModal({ marker, currentKey = '', refLookup = {}, onSelect }: {
   marker?: ImportReviewMarker | null; currentKey?: string; refLookup?: Record<string, ImportMarkerReference>;
   onSelect?: ((key: string) => unknown) | null;
 }) {
-  if (activeOverlay?.isConnected) closeImportMarkerMapModal();
+  if (activeOverlay) closeImportMarkerMapModal();
   activeItems = buildItems(marker, refLookup);
   activeCurrentKey = currentKey || '';
   activeOnSelect = onSelect;

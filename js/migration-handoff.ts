@@ -48,24 +48,33 @@ export function normalizeDestinationOrigin(rawUrl: string, currentOrigin = typeo
   return target;
 }
 
-export function isAllowedHandoffSourceOrigin(
+function parseAllowedHandoffSourceOrigin(
   origin: string,
   destinationOrigin = typeof location !== 'undefined' ? location.origin : '',
-): boolean {
+): string | null {
+  if (!origin || origin !== origin.trim() || origin.endsWith('/')) return null;
   let url: URL;
-  try { url = new URL(origin); } catch { return false; }
+  try { url = new URL(origin); } catch { return null; }
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
   url.hostname = url.hostname.replace(/\.$/, '');
-  if (OFFICIAL_HOSTED_ORIGINS.has(url.origin)) return true;
+  if (OFFICIAL_HOSTED_ORIGINS.has(url.origin)) return url.origin;
   if ((url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname.toLowerCase())) {
     try {
       const dest = new URL(destinationOrigin);
       dest.hostname = dest.hostname.replace(/\.$/, '');
-      return isLoopbackHost(dest.hostname.toLowerCase());
+      return isLoopbackHost(dest.hostname.toLowerCase()) ? url.origin : null;
     } catch {
-      return false;
+      return null;
     }
   }
-  return false;
+  return null;
+}
+
+export function isAllowedHandoffSourceOrigin(
+  origin: string,
+  destinationOrigin = typeof location !== 'undefined' ? location.origin : '',
+): boolean {
+  return parseAllowedHandoffSourceOrigin(origin, destinationOrigin) !== null;
 }
 
 export function generateEphemeralTransferPassword(): string {
@@ -95,8 +104,9 @@ export function parseHandoffFragment(
   if (!clean) return null;
   const params = new URLSearchParams(clean);
   const nonce = params.get('handoff') || '';
-  const sourceOrigin = params.get('source') || '';
-  if (!/^[a-f0-9]{32}$/.test(nonce) || !isAllowedHandoffSourceOrigin(sourceOrigin, destinationOrigin)) return null;
+  const rawSourceOrigin = params.get('source') || '';
+  const sourceOrigin = parseAllowedHandoffSourceOrigin(rawSourceOrigin, destinationOrigin);
+  if (!/^[a-f0-9]{32}$/.test(nonce) || !sourceOrigin) return null;
   return {nonce, sourceOrigin};
 }
 
@@ -128,6 +138,7 @@ export function startHandoffSession(destinationOrigin: string, sourceOrigin = lo
   let closed = false;
   let onReadyCallback: (() => void) | null = null;
   let onAckCallback: (() => void) | null = null;
+  let cancelPendingWait: ((error: Error) => void) | null = null;
 
   const handleMessage = (event: MessageEvent) => {
     if (event.origin !== destinationOrigin || event.source !== destWindow) return;
@@ -149,6 +160,9 @@ export function startHandoffSession(destinationOrigin: string, sourceOrigin = lo
     globalThis.removeEventListener('message', handleMessage);
     onReadyCallback = null;
     onAckCallback = null;
+    const abortWait = cancelPendingWait;
+    cancelPendingWait = null;
+    abortWait?.(new Error('Transfer was cancelled. Your data here is untouched.'));
   };
 
   return {
@@ -159,45 +173,74 @@ export function startHandoffSession(destinationOrigin: string, sourceOrigin = lo
       try { if (!destWindow.closed) destWindow.close(); } catch { /* ignore */ }
     },
     async deliver(archiveBlob: Blob, ephemeralPassword: string, onStatus?: (status: string) => void) {
+      if (closed) throw new Error('Transfer was cancelled. Your data here is untouched.');
       try {
         onStatus?.('Waiting for your new getbased tab to connect…');
         if (!destinationReady) {
           await new Promise<void>((resolve, reject) => {
-            const timeout = setTimeout(() => {
+            const settle = (fn: () => void) => {
+              clearTimeout(timeout);
               clearInterval(pollClosed);
-              reject(new Error('Your new tab did not connect in time. Make sure your deployment finished building and uses the latest version, or use Manual file transfer below.'));
+              onReadyCallback = null;
+              cancelPendingWait = null;
+              fn();
+            };
+            const timeout = setTimeout(() => {
+              settle(() => reject(new Error('Your new tab did not connect in time. Make sure your deployment finished building and uses the latest version, or use Manual file transfer below.')));
             }, 60000);
             const pollClosed = setInterval(() => {
               if (destWindow.closed) {
-                clearTimeout(timeout);
-                clearInterval(pollClosed);
-                reject(new Error('The new getbased tab was closed before transfer finished. Your data here is untouched.'));
+                settle(() => reject(new Error('The new getbased tab was closed before transfer finished. Your data here is untouched.')));
               }
             }, 400);
-            onReadyCallback = () => {
-              clearTimeout(timeout);
-              clearInterval(pollClosed);
-              resolve();
-            };
+            onReadyCallback = () => settle(resolve);
+            cancelPendingWait = error => settle(() => reject(error));
           });
         }
+        if (closed) throw new Error('Transfer was cancelled. Your data here is untouched.');
         onStatus?.('Sending encrypted archive directly to your new tab…');
         const buffer = await archiveBlob.arrayBuffer();
+        if (closed) throw new Error('Transfer was cancelled. Your data here is untouched.');
+        let stopAckWait: () => void = () => {};
         const waitAck = new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => {
-            reject(new Error('Transfer confirmation timed out. Check the new tab — if your data did not appear, try again or use Manual file transfer below.'));
-          }, 20000);
-          onAckCallback = () => {
+          const settle = (fn: () => void) => {
             clearTimeout(timeout);
-            resolve();
+            clearInterval(pollClosed);
+            onAckCallback = null;
+            cancelPendingWait = null;
+            stopAckWait = () => {};
+            fn();
+          };
+          const timeout = setTimeout(() => {
+            settle(() => reject(new Error('Transfer confirmation timed out. Check the new tab — if your data did not appear, try again or use Manual file transfer below.')));
+          }, 20000);
+          const pollClosed = setInterval(() => {
+            if (destWindow.closed) {
+              settle(() => reject(new Error('The new getbased tab was closed before transfer finished. Your data here is untouched.')));
+            }
+          }, 400);
+          onAckCallback = () => settle(resolve);
+          cancelPendingWait = error => settle(() => reject(error));
+          stopAckWait = () => {
+            clearTimeout(timeout);
+            clearInterval(pollClosed);
+            onAckCallback = null;
+            cancelPendingWait = null;
+            stopAckWait = () => {};
           };
         });
-        destWindow.postMessage(
-          {type: 'getbased-migration-payload', nonce, buffer, password: ephemeralPassword},
-          destinationOrigin,
-          [buffer],
-        );
-        if (!acked) await waitAck;
+        try {
+          destWindow.postMessage(
+            {type: 'getbased-migration-payload', nonce, buffer, password: ephemeralPassword},
+            destinationOrigin,
+            [buffer],
+          );
+        } catch (error) {
+          stopAckWait();
+          throw error;
+        }
+        if (acked) stopAckWait();
+        else await waitAck;
         try { destWindow.focus(); } catch { /* ignore */ }
       } finally {
         cleanup();

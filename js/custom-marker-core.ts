@@ -30,7 +30,8 @@ export function nativeMarkerSlug(value: string) {
   return value.replace(/[^a-zA-Z0-9\s]/g, '').split(/\s+/).map((word, i) => i === 0 ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join('');
 }
 export function customMarkerDefinitionId(data: Partial<ProfileData>, key: string) {
-  const definition = customMarkerMap(data, 'customMarkers')[key];
+  const definitions = customMarkerMap(data, 'customMarkers');
+  const definition = Object.hasOwn(definitions, key) ? definitions[key] : undefined;
   if (!object(definition)) return null;
   if (definition.markerId != null && !isCustomMarkerId(definition.markerId)) throw new Error('Review this custom marker identity in its native editor.');
   return typeof definition.markerId === 'string' ? definition.markerId : deriveLegacyCustomMarkerId(key);
@@ -47,7 +48,8 @@ export function customMarkerCatalog(data: Partial<ProfileData>) {
   return view.categories;
 }
 export function customMarkerCategoryState(data: Partial<ProfileData>, category: string) {
-  return { label: data.categoryLabels?.[category] ?? null,
+  const categoryLabels = customMarkerMap(data, 'categoryLabels');
+  return { label: Object.hasOwn(categoryLabels, category) ? categoryLabels[category] ?? null : null,
     categoryNames: Object.entries(customMarkerCatalog(data)).map(([key, value]) => [key, value.label]),
     markerLabels: Object.fromEntries(Object.entries(customMarkerMap(data, 'markerLabels')).filter(([key]) => key.startsWith(category + '.'))),
     definitions: Object.fromEntries(Object.entries(customMarkerMap(data, 'customMarkers')).filter(([key]) => key.startsWith(category + '.')).map(([key, value]) => {
@@ -60,7 +62,8 @@ export function customMarkerState(data: Partial<ProfileData>, key: string) {
   const id = customMarkerDefinitionId(data, key), category = key.split('.')[0]!;
   const selected = (field: string, dates = false) => Object.fromEntries(Object.entries(customMarkerMap(data, field)).filter(([entry]) => dates ? entry.startsWith(key + ':') : entry === key || field === 'markerPlacements' && entry === id));
   const life = normalizeCustomMarkerLifecycle(data.customMarkerLifecycle);
-  const definition = customMarkerMap(data, 'customMarkers')[key];
+  const definitions = customMarkerMap(data, 'customMarkers');
+  const definition = Object.hasOwn(definitions, key) ? definitions[key] : undefined;
   return { definition: object(definition) ? { ...definition, markerId: id } : null, category: customMarkerCategoryState(data, category),
     entries: (data.entries || []).filter(entry => [entry.markers, entry.markerSources, entry.manualOriginals, entry.deletedMarkers].some(map => object(map) && Object.hasOwn(map, key))),
     ranges: selected('refOverrides'), notes: selected('markerNotes'), labels: selected('markerLabels'), placements: selected('markerPlacements'),
@@ -104,9 +107,15 @@ export function removeCustomMarkerData(data: ProfileData, key: string, at = Date
   const id = customMarkerDefinitionId(data, key);
   if (!id || !validCustomMarkerKey(key) || isBuiltinMarkerKey(key)) throw new Error('Only an exact custom marker can be removed.');
   const removedAt = retireCustomMarker(data, key, id, at); deleteLabEntryMarkerValues(data, key, { now: removedAt, deleteEmptyEntries: false });
-  for (const entry of data.entries || []) if (entry.manualOriginals) delete entry.manualOriginals[key];
+  for (const field of ['manualValues', 'markerValueNotes'] as const) {
+    const map = customMarkerMap(data, field);
+    for (const datedKey of Object.keys(map)) if (datedKey.startsWith(key + ':')) map[datedKey] = null;
+  }
+  for (const entry of data.entries || []) if (entry?.manualOriginals) delete entry.manualOriginals[key];
   for (const field of ['refOverrides', 'markerNotes', 'markerLabels']) delete customMarkerMap(data, field)[key];
-  delete customMarkerMap(data, 'markerPlacements')[id]; delete data.customMarkers[key]; deleteEmptyLabEntries(data);
+  const placements = customMarkerMap(data, 'markerPlacements');
+  delete placements[id]; delete placements[key];
+  delete data.customMarkers[key]; deleteEmptyLabEntries(data);
 }
 export function customMarkerRemovalEffects(data: ProfileData, key: string) {
   const before = customMarkerState(data, key), after = structuredClone(data); removeCustomMarkerData(after, key, 1);

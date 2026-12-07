@@ -24,7 +24,10 @@ function owner(profileId: string) {
   const check = () => { if (!current()) orderingConflict('The originating profile or chat changed. Nothing was applied.'); }; check(); return { root, threadId, history, current, check };
 }
 export async function readLabOrderingControl(profileId: string, options: { scopeId?: string; query?: string; offset?: number; limit?: number }) {
-  const scope = owner(profileId), data = await readAgentProfileRecords(profileId), query = (options.query || '').trim().toLowerCase(), offset = options.offset ?? 0, limit = options.limit ?? 10;
+  const scope = owner(profileId), data = await readAgentProfileRecords(profileId), query = (options.query || '').trim().toLowerCase();
+  const rawOffset = options.offset ?? 0, rawLimit = options.limit ?? 10;
+  const offset = typeof rawOffset === 'number' && Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
+  const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.trunc(rawLimit))) : 10;
   const native = nativeLabOrderScopes(data); scope.check();
   if (!options.scopeId) {
     const choices = native.flatMap(row => {
@@ -55,7 +58,7 @@ function leaseCurrent(lease: Lease) {
 }
 export async function previewLabOrderingControl(leaseId: string, raw: unknown) {
   const lease = leases.get(leaseId), patch = parseLabOrderingPatch(raw);
-  if (!lease || !patch || !leaseCurrent(lease) || patch.scopeId !== lease.snapshot.scopeId) orderingConflict('Read this exact ordering scope again before proposing a change.');
+  if (!lease || !patch || !leaseCurrent(lease) || lease.used || lease.signature || patch.scopeId !== lease.snapshot.scopeId) orderingConflict('Read this exact ordering scope again before proposing a change.');
   const data = await readAgentProfileRecords(lease.profileId), fresh = await nativeLabOrderSnapshot(data, patch.scopeId), policy = labOrderingPolicy(data, fresh.record);
   if (!leaseCurrent(lease) || fresh.revision !== lease.snapshot.revision || policy.stamp !== lease.policy) orderingConflict('This lab order or source permission changed. Read a new review.');
   const item = 'move' in patch ? policy.items.find(row => row.id === patch.move.item) : null,

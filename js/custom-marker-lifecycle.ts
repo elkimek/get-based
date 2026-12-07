@@ -49,7 +49,7 @@ export function retireCustomMarker(data: CustomMarkerLifeData, markerKey: string
 function checkIdentities(data: CustomMarkerLifeData, life: CustomMarkerLifecycle) {
   const definitions = object(data.customMarkers) ? data.customMarkers : {};
   for (const [id, state] of Object.entries(life)) {
-    const definition = definitions[state.markerKey];
+    const definition = Object.hasOwn(definitions, state.markerKey) ? definitions[state.markerKey] : undefined;
     if (object(definition) && (definition.markerId || deriveLegacyCustomMarkerId(state.markerKey)) !== id) throw new Error('Conflicting custom marker storage identities require review.');
   }
 }
@@ -61,9 +61,10 @@ export function reconcileCustomMarkerLifecycle<Data extends CustomMarkerLifeData
     if (!state.deletedAt || state.restoredAt > state.deletedAt) continue;
     delete definitions[state.markerKey];
     for (const field of ['refOverrides', 'markerNotes', 'markerLabels']) if (object(data[field])) delete data[field][state.markerKey];
-    if (object(data.markerPlacements)) delete data.markerPlacements[id];
+    if (object(data.markerPlacements)) { delete data.markerPlacements[id]; delete data.markerPlacements[state.markerKey]; }
     for (const field of ['manualValues', 'markerValueNotes']) if (object(data[field])) for (const key of Object.keys(data[field])) if (key.startsWith(state.markerKey + ':')) data[field][key] = null;
     for (const entry of data.entries || []) {
+      if (!object(entry)) continue;
       const previous = entry.markerSources?.[state.markerKey]?.at, at = Math.max(state.deletedAt, typeof previous === 'number' && Number.isSafeInteger(previous) ? previous + 1 : 0);
       deleteLabEntryMarker(entry, state.markerKey, { now: at, stamp: false });
     }
@@ -97,7 +98,7 @@ export function planCustomMarkerRestore(local: CustomMarkerLifeData, incoming: C
     if (!validCustomMarkerKey(key) || !object(definition)) continue;
     const id = definition.markerId ?? deriveLegacyCustomMarkerId(key);
     if (typeof id !== 'string' || !isCustomMarkerId(id)) throw new Error('Invalid imported custom marker identity.');
-    const saved = object(local.customMarkers) ? local.customMarkers[key] : null;
+    const saved = object(local.customMarkers) && Object.hasOwn(local.customMarkers, key) ? local.customMarkers[key] : null;
     if (object(saved) && (saved.markerId ?? deriveLegacyCustomMarkerId(key)) !== id) throw new Error('This marker key belongs to a different identity. Import stopped without combining its results.');
     const history = lifecycle[id];
     if (Object.entries(lifecycle).some(([other, value]) => other !== id && value.markerKey === key)) throw new Error('This marker key has a different retained identity. Import stopped without combining its results.');

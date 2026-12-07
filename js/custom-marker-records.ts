@@ -17,7 +17,8 @@ export function canDiscloseCustomMarkerReview(data: ProfileData, proposal: Agent
     if (proposal.operation === 'add') {
       const snapshot = customMarkerCreationSnapshot(baseline), input = customMarkerInput(parseAgentDataPatch(proposal.patch));
       if (input.newCategory) return true;
-      const category = customMarkerCatalog(data)[input.category!];
+      const catalog = customMarkerCatalog(data);
+      const category = Object.hasOwn(catalog, input.category!) ? catalog[input.category!] : null;
       return !!category && allowedCategory({ key: input.category!, label: category.label, group: String(category.contextGroup || category.group || category.label) }) && snapshot.categories.some(row => row.key === input.category);
     }
     const before = customMarkerRemovalSnapshot(baseline);

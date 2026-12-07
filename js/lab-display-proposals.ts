@@ -38,7 +38,7 @@ export function labDisplayCommand(resource: LabDisplayResource, operation: strin
   validateFieldNames(patch, ['name', 'category']); if (!Object.keys(patch).length) throw new Error('Supply a name or compatible category to change.');
   const command: LabDisplayCommand = {};
   if (Object.hasOwn(patch, 'name')) command.name = labDisplayLabel(patch.name, 160);
-  if (Object.hasOwn(patch, 'category')) { if (typeof patch.category !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(patch.category)) throw new Error('Choose an exact compatible category key.'); command.category = patch.category; }
+  if (Object.hasOwn(patch, 'category')) { if (typeof patch.category !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(patch.category) || ['__proto__', 'constructor', 'prototype'].includes(patch.category)) throw new Error('Choose an exact compatible category key.'); command.category = patch.category; }
   return command;
 }
 export function displayLabDisplay(value: unknown): LabDisplayRecord | null {

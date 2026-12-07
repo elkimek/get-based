@@ -114,6 +114,7 @@ async function fetchAndRead<T>(
     }
     return read(response, controller?.signal ?? null);
   })();
+  work.catch(() => {});
   try {
     return await Promise.race([work, deadline]);
   } finally {
@@ -172,9 +173,16 @@ function appOrigin(): string | null {
 }
 
 export async function fetchAutoImportFeed(feedUrl: string): Promise<AutoImportFeedItem[]> {
-  const trusted = [appOrigin(), originOf(feedUrl)].filter((origin): origin is string => Boolean(origin));
+  const appTrusted = [appOrigin()].filter((origin): origin is string => Boolean(origin));
+  if (!isAllowedAutoImportUrl(feedUrl, appTrusted)) {
+    throw new AutoImportFeedError('Feed address is not allowed');
+  }
+  const trusted = [...appTrusted, originOf(feedUrl)].filter((origin): origin is string => Boolean(origin));
   const doc = await fetchAndRead(feedUrl, FEED_TIMEOUT_MS, 'application/json', trusted, async (response, signal) => {
-    if (!response.ok) throw new Error(`Feed returned HTTP ${response.status}`);
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error(`Feed returned HTTP ${response.status}`);
+    }
     const bytes = await readAutoImportBody(response, MAX_FEED_BYTES, signal);
     try {
       return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
@@ -186,9 +194,15 @@ export async function fetchAutoImportFeed(feedUrl: string): Promise<AutoImportFe
 }
 
 export async function downloadAutoImportPdf(item: AutoImportFeedItem, feedUrl?: string, maxBytes = MAX_PDF_BYTES): Promise<File> {
-  const trusted = [appOrigin(), originOf(feedUrl || item.url)].filter((origin): origin is string => Boolean(origin));
+  const trusted = [appOrigin(), feedUrl ? originOf(feedUrl) : null].filter((origin): origin is string => Boolean(origin));
+  if (!isAllowedAutoImportUrl(item.url, trusted)) {
+    throw new AutoImportFeedError('Report address is not allowed');
+  }
   const bytes = await fetchAndRead(item.url, PDF_TIMEOUT_MS, 'application/pdf', trusted, async (response, signal) => {
-    if (!response.ok) throw new Error(`Report download returned HTTP ${response.status}`);
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error(`Report download returned HTTP ${response.status}`);
+    }
     // A declared oversize report is a file failure, even near the batch cap.
     if (Number(response.headers.get('content-length') || 0) > MAX_PDF_BYTES) {
       void response.body?.cancel().catch(() => {});
