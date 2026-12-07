@@ -12,9 +12,15 @@ const queues = new Map<string, Promise<unknown>>();
 const publications = new Map<string, { raw: string | null; version: number }>();
 const nativeOwners = new Map<string, { threads: readonly unknown[]; raw: string | null }>();
 const pendingThreadDeletes = new Map<string, number>();
+const threadDeleteListeners = new Set<(profile: string, threadId: string) => void>();
+export function onChatThreadDelete(listener: (profile: string, threadId: string) => void) {
+  threadDeleteListeners.add(listener);
+  return () => { threadDeleteListeners.delete(listener); };
+}
 export function beginChatThreadDelete(profile: string, threadId: string) {
   const key = `${profile}:${threadId}`;
   pendingThreadDeletes.set(key, (pendingThreadDeletes.get(key) || 0) + 1);
+  for (const listener of threadDeleteListeners) listener(profile, threadId);
   return () => {
     const next = (pendingThreadDeletes.get(key) || 1) - 1;
     if (next > 0) pendingThreadDeletes.set(key, next);
