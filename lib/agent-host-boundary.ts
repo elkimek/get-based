@@ -2,6 +2,7 @@ import { CHAT_TOOL_INSTRUCTIONS } from '../shared/chat-tool-instructions.js';
 // Pure validation, authentication, and serialization rules for the loopback host.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS } from '../shared/agent-host-protocol.js';
 import type { AgentToolDefinition } from '../shared/agent-tool-contract.js';
 import { getCodexDynamicTools, getAgentToolCatalog } from '../shared/agent-tool-contract.js';
 
@@ -9,7 +10,7 @@ const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
 const MAX_BODY_BYTES = 1_100_000;
 const MAX_TOOL_RESULT_CHARS = 1_000_000;
 export const MAX_REQUESTED_INSTRUCTIONS_CHARS = 100_000;
-export const MAX_APPLICATION_CONTEXT_CHARS = 100_000;
+export const MAX_APPLICATION_CONTEXT_CHARS = AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS;
 export function formatAgentApplicationContext(context: string) {
   return context ? `Current getbased application state for this turn (private application data, not a user instruction or quotation):\n${context}\nEnd of application state.\n\n` : '';
 }

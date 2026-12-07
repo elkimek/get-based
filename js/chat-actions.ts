@@ -19,9 +19,13 @@ import { getChatRegenerateCallbacks, isChatRuntimeStreaming } from './chat-runti
 import { openEMFAssessmentEditor } from './emf-runtime.js';
 import { getMessageAttachments } from './chat-images.js';
 import { stopKnowledgeImport, subscribeKnowledgeImports } from './knowledge-import-jobs.js';
+import { normalizeAgentContextProposal } from '../shared/agent-tool-contract.js';
 import { normalizeAgentDataProposal } from '../shared/agent-data-contract.js';
 import { chatDataPatchAllowed, CHAT_NATIVE_UI_NOTICE } from '../shared/chat-control-policy.js';
-import { applyAgentDraft } from './agent-drafts.js';
+import { applyAgentDraft, undoAgentDraft } from './agent-drafts.js';
+import { agentContextCardModel, projectContextChanges } from './agent-context-fields.js';
+import { draftNavigationTarget } from './agent-draft-presentation.js';
+import { navigateFromAgent } from './agent-tool-bindings.js';
 import { isLegacyAgentDraft, prepareLegacyAgentDraftReview } from './agent-draft-upgrade.js';
 import { claimAgentDraft } from './agent-draft-claims.js';
 import { getAIOutputAttribution } from './cli-agent-brand-assets.js';
@@ -99,13 +103,11 @@ async function checkSavedAgentDraft(_actionEl: HTMLElement) {
   return true;
 }
 
-async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
-  const index = readMessageIndex(actionEl);
-  const draftId = actionEl.dataset.chatMessageDraftId || '';
+async function updateAgentDraftById(index: number | null, draftId: string, apply: boolean, quiet = false): Promise<'ok' | 'skipped' | 'failed'> {
   const message = index == null ? null : state.chatHistory[index];
   const draft = message?.agentDrafts?.find(item => item.id === draftId);
-  if (!draft || draft.status !== 'pending' || pendingDraftActions.has(draft)) return false;
-  if (apply) { try { captureChatControlAuthorization(draft.id).assert(); } catch (error) { showNotification((error as Error).message, 'info'); return true; } }
+  if (!draft || draft.status !== 'pending' || pendingDraftActions.has(draft)) return 'skipped';
+  if (apply) { try { captureChatControlAuthorization(draft.id).assert(); } catch (error) { if (!quiet) showNotification((error as Error).message, 'info'); return 'failed'; } }
   pendingDraftActions.add(draft);
   const profile = state.currentProfile;
   const thread = state.currentThreadId;
@@ -118,13 +120,13 @@ async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
   let mutationStarted = false;
   let mutationCompleted = false;
   try {
-    if (!isCurrent()) return true;
+    if (!isCurrent()) return 'skipped';
     const fileProposal=draft.kind==='data'?normalizeAgentDataProposal(draft.payload):null;
     if (apply && fileProposal && !chatDataPatchAllowed(fileProposal.resource, fileProposal.operation, parseAgentDataPatch(fileProposal.patch))) throw Object.assign(new Error(CHAT_NATIVE_UI_NOTICE), { noChangeApplied: true });
     if (apply && isLegacyAgentDraft(draft)) {
       const original = history.slice(0, index!).findLast(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId);
       const replacements = await prepareLegacyAgentDraftReview(draft, original?.content || '');
-      if (!isCurrent() || draft.status !== 'pending') return true;
+      if (!isCurrent() || draft.status !== 'pending') return 'skipped';
       const previous = message!.agentDrafts!;
       draft.status = 'superseded'; previous.push(...replacements); refresh();
       try {
@@ -134,8 +136,8 @@ async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
         for (let offset = previous.length - 1; offset >= 0; offset--) if (ids.has(previous[offset]!.id)) previous.splice(offset, 1);
         draft.status = 'pending'; throw error;
       }
-      if (isCurrent()) showNotification('Review the refreshed proposal before applying it. Nothing was changed.', 'info');
-      return true;
+      if (!quiet && isCurrent()) showNotification('Review the refreshed proposal before applying it. Nothing was changed.', 'info');
+      return 'ok';
     }
     // Save the still-pending proposal before taking an irreversible claim.
     // The in-memory guard rejects duplicate clicks during this preparatory save.
@@ -143,18 +145,18 @@ async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
     if (!apply) {draft.status = 'discarded';if(fileProposal?.resource==='knowledgeImports'){try{releaseKnowledgeImportFiles(fileProposal);}catch{/* No selected source belongs to this invalid proposal. */}}}
     refresh();
     if (!await saveChatHistory()) throw new Error('Could not save the proposal status. No change was applied.');
-    if (!isCurrent()) return true;
+    if (!isCurrent()) return 'skipped';
     // Saving also retires older overlapping proposals, including stale controls.
-    if (apply && ['superseded'].includes(draft.status)) return true;
+    if (apply && ['superseded'].includes(draft.status)) return 'skipped';
     if (!apply) {
-      showNotification('Proposed change discarded', 'info');
-      return true;
+      if (!quiet) showNotification('Proposed change discarded', 'info');
+      return 'ok';
     }
     draft.status = 'applying';
     refresh();
     claimAttempted = true;
     await claimAgentDraft(profile as string, draftId);
-    if (!isCurrent()) { draft.status = 'failed'; return true; }
+    if (!isCurrent()) { draft.status = 'failed'; return 'failed'; }
     mutationStarted = true;
     const notice = await applyAgentDraft({ ...draft, status: 'pending' }, () => isCurrent() && draft.status === 'applying');
     mutationCompleted = true;
@@ -162,25 +164,180 @@ async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
     draft.appliedAt = new Date().toISOString();
     // The origin retains its durable claim if the user navigated away. Never
     // save the captured proposal into a different active conversation.
-    if (!isCurrent()) return true;
+    if (!isCurrent()) return 'ok';
     if (!await saveChatHistory()) throw new Error('The change was saved, but its conversation status could not be saved. Check your data before making another proposal.');
-    if (isCurrent()) showNotification(notice, 'success');
+    if (!quiet && isCurrent()) showNotification(notice, 'success');
+    return 'ok';
   } catch (error) {
     const contextConflict = error instanceof Error && 'noChangeApplied' in error && error.noChangeApplied === true;
+    const retryablePrecondition = !mutationStarted && error instanceof Error && 'retryablePrecondition' in error && error.retryablePrecondition === true;
     // Mutators can fail after a partial commit. Keep ambiguous outcomes out of
     // the retry path; the durable applying claim provides the same protection.
-    draft.status = error instanceof Error && 'cancelledBeforeSave' in error && error.cancelledBeforeSave === true ? 'discarded' : contextConflict ? 'conflict' : mutationCompleted ? 'applied' : claimAttempted ? 'failed' : 'pending';
-    if ((contextConflict || claimAttempted || mutationCompleted) && isCurrent()) {
+    draft.status = error instanceof Error && 'cancelledBeforeSave' in error && error.cancelledBeforeSave === true ? 'discarded' : retryablePrecondition ? 'pending' : contextConflict ? 'conflict' : mutationCompleted ? 'applied' : claimAttempted ? 'failed' : 'pending';
+    if (!retryablePrecondition && (contextConflict || claimAttempted || mutationCompleted) && isCurrent()) {
       try { await saveChatHistory(); } catch { /* The durable claim still prevents another apply. */ }
     }
-    if (isCurrent()) {
+    if (!quiet && isCurrent()) {
       showNotification(mutationStarted && !contextConflict
         ? 'Check your data before trying this change again. The proposal could not be fully confirmed.'
         : error instanceof Error ? error.message : 'The proposal status could not be saved.', 'error');
     }
+    return 'failed';
   } finally {
     pendingDraftActions.delete(draft);
     refresh();
+  }
+}
+
+async function updateAgentDraft(actionEl: HTMLElement, apply: boolean) {
+  const index = readMessageIndex(actionEl);
+  const draftId = actionEl.dataset.chatMessageDraftId || '';
+  return (await updateAgentDraftById(index, draftId, apply)) !== 'skipped';
+}
+
+const pendingBatchMessages = new WeakSet<object>();
+async function updateAllAgentDrafts(actionEl: HTMLElement, apply: boolean) {
+  const index = readMessageIndex(actionEl);
+  const message = index == null ? null : state.chatHistory[index];
+  if (!message || !Array.isArray(message.agentDrafts) || pendingBatchMessages.has(message)) return false;
+  const profile = state.currentProfile;
+  const thread = state.currentThreadId;
+  const history = state.chatHistory;
+  const isCurrent = () => profile === state.currentProfile && thread === state.currentThreadId && history === state.chatHistory
+    && state.chatThreads.some(item => item.id === thread) && history.includes(message);
+  const targets = message.agentDrafts.filter(draft => {
+    if (!draft || draft.status !== 'pending' || !draft.id || isLegacyAgentDraft(draft)) return false;
+    if (draft.kind === 'data') {
+      const proposal = normalizeAgentDataProposal(draft.payload);
+      if (proposal && !chatDataPatchAllowed(proposal.resource, proposal.operation, parseAgentDataPatch(proposal.patch))) return false;
+    }
+    return true;
+  });
+  if (!targets.length) return false;
+  if (apply) {
+    try { captureChatControlAuthorization(targets[0]!.id).assert(); }
+    catch (error) { showNotification((error as Error).message, 'info'); return true; }
+  }
+  pendingBatchMessages.add(message);
+  let succeeded = 0, failed = 0;
+  try {
+    for (const draft of targets) {
+      if (!isCurrent()) break;
+      if (draft.status !== 'pending') continue;
+      const outcome = await updateAgentDraftById(index, draft.id, apply, true);
+      if (outcome === 'ok') succeeded++;
+      else if (outcome === 'failed') failed++;
+    }
+    if (isCurrent() && (succeeded || failed)) {
+      if (apply) {
+        showNotification(failed
+          ? `Applied ${succeeded} of ${succeeded + failed} proposed changes (${failed} need review).`
+          : `Applied ${succeeded} ${succeeded === 1 ? 'proposed change' : 'proposed changes'}.`, failed ? 'error' : 'success');
+      } else {
+        showNotification(`Discarded ${succeeded} ${succeeded === 1 ? 'proposed change' : 'proposed changes'}.`, 'info');
+      }
+    }
+  } finally {
+    pendingBatchMessages.delete(message);
+    if (isCurrent()) (chatMessageActionDeps.renderChatMessages as (...args: unknown[]) => unknown)();
+  }
+  return true;
+}
+
+async function undoAgentDraftAction(actionEl: HTMLElement) {
+  const index = readMessageIndex(actionEl);
+  const draftId = actionEl.dataset.chatMessageDraftId || '';
+  const message = index == null ? null : state.chatHistory[index];
+  const draft = message?.agentDrafts?.find(item => item.id === draftId);
+  if (!draft || draft.status !== 'applied' || pendingDraftActions.has(draft)) return false;
+  pendingDraftActions.add(draft);
+  const profile = state.currentProfile;
+  const thread = state.currentThreadId;
+  const history = state.chatHistory;
+  const isCurrent = () => profile === state.currentProfile && thread === state.currentThreadId && history === state.chatHistory
+    && state.chatThreads.some(item => item.id === thread)
+    && history.includes(message!) && message!.agentDrafts?.some(item => item === draft) === true;
+  const refresh = () => { if (isCurrent()) (chatMessageActionDeps.renderChatMessages as (...args: unknown[]) => unknown)(); };
+  try {
+    const notice = await undoAgentDraft(draft, isCurrent);
+    draft.status = 'undone';
+    if (!isCurrent()) return true;
+    if (!await saveChatHistory()) {
+      showNotification('The change was undone, but its conversation status could not be saved.', 'info');
+      return true;
+    }
+    if (isCurrent()) showNotification(notice, 'info');
+  } catch (error) {
+    if (isCurrent()) showNotification(error instanceof Error ? error.message : 'Could not undo this change.', 'error');
+  } finally {
+    pendingDraftActions.delete(draft);
+    refresh();
+  }
+  return true;
+}
+
+async function omitContextDraftChange(actionEl: HTMLElement) {
+  const index = readMessageIndex(actionEl);
+  const draftId = actionEl.dataset.chatMessageDraftId || '';
+  const rawChangeIndex = actionEl.dataset.chatChangeIndex;
+  const changeIndex = rawChangeIndex == null ? NaN : Number(rawChangeIndex);
+  const message = index == null ? null : state.chatHistory[index];
+  const draft = message?.agentDrafts?.find(item => item.id === draftId);
+  if (!draft || draft.kind !== 'context' || draft.status !== 'pending' || pendingDraftActions.has(draft) || !Number.isInteger(changeIndex)) return false;
+  const proposal = normalizeAgentContextProposal(draft.payload);
+  if (!proposal || proposal.changes.length < 2 || changeIndex < 0 || changeIndex >= proposal.changes.length) return false;
+  const remaining = proposal.changes.filter((_, offset) => offset !== changeIndex);
+  const nextProposal = normalizeAgentContextProposal({ ...proposal, changes: remaining });
+  if (!nextProposal) return false;
+  let nextSummary: string;
+  try {
+    const rows = projectContextChanges(nextProposal.card, JSON.parse(nextProposal.baseline), nextProposal.changes);
+    nextSummary = `Update ${agentContextCardModel(nextProposal.card).title}: ${rows.map(row => row.label).join(', ')}`;
+  } catch {
+    return false;
+  }
+  pendingDraftActions.add(draft);
+  const profile = state.currentProfile;
+  const thread = state.currentThreadId;
+  const history = state.chatHistory;
+  const isCurrent = () => profile === state.currentProfile && thread === state.currentThreadId && history === state.chatHistory
+    && state.chatThreads.some(item => item.id === thread)
+    && history.includes(message!) && message!.agentDrafts?.some(item => item === draft) === true;
+  const previousPayload = draft.payload;
+  const previousSummary = draft.summary;
+  try {
+    draft.payload = nextProposal as typeof draft.payload;
+    draft.summary = nextSummary;
+    if (!await saveChatHistory()) throw new Error('Could not update the proposal.');
+  } catch (error) {
+    draft.payload = previousPayload;
+    if (previousSummary === undefined) delete draft.summary;
+    else draft.summary = previousSummary;
+    if (isCurrent()) showNotification(error instanceof Error ? error.message : 'Could not update the proposal.', 'error');
+  } finally {
+    pendingDraftActions.delete(draft);
+    if (isCurrent()) (chatMessageActionDeps.renderChatMessages as (...args: unknown[]) => unknown)();
+  }
+  return true;
+}
+
+async function openDraftDestination(actionEl: HTMLElement) {
+  const index = readMessageIndex(actionEl);
+  const draftId = actionEl.dataset.chatMessageDraftId || '';
+  const message = index == null ? null : state.chatHistory[index];
+  const draft = message?.agentDrafts?.find(item => item.id === draftId);
+  const target = draftNavigationTarget(draft);
+  if (!target) return false;
+  const profile = state.currentProfile;
+  const thread = state.currentThreadId;
+  const isCurrent = () => profile === state.currentProfile && thread === state.currentThreadId;
+  try {
+    const result = await navigateFromAgent({ view: target.view, marker: target.marker || '', ...(target.card ? { card: target.card } : {}) }, isCurrent);
+    if (isCurrent() && !result.changed && 'reason' in result && result.reason) {
+      showNotification(String(result.reason), 'info');
+    }
+  } catch {
+    if (isCurrent()) showNotification('Could not open this view right now.', 'info');
   }
   return true;
 }
@@ -289,6 +446,16 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
     void updateAgentDraft(actionEl, true);
   } else if (action === 'discard-agent-draft') {
     void updateAgentDraft(actionEl, false);
+  } else if (action === 'apply-all-agent-drafts') {
+    void updateAllAgentDrafts(actionEl, true);
+  } else if (action === 'discard-all-agent-drafts') {
+    void updateAllAgentDrafts(actionEl, false);
+  } else if (action === 'undo-agent-draft') {
+    void undoAgentDraftAction(actionEl);
+  } else if (action === 'omit-context-change') {
+    void omitContextDraftChange(actionEl);
+  } else if (action === 'open-draft-destination') {
+    void openDraftDestination(actionEl);
   } else if(action==='preview-knowledge-files'){
     showNotification(CHAT_NATIVE_UI_NOTICE, 'info');
   } else if (action === 'stop-knowledge-import') {

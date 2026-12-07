@@ -84,9 +84,16 @@ export function createAgentDataTools() {
   const turnZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const turnLocalDateTime = new Date(recordedAt - new Date(recordedAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const snapshots = new Map<string, { resource: AgentDataResource; recordId: string; baseline: string; create: boolean }>();
+  const advertisedCapabilities = new Set<string>();
   const capabilities = (resource: AgentDataResource) => {
-    const native = agentDataCapabilities(resource, isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS));
+    const insightEnabled = isContextSourceEnabled(CONTEXT_SOURCE_IDS.INSIGHT_CARDS);
+    const native = agentDataCapabilities(resource, insightEnabled);
     const operations = native.operations.filter(operation => chatDataChangeAllowed(resource, operation));
+    const cacheKey = `${resource}:${insightEnabled ? 1 : 0}`;
+    if (advertisedCapabilities.has(cacheKey)) {
+      return { operations, readOnly: !operations.length, capabilitiesNote: 'Use fields, choices, and rules from the earlier read of this resource in this turn.' };
+    }
+    advertisedCapabilities.add(cacheKey);
     const fields = operations.length ? Object.fromEntries(Object.entries(native.fields).filter(([field]) => chatDataFieldAllowed(resource, field))) : {};
     return { ...native, operations, fields, readOnly: !operations.length,
       ...(!operations.length ? { rules: { scope: 'Read-only health/source information. Changes use the native editor.' } } : {}),

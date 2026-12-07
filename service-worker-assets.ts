@@ -137,7 +137,7 @@ const APP_SHELL = [ // Includes dynamic chat and Knowledge Base modules for firs
   '/js/chat-attestation.js', '/js/chat-actions.js', '/js/agent-draft-presentation.js', '/js/agent-draft-component.js',
   '/js/chat-message-actions-contract.js', '/js/chat-message-actions-view.js', '/js/chat-message-actions-component.js', '/js/chat-message-actions-classes.js',
   '/js/chat-speech-view.js', '/js/components/ChatMessageActions.svelte.native.js', '/js/components/ChatMessageActions.svelte.html.js', '/js/components/ChatAgentDraftCards.svelte.html.js',
-  '/js/agent-draft-claims.js', '/js/chat-nudge.js', '/js/chat-mobile-viewport.js', '/js/chat-panel.js',
+  '/js/agent-draft-claims.js', '/js/agent-draft-undo.js', '/js/chat-nudge.js', '/js/chat-mobile-viewport.js', '/js/chat-panel.js',
   '/js/chat-discussion.js', '/js/chat-discussion-callbacks.js', '/js/chat-discussion-flow.js', '/js/chat-discussion-lifecycle.js',
   '/js/chat-discussion-turns.js', '/js/chat-discussion-round-runner.js', '/js/chat-discussion-round-prompts.js', '/js/chat-discussion-round-request.js',
   '/js/chat-discussion-round-state.js', '/js/chat-discussion-origin.js', '/js/chat-discussion-round-view.js', '/js/chat-discussion-state.js',

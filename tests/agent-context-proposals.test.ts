@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ save: vi.fn(), notify: vi.fn(), enabled: vi.fn(), editorDraft: vi.fn(), editorRefresh: vi.fn(), refresh: vi.fn() }));
 vi.mock('../js/data.js', () => ({ saveImportedDataForProfile: mocks.save, notifyProfileDataContextChanged: mocks.notify,
   getActiveData: vi.fn(), navigateDataViewRuntime: vi.fn(), showDataMarkerDetailRuntime: vi.fn(), refreshDataViewRuntime: mocks.refresh }));
@@ -12,7 +12,8 @@ vi.mock('../js/agent-profile-record-store.js', async () => { const { state } = a
 import { state } from '../js/state.js';
 import { createBrowserAgentToolDependencies } from '../js/agent-tool-bindings.js';
 import { createAgentToolRuntime, summarizeAgentToolReceipts } from '../js/agent-tool-runtime.js';
-import { applyAgentDraft } from '../js/agent-drafts.js';
+import { applyAgentDraft, undoAgentDraft } from '../js/agent-drafts.js';
+import { clearAllAgentDraftUndoReceipts, recordAgentDraftUndoReceipt } from '../js/agent-draft-undo.js';
 import { renderAgentDraftCards } from '../js/agent-draft-component.js';
 import { normalizeChatMessages } from '../js/chat-storage-safety.js';
 import { AGENT_CONTEXT_CARDS, normalizeAgentContextProposal, supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
@@ -406,4 +407,178 @@ it('revokes the final context commit callback after authorization changes while 
   });
   await expect(applyAgentDraft({ ...runtime.getDrafts()[0]!, profileId: 'a' })).rejects.toMatchObject({ noChangeApplied: true });
   expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+describe('context rebase and post-Apply Undo coverage', () => {
+  afterEach(() => { clearAllAgentDraftUndoReceipts(); });
+
+  it('rebases disjoint scalar fields and distinct goal additions, while rejecting oversized or duplicate rebases', async () => {
+    state.importedData.diet = { bloating: 'none', caffeine: 'none' };
+    const runtime = createAgentToolRuntime({
+      readContext: () => '',
+      userMessage: 'Moderate bloating and 2-3 servings coffee; goals: Goal A, Goal B',
+      ...createBrowserAgentToolDependencies('a'),
+    });
+    const dietRead = json(await runtime.execute({ tool: 'getbased_read_context_card', arguments: { card: 'diet' } }));
+    await runtime.execute({ tool: 'getbased_draft_context', arguments: { card: 'diet', snapshotId: dietRead.snapshotId, changes: [{ field: 'bloating', value: 'moderate' }], reason: 'Bloating', evidence: 'Moderate bloating' } });
+    await runtime.execute({ tool: 'getbased_draft_context', arguments: { card: 'diet', snapshotId: dietRead.snapshotId, changes: [{ field: 'caffeine', value: '2-3 servings/day' }], reason: 'Caffeine', evidence: '2-3 servings coffee' } });
+    const [d1, d2] = runtime.getDrafts().map(d => ({ ...d, profileId: 'a' }));
+    await expect(applyAgentDraft(d1!)).resolves.toBe('Diet & Digestion updated.');
+    state.importedData.diet.bloating = 'moderate';
+    await expect(applyAgentDraft(d2!)).resolves.toBe('Diet & Digestion updated.');
+
+    // Oversized current card rejects rebase cleanly.
+    state.importedData.diet = { bloating: 'none', note: 'x'.repeat(20050) };
+    await expect(applyAgentDraft(d1!)).rejects.toMatchObject({ noChangeApplied: true });
+
+    // Distinct goal additions rebase; duplicate goal addition rejects with conflict.
+    state.importedData.healthGoals = [];
+    const goalRead = json(await runtime.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } }));
+    await runtime.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: goalRead.snapshotId, changes: [{ field: 'goals', operation: 'add', record: { text: 'Goal A' } }], reason: 'Goal A', evidence: 'Goal A' } });
+    await runtime.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: goalRead.snapshotId, changes: [{ field: 'goals', operation: 'add', record: { text: 'Goal B' } }], reason: 'Goal B', evidence: 'Goal B' } });
+    const [, , g1, g2] = runtime.getDrafts().map(d => ({ ...d, profileId: 'a' }));
+    await expect(applyAgentDraft(g1!)).resolves.toBe('Health Goals updated.');
+    state.importedData.healthGoals = [{ id: 'g-a', text: 'Goal A', severity: 'mild' }];
+    await expect(applyAgentDraft(g2!)).resolves.toBe('Health Goals updated.');
+    // Re-applying g1 against live state that already contains Goal A hits duplicate error during rebase.
+    await expect(applyAgentDraft(g1!)).rejects.toMatchObject({ noChangeApplied: true });
+  });
+
+  it('undoes applied context and data changes and enforces every guard and failure branch', async () => {
+    // 1. Apply from null baseline (so undo hits delete next[card]) and undo cleanly.
+    delete (state.importedData as { diet?: unknown }).diet;
+    const { runtime } = await propose();
+    const draft = { ...runtime.getDrafts()[0]!, profileId: 'a' };
+    await expect(applyAgentDraft(draft)).resolves.toBe('Diet & Digestion updated.');
+    const committed = mocks.save.mock.calls.at(-1)![1].diet;
+    state.importedData.diet = structuredClone(committed);
+    await expect(undoAgentDraft({ ...draft, status: 'applied' })).resolves.toBe('Diet & Digestion change undone.');
+    expect(mocks.save.mock.calls.at(-1)![1].diet).toBeUndefined();
+
+    // 2. Non-applied, wrong profile, missing receipt, retired origin.
+    await expect(undoAgentDraft(draft)).rejects.toMatchObject({ noChangeApplied: true });
+    await expect(undoAgentDraft({ ...draft, profileId: 'b', status: 'applied' })).rejects.toMatchObject({ noChangeApplied: true });
+    await expect(undoAgentDraft({ ...draft, status: 'applied' })).rejects.toMatchObject({ noChangeApplied: true });
+
+    // 3. Apply from existing object baseline (so undo restores object) and exercise all undoContext guards.
+    state.importedData.diet = { bloating: 'none' };
+    const second = await propose();
+    const d2 = { ...second.runtime.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(d2);
+    const committed2 = mocks.save.mock.calls.at(-1)![1].diet;
+    state.importedData.diet = structuredClone(committed2);
+
+    await expect(undoAgentDraft({ ...d2, status: 'applied' }, () => false)).rejects.toMatchObject({ noChangeApplied: true });
+
+    // Source disabled for Insight Cards and Light & Sun.
+    mocks.enabled.mockReturnValue(false);
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toThrow('Insight Context Cards are disabled');
+    mocks.enabled.mockReturnValue(true);
+
+    recordAgentDraftUndoReceipt({ kind: 'context', profileId: 'a', draftId: 'light-1', card: 'lightCircadian', before: null, after: { note: 'Sun' } });
+    mocks.enabled.mockReturnValue(false);
+    await expect(undoAgentDraft({ id: 'light-1', profileId: 'a', kind: 'context', status: 'applied' })).rejects.toThrow('Light & Sun context is disabled');
+    mocks.enabled.mockReturnValue(true);
+
+    // Changed after Apply.
+    state.importedData.diet = { bloating: 'severe' };
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toMatchObject({ noChangeApplied: true });
+    state.importedData.diet = structuredClone(committed2);
+
+    // Dirty open lifestyle form blocks Undo without discarding draft.
+    document.body.innerHTML = '<div data-context-form-view="diet"></div>';
+    mocks.editorDraft.mockReturnValueOnce(true);
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toMatchObject({ noChangeApplied: true });
+    document.body.innerHTML = '';
+
+    // Save conflict, save revoked, and generic save failure.
+    mocks.save.mockImplementationOnce(async (_p, _n, opts: { onContextFieldConflict: () => void }) => { opts.onContextFieldConflict(); return false; });
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toMatchObject({ noChangeApplied: true });
+
+    mocks.save.mockImplementationOnce(async (_p, _n, opts: { canCommit: () => boolean }) => {
+      mocks.enabled.mockReturnValue(false);
+      expect(opts.canCommit()).toBe(false);
+      mocks.enabled.mockReturnValue(true);
+      return false;
+    });
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toThrow('authorization changed');
+
+    mocks.save.mockResolvedValueOnce(false);
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).rejects.toThrow('Could not undo');
+
+    // Finally succeed restoring prior object.
+    await expect(undoAgentDraft({ ...d2, status: 'applied' })).resolves.toBe('Diet & Digestion change undone.');
+    expect(mocks.save.mock.calls.at(-1)![1].diet).toEqual({ bloating: 'none' });
+
+    // 4. Data receipt dispatch through undoAgentDraft.
+    state.importedData.contextNotes = 'New note';
+    recordAgentDraftUndoReceipt({ kind: 'data', profileId: 'a', draftId: 'note-undo-1', resource: 'profileNotes', recordId: '', nextRecordId: '', before: 'Old note', after: 'New note' });
+    await expect(undoAgentDraft({ id: 'note-undo-1', profileId: 'a', kind: 'data', status: 'applied' })).resolves.toBe('Profile Context Note change undone.');
+    expect(mocks.save.mock.calls.at(-1)![1].contextNotes).toBe('Old note');
+  });
+
+  it('reconciles sync tombstones and advances updatedAt when undoing healthGoals and menstrualCycle edits', async () => {
+    mocks.save.mockImplementation(async (_p, next) => {
+      state.importedData = structuredClone(next);
+      return true;
+    });
+
+    const goalRows = () => state.importedData.healthGoals as unknown as Array<{ text: string; severity: string; updatedAt: number }>;
+    // 1. Health Goal remove -> Apply tombstones it -> Undo clears tombstone and advances updatedAt.
+    state.importedData.healthGoals = [{ text: 'Sleep 8h', severity: 'mild', updatedAt: 1000 }] as never;
+    const rt1 = createAgentToolRuntime({ userMessage: 'Remove my Sleep 8h goal', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead1 = JSON.parse((await rt1.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt1.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead1.snapshotId, changes: [{ field: 'goals', operation: 'remove', index: 0 }], reason: 'Remove goal', evidence: 'Remove my Sleep 8h goal' } });
+    const dRem = { ...rt1.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dRem);
+    expect(state.importedData._deleted?.healthGoals?.length).toBeGreaterThan(0);
+    await undoAgentDraft({ ...dRem, status: 'applied' });
+    expect(state.importedData._deleted?.healthGoals).toBeUndefined();
+    expect(goalRows()[0]!.text).toBe('Sleep 8h');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(1000);
+
+    // 2. Health Goal rename -> Apply tombstones old & adds new -> Undo tombstones new, clears old, advances updatedAt.
+    const beforeRename = structuredClone(goalRows());
+    const rt2 = createAgentToolRuntime({ userMessage: 'Rename Sleep 8h to Deep Sleep', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead2 = JSON.parse((await rt2.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt2.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead2.snapshotId, changes: [{ field: 'goals', operation: 'update', index: 0, record: { text: 'Deep Sleep', severity: 'major' } }], reason: 'Rename goal', evidence: 'Rename Sleep 8h to Deep Sleep' } });
+    const dRen = { ...rt2.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dRen);
+    const appliedRenameUpdatedAt = goalRows()[0]!.updatedAt;
+    await undoAgentDraft({ ...dRen, status: 'applied' });
+    expect(goalRows()[0]!.text).toBe('Sleep 8h');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(beforeRename[0]!.updatedAt);
+    const renamedId = getConfiguredArrayItemId('healthGoals', { text: 'Deep Sleep' });
+    const originalId = getConfiguredArrayItemId('healthGoals', { text: 'Sleep 8h' });
+    expect(state.importedData._deleted?.healthGoals).toContain(renamedId);
+    expect(state.importedData._deleted?.healthGoals).not.toContain(originalId);
+
+    // 3. Health Goal same-identity update -> Undo advances updatedAt strictly past applied updatedAt.
+    const rt3 = createAgentToolRuntime({ userMessage: 'Make Sleep 8h high priority', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const gRead3 = JSON.parse((await rt3.execute({ tool: 'getbased_read_context_card', arguments: { card: 'healthGoals' } })).contentItems[0].text) as { snapshotId: string };
+    await rt3.execute({ tool: 'getbased_draft_context', arguments: { card: 'healthGoals', snapshotId: gRead3.snapshotId, changes: [{ field: 'goals', operation: 'update', index: 0, record: { severity: 'major' } }], reason: 'Raise priority', evidence: 'Make Sleep 8h high priority' } });
+    const dUpd = { ...rt3.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dUpd);
+    const appliedUpdTs = goalRows()[0]!.updatedAt;
+    expect(appliedUpdTs).toBeGreaterThanOrEqual(appliedRenameUpdatedAt);
+    await undoAgentDraft({ ...dUpd, status: 'applied' });
+    expect(goalRows()[0]!.severity).toBe('mild');
+    expect(goalRows()[0]!.updatedAt).toBeGreaterThan(appliedUpdTs);
+
+    // 4. Menstrual Cycle period update -> Undo advances ISO-string updatedAt strictly past applied ISO timestamp.
+    state.importedData.menstrualCycle = {
+      schemaVersion: 2,
+      periods: [{ id: 'p-1', startDate: '2026-01-01', endDate: '', endDateKnown: false, flow: '', flowKnown: false, source: 'manual', confidence: 'observed', updatedAt: '2026-01-01T00:00:00.000Z' }],
+    } as never;
+    const rt4 = createAgentToolRuntime({ userMessage: 'My period ended 2026-01-05', readContext: () => '', ...createBrowserAgentToolDependencies('a') });
+    const cRead = JSON.parse((await rt4.execute({ tool: 'getbased_read_context_card', arguments: { card: 'menstrualCycle' } })).contentItems[0].text) as { snapshotId: string };
+    await rt4.execute({ tool: 'getbased_draft_context', arguments: { card: 'menstrualCycle', snapshotId: cRead.snapshotId, changes: [{ field: 'periods', operation: 'update', index: 0, record: { endDate: '2026-01-05' } }], reason: 'Period ended', evidence: 'My period ended 2026-01-05' } });
+    const dCyc = { ...rt4.getDrafts()[0]!, profileId: 'a' };
+    await applyAgentDraft(dCyc);
+    const appliedCycleIso = (state.importedData.menstrualCycle as { periods: Array<{ updatedAt: string }> }).periods[0]!.updatedAt;
+    await undoAgentDraft({ ...dCyc, status: 'applied' });
+    const undonePeriod = (state.importedData.menstrualCycle as { periods: Array<{ endDate: string; updatedAt: string }> }).periods[0]!;
+    expect(undonePeriod.endDate).toBe('');
+    expect(Date.parse(undonePeriod.updatedAt)).toBeGreaterThan(Date.parse(appliedCycleIso));
+  });
 });

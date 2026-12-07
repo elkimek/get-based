@@ -1,3 +1,4 @@
+import { AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS } from '../shared/agent-host-protocol.js';
 import { parseAgentDataPatch } from '../shared/agent-data-contract.js';
 import { captureChatControlAuthorization, isChatControlEnabled, CHAT_CONTROLS_OFF_INSTRUCTIONS } from './chat-control-settings.js';
 import { canDiscloseLabOverlays } from './lab-overlay-policy.js';
@@ -29,23 +30,79 @@ function agentDraftReviewState(messages: readonly { agentDrafts?: unknown }[], i
       const proposal = normalizeAgentDataProposal(draft.payload);
       return !!proposal && chatDataPatchAllowed(proposal.resource, proposal.operation, parseAgentDataPatch(proposal.patch));
     })
-    .slice(-20).map(draft => ({
-      id: String(draft.id || '').slice(0, 128),
-      kind: String(draft.kind || '').slice(0, 40),
-      status: ['pending', 'applying', 'applied', 'discarded', 'failed', 'conflict', 'superseded'].includes(String(draft.status)) ? String(draft.status) : 'unknown',
-      reviewActions: reviewActions(draft),
-      summary: String(draft.summary || '').slice(0, 500),
-      evidence: String((draft.payload as { evidence?: unknown } | null)?.evidence || '').slice(0, 1000),
-      proposedChanges: normalizeAgentContextProposal(draft.payload)?.changes || (draft.kind === 'data' ? (() => { const value = normalizeAgentDataProposal(draft.payload); return value ? [{ resource: value.resource, operation: value.operation, recordId: value.recordId, patch: value.patch }] : []; })() : []),
-    }));
+    .slice(-20).map(draft => {
+      const status = ['pending', 'applying', 'applied', 'undone', 'discarded', 'failed', 'conflict', 'superseded'].includes(String(draft.status)) ? String(draft.status) : 'unknown';
+      const settled = status === 'applied' || status === 'undone' || status === 'discarded' || status === 'superseded';
+      return {
+        id: String(draft.id || '').slice(0, 128),
+        kind: String(draft.kind || '').slice(0, 40),
+        status,
+        reviewActions: reviewActions(draft),
+        summary: String(draft.summary || '').slice(0, 500),
+        evidence: String((draft.payload as { evidence?: unknown } | null)?.evidence || '').slice(0, 1000),
+        ...(settled ? {} : {
+          proposedChanges: normalizeAgentContextProposal(draft.payload)?.changes || (draft.kind === 'data' ? (() => { const value = normalizeAgentDataProposal(draft.payload); return value ? [{ resource: value.resource, operation: value.operation, recordId: value.recordId, patch: value.patch }] : []; })() : []),
+        }),
+      };
+    });
 }
 function appControlReviewState(messages: readonly { appControls?: unknown }[]) {
   return messages.flatMap(message => normalizeAppControls(message.appControls, true)).filter(control => chatAppControlAllowed(control.action, control.parameters)).filter(control => control.profileId === state.currentProfile && control.threadId === state.currentThreadId).filter(control => (control.action !== 'labs.ordering' || canDiscloseLabOrdering(control)) && (control.action !== 'labs.overlays' || canDiscloseLabOverlays(control)))
     .slice(-10).map(({ id, action, parameters, status, undoAvailable }) => ({ id, action, parameters, status, saved: status === 'changed', reviewActions: status === 'pending' ? ['Apply', 'Discard'] : status === 'changed' && undoAvailable ? ['Undo with native receipt and unchanged values'] : [] }));
 }
 export function buildAgentApplicationContext(context: string, messages: readonly { agentDrafts?: unknown; appControls?: unknown }[], include: (draft: Record<string, unknown>) => boolean = () => true) {
-  const controls = isChatControlEnabled() ? appControlReviewState(messages).filter(record => record.status !== 'pending' || captureChatControlAuthorization(record.id).current()) : [];
-  return JSON.stringify({ enabledContext: context, proposalReviewStatus: isChatControlEnabled() ? agentDraftReviewState(messages, draft => include(draft) && (draft.status !== 'pending' || captureChatControlAuthorization(draft.id).current())) : [], ...(controls.length ? { appControlReviewStatus: controls } : {}) });
+  let controls = isChatControlEnabled() ? appControlReviewState(messages).filter(record => record.status !== 'pending' || captureChatControlAuthorization(record.id).current()) : [];
+  const reviews = isChatControlEnabled() ? agentDraftReviewState(messages, draft => include(draft) && (draft.status !== 'pending' || captureChatControlAuthorization(draft.id).current())) : [];
+  const encode = (enabledContext: string, proposalReviewStatus: unknown[], activeControls: unknown[] = controls) => JSON.stringify({
+    enabledContext, proposalReviewStatus, ...(activeControls.length ? { appControlReviewStatus: activeControls } : {}),
+  });
+  let serialized = encode(context, reviews);
+  if (serialized.length <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) return serialized;
+  // Compact non-pending historical reviews first to preserve pending cards and newest decisions.
+  const compacted = reviews.map(row => row.status === 'pending' ? row : {
+    id: row.id, kind: row.kind, status: row.status, reviewActions: row.reviewActions, summary: row.summary,
+  });
+  serialized = encode(context, compacted);
+  if (serialized.length <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) return serialized;
+  // Next, drop oldest non-pending reviews while preserving all pending reviews.
+  let trimmed: Record<string, unknown>[] = [...compacted];
+  while (serialized.length > AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) {
+    const oldestNonPending = trimmed.findIndex(row => row.status !== 'pending');
+    if (oldestNonPending < 0) break;
+    trimmed.splice(oldestNonPending, 1);
+    serialized = encode(context, trimmed);
+  }
+  if (serialized.length <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) return serialized;
+  // If pending reviews alone exceed the host limit, compact pending patches first,
+  // then drop oldest pending reviews/controls so the turn payload never exceeds 100 KB.
+  if (encode('', trimmed).length > AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) {
+    trimmed = trimmed.map(row => ({
+      id: row.id, kind: row.kind, status: row.status, reviewActions: row.reviewActions,
+      summary: String(row.summary || '').slice(0, 200),
+    }));
+    while (encode('', trimmed).length > AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS && trimmed.length > 0) {
+      trimmed.shift();
+    }
+    while (encode('', trimmed, controls).length > AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS && controls.length > 0) {
+      controls = controls.slice(1);
+    }
+    serialized = encode(context, trimmed);
+    if (serialized.length <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) return serialized;
+  }
+  // Finally, bound enabledContext cleanly so the host never rejects the turn with 400.
+  const suffix = '\n\n[Enabled context truncated to fit local agent turn limit. Use getbased_section or getbased_read_data for exact details.]';
+  const emptyLen = encode('', trimmed).length;
+  if (encode(suffix, trimmed).length > AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) {
+    return emptyLen <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS ? encode('', trimmed) : encode('', [], []);
+  }
+  const budget = Math.max(0, AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS - emptyLen);
+  let low = 0, high = Math.min(context.length, budget);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (encode(context.slice(0, mid) + suffix, trimmed).length <= AGENT_HOST_MAX_APPLICATION_CONTEXT_CHARS) low = mid;
+    else high = mid - 1;
+  }
+  return encode(context.slice(0, low) + suffix, trimmed);
 }
 export function buildAgentDraftReviewContext(messages: readonly { agentDrafts?: unknown; appControls?: unknown }[], include: (draft: Record<string, unknown>) => boolean = () => true): string {
   if (!isChatControlEnabled()) return '';

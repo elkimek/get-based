@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "scope": "Every authored JavaScript, TypeScript and Svelte module under js/",
   "reviewRule": "Any added or modified HTML-writing sink requires security review and a policy refresh.",
-  "sourceInventoryDigest": "00b668f3a07b9137e500bcb74a56a5524bf856fc76185589910b635757e97c32",
-  "scannedFiles": 2051,
+  "sourceInventoryDigest": "90a80dcf90d97bd0e78ae1116a0d1de79078aee0710e3270e94f9208c1911888",
+  "scannedFiles": 2052,
   "sinkCount": 306,
   "files": {
     "js/biology-scores.js": {

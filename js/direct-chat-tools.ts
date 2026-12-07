@@ -31,6 +31,17 @@ function recipientIdentity(provider: string) {
   return '';
 }
 
+const HEALTH_CONTEXT_MARKER = '\n\n## Current User Health and Lab Context\n';
+
+/** Place static tool instructions before dynamic health context so provider prefix caches hit across turns. */
+export function assembleDirectChatSystemPrompt(baseSystem: string, toolInstructions: string, reviewContext: string): string {
+  const markerIndex = baseSystem.indexOf(HEALTH_CONTEXT_MARKER);
+  if (markerIndex >= 0) {
+    return `${baseSystem.slice(0, markerIndex)}\n\n${toolInstructions}${baseSystem.slice(markerIndex)}${reviewContext}`;
+  }
+  return `${baseSystem}\n\n${toolInstructions}${reviewContext}`;
+}
+
 export async function callDirectChatWithTools(options: DirectChatToolOptions) {
   const { provider, prompt, labContext, profileId, isCurrent: ownerCurrent, onKnowledgeResult, onToolActivity: _activity, ...request } = options;
   const model = String(options.modelOverride || getActiveModelId(provider));
@@ -39,7 +50,11 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
   const authorization = captureChatControlAuthorization();
   const reviewRequested = requestsChatProposal(prompt);
   if (reviewRequested && !authorization.current()) return { text: CHAT_CONTROLS_NOTICE, drafts: [], toolCalls: [], usage: { inputTokens: 0, outputTokens: 0 }, truncated: false, finishReason: 'stop' };
-  const runtime = createAgentToolRuntime({ userMessage: prompt,
+  const recentUserMessages = history
+    .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
+    .slice(-2)
+    .map(item => String(item.content));
+  const runtime = createAgentToolRuntime({ userMessage: prompt, recentUserMessages,
     readContext: () => ({ context: labContext, profileId }),
     ...createBrowserAgentToolDependencies(profileId, { signal: options.signal, isCurrent: current, onKnowledgeResult }),
     canUseTools: authorization.current, createId: authorization.createId, onToolActivity: options.onToolActivity,
@@ -48,7 +63,11 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
     const result = await runChatToolLoop({ ...request, tools: runtime.tools.map(tool => ({ type: 'function', function: {
       name: tool.name, description: tool.description, parameters: tool.inputSchema,
     } })),
-      system: `${String(options.system || '')}\n\n${authorization.current() ? CHAT_TOOL_INSTRUCTIONS + buildAgentDraftReviewContext(history, canDiscloseAgentDraftReview) : CHAT_CONTROLS_OFF_INSTRUCTIONS}`,
+      system: assembleDirectChatSystemPrompt(
+        String(options.system || ''),
+        authorization.current() ? CHAT_TOOL_INSTRUCTIONS : CHAT_CONTROLS_OFF_INSTRUCTIONS,
+        authorization.current() ? buildAgentDraftReviewContext(history, canDiscloseAgentDraftReview) : '',
+      ),
       // Venice's encrypted route carries actions inside encrypted message content.
       protocol: provider === 'venice' && (getVeniceE2EE() || isE2EEModel(model)) ? 'structured' : 'native',
       canRepair: authorization.current,

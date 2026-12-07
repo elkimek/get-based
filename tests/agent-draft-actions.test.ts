@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ save: vi.fn(), apply: vi.fn(), notify: vi.fn(), render: vi.fn(), claim: vi.fn(), upgrade: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), apply: vi.fn(), undo: vi.fn(), notify: vi.fn(), render: vi.fn(), claim: vi.fn(), upgrade: vi.fn() }));
 vi.mock('../js/agent-draft-upgrade.js', () => ({ isLegacyAgentDraft: (draft: {kind?: string}) => ['note', 'meal', 'biometric', 'supplement'].includes(draft.kind || ''), prepareLegacyAgentDraftReview: mocks.upgrade }));
 vi.mock('../js/agent-draft-claims.js', () => ({ claimAgentDraft: mocks.claim }));
 vi.mock('../js/chat-history.js', () => ({ saveChatHistory: mocks.save }));
-vi.mock('../js/agent-drafts.js', () => ({ applyAgentDraft: mocks.apply, renderAgentDraftCards: () => '' }));
+vi.mock('../js/agent-drafts.js', () => ({ applyAgentDraft: mocks.apply, undoAgentDraft: mocks.undo, renderAgentDraftCards: () => '' }));
 vi.mock('../js/utils.js', async importOriginal => ({ ...await importOriginal<typeof import('../js/utils.js')>(), escapeHTML: (s: unknown) => s, showNotification: mocks.notify }));
 vi.mock('../js/emf-runtime.js', () => ({ openEMFAssessmentEditor: vi.fn() }));
 vi.mock('../js/chat-composer.js', () => ({ setChatInputValue: vi.fn() }));
@@ -159,4 +159,111 @@ it('rejects Apply and Refresh while off but keeps Discard available', async () =
   await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalled()); expect(mocks.upgrade).not.toHaveBeenCalled();
   click('discard-agent-draft'); await vi.waitFor(() => expect(draft.status).toBe('discarded'));
   expect(mocks.apply).not.toHaveBeenCalled();
+});
+
+it('keeps a pending proposal retryable when claimAgentDraft rejects with a pre-write retryablePrecondition', async () => {
+  mocks.claim.mockRejectedValueOnce(Object.assign(new Error('Unlock your data before applying a proposal.'), { retryablePrecondition: true }));
+  click();
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('Unlock your data before applying a proposal.', 'error'));
+  expect(draft.status).toBe('pending');
+  expect(mocks.apply).not.toHaveBeenCalled();
+  // Retrying after unlock succeeds cleanly.
+  mocks.claim.mockResolvedValueOnce(undefined);
+  click();
+  await vi.waitFor(() => expect(draft.status).toBe('applied'));
+  expect(mocks.apply).toHaveBeenCalledTimes(1);
+});
+
+it('applies and discards multiple pending proposals sequentially via batch actions', async () => {
+  const second = { ...structuredClone(draft), id: 'draft-2' };
+  state.chatHistory = [{ role: 'assistant', content: '', agentDrafts: [draft, second] }];
+  document.body.innerHTML = `<button data-chat-message-action="apply-all-agent-drafts" data-chat-message-index="0">Apply all</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect([draft.status, second.status]).toEqual(['applied', 'applied']));
+  expect(mocks.claim).toHaveBeenCalledTimes(2);
+  expect(mocks.apply).toHaveBeenCalledTimes(2);
+  expect(mocks.notify).toHaveBeenCalledWith('Applied 2 proposed changes.', 'success');
+
+  const d3 = { ...structuredClone(draft), id: 'draft-3', status: 'pending' };
+  const d4 = { ...structuredClone(draft), id: 'draft-4', status: 'pending' };
+  state.chatHistory = [{ role: 'assistant', content: '', agentDrafts: [d3, d4] }];
+  mocks.notify.mockClear();
+  document.body.innerHTML = `<button data-chat-message-action="discard-all-agent-drafts" data-chat-message-index="0">Discard all</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect([d3.status, d4.status]).toEqual(['discarded', 'discarded']));
+  expect(mocks.notify).toHaveBeenCalledWith('Discarded 2 proposed changes.', 'info');
+});
+
+it('undoes an applied proposal and persists undone status', async () => {
+  draft.status = 'applied';
+  mocks.undo.mockResolvedValueOnce('Profile Context Note change undone.');
+  document.body.innerHTML = `<button data-chat-message-action="undo-agent-draft" data-chat-message-index="0" data-chat-message-draft-id="draft-1">Undo</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect(draft.status).toBe('undone'));
+  expect(mocks.undo).toHaveBeenCalledTimes(1);
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+  expect(mocks.notify).toHaveBeenCalledWith('Profile Context Note change undone.', 'info');
+});
+
+it('removes an individual change from a multi-change context proposal before Apply', async () => {
+  const ctxDraft = {
+    id: 'ctx-1', profileId: 'a', kind: 'context', status: 'pending', summary: 'Update Diet & Digestion: Bloating, Caffeine',
+    payload: {
+      card: 'diet', baseline: 'null',
+      changes: [{ field: 'bloating', value: 'moderate' }, { field: 'caffeine', value: '2-3 servings/day' }],
+      reason: 'Reported changes.', evidence: 'Bloating and coffee.',
+    },
+  };
+  state.chatHistory = [{ role: 'assistant', content: '', agentDrafts: [ctxDraft] }];
+  document.body.innerHTML = `<button data-chat-message-action="omit-context-change" data-chat-message-index="0" data-chat-message-draft-id="ctx-1" data-chat-change-index="1">Remove</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect((ctxDraft.payload as { changes: unknown[] }).changes).toHaveLength(1));
+  expect((ctxDraft.payload as { changes: Array<{ field: string }> }).changes[0]!.field).toBe('bloating');
+  expect(ctxDraft.summary).toBe('Update Diet & Digestion: Bloating');
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+
+  // Removing the last remaining change is ignored (must Discard instead).
+  mocks.save.mockClear();
+  document.body.innerHTML = `<button data-chat-message-action="omit-context-change" data-chat-message-index="0" data-chat-message-draft-id="ctx-1" data-chat-change-index="0">Remove</button>`;
+  document.querySelector('button')!.click();
+  await new Promise(r => setTimeout(r, 0));
+  expect((ctxDraft.payload as { changes: unknown[] }).changes).toHaveLength(1);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it('rolls back omit-context-change when saving chat history fails', async () => {
+  const ctxDraft = {
+    id: 'ctx-rb', profileId: 'a', kind: 'context', status: 'pending', summary: 'Update Diet & Digestion: Bloating, Caffeine',
+    payload: {
+      card: 'diet', baseline: 'null',
+      changes: [{ field: 'bloating', value: 'moderate' }, { field: 'caffeine', value: '2-3 servings/day' }],
+      reason: 'Reported changes.', evidence: 'Bloating and coffee.',
+    },
+  };
+  state.chatHistory = [{ role: 'assistant', content: '', agentDrafts: [ctxDraft] }];
+  mocks.save.mockResolvedValueOnce(false);
+  document.body.innerHTML = `<button data-chat-message-action="omit-context-change" data-chat-message-index="0" data-chat-message-draft-id="ctx-rb" data-chat-change-index="0">Remove</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('Could not update the proposal.', 'error'));
+  expect((ctxDraft.payload as { changes: unknown[] }).changes).toHaveLength(2);
+  expect(ctxDraft.summary).toBe('Update Diet & Digestion: Bloating, Caffeine');
+});
+
+it('keeps applied status and notifies when Undo fails, and reports partial batch failures', async () => {
+  draft.status = 'applied';
+  mocks.undo.mockRejectedValueOnce(new Error('Changed since apply.'));
+  document.body.innerHTML = `<button data-chat-message-action="undo-agent-draft" data-chat-message-index="0" data-chat-message-draft-id="draft-1">Undo</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('Changed since apply.', 'error'));
+  expect(draft.status).toBe('applied');
+
+  const d1 = { ...structuredClone(draft), id: 'b-1', status: 'pending' };
+  const d2 = { ...structuredClone(draft), id: 'b-2', status: 'pending' };
+  state.chatHistory = [{ role: 'assistant', content: '', agentDrafts: [d1, d2] }];
+  mocks.apply.mockResolvedValueOnce('Saved 1').mockRejectedValueOnce(Object.assign(new Error('Conflict'), { noChangeApplied: true }));
+  mocks.notify.mockClear();
+  document.body.innerHTML = `<button data-chat-message-action="apply-all-agent-drafts" data-chat-message-index="0">Apply all</button>`;
+  document.querySelector('button')!.click();
+  await vi.waitFor(() => expect([d1.status, d2.status]).toEqual(['applied', 'conflict']));
+  expect(mocks.notify).toHaveBeenCalledWith('Applied 1 of 2 proposed changes (1 need review).', 'error');
 });
