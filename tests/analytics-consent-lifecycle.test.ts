@@ -2,7 +2,7 @@
 import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
   dismissAnalyticsConsent, dismissAnalyticsConsentAndDisable, isAnalyticsEnabled,
-  maybeShowAnalyticsConsent,
+  maybeShowAnalyticsConsent, setAnalyticsEnabled,
 } from '../js/utils.js';
 
 const seen = 'labcharts-analytics-consent-seen';
@@ -199,15 +199,19 @@ describe('analytics transparency banner public lifecycle', () => {
     expect(document.getElementById('analytics-consent-banner')).toBeNull();
     expect(scheduled.mock.calls.filter(([, delay]) => delay === 1200)).toHaveLength(0);
   });
-  it('retains atomic failure ordering if disabling storage throws', () => {
+  it('retains atomic failure ordering, warns, and dismisses the banner if disabling storage throws', () => {
     maybeShowAnalyticsConsent();
-    const original = banner();
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked storage'); });
-    expect(() => dismissAnalyticsConsentAndDisable()).toThrow('blocked storage');
-    expect(write.mock.calls).toEqual([[disabled, 'true']]);
-    expect(localStorage.getItem(seen)).toBeNull();
-    expect(banner()).toBe(original);
-    expect(document.querySelector('.notification-toast')).toBeNull();
-    write.mockRestore();
+    try {
+      expect(() => dismissAnalyticsConsentAndDisable()).not.toThrow();
+      expect(write.mock.calls).toEqual([[disabled, 'true']]);
+      expect(localStorage.getItem(seen)).toBeNull();
+      expect(isAnalyticsEnabled()).toBe(false);
+      expect(document.getElementById('analytics-consent-banner')).toBeNull();
+      expect(document.querySelector('.notification-toast.error')?.textContent).toContain('Could not save analytics opt-out');
+    } finally {
+      write.mockRestore();
+      setAnalyticsEnabled(true);
+    }
   });
 });

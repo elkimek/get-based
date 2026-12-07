@@ -390,9 +390,7 @@ function hasSeenAnalyticsConsent() {
   return value === undefined || value === '1';
 }
 function markAnalyticsConsentSeen() {
-  if (!safeStorageSet('labcharts-analytics-consent-seen', '1')) {
-    analyticsConsentSessionSeen = true;
-  }
+  analyticsConsentSessionSeen = !safeStorageSet('labcharts-analytics-consent-seen', '1');
 }
 
 function isVisibleBlockingElement(el: Element): boolean {
@@ -484,7 +482,8 @@ export function dismissAnalyticsConsent() {
 export function dismissAnalyticsConsentAndDisable() {
   clearAnalyticsConsentRetry();
   const saved = setAnalyticsEnabled(false);
-  markAnalyticsConsentSeen();
+  if (saved) markAnalyticsConsentSeen();
+  else analyticsConsentSessionSeen = true;
   document.getElementById('analytics-consent-banner')?.remove();
   document.body.classList.remove('analytics-consent-visible');
   if (saved) {
