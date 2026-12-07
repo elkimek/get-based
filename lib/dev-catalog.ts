@@ -9,7 +9,7 @@ interface CatalogEnvironment { CATALOG_GIT_REPO?: unknown; CATALOG_COMMIT_MSG?: 
 type CatalogExec = (program: string, args: string[], options: { timeout: number }, callback: (error: unknown, stdout: unknown, stderr?: unknown) => void) => unknown;
 interface CatalogFsOperations { realpathSync(candidate: string): unknown }
 interface CatalogResponseOperations { ok?: unknown; status?: unknown; text(): { catch(handler: () => unknown): unknown }; json(): { catch(handler: () => unknown): unknown } }
-type CatalogFetch = (url: unknown, options: { method: string }) => Promise<CatalogResponseOperations>;
+type CatalogFetch = (url: unknown, options: { method: string; redirect?: string; signal?: AbortSignal }) => Promise<CatalogResponseOperations>;
 interface GitCommandResult { code: unknown; stdout: string; stderr: string; err: unknown }
 
 import crypto from 'node:crypto';
@@ -41,22 +41,31 @@ export function _isValidCatalogShape(parsed: unknown) {
 
 export function deployCatalog(body: string, req: IncomingMessage, res: ServerResponse) {
   deployLock = deployLock.then(async () => {
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(body);
+      parsed = JSON.parse(body);
+    } catch (error) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end(`Invalid JSON: ${errorMessage(error)}`);
+      return;
+    }
+    try {
       if (!_isValidCatalogShape(parsed)) {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
         res.end('Invalid catalog shape: missing required slots/products keys');
         return;
       }
       const filePath = path.join(ROOT, 'data', 'recommendations.json');
-      const ifMatch = req.headers['if-match'];
+      const rawIfMatch = req.headers['if-match'];
+      const ifMatch = Array.isArray(rawIfMatch) ? rawIfMatch[0] : rawIfMatch;
       if (ifMatch) {
         let currentHash = '';
         try {
           const buf = fs.readFileSync(filePath);
           currentHash = crypto.createHash('sha256').update(buf).digest('hex');
         } catch {}
-        if (currentHash && currentHash !== (ifMatch as { replace(pattern: RegExp, replacement: string): unknown }).replace(/"/g, '')) {
+        const normalizedIfMatch = String(ifMatch).trim().replace(/^W\//i, '').replace(/"/g, '');
+        if (currentHash && currentHash !== normalizedIfMatch) {
           res.writeHead(409, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'conflict', currentHash }));
           return;
@@ -75,31 +84,43 @@ export function deployCatalog(body: string, req: IncomingMessage, res: ServerRes
       res.writeHead(200, { 'Content-Type': 'application/json', 'ETag': `"${newHash}"` });
       res.end(JSON.stringify({ ok: true, hash: newHash, ...hooks }));
     } catch (error) {
-      res.writeHead(400, { 'Content-Type': 'text/plain' });
-      res.end(`Invalid JSON: ${errorMessage(error)}`);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end(`Catalog deploy failed: ${errorMessage(error)}`);
+      }
     }
   }).catch(() => {});
   return deployLock;
 }
 
 export function handleCatalogDeployRequest(req: IncomingMessage, res: ServerResponse) {
-  let body = '';
+  const declaredBytes = Number.parseInt(String(req.headers?.['content-length'] || ''), 10);
+  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_CATALOG_BODY_BYTES) {
+    res.writeHead(413, { 'Content-Type': 'text/plain', 'Connection': 'close' });
+    res.end('Catalog body exceeds 5 MB limit');
+    req.pause?.();
+    return;
+  }
+  const chunks: Buffer[] = [];
   let bytes = 0;
   let aborted = false;
   req.on('data', (chunk: unknown) => {
     if (aborted) return;
-    bytes += (chunk as { length: number }).length;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    bytes += buf.byteLength;
     if (bytes > MAX_CATALOG_BODY_BYTES) {
       aborted = true;
-      res.writeHead(413, { 'Content-Type': 'text/plain' });
+      chunks.length = 0;
+      res.writeHead(413, { 'Content-Type': 'text/plain', 'Connection': 'close' });
       res.end('Catalog body exceeds 5 MB limit');
       req.destroy();
       return;
     }
-    body += chunk;
+    chunks.push(buf);
   });
+  req.on('error', () => { aborted = true; chunks.length = 0; });
   req.on('end', () => {
-    if (!aborted) deployCatalog(body, req, res);
+    if (!aborted) deployCatalog(bytes ? Buffer.concat(chunks, bytes).toString('utf8') : '', req, res);
   });
 }
 
@@ -146,6 +167,18 @@ export function _resolveCatalogRepo(filePath: string, opts: CatalogOptions = {})
   });
 }
 
+function isValidVercelDeployHookUrl(candidate: unknown): candidate is string {
+  if (typeof candidate !== 'string') return false;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.origin !== 'https://api.vercel.com' || parsed.username || parsed.password) return false;
+    if (!/^\/v[0-9]+\/integrations\/deploy\/[A-Za-z0-9._/-]+$/.test(parsed.pathname)) return false;
+    return !parsed.pathname.split('/').some(seg => seg === '.' || seg === '..');
+  } catch {
+    return false;
+  }
+}
+
 // Best-effort post-deploy hooks: git commit+push, then Vercel deploy hook.
 // Each result is returned to the editor and this function never throws.
 export async function _runPostDeployHooks(filePath: string, opts: CatalogOptions = {}) {
@@ -171,7 +204,7 @@ export async function _runPostDeployHooks(filePath: string, opts: CatalogOptions
   const hookUrl = env.VERCEL_DEPLOY_HOOK_URL;
   if (!hookUrl) {
     out.vercel = { skipped: true, reason: 'VERCEL_DEPLOY_HOOK_URL not set' };
-  } else if (!/^https:\/\/api\.vercel\.com\/v[0-9]+\/integrations\/deploy\//.test(hookUrl as string)) {
+  } else if (!isValidVercelDeployHookUrl(hookUrl)) {
     out.vercel = { skipped: true, reason: 'VERCEL_DEPLOY_HOOK_URL does not look like a Vercel deploy hook' };
   } else if (out.git.skipped || out.git.error || out.git.pushed !== true) {
     const reason = out.git.error
@@ -182,7 +215,11 @@ export async function _runPostDeployHooks(filePath: string, opts: CatalogOptions
     out.vercel = { skipped: true, reason };
   } else {
     try {
-      const response = await (fetchImpl as CatalogFetch)(hookUrl, { method: 'POST' });
+      const response = await (fetchImpl as CatalogFetch)(hookUrl, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!response.ok) {
         const text = await response.text().catch(() => '');
         out.vercel = { triggered: false, error: `Vercel hook returned ${response.status}: ${(text as { slice(start: number, end: number): unknown }).slice(0, 200)}` };

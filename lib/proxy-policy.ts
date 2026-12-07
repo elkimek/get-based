@@ -266,8 +266,11 @@ export function isProxyHostBlocked(host: string | null | undefined): boolean {
     }
     // 6to4 (2002::/16) — always validate embedded IPv4 (handles compressed 2002:7f00::1 too)
     if (w0 === 0x2002) return isProxyHostBlocked(ipv4FromWords(w1, w2));
-    // Teredo (2001:0000::/32), Benchmarking (2001:0002::/48), ORCHID (2001:0010::/28, 2001:0020::/28), Documentation (2001:0db8::/32)
+    // Teredo (2001:0000::/32), Benchmarking (2001:0002::/48), ORCHID (2001:0010::/28, 2001:0020::/28), Documentation (2001:0db8::/32, 3fff::/20)
     if (w0 === 0x2001 && (w1 === 0x0000 || w1 === 0x0002 || w1 === 0x0db8 || (w1 >= 0x0010 && w1 <= 0x002f))) return true;
+    if (w0 === 0x3fff && w1 <= 0x0fff) return true;
+    // Reject IPv6 zone identifiers (link-local scope IDs are never valid global unicast hosts)
+    if (h.includes('%')) return true;
     // Allow only global unicast 2000::/3 (0x2000..0x3fff)
     return w0 < 0x2000 || w0 > 0x3fff;
   }
@@ -331,7 +334,7 @@ export function sanitizeProxyHeaders(headers: unknown = {}): ProxyValidation<{ h
       return { ok: false, error: `Proxy header not allowed: ${name}` };
     }
     const value = String(rawValue);
-    if (/[\r\n]/.test(value)) return { ok: false, error: `Proxy header has invalid value: ${name}` };
+    if (/[\r\n\0]/.test(value)) return { ok: false, error: `Proxy header has invalid value: ${name}` };
     seenLower.add(lower);
     out[name] = value;
   }

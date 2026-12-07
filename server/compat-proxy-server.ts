@@ -13,6 +13,7 @@ import {
 } from '../lib/node-request-routing.js';
 
 import { createServer } from 'node:http';
+import { realpathSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -22,10 +23,14 @@ const DEFAULT_BIND_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8787;
 const DEFAULT_REQUEST_TIMEOUT_MS = 190_000;
 
-function webRequest(incoming: IncomingMessage, trustForwarded: boolean) {
+function webRequest(incoming: IncomingMessage, outgoing: ServerResponse, trustForwarded: boolean) {
   const method = String(incoming.method || 'GET').toUpperCase();
   const controller = new AbortController();
-  incoming.once('aborted', () => controller.abort(new Error('Client disconnected')));
+  const abortClient = () => {
+    if (!controller.signal.aborted) controller.abort(new Error('Client disconnected'));
+  };
+  incoming.once('aborted', abortClient);
+  outgoing.once('close', () => { if (!outgoing.writableEnded) abortClient(); });
   const init: RequestInit & { duplex?: 'half' } = {
     method,
     headers: nodeRelayHeaders(incoming, trustForwarded),
@@ -38,12 +43,14 @@ function webRequest(incoming: IncomingMessage, trustForwarded: boolean) {
   return new Request(requestUrl(incoming, trustForwarded), init);
 }
 
-async function writeWebResponse(outgoing: ServerResponse, response: Response) {
+async function writeWebResponse(outgoing: ServerResponse, response: Response, headOnly = false) {
   outgoing.statusCode = response.status;
   response.headers.forEach((value, name) => outgoing.setHeader(name, value));
   if (!outgoing.hasHeader('x-content-type-options')) outgoing.setHeader('X-Content-Type-Options', 'nosniff');
   if (!outgoing.hasHeader('content-security-policy')) outgoing.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-  if (!response.body) {
+  if (!outgoing.hasHeader('referrer-policy')) outgoing.setHeader('Referrer-Policy', 'no-referrer');
+  if (headOnly || !response.body) {
+    if (response.body) await response.body.cancel().catch(() => {});
     outgoing.end();
     return;
   }
@@ -78,6 +85,7 @@ export function createCompatProxyServer(options: {
   };
 
   const server = createServer(async (incoming, outgoing) => {
+    const headOnly = String(incoming.method || '').toUpperCase() === 'HEAD';
     try {
       const url = parseOriginFormRequestTarget(incoming.url);
       if (incoming.method === 'GET' && url.pathname === '/health') {
@@ -85,17 +93,18 @@ export function createCompatProxyServer(options: {
         return;
       }
       if (url.pathname !== '/api/proxy') {
-        await writeWebResponse(outgoing, jsonResponse(404, { error: 'Not found' }));
+        await writeWebResponse(outgoing, jsonResponse(404, { error: 'Not found' }), headOnly);
         return;
       }
       const handler = await resolveProxyHandler();
-      await writeWebResponse(outgoing, await handler(webRequest(incoming, trustForwarded)));
+      await writeWebResponse(outgoing, await handler(webRequest(incoming, outgoing, trustForwarded)), headOnly);
     } catch (error) {
       if (!outgoing.headersSent) {
         const invalidTarget = error instanceof InvalidRequestTargetError;
         await writeWebResponse(
           outgoing,
           jsonResponse(invalidTarget ? 400 : 500, { error: invalidTarget ? 'Invalid request target' : 'Compatibility relay failed' }),
+          headOnly,
         );
       } else if (!outgoing.destroyed) {
         outgoing.destroy();
@@ -134,13 +143,18 @@ export async function startCompatProxyServer() {
     const forceExit = setTimeout(() => process.exit(1), 10_000);
     forceExit.unref();
     server.close(() => { clearTimeout(forceExit); process.exit(0); });
+    server.closeIdleConnections?.();
   };
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   return server;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
+function realOrResolved(candidate: string) {
+  try { return realpathSync(candidate); } catch { return resolvePath(candidate); }
+}
+
+if (process.argv[1] && realOrResolved(fileURLToPath(import.meta.url)) === realOrResolved(process.argv[1])) {
   startCompatProxyServer().catch(() => {
     process.stderr.write('Compatibility relay failed to start\n');
     process.exit(1);

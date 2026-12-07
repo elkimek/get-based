@@ -20,9 +20,13 @@ function companionBundleUrl() {
 }
 
 async function readBoundedUpdate(response: Response, limit: number) {
-  if (!response.ok) throw new Error(`Could not download the companion update (HTTP ${response.status}).`);
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {});
+    throw new Error(`Could not download the companion update (HTTP ${response.status}).`);
+  }
   const declaredBytes = Number(response.headers.get('Content-Length') || 0);
   if (Number.isFinite(declaredBytes) && declaredBytes > limit) {
+    await response.body?.cancel?.().catch(() => {});
     throw new Error('The companion update is unexpectedly large.');
   }
   const reader = response.body?.getReader();
@@ -82,6 +86,7 @@ export function createCompanionRuntimeController(options: CompanionRuntimeOption
 
   let pendingUpdateVersion = '';
   let restartStatus = '';
+  let updateInProgress = false;
   const getInfo = () => ({
     restartRequired: Boolean(pendingUpdateVersion),
     restartStatus,
@@ -101,6 +106,9 @@ export function createCompanionRuntimeController(options: CompanionRuntimeOption
     if (action === 'restart-companion') {
       if (runtimeMode !== 'installed') {
         throw new Error('Start the companion automatically before restarting it from getbased.');
+      }
+      if (restartStatus === 'restarting') {
+        return { ...getInfo(), restarting: true };
       }
       restartStatus = 'restarting';
       scheduleImpl(async () => {
@@ -143,36 +151,47 @@ export function createCompanionRuntimeController(options: CompanionRuntimeOption
     }
     if (action === 'update') {
       if (runtimeMode !== 'installed') throw new Error('Start the companion automatically before updating it.');
-      const pinnedKey = env.GETBASED_COMPANION_UPDATE_PUBLIC_KEY || RELEASE_UPDATE_PUBLIC_KEY;
-      if (!pinnedKey) throw new Error('This Companion has no trusted update signing key. See the official installation instructions.');
-      const publicKey = createPublicKey(pinnedKey);
-      if (publicKey.asymmetricKeyType !== 'ed25519') throw new Error('The Companion update key must use Ed25519.');
-      const fetchOptions: RequestInit = {
-        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000),
-      };
-      const url = companionBundleUrl();
-      const bytes = await readBoundedUpdate(await fetchImpl(url, fetchOptions), MAX_COMPANION_BUNDLE_BYTES);
-      const signatureText = (await readBoundedUpdate(await fetchImpl(url + '.sig', fetchOptions), 256)).toString('ascii').trim();
-      if (!/^[A-Za-z0-9+/]{86}==$/.test(signatureText) || !verify(null, bytes, publicKey, Buffer.from(signatureText, 'base64'))) {
-        throw new Error('Could not verify the Companion update signature. No update was installed.');
-      }
-      validateBundleSource(bytes);
-      const availableVersion = bundleVersion(bytes);
-      // A local preview or pending update must never be replaced by the same
-      // release or an older production bundle.
-      if (!newerVersion(availableVersion, pendingUpdateVersion || GETBASED_COMPANION_VERSION)) {
-        return { ...getInfo(), availableVersion, updated: false, upToDate: !pendingUpdateVersion };
-      }
-      const temporaryBundle = join(tmpdir(), `getbased-companion-update-${randomUUID()}.mjs`);
+      if (updateInProgress) throw new Error('A Companion update is already in progress.');
+      updateInProgress = true;
       try {
-        writeFileSync(temporaryBundle, bytes, { mode: 0o700, flag: 'wx' });
-        chmodSync(temporaryBundle, 0o700);
-        installImpl({ bundlePath: temporaryBundle, env, platform, startService: false });
+        const pinnedKey = env.GETBASED_COMPANION_UPDATE_PUBLIC_KEY || RELEASE_UPDATE_PUBLIC_KEY;
+        if (!pinnedKey) throw new Error('This Companion has no trusted update signing key. See the official installation instructions.');
+        let publicKey;
+        try {
+          publicKey = createPublicKey(pinnedKey);
+        } catch {
+          throw new Error('The Companion update key is invalid.');
+        }
+        if (publicKey.asymmetricKeyType !== 'ed25519') throw new Error('The Companion update key must use Ed25519.');
+        const fetchOptions: RequestInit = {
+          cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000),
+        };
+        const url = companionBundleUrl();
+        const bytes = await readBoundedUpdate(await fetchImpl(url, fetchOptions), MAX_COMPANION_BUNDLE_BYTES);
+        const signatureText = (await readBoundedUpdate(await fetchImpl(url + '.sig', fetchOptions), 256)).toString('ascii').trim();
+        if (!/^[A-Za-z0-9+/]{86}==$/.test(signatureText) || !verify(null, bytes, publicKey, Buffer.from(signatureText, 'base64'))) {
+          throw new Error('Could not verify the Companion update signature. No update was installed.');
+        }
+        validateBundleSource(bytes);
+        const availableVersion = bundleVersion(bytes);
+        // A local preview or pending update must never be replaced by the same
+        // release or an older production bundle.
+        if (!newerVersion(availableVersion, pendingUpdateVersion || GETBASED_COMPANION_VERSION)) {
+          return { ...getInfo(), availableVersion, updated: false, upToDate: !pendingUpdateVersion };
+        }
+        const temporaryBundle = join(tmpdir(), `getbased-companion-update-${randomUUID()}.mjs`);
+        try {
+          writeFileSync(temporaryBundle, bytes, { mode: 0o700, flag: 'wx' });
+          chmodSync(temporaryBundle, 0o700);
+          installImpl({ bundlePath: temporaryBundle, env, platform, startService: false });
+        } finally {
+          rmSync(temporaryBundle, { force: true });
+        }
+        pendingUpdateVersion = availableVersion;
+        return { ...getInfo(), updated: true, restartRequired: true };
       } finally {
-        rmSync(temporaryBundle, { force: true });
+        updateInProgress = false;
       }
-      pendingUpdateVersion = availableVersion;
-      return { ...getInfo(), updated: true, restartRequired: true };
     }
     throw new Error('Unsupported companion control action.');
   }

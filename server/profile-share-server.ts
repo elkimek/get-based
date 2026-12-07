@@ -13,6 +13,7 @@ import {
 } from '../lib/node-request-routing.js';
 
 import { createServer } from 'node:http';
+import { realpathSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,8 +58,9 @@ async function readRequestBody(incoming: IncomingMessage, maxBytes: number) {
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += bytes.byteLength;
       if (total > maxBytes) {
+        chunks.length = 0;
+        incoming.pause();
         finish(reject, new RequestTooLargeError());
-        incoming.resume();
         return;
       }
       chunks.push(bytes);
@@ -69,11 +71,18 @@ async function readRequestBody(incoming: IncomingMessage, maxBytes: number) {
   });
 }
 
-async function webRequest(incoming: IncomingMessage, maxBytes: number, trustForwarded: boolean) {
+async function webRequest(incoming: IncomingMessage, outgoing: ServerResponse, maxBytes: number, trustForwarded: boolean) {
   const method = String(incoming.method || 'GET').toUpperCase();
+  const controller = new AbortController();
+  const abortClient = () => {
+    if (!controller.signal.aborted) controller.abort(new Error('Client disconnected'));
+  };
+  incoming.once('aborted', abortClient);
+  outgoing.once('close', () => { if (!outgoing.writableEnded) abortClient(); });
   const init: RequestInit = {
     method,
     headers: nodeRelayHeaders(incoming, trustForwarded),
+    signal: controller.signal,
   };
   if (method !== 'GET' && method !== 'HEAD') {
     const body = await readRequestBody(incoming, maxBytes);
@@ -82,14 +91,15 @@ async function webRequest(incoming: IncomingMessage, maxBytes: number, trustForw
   return new Request(requestUrl(incoming, trustForwarded), init);
 }
 
-async function writeWebResponse(outgoing: ServerResponse, response: Response) {
+async function writeWebResponse(outgoing: ServerResponse, response: Response, headOnly = false) {
   outgoing.statusCode = response.status;
   response.headers.forEach((value, name) => outgoing.setHeader(name, value));
   outgoing.setHeader('X-Content-Type-Options', 'nosniff');
   outgoing.setHeader('Referrer-Policy', 'no-referrer');
+  if (!outgoing.hasHeader('content-security-policy')) outgoing.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   const body = response.body ? Buffer.from(await response.arrayBuffer()) : null;
   if (body) outgoing.setHeader('Content-Length', String(body.byteLength));
-  outgoing.end(body);
+  outgoing.end(headOnly ? undefined : body);
 }
 
 function jsonResponse(status: number, body: unknown) {
@@ -118,6 +128,7 @@ export function createProfileShareServer(options: ServerOptions = {}) {
   );
 
   const server = createServer(async (incoming, outgoing) => {
+    const headOnly = String(incoming.method || '').toUpperCase() === 'HEAD';
     try {
       const url = parseOriginFormRequestTarget(incoming.url);
       if (incoming.method === 'GET' && url.pathname === '/health') {
@@ -126,11 +137,11 @@ export function createProfileShareServer(options: ServerOptions = {}) {
         return;
       }
       if (url.pathname !== '/api/share') {
-        await writeWebResponse(outgoing, jsonResponse(404, { error: 'Not found' }));
+        await writeWebResponse(outgoing, jsonResponse(404, { error: 'Not found' }), headOnly);
         return;
       }
-      const request = await webRequest(incoming, maxRequestBytes, trustForwarded);
-      await writeWebResponse(outgoing, await handler(request, store));
+      const request = await webRequest(incoming, outgoing, maxRequestBytes, trustForwarded);
+      await writeWebResponse(outgoing, await handler(request, store), headOnly);
     } catch (error) {
       if (!outgoing.headersSent) {
         const tooLarge = error instanceof RequestTooLargeError;
@@ -145,7 +156,7 @@ export function createProfileShareServer(options: ServerOptions = {}) {
                 ? 'Invalid request target.'
                 : 'Profile sharing is temporarily unavailable.',
           },
-        ));
+        ), headOnly);
       } else if (!outgoing.destroyed) {
         outgoing.destroy();
       }
@@ -201,13 +212,18 @@ export async function startProfileShareServer() {
       try { store.close?.(); } catch {}
       process.exit(0);
     });
+    server.closeIdleConnections?.();
   };
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   return { server, store };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
+function realOrResolved(candidate: string) {
+  try { return realpathSync(candidate); } catch { return resolvePath(candidate); }
+}
+
+if (process.argv[1] && realOrResolved(fileURLToPath(import.meta.url)) === realOrResolved(process.argv[1])) {
   startProfileShareServer().catch(() => {
     process.stderr.write('Encrypted profile-share service failed to start\n');
     process.exit(1);

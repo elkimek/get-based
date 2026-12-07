@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -95,38 +96,69 @@ export async function createSelfHostServer(options: {
   }
   await inventory();
   const server = http.createServer((request, response) => {
+    const isHead = request.method === 'HEAD';
+    const endWith = (status: number, body: string) => {
+      response.writeHead(status);
+      response.end(isHead ? undefined : body);
+    };
     void (async () => {
       for (const [name, value] of Object.entries(headers)) response.setHeader(name, value);
       response.setHeader('Cache-Control', 'no-store');
       const addr = server.address();
       const boundPort = addr && typeof addr === 'object' ? addr.port : null;
       if (!isAllowedSelfHostHeader(request.headers.host, boundPort)) {
-        response.writeHead(421); response.end('Invalid host'); return;
+        endWith(421, 'Invalid host'); return;
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') {
-        response.setHeader('Allow', 'GET, HEAD'); response.writeHead(405); response.end('Method not allowed'); return;
+        response.setHeader('Allow', 'GET, HEAD'); endWith(405, 'Method not allowed'); return;
+      }
+      const rawTarget = request.url == null || request.url === '' ? '/' : String(request.url);
+      if (!rawTarget.startsWith('/') || rawTarget.startsWith('//') || rawTarget.startsWith('/\\') || /[\u0000-\u001f\u007f\s]/.test(rawTarget)) {
+        endWith(400, 'Invalid URL'); return;
       }
       let pathname: string;
-      try { pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname); }
-      catch { response.writeHead(400); response.end('Invalid URL'); return; }
+      try {
+        const parsed = new URL(rawTarget, 'http://localhost');
+        if (parsed.origin !== 'http://localhost') { endWith(400, 'Invalid URL'); return; }
+        pathname = decodeURIComponent(parsed.pathname);
+        if (/[\u0000-\u001f\u007f]/.test(pathname)) { endWith(400, 'Invalid URL'); return; }
+      } catch { endWith(400, 'Invalid URL'); return; }
       if (['/', '/app', '/app/'].includes(pathname)) pathname = '/index.html';
       const file = files.get(pathname);
-      if (!file) { response.writeHead(404); response.end('Not found'); return; }
-      // Check again after startup so replacing a file with a symlink cannot
-      // expose files outside dist, including through an ancestor symlink.
+      if (!file) { endWith(404, 'Not found'); return; }
+      // Check again after startup and open with O_NOFOLLOW so replacing a file
+      // with a symlink cannot expose files outside dist, including via TOCTOU.
       const real = await fs.realpath(file);
-      if (real !== file) { response.writeHead(404); response.end('Not found'); return; }
-      const body = await fs.readFile(real);
+      if (real !== file) { endWith(404, 'Not found'); return; }
+      const handle = await fs.open(real, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+      let body: Buffer;
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile()) { endWith(404, 'Not found'); return; }
+        body = await handle.readFile();
+      } finally {
+        await handle.close();
+      }
       if (pathname === '/app/migration.html') {
         response.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
       }
       response.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream');
       response.setHeader('Content-Length', body.length);
-      response.end(request.method === 'HEAD' ? undefined : body);
+      response.end(isHead ? undefined : body);
     })().catch(() => {
-      if (!response.headersSent) response.writeHead(404);
-      response.end('Not found');
+      if (!response.headersSent) {
+        endWith(404, 'Not found');
+      } else if (!response.destroyed) {
+        response.destroy();
+      }
     });
+  });
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxRequestsPerSocket = 1_000;
+  server.on('clientError', (_error, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
   });
   return server;
 }

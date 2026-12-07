@@ -13,7 +13,7 @@ import type { BrowserEnvironment, BrowserOptions, BrowserSpawnOperation, LaunchC
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -344,18 +344,24 @@ export function _isPrivateApiPeerAllowed(req: { socket?: { remoteAddress?: unkno
 const EXTRA_ALLOWED_DEV_HOSTS = new Set(
   String(process.env.DEV_ALLOWED_HOSTS || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean),
 );
+const TAILSCALE_DEV_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.ts\.net$/;
 function _isAllowedDevHostHeader(host: string) {
   const lower = String(host || '').trim().toLowerCase();
-  if (!lower || /[\s/\\@]/.test(lower)) return false;
-  const hostname = lower.startsWith('[')
-    ? lower.slice(0, lower.indexOf(']') + 1)
-    : lower.split(':')[0]!;
-  return hostname === 'localhost'
-    || hostname === '127.0.0.1'
-    || hostname === '[::1]'
-    || hostname.endsWith('.ts.net')
-    || EXTRA_ALLOWED_DEV_HOSTS.has(hostname)
-    || EXTRA_ALLOWED_DEV_HOSTS.has(lower);
+  if (!lower || /[\s/\\@?#\u0000-\u001f\u007f]/.test(lower)) return false;
+  let hostname = lower, portStr = '';
+  if (lower.startsWith('[')) {
+    const close = lower.indexOf(']');
+    if (close < 0) return false;
+    hostname = lower.slice(0, close + 1);
+    const rest = lower.slice(close + 1);
+    if (rest) { if (!/^:\d{1,5}$/.test(rest)) return false; portStr = rest.slice(1); }
+  } else {
+    const colon = lower.lastIndexOf(':');
+    if (colon >= 0) { portStr = lower.slice(colon + 1); if (!/^\d{1,5}$/.test(portStr)) return false; hostname = lower.slice(0, colon); }
+  }
+  if (portStr && (Number(portStr) < 1 || Number(portStr) > 65535)) return false;
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+    || TAILSCALE_DEV_HOST.test(hostname) || EXTRA_ALLOWED_DEV_HOSTS.has(hostname) || EXTRA_ALLOWED_DEV_HOSTS.has(lower);
 }
 
 export function _isHostOriginMatch(req: Pick<IncomingMessage, 'headers'>) {
@@ -385,8 +391,34 @@ const PROFILE_SHARE_MAX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PROFILE_SHARE_MIN_KDF_ITERATIONS = 100_000;
 const PROFILE_SHARE_MAX_KDF_ITERATIONS = 600_000;
 const PROFILE_SHARE_MANAGE_TOKEN_HASH_RE = /^[a-f0-9]{64}$/;
+const PROFILE_SHARE_DELETE_MAX_BYTES = 16 * 1024;
+function tokenHashMatches(received: string, expected: string) {
+  if (!received || !expected) return false;
+  const left = Buffer.from(received, 'utf8'), right = Buffer.from(expected, 'utf8');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+function readDevShareBody(req: IncomingMessage, res: ServerResponse, maxBytes: number, errorMessage: string, destroyOnOverflow: boolean, onBody: (body: string) => void) {
+  const rejectTooLarge = (destroy: boolean) => {
+    res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Connection': 'close', ...corsHeaders(req) });
+    res.end(JSON.stringify({ error: errorMessage }));
+    if (destroy) req.destroy(); else req.pause?.();
+  };
+  const declared = Number.parseInt(String(req.headers?.['content-length'] || ''), 10);
+  if (Number.isFinite(declared) && declared > maxBytes) { rejectTooLarge(false); return; }
+  const chunks: Buffer[] = [];
+  let bytes = 0, aborted = false;
+  req.on('data', chunk => {
+    if (aborted) return;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    bytes += buf.byteLength;
+    if (bytes > maxBytes) { aborted = true; chunks.length = 0; rejectTooLarge(destroyOnOverflow); return; }
+    chunks.push(buf);
+  });
+  req.on('error', () => { aborted = true; chunks.length = 0; });
+  req.on('end', () => { if (!aborted) onBody(bytes ? Buffer.concat(chunks, bytes).toString('utf8') : ''); });
+}
 export function _sendProfileShareJSON(req: IncomingMessage, res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders(req) });
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...corsHeaders(req) });
   res.end(JSON.stringify(body));
 }
 export function _validateProfileShareEnvelope(envelope: unknown) {
@@ -429,14 +461,12 @@ export function _handleProfileShareDev(req: IncomingMessage, res: ServerResponse
     if (!PROFILE_SHARE_ID_RE.test(id as string)) { _sendProfileShareJSON(req, res, 400, { error: 'Invalid share id.' }); return; }
     const record = PROFILE_SHARE_DEV_STORE.get(id);
     if (!record) { _sendProfileShareJSON(req, res, 200, { ok: true, missing: true }); return; }
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
+    readDevShareBody(req, res, PROFILE_SHARE_DELETE_MAX_BYTES, 'Delete request body is too large.', false, body => {
       let parsed: unknown = {};
       try { parsed = body ? JSON.parse(body) : {}; } catch {}
-      const manageToken = String((parsed as { manageToken?: unknown } | null)?.manageToken || req.headers['x-profile-share-manage-token'] || '');
+      const manageToken = String((parsed as { manageToken?: unknown } | null)?.manageToken || req.headers?.['x-profile-share-manage-token'] || '');
       const manageTokenHash = manageToken ? crypto.createHash('sha256').update(manageToken).digest('hex') : '';
-      if (record.manageTokenHash && (!manageToken || manageTokenHash !== record.manageTokenHash)) {
+      if (record.manageTokenHash && (!manageToken || !tokenHashMatches(manageTokenHash, record.manageTokenHash))) {
         _sendProfileShareJSON(req, res, 403, { error: 'This link can only be stopped from the browser that created it.' });
         return;
       }
@@ -449,22 +479,7 @@ export function _handleProfileShareDev(req: IncomingMessage, res: ServerResponse
     _sendProfileShareJSON(req, res, 405, { error: 'Method not allowed.' });
     return;
   }
-  let body = '';
-  let bytes = 0;
-  let aborted = false;
-  req.on('data', chunk => {
-    if (aborted) return;
-    bytes += chunk.length;
-    if (bytes > PROFILE_SHARE_MAX_BYTES + 8192) {
-      aborted = true;
-      _sendProfileShareJSON(req, res, 413, { error: 'Encrypted profile payload is too large for link sharing.' });
-      req.destroy();
-      return;
-    }
-    body += chunk;
-  });
-  req.on('end', () => {
-    if (aborted) return;
+  readDevShareBody(req, res, PROFILE_SHARE_MAX_BYTES + 8192, 'Encrypted profile payload is too large for link sharing.', true, body => {
     let parsed: unknown;
     try { parsed = JSON.parse(body); } catch { _sendProfileShareJSON(req, res, 400, { error: 'Invalid JSON body.' }); return; }
     const id = (parsed as { id?: unknown } | null)?.id || '';
@@ -490,9 +505,14 @@ const server = http.createServer((req, res) => {
   let url: URL;
   let pathname: string;
   try {
-    url = new URL(req.url || '/', `http://localhost:${PORT}`);
+    const rawTarget = req.url || '/';
+    if (!rawTarget.startsWith('/') || rawTarget.startsWith('//') || rawTarget.startsWith('/\\') || /[\u0000-\u001f\u007f\s]/.test(rawTarget)) {
+      throw new Error('Invalid request target');
+    }
+    url = new URL(rawTarget, `http://localhost:${PORT}`);
+    if (url.origin !== `http://localhost:${PORT}`) throw new Error('Invalid request origin');
     pathname = decodeURIComponent(url.pathname);
-    if (/[\r\n\0]/.test(pathname)) throw new Error('Control character in request path');
+    if (/[\u0000-\u001f\u007f]/.test(pathname)) throw new Error('Control character in request path');
   } catch {
     res.writeHead(400); res.end('Invalid request path'); return;
   }
@@ -679,8 +699,9 @@ const server = http.createServer((req, res) => {
   // Route: /docs/* → 301 to docs.getbased.health (docs moved to Mintlify;
   // mirrors the redirects in the app's vercel.json).
   if (pathname === '/docs' || pathname === '/docs/' || pathname.startsWith('/docs/')) {
-    const m = pathname.match(/^\/docs\/guide\/(.+?)(?:\.html)?\/?$/);
-    const dest = m ? `https://docs.getbased.health/guides/${m[1]}` : 'https://docs.getbased.health/';
+    const m = pathname.match(/^\/docs\/guide\/([A-Za-z0-9._/-]+?)(?:\.html)?\/?$/);
+    const safeSlug = m && !m[1]!.split('/').some(seg => !seg || seg === '.' || seg === '..') ? m[1] : null;
+    const dest = safeSlug ? `https://docs.getbased.health/guides/${safeSlug}` : 'https://docs.getbased.health/';
     res.writeHead(301, { Location: dest });
     res.end();
     return;
@@ -709,8 +730,11 @@ const server = http.createServer((req, res) => {
 // Only listen when run as a script, not when imported by tests. Compare the
 // fileURL of this module to the fileURL of the entrypoint — equal means
 // `node dev-server.js`, different means `import ... from './dev-server.js'`.
-const _entryUrl = process.argv[1] ? new URL(`file://${path.resolve(process.argv[1])}`).href : '';
-const _isDirectRun = import.meta.url === _entryUrl;
+const _entryUrl = process.argv[1]
+  ? pathToFileURL((() => { try { return fs.realpathSync(process.argv[1]!); } catch { return path.resolve(process.argv[1]!); } })()).href
+  : '';
+const _selfUrl = pathToFileURL((() => { try { return fs.realpathSync(__filename); } catch { return __filename; } })()).href;
+const _isDirectRun = _entryUrl === _selfUrl;
 if (_isDirectRun) {
   devAgentHost = startDevAgentHost({ root: ROOT });
   server.listen(PORT, HOST, () => {

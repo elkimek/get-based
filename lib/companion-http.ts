@@ -40,7 +40,13 @@ export function createCompanionRequestHandler(
       }
       const currentPort = getPort();
       const rawHost = String(headers.get('host') || '').trim().toLowerCase();
-      if (rawHost && rawHost !== `${host}:${currentPort}` && rawHost !== `localhost:${currentPort}` && rawHost !== `[::1]:${currentPort}`) {
+      const allowedHosts = new Set([`${host}:${currentPort}`, `localhost:${currentPort}`, `[::1]:${currentPort}`]);
+      if (currentPort === 80) {
+        allowedHosts.add(host);
+        allowedHosts.add('localhost');
+        allowedHosts.add('[::1]');
+      }
+      if (rawHost && !allowedHosts.has(rawHost)) {
         outgoing.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
         outgoing.end('{"error":"host_not_allowed"}');
         incoming.destroy();
@@ -53,18 +59,35 @@ export function createCompanionRequestHandler(
         incoming.destroy();
         return;
       }
+      const origin = `http://${host}:${currentPort}`;
+      const expectedOrigin = new URL(origin).origin;
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl, origin);
+      } catch {
+        outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end('{"error":"invalid_request_target"}');
+        incoming.destroy();
+        return;
+      }
+      if (parsedUrl.origin !== expectedOrigin) {
+        outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end('{"error":"invalid_request_target"}');
+        incoming.destroy();
+        return;
+      }
+      const method = String(incoming.method || 'GET').toUpperCase();
       const chunks: Buffer[] = [];
       let receivedBytes = 0;
-      const pathname = rawUrl.split('?')[0];
-      const isUpload = pathname === '/v1/uploads';
-      if (isUpload && incoming.method === 'POST' && canAcceptUpload && !canAcceptUpload(headers)) {
+      const isUpload = parsedUrl.pathname === '/v1/uploads' && method === 'POST';
+      if (isUpload && canAcceptUpload && !canAcceptUpload(headers)) {
         outgoing.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
         outgoing.end('{"error":"unauthorized"}');
         incoming.destroy();
         return;
       }
       const requestLimit = isUpload ? maxImageRequestBytes : maxRequestBytes;
-      if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
+      if (method !== 'GET' && method !== 'HEAD') {
         const declaredBytes = Number(incoming.headers['content-length'] || 0);
         if (Number.isFinite(declaredBytes) && declaredBytes > requestLimit) {
           outgoing.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -84,8 +107,8 @@ export function createCompanionRequestHandler(
           chunks.push(buffer);
         }
       }
-      const request = new Request(`http://${host}:${getPort()}${incoming.url || '/'}`, {
-        method: incoming.method,
+      const request = new Request(parsedUrl.toString(), {
+        method,
         headers,
         body: chunks.length ? Buffer.concat(chunks) : undefined,
         signal: abortController.signal,
@@ -97,7 +120,10 @@ export function createCompanionRequestHandler(
         outgoing.end();
         return;
       }
-      for await (const chunk of response.body) outgoing.write(chunk);
+      for await (const chunk of response.body) {
+        if (abortController.signal.aborted) break;
+        outgoing.write(chunk);
+      }
       outgoing.end();
     } catch {
       if (!outgoing.headersSent) outgoing.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

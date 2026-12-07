@@ -31,6 +31,9 @@ type OAuthFormConstructor = new (values: Record<string, unknown>) => URLSearchPa
 export function createOAuthTokenForm(
   input: OAuthTokenFields, grant: OAuthGrant, spec: OAuthTokenFormSpec,
 ): ProxyValidation<{ form: URLSearchParams; clientId: unknown }> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: `${spec.provider}_token_${grant} requires an object payload` };
+  }
   let values: Record<string, unknown>;
   let clientId: unknown;
   let fields: readonly OAuthFormField[];
@@ -59,8 +62,13 @@ export function createOAuthTokenForm(
   }
   values.action = spec.action;
   values.scope = spec.scope;
-  const form = new (URLSearchParams as OAuthFormConstructor)(
-    Object.fromEntries(fields.map(field => [field, values[field]])),
-  );
+  let form: URLSearchParams;
+  try {
+    form = new (URLSearchParams as OAuthFormConstructor)(
+      Object.fromEntries(fields.map(field => [field, values[field]])),
+    );
+  } catch {
+    return { ok: false, error: `${spec.provider}_token_${grant} contains invalid field values` };
+  }
   return { ok: true, form, clientId };
 }

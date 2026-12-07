@@ -6,6 +6,9 @@ export interface BoundedReadableFile {
 }
 
 export async function readBoundedFile(handle: BoundedReadableFile, limit: number, message: string): Promise<string> {
+  if (!Number.isSafeInteger(limit) || limit < 0) {
+    throw new RangeError('Read limit must be a non-negative integer.');
+  }
   const info = await handle.stat();
   if (!info.isFile() || info.size > limit) throw new Error(message);
   const chunks: Buffer[] = [];

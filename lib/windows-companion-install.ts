@@ -2,7 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, rmSync, unlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { win32 } from 'node:path';
@@ -12,8 +12,14 @@ import { prepareCompanionAgentCommands } from './companion-install-support.js';
 export const WINDOWS_COMPANION_TASK = 'getbased Companion';
 
 function requireWindowsAbsolutePath(value: unknown, label: string) {
-  const normalized = win32.resolve(String(value || ''));
-  if (!value || !win32.isAbsolute(String(value)) || /^[A-Za-z]:\\?$/.test(normalized)) {
+  const raw = String(value || '');
+  if (!value || /["\r\n\0]/.test(raw) || !win32.isAbsolute(raw)) {
+    throw new Error(`${label} must be a specific absolute path.`);
+  }
+  const normalized = win32.resolve(raw);
+  const parsed = win32.parse(normalized);
+  const isDriveOrUnc = /^[A-Za-z]:\\/.test(normalized) || /^\\\\[^\\]+\\[^\\]+\\/.test(normalized);
+  if (!isDriveOrUnc || normalized === parsed.root) {
     throw new Error(`${label} must be a specific absolute path.`);
   }
   return normalized;
@@ -34,7 +40,7 @@ export function resolveWindowsCompanionPaths(options: CompanionLocationOptions =
 }
 
 function vbsString(value: string) {
-  return `"${String(value).replaceAll('"', '""').replace(/[\r\n]/g, '')}"`;
+  return `"${String(value).replaceAll('"', '""').replace(/[\r\n\0]/g, '')}"`;
 }
 
 export function renderWindowsCompanionRunner(options: CompanionServiceSource & { pathValue?: string }) {
@@ -56,13 +62,17 @@ export function renderWindowsCompanionLauncher(options: CompanionLaunch) {
   return `@echo off\r\nsetlocal DisableDelayedExpansion\r\n${batchPath(options.nodePath)} ${batchPath(options.bundlePath)} %*\r\n`;
 }
 
+function isExistingFile(candidate: string) {
+  try { return statSync(candidate).isFile(); } catch { return false; }
+}
+
 function findWindowsExecutable(command: string, env: NodeJS.ProcessEnv) {
-  if (win32.isAbsolute(command) && existsSync(command)) return win32.resolve(command);
+  if (win32.isAbsolute(command) && isExistingFile(command)) return win32.resolve(command);
   const extensions = ['', ...String(env.PATHEXT || '.EXE;.CMD;.BAT').split(';').map(value => value.toLowerCase())];
   for (const directory of String(env.PATH || '').split(';').filter(Boolean)) {
     for (const extension of extensions) {
       const candidate = win32.join(directory, command.toLowerCase().endsWith(extension) ? command : `${command}${extension}`);
-      if (existsSync(candidate)) return candidate;
+      if (isExistingFile(candidate)) return candidate;
     }
   }
   return '';
@@ -82,18 +92,21 @@ export function installWindowsCompanion(options: CompanionInstallOptions) {
   const paths = resolveWindowsCompanionPaths({ env, homeDirectory });
   const runnerSource = renderWindowsCompanionRunner({
     nodePath, bundlePath: paths.installedBundle, codexCommand, sourceCodexHome, agentCommands,
-    pathValue: env.PATH || win32.dirname(codexCommand),
+    pathValue: env.PATH || win32.dirname(codexCommand || Object.values(agentCommands)[0]!),
   });
   if (options.dryRun) return { ...paths, nodePath, codexCommand, runnerSource, installed: false };
 
-  mkdirSync(paths.runtimeDirectory, { recursive: true });
-  copyFileSync(bundlePath, paths.installedBundle);
-  writeFileSync(paths.runnerScript, runnerSource);
-  writeFileSync(paths.launcher, renderWindowsCompanionLauncher({ nodePath, bundlePath: paths.installedBundle }));
   const systemRoot = requireWindowsAbsolutePath(env.SystemRoot || 'C:\\Windows', 'SystemRoot');
   const wscript = win32.join(systemRoot, 'System32', 'wscript.exe');
   const schtasks = win32.join(systemRoot, 'System32', 'schtasks.exe');
   const powershell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  for (const candidate of [wscript, paths.runnerScript]) {
+    if (/["%\r\n\0]/.test(candidate)) throw new Error('Invalid Windows scheduled task path.');
+  }
+  mkdirSync(paths.runtimeDirectory, { recursive: true });
+  copyFileSync(bundlePath, paths.installedBundle);
+  writeFileSync(paths.runnerScript, runnerSource);
+  writeFileSync(paths.launcher, renderWindowsCompanionLauncher({ nodePath, bundlePath: paths.installedBundle }));
   const taskAction = `"${wscript}" "${paths.runnerScript}"`;
   const run = options.execFileSyncImpl || execFileSync;
   run(schtasks, ['/Create', '/TN', WINDOWS_COMPANION_TASK, '/TR', taskAction, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F'], { stdio: 'inherit', env });

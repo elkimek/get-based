@@ -176,6 +176,9 @@ const server = createServer(createCompanionRequestHandler({
 server.headersTimeout = 10_000;
 server.keepAliveTimeout = 5_000;
 server.requestTimeout = 300_000;
+server.on('clientError', (_error, socket) => {
+  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+});
 
 function listen() {
   server.listen(port, host);
@@ -207,10 +210,15 @@ server.on('error', error => {
 let shutdownPromise: Promise<void> | undefined;
 async function shutdown() {
   if (!shutdownPromise) shutdownPromise = (async () => {
-    // Stop accepting connections immediately, but let clients settle active
-    // requests before waiting for those connections to finish draining.
+    // Stop accepting connections immediately, drop idle keep-alive sockets,
+    // and bound active connection draining so temp workspaces always clean up.
     const listenerClosed = server.listening
-      ? new Promise<void>(resolve => server.close(() => resolve())) : Promise.resolve();
+      ? new Promise<void>(resolve => {
+        const forceClose = setTimeout(() => { server.closeAllConnections?.(); resolve(); }, 5_000);
+        forceClose.unref();
+        server.close(() => { clearTimeout(forceClose); resolve(); });
+        server.closeIdleConnections?.();
+      }) : Promise.resolve();
     try {
       await Promise.allSettled(runtimeClients.map(async client => { await client.close?.(); }));
       await listenerClosed;

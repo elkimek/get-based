@@ -12,7 +12,7 @@ import { prepareCompanionAgentCommands, requireSafeAbsolutePath, installPosixCom
 export const LINUX_COMPANION_SERVICE = 'getbased-companion.service';
 
 function systemdQuote(value: string) {
-  return `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', '$$').replace(/[\r\n]/g, '')}"`;
+  return `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', '$$').replace(/[\r\n\0]/g, '')}"`;
 }
 
 export { findExecutable } from './companion-install-support.js';
@@ -68,7 +68,7 @@ export function installLinuxCompanion(options: CompanionInstallOptions) {
   const homeDirectory = requireSafeAbsolutePath(options.homeDirectory || homedir(), 'Home directory');
   const agentCommands = prepareCompanionAgentCommands(env, 'linux', homeDirectory);
   const codexCommand = agentCommands.GETBASED_CODEX_COMMAND || '';
-  const sourceCodexHome = env.GETBASED_SOURCE_CODEX_HOME || env.CODEX_HOME || join(homeDirectory, '.codex');
+  const sourceCodexHome = requireSafeAbsolutePath(env.GETBASED_SOURCE_CODEX_HOME || env.CODEX_HOME || join(homeDirectory, '.codex'), 'Codex home');
 
   const paths = resolveLinuxCompanionPaths({ env, homeDirectory });
   const serviceSource = renderLinuxCompanionService({

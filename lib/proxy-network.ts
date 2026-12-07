@@ -83,6 +83,8 @@ export function createPinnedProxyLookup(addresses: readonly ProxyAddress[]): Pin
   };
 }
 
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
 function closeDispatcher(dispatcher: ProxyDispatcher, error: Error | null = null) {
   try {
     const closing = error ? dispatcher.destroy?.(error) : dispatcher.close?.();
@@ -91,6 +93,15 @@ function closeDispatcher(dispatcher: ProxyDispatcher, error: Error | null = null
 }
 
 function bindDispatcherLifetime(response: Response, dispatcher: ProxyDispatcher) {
+  if (NULL_BODY_STATUSES.has(response.status)) {
+    void response.body?.cancel?.().catch(() => {});
+    closeDispatcher(dispatcher);
+    return new Response(null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  }
   if (!response.body?.getReader) {
     closeDispatcher(dispatcher);
     return response;

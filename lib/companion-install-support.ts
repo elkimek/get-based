@@ -1,5 +1,6 @@
 // Shared installation operations; platform launchers and service commands stay explicit.
-import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { LOCAL_AGENT_SPECS, isLocalAgentSpecEnabled, resolveLocalAgentCommand } from './local-agent-registry.js';
 
@@ -41,8 +42,12 @@ export interface CompanionRuntimeOptions {
 }
 
 export function requireSafeAbsolutePath(value: unknown, label: string) {
-  const normalized = resolve(String(value || ''));
-  if (!value || !isAbsolute(String(value)) || normalized === '/') {
+  const raw = String(value || '');
+  if (!value || /[\r\n\0]/.test(raw) || !isAbsolute(raw)) {
+    throw new Error(`${label} must be a specific absolute path.`);
+  }
+  const normalized = resolve(raw);
+  if (normalized === '/') {
     throw new Error(`${label} must be a specific absolute path.`);
   }
   return normalized;
@@ -61,27 +66,52 @@ export function prepareCompanionAgentCommands(env: NodeJS.ProcessEnv, platform: 
 }
 
 function shellQuote(value: string) {
-  return `'${String(value).replaceAll("'", "'\\''").replace(/[\r\n]/g, '')}'`;
+  return `'${String(value).replaceAll("'", "'\\''").replace(/[\r\n\0]/g, '')}'`;
+}
+
+function replaceFileAtomically(destination: string, mode: number, writeTemp: (tempPath: string) => void) {
+  const tempPath = `${destination}.tmp-${randomBytes(8).toString('hex')}`;
+  try {
+    writeTemp(tempPath);
+    chmodSync(tempPath, mode);
+    renameSync(tempPath, destination);
+  } finally {
+    rmSync(tempPath, { force: true });
+  }
 }
 
 export function installPosixCompanionFiles(paths: PosixCompanionPaths, bundlePath: string, serviceSource: string, nodePath: string) {
   mkdirSync(paths.runtimeDirectory, { recursive: true, mode: 0o700 });
+  chmodSync(paths.runtimeDirectory, 0o700);
   mkdirSync(dirname(paths.serviceFile), { recursive: true, mode: 0o700 });
   mkdirSync(dirname(paths.launcher), { recursive: true, mode: 0o755 });
-  copyFileSync(bundlePath, paths.installedBundle);
-  chmodSync(paths.installedBundle, 0o700);
-  writeFileSync(paths.serviceFile, serviceSource, { mode: 0o600 });
-  writeFileSync(paths.launcher, `#!/bin/sh\nexec ${shellQuote(nodePath)} ${shellQuote(paths.installedBundle)} "$@"\n`, { mode: 0o755 });
-  chmodSync(paths.launcher, 0o755);
+  replaceFileAtomically(paths.installedBundle, 0o700, tempPath => {
+    copyFileSync(bundlePath, tempPath);
+  });
+  replaceFileAtomically(paths.serviceFile, 0o600, tempPath => {
+    writeFileSync(tempPath, serviceSource, { mode: 0o600, flag: 'wx' });
+  });
+  replaceFileAtomically(paths.launcher, 0o755, tempPath => {
+    writeFileSync(tempPath, `#!/bin/sh\nexec ${shellQuote(nodePath)} ${shellQuote(paths.installedBundle)} "$@"\n`, { mode: 0o755, flag: 'wx' });
+  });
+}
+
+function isExecutableFile(candidate: string) {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export function findExecutable(command: string, pathValue = '') {
   if (isAbsolute(command)) {
-    try { accessSync(command, constants.X_OK); return resolve(command); } catch { return ''; }
+    return isExecutableFile(command) ? resolve(command) : '';
   }
   for (const directory of String(pathValue).split(delimiter).filter(Boolean)) {
     const candidate = join(directory, command);
-    try { accessSync(candidate, constants.X_OK); return resolve(candidate); } catch {}
+    if (isExecutableFile(candidate)) return resolve(candidate);
   }
   return '';
 }
