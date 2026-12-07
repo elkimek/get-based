@@ -332,12 +332,10 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     }
   });
 
-  it('keeps saved summary and restores thread metadata when saving the thread index fails during deleteSavedSummary', async () => {
+  it('deletes saved summary entries without mutating persisted thread index metadata', async () => {
     const profile = state.currentProfile;
     const key = chatThreadIndexStorageKey(profile);
-    // Unloaded thread index over existing localStorage forces saveChatThreadIndex() to fail safely.
-    localStorage.setItem(key, JSON.stringify([{ id: 't_1', name: 'Existing', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 1 }]));
-    state.chatThreads = [{
+    const existingThreads = [{
       id: 't_1',
       name: 'Existing',
       createdAt: '2026-01-01',
@@ -347,6 +345,8 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
       summaryDate: '2026-05-01T12:00:00.000Z',
       summaryModel: 'TestModel',
     }];
+    localStorage.setItem(key, JSON.stringify(existingThreads));
+    state.chatThreads = structuredClone(existingThreads);
     const prevSummaries = state.importedData.chatSummaries;
     state.importedData.chatSummaries = [{
       id: 'sum_1',
@@ -358,10 +358,8 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     }];
     try {
       await deleteSavedSummary('sum_1');
-      expect(state.importedData.chatSummaries).toHaveLength(1);
-      expect(state.importedData.chatSummaries[0]?.id).toBe('sum_1');
-      expect(state.chatThreads[0]?.summary).toBe('Saved clinical summary');
-      expect(state.chatThreads[0]?.summaryModel).toBe('TestModel');
+      expect(state.importedData.chatSummaries).toHaveLength(0);
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual(existingThreads);
     } finally {
       if (prevSummaries === undefined) delete state.importedData.chatSummaries;
       else state.importedData.chatSummaries = prevSummaries;

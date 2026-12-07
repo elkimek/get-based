@@ -11,7 +11,6 @@ import {
   callAssistantFeatureAI, getAssistantFeatureIdentity, hasAssistantFeatureProvider,
 } from './ai-feature-routing.js';
 import { renderThreadList, saveChatThreadIndex } from './chat-threads.js';
-import { updateSummaryButton } from './chat-header-presentation.js';
 import { renderMarkdown } from './markdown.js';
 import { closeModalOverlay, openModalOverlay, trapModalFocus } from './modal-lifecycle.js';
 import { renderHTML as renderSummaryPresentation } from './components/ChatSummaryPresentation.svelte.html.js';
@@ -120,7 +119,6 @@ export async function summarizeThread() {
     const saved = _getLatestSavedSummary(thread.id);
     _showSummaryModal(thread.summary, {
       ...thread,
-      _savedId: saved?.id,
       summaryAttribution: saved?.attribution === 'Written with Grok' ? saved.attribution : 'AI-generated',
     });
     return;
@@ -275,53 +273,8 @@ if (typeof globalThis.addEventListener === 'function') {
 
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
-  const profile = state.currentProfile;
-  const root = state.importedData;
-  const target = _getSavedSummaries().find(s => s.id === id);
-  if (!target) return;
-  const threadId = target.threadId;
-  const thread = threadId ? state.chatThreads.find(t => t.id === threadId) : null;
-  if (thread) {
-    const summaryFields = ['summary', 'summaryDate', 'summaryModel', 'summaryCost', 'summaryAttribution'] as const;
-    const previous = Object.fromEntries(summaryFields.map(field => [field, thread[field]]));
-    const remaining = _getSavedSummaries()
-      .filter(s => s.threadId === threadId && s.id !== id)
-      .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
-    if (remaining && typeof remaining.content === 'string') {
-      thread.summary = remaining.content;
-      if (typeof remaining.createdAt === 'string') thread.summaryDate = remaining.createdAt;
-      else delete thread.summaryDate;
-      if (typeof remaining.model === 'string') thread.summaryModel = remaining.model;
-      else delete thread.summaryModel;
-      thread.summaryAttribution = remaining.attribution === 'Written with Grok' ? remaining.attribution : 'AI-generated';
-      if (remaining.cost) thread.summaryCost = remaining.cost as NonNullable<typeof thread.summaryCost>;
-      else delete thread.summaryCost;
-    } else {
-      delete thread.summary;
-      delete thread.summaryDate;
-      delete thread.summaryModel;
-      delete thread.summaryCost;
-      delete thread.summaryAttribution;
-    }
-    const indexSaved = await saveChatThreadIndex();
-    if (!indexSaved) {
-      for (const field of summaryFields) {
-        if (previous[field] === undefined) delete thread[field];
-        else (thread as Record<string, unknown>)[field] = previous[field];
-      }
-      if (state.currentProfile === profile && state.importedData === root) {
-        updateSummaryButton();
-        renderThreadList();
-        showNotification('Could not delete summary. Reload conversations and try again.', 'error');
-      }
-      return;
-    }
-    if (state.currentProfile !== profile || state.importedData !== root) return;
-    renderThreadList();
-  }
   deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
   await saveImportedData();
-  updateSummaryButton();
   renderSavedSummaries();
   _closeSummaryModal();
   showNotification('Summary deleted', 'info');
