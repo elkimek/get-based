@@ -193,7 +193,10 @@ export function isSyncPulling() {
   return _pulling;
 }
 
+let _pullGeneration = 0;
+
 export function clearSyncPullTimers() {
+  _pullGeneration++;
   for (const t of _chatPullRetryTimers.values()) clearTimeout(t);
   _chatPullRetryTimers.clear();
   if (_localWriteRetryTimer !== null) clearTimeout(_localWriteRetryTimer);
@@ -263,7 +266,17 @@ async function receiveSync() {
     dbg('onSyncReceived skipped:', !evolu ? 'no evolu' : !profileQuery ? 'no query' : 'already pulling');
     return;
   }
-  const isPullCurrent = () => currentEvolu() === evolu && currentProfileQuery() === profileQuery && _isSyncEnabled();
+  const pullGeneration = _pullGeneration;
+  const evoluName = (evolu as { name?: unknown }).name;
+  const isPullCurrent = () => {
+    if (pullGeneration !== _pullGeneration || !_isSyncEnabled()) return false;
+    const activeEvolu = currentEvolu();
+    const activeQuery = currentProfileQuery();
+    if (!activeEvolu || !activeQuery) return false;
+    const activeName = (activeEvolu as { name?: unknown }).name;
+    if (evoluName && activeName && activeName !== evoluName) return false;
+    return true;
+  };
   _pulling = true;
   clearStaleSyncHashKeysOnce(dbg);
   updateSyncStatus({ pull: 'pulling' });
