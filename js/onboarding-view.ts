@@ -18,7 +18,25 @@ import {
 } from './onboarding-view-runtime.js';
 
 let _navigate: unknown = null;
-let _onboardingActionsInstalled = false;
+const _onboardingActionRoots = new WeakSet<EventTarget>();
+const pendingProfileSaves = new Set<string>();
+let onboardingFocusEpoch = 0;
+
+function safeLocalGet(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function safeLocalSet(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch {}
+}
+function safeLocalRemove(key: string): void {
+  try { localStorage.removeItem(key); } catch {}
+}
+function safeSessionSet(key: string, value: string): void {
+  try { sessionStorage.setItem(key, value); } catch {}
+}
+function safeSessionRemove(key: string): void {
+  try { sessionStorage.removeItem(key); } catch {}
+}
 
 const ONBOARDING_ACTION_ATTR = 'data-onboarding-action';
 const ONBOARDING_ACTION_SELECTOR = `[${ONBOARDING_ACTION_ATTR}]`;
@@ -55,10 +73,10 @@ function handleOnboardingActionClick(event: MouseEvent) {
   event.preventDefault();
 }
 
-export function installOnboardingActionDelegates(root = typeof document !== 'undefined' ? document : null) {
-  if (!root || _onboardingActionsInstalled) return;
-  _onboardingActionsInstalled = true;
-  root.addEventListener('click', handleOnboardingActionClick);
+export function installOnboardingActionDelegates(root: EventTarget | null = typeof document !== 'undefined' ? document : null) {
+  if (!root || _onboardingActionRoots.has(root)) return;
+  _onboardingActionRoots.add(root);
+  root.addEventListener('click', handleOnboardingActionClick as EventListener);
 }
 
 installOnboardingActionDelegates();
@@ -68,10 +86,10 @@ export function configureOnboardingView(options: { navigate?: unknown } = {}) {
 }
 
 export function projectOnboardingBanner(): DashboardOnboardingBannerView | null {
-  const onboarded = localStorage.getItem(profileStorageKey(state.currentProfile, 'onboarded'));
+  const onboarded = safeLocalGet(profileStorageKey(state.currentProfile, 'onboarded'));
   if (onboarded) return null;
   if (state.profileSex && state.profileDob) {
-    localStorage.setItem(profileStorageKey(state.currentProfile, 'onboarded'), 'profile-set');
+    safeLocalSet(profileStorageKey(state.currentProfile, 'onboarded'), 'profile-set');
     return null;
   }
   return projectDashboardOnboardingBannerView({
@@ -97,29 +115,42 @@ export function openOnboardingImportFilePicker() {
 }
 
 export function completeOnboardingSex(sex: unknown) {
-  document.querySelectorAll('.onboarding-sex-btn').forEach(b => b.classList.remove('active'));
-  const btns = document.querySelectorAll('.onboarding-sex-btn');
+  const btns = Array.from(document.querySelectorAll<HTMLElement>('.onboarding-sex-btn'));
+  btns.forEach(b => b.classList.remove('active'));
+  if (sex !== 'male' && sex !== 'female') return;
+  const matched = btns.find(b => b.dataset.onboardingSex === sex);
+  if (matched) {
+    matched.classList.add('active');
+    return;
+  }
   if (sex === 'male' && btns[0]) btns[0].classList.add('active');
   if (sex === 'female' && btns[1]) btns[1].classList.add('active');
 }
 
 export async function completeOnboardingProfile() {
-  const activeSexBtn = document.querySelector('.onboarding-sex-btn.active');
-  const sex = activeSexBtn ? (activeSexBtn.textContent!.trim().toLowerCase()) : null;
+  const activeSexBtn = document.querySelector<HTMLElement>('.onboarding-sex-btn.active');
+  const rawSex = activeSexBtn
+    ? (activeSexBtn.dataset.onboardingSex || activeSexBtn.textContent?.trim().toLowerCase() || '')
+    : '';
+  const sex = rawSex === 'male' || rawSex === 'female' ? rawSex : null;
   const dobInput = document.getElementById('onboarding-dob') as HTMLInputElement | null;
-  const dob = dobInput ? dobInput.value : null;
+  const dob = dobInput ? dobInput.value.trim() || null : null;
   const profileId = state.currentProfile;
   const dataOwner = state.importedData;
+  if (pendingProfileSaves.has(profileId)) return;
   const expected = getProfiles().find(profile => profile.id === profileId);
   const ownsView = () => state.currentProfile === profileId && state.importedData === dataOwner;
   if (!expected) return;
+  pendingProfileSaves.add(profileId);
   try {
     if ((sex || dob) && !await updateProfileMeta(profileId, { ...(sex && {sex}), ...(dob && {dob}) }, {expected, canCommit: ownsView})) return;
   } catch {
     return;
+  } finally {
+    pendingProfileSaves.delete(profileId);
   }
   if (!ownsView()) return;
-  localStorage.setItem(profileStorageKey(profileId, 'onboarded'), 'profile-set');
+  safeLocalSet(profileStorageKey(profileId, 'onboarded'), 'profile-set');
   if (sex) state.profileSex = sex;
   if (dob) state.profileDob = dob;
   const data = getActiveData();
@@ -130,7 +161,7 @@ export async function completeOnboardingProfile() {
 }
 
 export function dismissOnboarding() {
-  localStorage.setItem(profileStorageKey(state.currentProfile, 'onboarded'), 'dismissed');
+  safeLocalSet(profileStorageKey(state.currentProfile, 'onboarded'), 'dismissed');
   const banner = document.getElementById('onboarding-banner');
   if (banner) {
     banner.style.transition = tsStateStyles.bannerTransition;
@@ -144,10 +175,10 @@ export function dismissOnboarding() {
 export function projectAIConnectionReminder(): DashboardOnboardingReminderView | null {
   if (hasChatResponseBackend()) return null;
   const skipKey = `labcharts-onboard-provider-skipped-${state.currentProfile}`;
-  const skipped = localStorage.getItem(skipKey);
+  const skipped = safeLocalGet(skipKey);
   if (!skipped) return null;
   const dismissKey = profileStorageKey(state.currentProfile, 'ai-reminder-dismissed');
-  if (localStorage.getItem(dismissKey)) return null;
+  if (safeLocalGet(dismissKey)) return null;
   return {mode: 'reminder'};
 }
 
@@ -158,7 +189,7 @@ export function renderAIConnectionReminder(): string {
 
 export function dismissAIReminder() {
   const dismissKey = profileStorageKey(state.currentProfile, 'ai-reminder-dismissed');
-  localStorage.setItem(dismissKey, '1');
+  safeLocalSet(dismissKey, '1');
   const banner = document.getElementById('ai-reminder-banner');
   if (banner) {
     banner.style.transition = tsStateStyles.bannerTransition;
@@ -169,6 +200,7 @@ export function dismissAIReminder() {
 }
 
 export function setOnboardingFocus(mode: unknown) {
+  const epoch = ++onboardingFocusEpoch;
   const body = document.body;
   body.classList.remove('cards-focus', 'import-focus');
   if (!mode) return;
@@ -179,16 +211,18 @@ export function setOnboardingFocus(mode: unknown) {
   }
   if (body.classList.contains('chat-fullscreen')) {
     body.classList.remove('chat-fullscreen');
-    localStorage.setItem('labcharts-chat-fullscreen', 'false');
+    safeLocalSet('labcharts-chat-fullscreen', 'false');
   }
+  const profileId = state.currentProfile;
+  const dataOwner = state.importedData;
+  const ownsView = () => epoch === onboardingFocusEpoch
+    && state.currentProfile === profileId
+    && state.importedData === dataOwner;
   if (mode === 'cards') {
-    const profileId = state.currentProfile;
-    const dataOwner = state.importedData;
-    const ownsView = () => state.currentProfile === profileId && state.importedData === dataOwner;
-    sessionStorage.setItem(`chat-onboard-force-context-cards-${profileId}`, '1');
+    safeSessionSet(`chat-onboard-force-context-cards-${profileId}`, '1');
     const cards = document.querySelector('.profile-context-cards');
     if (cards) {
-      setTimeout(() => { if (ownsView()) cards.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 100);
+      setTimeout(() => { if (ownsView() && cards.isConnected) cards.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }, 100);
     } else {
       const openChatPanel = openOnboardingChatPanelRuntime();
       if (!openChatPanel) return;
@@ -202,20 +236,23 @@ export function setOnboardingFocus(mode: unknown) {
         }
         setTimeout(() => {
           if (!ownsView()) return;
-          document.querySelector('#chat-panel .chat-context-cards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          document.querySelector('#chat-panel .chat-context-cards')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         }, 100);
       }).catch(() => {});
     }
   } else if (mode === 'import') {
-    setTimeout(() => document.querySelector('.welcome-direct-import-btn, .welcome-primary-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+    setTimeout(() => {
+      if (!ownsView()) return;
+      document.querySelector('.welcome-direct-import-btn, .welcome-primary-panel')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }, 100);
   }
 }
 
 export function openChatProviderQuiz() {
   const skipKey = `labcharts-onboard-provider-skipped-${state.currentProfile}`;
-  localStorage.removeItem(skipKey);
-  sessionStorage.setItem(`chat-onboard-provider-requested-${state.currentProfile}`, '1');
-  sessionStorage.removeItem(`chat-onboard-provider-branch-${state.currentProfile}`);
+  safeLocalRemove(skipKey);
+  safeSessionSet(`chat-onboard-provider-requested-${state.currentProfile}`, '1');
+  safeSessionRemove(`chat-onboard-provider-branch-${state.currentProfile}`);
   openOnboardingProviderChatRuntime();
   renderOnboardingChatMessagesRuntime();
 }

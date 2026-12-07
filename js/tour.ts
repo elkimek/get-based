@@ -14,6 +14,7 @@ import { renderHTML as renderTourPresentation } from './components/TourPresentat
 import { projectTourPresentation } from './tour-presentation.js';
 import { tourClasses } from './tour-classes.js';
 import { getTourComputedStyle, getTourViewportSize, openTourChatPanel, scheduleTourTask } from './tour-runtime.js';
+import { bindTourViewportListeners, cancelTourFrame, cancelTourTask, scheduleTourFrame } from './tour-runtime.js';
 
 const EMPTY_TOUR_STEPS: TourStep[] = [
   { target: null, title: 'Welcome to getbased', text: 'This quick tour is for a fresh profile. After the tour, guided chat will help you decide what to add first.', position: 'center' },
@@ -56,6 +57,13 @@ const CYCLE_SURFACE_TARGETS = [
 
 // Active tour state
 let activeTour: ActiveTour | null = null;
+let pendingFrameId: number | null = null;
+let pendingEmptyChatTimer: number | ReturnType<typeof setTimeout> | null = null;
+let unbindViewportListeners: (() => void) | null = null;
+let tourKeydownHandler: ((event: KeyboardEvent) => void) | null = null;
+let tourReturnFocusTarget: HTMLElement | null = null;
+let currentRepositionStep: (() => void) | null = null;
+const completedToursInSession = new Set<string>();
 
 const TOUR_ACTION_ATTR = 'data-tour-action';
 const TOUR_ACTION_SELECTOR = `[${TOUR_ACTION_ATTR}]`;
@@ -89,7 +97,12 @@ function profileKey(suffix: string) {
 }
 
 function isTourCompleted(storageKey: string) {
-  const stored = localStorage.getItem(storageKey);
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(storageKey);
+  } catch (_) {
+    return completedToursInSession.has(storageKey);
+  }
   if (stored === 'completed') return true;
   // Older encrypted installs could leave UI-only tour flags as ciphertext.
   // Tour keys only ever persist the completed marker, so normalize the
@@ -99,14 +112,15 @@ function isTourCompleted(storageKey: string) {
     try { localStorage.setItem(storageKey, 'completed'); } catch (_) {}
     return true;
   }
-  return false;
+  return completedToursInSession.has(storageKey);
 }
 
 function _isActiveProfileDemo() {
   try {
-    const profiles = JSON.parse(localStorage.getItem('labcharts-profiles') || '[]') as Array<{ id?: unknown; tags?: unknown }>;
-    const activeId = localStorage.getItem('labcharts-active-profile');
-    const active = profiles.find(p => p.id === activeId);
+    const profiles = JSON.parse(localStorage.getItem('labcharts-profiles') || '[]') as unknown;
+    if (!Array.isArray(profiles)) return false;
+    const activeId = state.currentProfile || localStorage.getItem('labcharts-active-profile');
+    const active = profiles.find((p: { id?: unknown; tags?: unknown }) => p && p.id === activeId);
     return Array.isArray(active?.tags) && active.tags.includes('demo');
   } catch (_) { return false; }
 }
@@ -138,9 +152,103 @@ function isStartupTourKey(storageKey: string) {
   return storageKey === profileKey('emptyTour') || storageKey === profileKey('tour');
 }
 
+function cancelPendingTourFrame() {
+  if (pendingFrameId !== null) {
+    cancelTourFrame(pendingFrameId);
+    pendingFrameId = null;
+  }
+}
+
+function cancelPendingEmptyChatTimer() {
+  if (pendingEmptyChatTimer !== null) {
+    cancelTourTask(pendingEmptyChatTimer);
+    pendingEmptyChatTimer = null;
+  }
+}
+
+function cleanupTourListeners() {
+  cancelPendingTourFrame();
+  currentRepositionStep = null;
+  if (unbindViewportListeners) {
+    unbindViewportListeners();
+    unbindViewportListeners = null;
+  }
+  if (tourKeydownHandler && typeof document !== 'undefined') {
+    document.removeEventListener('keydown', tourKeydownHandler, true);
+    tourKeydownHandler = null;
+  }
+}
+
+function scheduleRepositionStep() {
+  if (!activeTour || !currentRepositionStep) return;
+  if (!document.getElementById('tour-overlay')) {
+    cleanupTourListeners();
+    activeTour = null;
+    tourReturnFocusTarget = null;
+    return;
+  }
+  cancelPendingTourFrame();
+  pendingFrameId = scheduleTourFrame(() => {
+    pendingFrameId = null;
+    currentRepositionStep?.();
+  });
+}
+
+function bindTourListeners() {
+  cleanupTourListeners();
+  unbindViewportListeners = bindTourViewportListeners(scheduleRepositionStep);
+  if (typeof document === 'undefined') return;
+  tourKeydownHandler = (event: KeyboardEvent) => {
+    const overlay = document.getElementById('tour-overlay');
+    const tooltip = document.getElementById('tour-tooltip');
+    if (!activeTour || !overlay || !tooltip) {
+      cleanupTourListeners();
+      return;
+    }
+    if (document.getElementById('legal-consent-overlay') || document.querySelector('.modal-overlay.show, .confirm-overlay.show')) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      endTour();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const focusables = Array.from(
+        tooltip.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+      if (!tooltip.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  };
+  document.addEventListener('keydown', tourKeydownHandler, true);
+}
+
+function captureTourReturnFocus() {
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body || active === document.documentElement) return null;
+  if (active.closest('#tour-tooltip')) return tourReturnFocusTarget;
+  return active;
+}
+
 function runTour(steps: TourStep[], storageKey: string, auto: boolean | undefined) {
   if (document.getElementById('legal-consent-overlay')) return false;
+  if (auto && activeTour) return false;
   if (auto && document.querySelector('.modal-overlay.show')) return false;
+  if (auto && document.querySelector('.confirm-overlay.show, [data-modal-focus-trap]')) return false;
   if (auto && isStartupTourKey(storageKey) && isStartupNudgeBlocked()) return false;
   if (auto && isTourCompleted(storageKey)) return false;
   // Demo profiles are exploration sandboxes — re-firing the welcome
@@ -151,6 +259,20 @@ function runTour(steps: TourStep[], storageKey: string, auto: boolean | undefine
   // Filter out steps whose target element is missing or hidden (except null/center steps).
   const filteredSteps = steps.filter(s => s.target === null || getTourTargetElement(s.target));
   if (filteredSteps.length === 0) return false;
+
+  cancelPendingEmptyChatTimer();
+  cleanupTourListeners();
+  tourReturnFocusTarget = captureTourReturnFocus();
+
+  // Remove any partial leftover tour DOM nodes so creation is atomic.
+  const existingOverlay = document.getElementById('tour-overlay');
+  const existingSpotlight = document.getElementById('tour-spotlight');
+  const existingTooltip = document.getElementById('tour-tooltip');
+  if (!(existingOverlay && existingSpotlight && existingTooltip)) {
+    existingOverlay?.remove();
+    existingSpotlight?.remove();
+    existingTooltip?.remove();
+  }
 
   activeTour = { steps: filteredSteps, storageKey, currentStep: 0 };
 
@@ -182,11 +304,16 @@ function runTour(steps: TourStep[], storageKey: string, auto: boolean | undefine
   const overlay = document.getElementById('tour-overlay');
   const spotlight = document.getElementById('tour-spotlight');
   const tooltip = document.getElementById('tour-tooltip');
-  if (!overlay || !spotlight || !tooltip) return false;
+  if (!overlay || !spotlight || !tooltip) {
+    activeTour = null;
+    tourReturnFocusTarget = null;
+    return false;
+  }
   overlay.style.display = 'block';
   spotlight.style.display = 'block';
   tooltip.style.display = 'block';
 
+  bindTourListeners();
   goToStep(0);
   return true;
 }
@@ -195,6 +322,8 @@ function goToStep(index: number) {
   if (!activeTour) return;
   const steps = activeTour.steps;
   if (!Number.isInteger(index) || index < 0 || index >= steps.length) return;
+  cancelPendingTourFrame();
+  currentRepositionStep = null;
   activeTour.currentStep = index;
   const step = steps[index]!;
   const spotlight = document.getElementById('tour-spotlight');
@@ -211,6 +340,9 @@ function goToStep(index: number) {
     tooltip.style.left = '50%';
     tooltip.style.top = '50%';
     tooltip.style.transform = 'translate(-50%, -50%)';
+    if (!tooltip.contains(document.activeElement)) {
+      (tooltip.querySelector('.tour-btn-primary, button') as HTMLElement | null)?.focus?.();
+    }
     return;
   }
 
@@ -223,10 +355,11 @@ function goToStep(index: number) {
     return;
   }
 
-  el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  el.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
 
   const positionTargetStep = () => {
     if (!activeTour || activeTour.steps[activeTour.currentStep] !== step) return;
+    if (!el.isConnected || !isTourTargetVisible(el)) return;
     const rect = el.getBoundingClientRect();
     const pad = 8;
 
@@ -242,8 +375,15 @@ function goToStep(index: number) {
     positionTooltip(rect, step.position);
   };
 
+  currentRepositionStep = positionTargetStep;
   positionTargetStep();
-  requestAnimationFrame(positionTargetStep);
+  pendingFrameId = scheduleTourFrame(() => {
+    pendingFrameId = null;
+    positionTargetStep();
+  });
+  if (!tooltip.contains(document.activeElement)) {
+    (tooltip.querySelector('.tour-btn-primary, button') as HTMLElement | null)?.focus?.();
+  }
 }
 
 function positionTooltip(rect: DOMRect, position: TourPosition) {
@@ -324,8 +464,20 @@ export function endTour({ openEmptyChat = true }: { openEmptyChat?: boolean } = 
   const shouldOpenEmptyChat = openEmptyChat && activeTour?.storageKey === profileKey('emptyTour') &&
     !state.importedData?.entries?.length &&
     state.chatHistory.length === 0;
+  const finishedProfile = state.currentProfile;
+  const finishedData = state.importedData;
+  const returnFocusTarget = tourReturnFocusTarget;
+  tourReturnFocusTarget = null;
+  cancelPendingEmptyChatTimer();
+  cleanupTourListeners();
   if (activeTour) {
-    localStorage.setItem(activeTour.storageKey, 'completed');
+    const key = activeTour.storageKey;
+    try {
+      localStorage.setItem(key, 'completed');
+      completedToursInSession.delete(key);
+    } catch (_) {
+      completedToursInSession.add(key);
+    }
   }
   activeTour = null;
   const overlay = document.getElementById('tour-overlay');
@@ -334,8 +486,16 @@ export function endTour({ openEmptyChat = true }: { openEmptyChat?: boolean } = 
   if (overlay) overlay.remove();
   if (spotlight) spotlight.remove();
   if (tooltip) tooltip.remove();
+  if (!shouldOpenEmptyChat && returnFocusTarget && returnFocusTarget.isConnected) {
+    try { returnFocusTarget.focus(); } catch (_) {}
+  }
   if (shouldOpenEmptyChat) {
-    scheduleTourTask(() => {
+    pendingEmptyChatTimer = scheduleTourTask(() => {
+      pendingEmptyChatTimer = null;
+      if (activeTour) return;
+      if (state.currentProfile !== finishedProfile || state.importedData !== finishedData) return;
+      if (state.importedData?.entries?.length || state.chatHistory.length > 0) return;
+      if (document.getElementById('legal-consent-overlay') || document.querySelector('.modal-overlay.show')) return;
       const panel = document.getElementById('chat-panel');
       if (!panel?.classList.contains('open')) openTourChatPanel();
     }, 250);

@@ -36,7 +36,12 @@ export function navigateOnboardingRuntime(route: string, data: unknown, preferre
 
 export function openOnboardingChatPanelRuntime() {
   const openChatPanel = onboardingViewRuntimeDeps.openChatPanel;
-  return openChatPanel ? Promise.resolve(openChatPanel()) : null;
+  if (!openChatPanel) return null;
+  try {
+    return Promise.resolve(openChatPanel());
+  } catch (err) {
+    return Promise.reject(err);
+  }
 }
 
 export function openOnboardingProviderChatRuntime() {

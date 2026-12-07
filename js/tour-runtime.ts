@@ -54,3 +54,49 @@ export function openTourChatPanel() {
 export function scheduleTourTask(callback: () => void, delayMs = 0): number | ReturnType<typeof setTimeout> | null {
   return scheduleRuntimeTask(callback, delayMs);
 }
+
+export function cancelTourTask(taskId: number | ReturnType<typeof setTimeout> | null | undefined): void {
+  if (taskId === null || taskId === undefined) return;
+  const runtime = getRuntimeWindow();
+  if (runtime && typeof runtime.clearTimeout === 'function') {
+    runtime.clearTimeout(taskId as number);
+    return;
+  }
+  if (typeof clearTimeout === 'function') {
+    clearTimeout(taskId as ReturnType<typeof setTimeout>);
+  }
+}
+
+export function scheduleTourFrame(callback: () => void): number | null {
+  const runtime = getRuntimeWindow();
+  if (runtime && typeof runtime.requestAnimationFrame === 'function') {
+    return runtime.requestAnimationFrame(callback);
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    return requestAnimationFrame(callback);
+  }
+  return null;
+}
+
+export function cancelTourFrame(frameId: number | null | undefined): void {
+  if (frameId === null || frameId === undefined) return;
+  const runtime = getRuntimeWindow();
+  if (runtime && typeof runtime.cancelAnimationFrame === 'function') {
+    runtime.cancelAnimationFrame(frameId);
+    return;
+  }
+  if (typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(frameId);
+  }
+}
+
+export function bindTourViewportListeners(onReposition: () => void): () => void {
+  const runtime = getRuntimeWindow();
+  if (!runtime || typeof runtime.addEventListener !== 'function') return () => {};
+  runtime.addEventListener('resize', onReposition);
+  runtime.addEventListener('scroll', onReposition, true);
+  return () => {
+    runtime.removeEventListener('resize', onReposition);
+    runtime.removeEventListener('scroll', onReposition, true);
+  };
+}
