@@ -597,6 +597,29 @@ describe('navigation, router & app event listeners audit', () => {
     expect(() => textNode.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))).not.toThrow();
 
     overlay.remove();
+
+    // handleRoleButtonKeydown must not double-click role="button" controls already handled or wired via data-category-page-action.
+    const roleBtn = document.createElement('span');
+    roleBtn.setAttribute('role', 'button');
+    roleBtn.tabIndex = 0;
+    roleBtn.dataset.categoryPageAction = 'rename-category';
+    const clicks = vi.fn();
+    roleBtn.addEventListener('click', clicks);
+    document.body.appendChild(roleBtn);
+    roleBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(clicks).not.toHaveBeenCalled();
+
+    const customRoleBtn = document.createElement('span');
+    customRoleBtn.setAttribute('role', 'button');
+    customRoleBtn.tabIndex = 0;
+    const customClicks = vi.fn();
+    customRoleBtn.addEventListener('click', customClicks);
+    customRoleBtn.addEventListener('keydown', ev => { ev.preventDefault(); });
+    document.body.appendChild(customRoleBtn);
+    customRoleBtn.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    expect(customClicks).not.toHaveBeenCalled();
+    roleBtn.remove();
+    customRoleBtn.remove();
   });
 });
 

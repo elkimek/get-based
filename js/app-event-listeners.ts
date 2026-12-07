@@ -180,6 +180,7 @@ function handleDocumentClick(e: MouseEvent) {
 
 function handleRoleButtonKeydown(e: KeyboardEvent) {
   if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.defaultPrevented) return;
   const t = e.target;
   if (!(t instanceof HTMLElement)) return;
   if (t.getAttribute('role') !== 'button') return;
@@ -188,7 +189,7 @@ function handleRoleButtonKeydown(e: KeyboardEvent) {
   const tag = t.tagName;
   if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   // Don't fire twice if the element already has its own keydown wiring.
-  if (t.hasAttribute('onkeydown') || t.hasAttribute('data-chat-key-action') || t.hasAttribute('data-chat-message-action') || t.hasAttribute('data-cl-key-action') || t.hasAttribute('data-dna-action')) return;
+  if (t.hasAttribute('onkeydown') || t.hasAttribute('data-category-page-action') || t.hasAttribute('data-chat-key-action') || t.hasAttribute('data-chat-message-action') || t.hasAttribute('data-cl-key-action') || t.hasAttribute('data-dna-action')) return;
   e.preventDefault();
   t.click();
 }
