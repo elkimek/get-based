@@ -7,7 +7,7 @@ import type { VoiceCatalogEntry } from './voice-catalog-storage.js';
 type VoiceSettings = ReturnType<typeof getVoiceSettings>;
 type VoiceModelOption = Awaited<ReturnType<VoiceProvider['listModels']>>[number];
 type PpqCatalogContext = { generation: number; language: string };
-type CatalogRequest = { generation: number; panel: HTMLElement; fingerprint: string; controller: AbortController; promise: Promise<VoiceCatalogEntry[]> };
+type CatalogRequest = { generation: number; panel: HTMLElement; view: VoiceSettingsView; fingerprint: string; controller: AbortController; promise: Promise<VoiceCatalogEntry[]> };
 
 // settings-voice-panel.js — Voice settings actions and hydration.
 
@@ -295,7 +295,12 @@ async function hydratePpqVoiceCatalog(panel: HTMLElement, { force = false } = {}
   }
   const context = catalogContext(panel, 'ppq');
   if (!context) return [];
-  if (ppqCatalogRequest && !force && ppqCatalogRequest.panel === panel && ppqCatalogRequest.fingerprint === context.fingerprint) {
+  if (
+    ppqCatalogRequest
+    && ppqCatalogRequest.panel === panel
+    && ppqCatalogRequest.view === context.view
+    && ppqCatalogRequest.fingerprint === context.fingerprint
+  ) {
     return ppqCatalogRequest.promise;
   }
   if (ppqCatalogRequest) ppqCatalogRequest.controller.abort();
@@ -334,7 +339,7 @@ async function hydratePpqVoiceCatalog(panel: HTMLElement, { force = false } = {}
     .finally(() => {
       if (ppqCatalogRequest?.generation === generation) ppqCatalogRequest = null;
     });
-  ppqCatalogRequest = { generation, panel, fingerprint: context.fingerprint, controller, promise };
+  ppqCatalogRequest = { generation, panel, view: context.view, fingerprint: context.fingerprint, controller, promise };
   return promise;
 }
 
