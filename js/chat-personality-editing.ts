@@ -378,9 +378,11 @@ IMPORTANT: On the very first line, output ONLY a single emoji that best captures
     if (!mayWrite()) return;
     const lines = String(text).split('\n');
     const firstLine = lines[0]!.trim();
-    const emojiMatch = firstLine.match(/^(?:(?:\p{Emoji_Presentation}|\p{Emoji}\uFE0F?)(?:\u200D(?:\p{Emoji_Presentation}|\p{Emoji}\uFE0F?))*)$/u);
-    if (emojiMatch && emojiMatch[0]) {
-      _generatedPersonaIcon = emojiMatch[0];
+    const isEmojiIcon = firstLine.length > 0
+      && firstLine.length <= 24
+      && firstLine.split('\u200D').every(part => /^(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\u2640\u2642\u2695])\p{Emoji_Modifier}?\uFE0F?$/u.test(part));
+    if (isEmojiIcon) {
+      _generatedPersonaIcon = firstLine;
       const rest = lines.slice(1).join('\n').replace(/^\n+/, '');
       textarea.value = rest;
     } else {
