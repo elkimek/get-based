@@ -369,6 +369,6 @@ function buildDataAwareLabPrompts(): string[] {
 }
 
 function renderGeneralPromptState(container: HTMLElement, context: PersonaContext) {
-  const prompts = _getNoDataPrompts() || buildDataAwareLabPrompts();
+  const prompts = _getNoDataPrompts() || [...buildDataAwareLabPrompts()];
   return renderEmptyPresentationState(container, 'general', context, { prompts });
 }
