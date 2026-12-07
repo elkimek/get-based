@@ -35,6 +35,9 @@ import { handleCamsRelay } from './cams-relay.js';
 const HOSTED_PUBLIC_PAGE_MAX_BYTES = 2 * 1024 * 1024;
 const PUBLIC_PAGE_RATE_WINDOW_MS = 60_000;
 const PUBLIC_PAGE_RATE_MAX = 15;
+const PUBLIC_PAGE_RATE_MAX_ENTRIES = 512;
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+const PUBLIC_PAGE_MEDIA_TYPES = new Set(['text/html', 'text/plain', 'application/xhtml+xml', 'application/json']);
 const publicPageHits = new Map<string, number[]>();
 
 function checkPublicPageRateLimit(subject: string): { limited: boolean; retryAfterSeconds: number } {
@@ -43,14 +46,20 @@ function checkPublicPageRateLimit(subject: string): { limited: boolean; retryAft
   const cutoff = now - PUBLIC_PAGE_RATE_WINDOW_MS;
   const recent = (publicPageHits.get(key) || []).filter(ts => ts > cutoff);
   if (recent.length >= PUBLIC_PAGE_RATE_MAX) {
+    publicPageHits.set(key, recent);
     const oldest = recent[0]!;
     return { limited: true, retryAfterSeconds: Math.max(1, Math.ceil((oldest + PUBLIC_PAGE_RATE_WINDOW_MS - now) / 1000)) };
   }
   recent.push(now);
   publicPageHits.set(key, recent);
-  if (publicPageHits.size > 512) {
+  if (publicPageHits.size > PUBLIC_PAGE_RATE_MAX_ENTRIES) {
     for (const [k, timestamps] of publicPageHits) {
       if (!timestamps.some(ts => ts > cutoff)) publicPageHits.delete(k);
+    }
+    while (publicPageHits.size > PUBLIC_PAGE_RATE_MAX_ENTRIES) {
+      const oldestKey = publicPageHits.keys().next().value;
+      if (oldestKey === undefined) break;
+      publicPageHits.delete(oldestKey);
     }
   }
   return { limited: false, retryAfterSeconds: 0 };
@@ -341,13 +350,26 @@ export async function handler(req: Request) {
     // For non-streaming responses or errors, forward as-is
     const contentType = upstreamRes.headers.get('content-type') || '';
     const mediaType = contentType.split(';', 1)[0]!.trim().toLowerCase();
-    const isStream = hostedOperation !== 'public-page'
+    const isNullBodyStatus = NULL_BODY_STATUSES.has(upstreamRes.status);
+    const isStream = !isNullBodyStatus && hostedOperation !== 'public-page'
       && (mediaType === 'text/event-stream' || mediaType === 'application/x-ndjson');
 
     if (hostedOperation === 'public-page'
-        && !/^(?:text\/(?:html|plain)|application\/(?:xhtml\+xml|json))(?:;|$)/i.test(contentType)) {
+        && !PUBLIC_PAGE_MEDIA_TYPES.has(mediaType)) {
       try { await upstreamRes.body?.cancel?.(); } catch {}
       return proxyJsonResponse(req, 415, { error: 'Product URL did not return a readable public page' });
+    }
+
+    if (isNullBodyStatus) {
+      try { await upstreamRes.body?.cancel?.(); } catch {}
+      return new Response(null, {
+        status: upstreamRes.status,
+        headers: {
+          ...corsHeaders(req),
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      });
     }
 
     if (!isStream) {
@@ -414,17 +436,20 @@ async function relayGuardedText(
 ) {
   try {
     const response = await fetchWithValidatedRedirects(url, options, { signal: req.signal });
-    const body = await readResponseTextWithCap(
-      response,
-      PROXY_MAX_CREDENTIAL_RESPONSE_BYTES,
-    );
+    const isNullBodyStatus = NULL_BODY_STATUSES.has(response.status);
+    const body = isNullBodyStatus
+      ? (await response.body?.cancel?.().catch(() => {}), null)
+      : await readResponseTextWithCap(
+        response,
+        PROXY_MAX_CREDENTIAL_RESPONSE_BYTES,
+      );
     return new Response(body, {
       status: response.status,
       headers: {
         ...corsHeaders(req),
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
-        'Content-Type': response.headers.get('content-type') || 'application/json',
+        ...(isNullBodyStatus ? {} : { 'Content-Type': response.headers.get('content-type') || 'application/json' }),
       },
     });
   } catch (error) {
@@ -447,9 +472,11 @@ function relayOAuthTokenRequest(
   if (!result.ok) return proxyJsonResponse(req, 400, { error: result.error });
   const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
   if (spec.basicAuth) {
-    if (/[:\r\n]/.test(String(result.clientId))) return proxyJsonResponse(req, 400, { error: `Invalid ${spec.provider} client_id` });
+    let clientIdStr: string;
+    try { clientIdStr = String(result.clientId); } catch { return proxyJsonResponse(req, 400, { error: `Invalid ${spec.provider} client_id` }); }
+    if (/[:\r\n\0]/.test(clientIdStr)) return proxyJsonResponse(req, 400, { error: `Invalid ${spec.provider} client_id` });
     headers.Accept = 'application/json;charset=UTF-8';
-    headers.Authorization = 'Basic ' + Buffer.from(`${result.clientId}:${spec.secret}`, 'utf8').toString('base64');
+    headers.Authorization = 'Basic ' + Buffer.from(`${clientIdStr}:${spec.secret}`, 'utf8').toString('base64');
   }
   return relayGuardedText(spec.endpoint, { method: 'POST', headers, body: result.form.toString() }, req, spec.fallback);
 }

@@ -48,15 +48,16 @@ export function createCompanionManagement(options: CompanionManagementOptions) {
         'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors ${embedded ? parentOrigin : "'none'"}; base-uri 'none'; form-action 'none'`,
       } });
     }
+    const bearerToken = (header: string | null) => (header && header.startsWith('Bearer ') ? header.slice(7) : '');
     if (url.pathname === '/manage/pair' && request.method === 'POST') {
-      const code = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
-      if (request.headers.get('Origin') !== url.origin || request.headers.get('Sec-Fetch-Site') !== 'same-origin' || !options.authorizePairing?.(code, url.origin)) return deny();
+      const code = bearerToken(request.headers.get('Authorization'));
+      if (!code || request.headers.get('Origin') !== url.origin || request.headers.get('Sec-Fetch-Site') !== 'same-origin' || !options.authorizePairing?.(code, url.origin)) return deny();
       while (sessions.size >= 8) sessions.delete(sessions.keys().next().value!);
       const key = randomUUID();
       sessions.set(key, { origin: url.origin, expires: now() + 15 * 60_000 });
       return Response.json({token: key}, {headers});
     }
-    const session = sessions.get(request.headers.get('Authorization')?.replace(/^Bearer /, '') || '');
+    const session = sessions.get(bearerToken(request.headers.get('Authorization')));
     if (!session || session.origin !== url.origin
       || request.headers.get('Sec-Fetch-Site') !== 'same-origin'
       || (request.method !== 'GET' && request.headers.get('Origin') !== url.origin)) return deny();
@@ -64,7 +65,8 @@ export function createCompanionManagement(options: CompanionManagementOptions) {
       return Response.json(options.status(), { headers });
     }
     if (url.pathname === '/manage/control' && request.method === 'POST') {
-      if (!request.headers.get('Content-Type')?.startsWith('application/json')) return deny();
+      const mediaType = (request.headers.get('Content-Type') || '').split(';', 1)[0]!.trim().toLowerCase();
+      if (mediaType !== 'application/json') return deny();
       const result = await options.control(request);
       // No CORS headers, even for an allowlisted hosted application.
       return new Response(result.body, { status: result.status, headers: { ...headers, 'Content-Type': 'application/json' } });

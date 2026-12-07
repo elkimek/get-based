@@ -2,6 +2,26 @@
 import { randomBytes } from 'node:crypto';
 import { companionChatPairingCode, companionEndpointProof, tokenMatches } from './agent-host-boundary.js';
 export type CompanionHealthFetch = (url: string, options: RequestInit) => Promise<Response>;
+async function readBoundedJson<T>(response: Response, limit = 4096): Promise<T | null> {
+  if (!response.ok || !response.body) {
+    await response.body?.cancel?.().catch(() => {});
+    return null;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw new Error('Unexpected companion response size');
+      chunks.push(value);
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+  return JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as T;
+}
+
 export async function findExistingCompanion(options: { env?: NodeJS.ProcessEnv; fetchImpl?: CompanionHealthFetch; installationToken?: string } = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || fetch;
@@ -13,26 +33,13 @@ export async function findExistingCompanion(options: { env?: NodeJS.ProcessEnv; 
     const endpoint = `http://127.0.0.1:${candidate}`;
     try {
       const response = await fetchImpl(`${endpoint}/health`, { redirect: 'error', signal: AbortSignal.timeout(300) });
-      if (!response.ok || !response.body) continue;
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > 4096) throw new Error('Unexpected health response');
-          chunks.push(value);
-        }
-      } finally { await reader.cancel(); }
-      const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { ok?: unknown; service?: unknown };
-      if (data.ok !== true || data.service !== 'getbased-agent-host') continue;
+      const data = await readBoundedJson<{ ok?: unknown; service?: unknown }>(response);
+      if (!data || data.ok !== true || data.service !== 'getbased-agent-host') continue;
       if (options.installationToken) {
         const challenge = randomBytes(16).toString('hex');
         const result = await fetchImpl(`${endpoint}/v1/pairing?challenge=${challenge}`, { redirect: 'error', signal: AbortSignal.timeout(400) });
-        if (!result.ok) continue;
-        const {proof} = await result.json() as {proof?: string};
+        const pairing = await readBoundedJson<{ proof?: unknown }>(result);
+        const proof = typeof pairing?.proof === 'string' ? pairing.proof : '';
         const key = companionChatPairingCode(options.installationToken, endpoint);
         if (!proof || !tokenMatches(proof, companionEndpointProof(key, endpoint, '', challenge))) continue;
       }

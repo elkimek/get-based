@@ -35,12 +35,15 @@ type BlobFetch = (url: string, init: BlobFetchInit) => Promise<Response>;
 
 const VERCEL_BLOB_API_URL = 'https://vercel.com/api/blob';
 const VERCEL_BLOB_API_VERSION = '12';
+const VALID_BLOB_STORE_ID = /^[A-Za-z0-9-]+$/;
+const VALID_BLOB_ACCESS = new Set(['private', 'public']);
 
 export class BlobNotFoundError extends Error {}
 export class BlobPreconditionFailedError extends Error {}
 
 export function parseBlobStoreId(token: unknown) {
-  return String(token || '').split('_')[3] || '';
+  const candidate = String(token || '').split('_')[3] || '';
+  return VALID_BLOB_STORE_ID.test(candidate) ? candidate : '';
 }
 
 export function blobStoreOptions(token: unknown, extra: Record<string, unknown> = {}): BlobRestOptions | null {
@@ -49,8 +52,26 @@ export function blobStoreOptions(token: unknown, extra: Record<string, unknown> 
   return { token, storeId, ...extra };
 }
 
+function validatedStoreId(options: BlobRestOptions) {
+  const raw = options.storeId != null ? String(options.storeId) : parseBlobStoreId(options.token);
+  if (!raw || !VALID_BLOB_STORE_ID.test(raw)) throw new Error('Vercel Blob store id is missing or invalid.');
+  return raw;
+}
+
+function encodeBlobPathname(pathname: string) {
+  const trimmed = String(pathname || '').replace(/^\/+/, '');
+  if (!trimmed || /[\r\n\0?#\\]/.test(trimmed)) throw new Error('Vercel Blob pathname is invalid.');
+  const segments = trimmed.split('/');
+  if (segments.some(segment => !segment || segment === '.' || segment === '..')) {
+    throw new Error('Vercel Blob pathname is invalid.');
+  }
+  return segments.map(segment => encodeURIComponent(segment)).join('/');
+}
+
 function blobUrl(pathname: string, options: BlobRestOptions, access = 'private') {
-  return `https://${options.storeId}.${access}.blob.vercel-storage.com/${pathname}`;
+  const storeId = validatedStoreId(options);
+  if (!VALID_BLOB_ACCESS.has(access)) throw new Error('Vercel Blob access mode is invalid.');
+  return `https://${storeId}.${access}.blob.vercel-storage.com/${encodeBlobPathname(pathname)}`;
 }
 
 async function parseBlobError(response: Response) {
@@ -71,10 +92,10 @@ async function parseBlobError(response: Response) {
 }
 
 async function blobApi<T = unknown>(path: string, init: BlobFetchInit, options: BlobRestOptions): Promise<T | null> {
-  const storeId = options.storeId || parseBlobStoreId(options.token);
-  if (!storeId) throw new Error('Vercel Blob store id is missing.');
+  const storeId = validatedStoreId(options);
   const response = await (fetch as BlobFetch)(`${VERCEL_BLOB_API_URL}${path}`, {
     ...init,
+    redirect: 'error',
     signal: options.abortSignal,
     headers: {
       'x-api-version': VERCEL_BLOB_API_VERSION,
@@ -88,16 +109,19 @@ async function blobApi<T = unknown>(path: string, init: BlobFetchInit, options: 
 }
 
 export async function getBlob(pathname: string, options: BlobRestOptions) {
-  const storeId = options.storeId || parseBlobStoreId(options.token);
-  if (!storeId) throw new Error('Vercel Blob store id is missing.');
+  const storeId = validatedStoreId(options);
   const url = new URL(blobUrl(pathname, { ...options, storeId }, options.access || 'private'));
   url.searchParams.set('cache', '0');
   const response = await (fetch as BlobFetch)(url.toString(), {
     method: 'GET',
+    redirect: 'error',
     signal: options.abortSignal,
     headers: { 'authorization': `Bearer ${options.token}` },
   });
-  if (response.status === 404) return null;
+  if (response.status === 404) {
+    await response.body?.cancel?.().catch(() => {});
+    return null;
+  }
   if (!response.ok) throw await parseBlobError(response);
   return { stream: response.body };
 }

@@ -10,6 +10,7 @@ import { createErrorWithCode } from './error-utils.js';
 import { isAllowedProxyUrl } from './proxy-policy.js';
 
 const PROXY_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 const PROXY_MAX_REDIRECTS = 5;
 const DEFAULT_PROXY_UPSTREAM_TIMEOUT_MS = 180_000;
 
@@ -102,6 +103,17 @@ function createUpstreamLifecycle(externalSignal: AbortSignal | null | undefined)
 }
 
 function bindResponseLifecycle(response: Response, lifecycle: ReturnType<typeof createUpstreamLifecycle>, finalUrl: string) {
+  if (NULL_BODY_STATUSES.has(response.status)) {
+    void response.body?.cancel?.().catch(() => {});
+    lifecycle.settle();
+    const empty = new Response(null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+    Object.defineProperty(empty, 'url', { value: finalUrl });
+    return empty;
+  }
   if (!response.body?.getReader || typeof ReadableStream !== 'function') {
     lifecycle.settle();
     if (response.url !== finalUrl) Object.defineProperty(response, 'url', { value: finalUrl });

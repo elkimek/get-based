@@ -36,11 +36,17 @@ export function parseOriginFormRequestTarget(rawUrl: unknown, origin = 'http://l
 }
 
 export function requestUrl(incoming: IncomingMessage, trustForwarded = true) {
-  const forwardedProto = trustForwarded ? firstForwardedValue(incoming.headers['x-forwarded-proto']) : '';
+  const rawProto = trustForwarded ? String(incoming.headers['x-forwarded-proto'] || '') : '';
+  const forwardedProto = firstForwardedValue(rawProto).toLowerCase();
   const protocol = forwardedProto === 'https' ? 'https' : 'http';
-  const forwardedHost = trustForwarded ? firstForwardedValue(incoming.headers['x-forwarded-host']) : '';
-  const rawHost = forwardedHost || firstForwardedValue(incoming.headers.host) || 'localhost';
-  if (/[\s/@\\]/.test(rawHost)) throw new InvalidRequestTargetError('Invalid Host header');
+  const rawForwardedHost = trustForwarded ? String(incoming.headers['x-forwarded-host'] || '') : '';
+  const rawHeaderHost = String(incoming.headers.host || '');
+  if (/[\r\n\0]/.test(rawForwardedHost) || /[\r\n\0]/.test(rawHeaderHost)) {
+    throw new InvalidRequestTargetError('Invalid Host header');
+  }
+  const forwardedHost = trustForwarded ? firstForwardedValue(rawForwardedHost) : '';
+  const rawHost = forwardedHost || firstForwardedValue(rawHeaderHost) || 'localhost';
+  if (/[\s/@\\?#\u0000-\u001f\u007f]/.test(rawHost)) throw new InvalidRequestTargetError('Invalid Host header');
   return parseOriginFormRequestTarget(incoming.url, `${protocol}://${rawHost}`).toString();
 }
 

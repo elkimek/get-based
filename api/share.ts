@@ -23,7 +23,15 @@ export function createVercelProfileShareHandler(env: NodeJS.ProcessEnv = process
     if (isHostedRecoveryRequest(req, isGetbasedOperatedRelayHost(req))) {
       return new Response(
         JSON.stringify({ error: 'The hosted app is recovery-only. Use your self-hosted app for profile sharing.' }),
-        { status: 410, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } },
+        {
+          status: 410,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+          },
+        },
       );
     }
     return transitionHandler(req);

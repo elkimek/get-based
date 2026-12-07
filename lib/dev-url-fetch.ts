@@ -15,6 +15,7 @@ type DevPageRequest = Pick<EventEmitter, 'once' | 'removeListener'>;
 interface DevPageResponse extends DevPageRequest {
   headersSent: boolean;
   destroyed: boolean;
+  writableEnded?: boolean;
   writeHead: (status: number, headers: Record<string, string>) => unknown;
   end: (body?: string | Uint8Array) => unknown;
 }
@@ -34,8 +35,9 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
 
   const controller = new AbortController();
   const abort = () => controller.abort(new Error('Client disconnected'));
+  const onClose = () => { if (!res.writableEnded) abort(); };
   req.once('aborted', abort);
-  res.once('close', abort);
+  res.once('close', onClose);
 
   void (async () => {
     try {
@@ -52,6 +54,7 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
       // facts are small; the previous dev-only cap made valid URLs look
       // unfetchable while the same URL worked after deployment.
       const html = await readResponseTextWithCap(pageResponse, PROXY_MAX_RESPONSE_BYTES);
+      if (controller.signal.aborted || res.destroyed || res.headersSent) return;
       res.writeHead(200, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
@@ -71,7 +74,7 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
       res.end(JSON.stringify({ status: 0, error: message }));
     } finally {
       req.removeListener('aborted', abort);
-      res.removeListener('close', abort);
+      res.removeListener('close', onClose);
     }
   })();
 }
@@ -89,14 +92,15 @@ export function handleDevCheckUrl<RequestSource extends DevPageRequest>(
   }
   const controller = new AbortController();
   const abort = () => controller.abort(new Error('Client disconnected'));
-  req.once('aborted', abort); res.once('close', abort);
+  const onClose = () => { if (!res.writableEnded) abort(); };
+  req.once('aborted', abort); res.once('close', onClose);
   const timeout = setTimeout(() => controller.abort(new Error('URL check timed out')), 6000);
   void (async () => {
     try {
       const upstream = await fetchWithValidatedRedirects(target, { method: 'HEAD' }, {
         signal: controller.signal, maxRedirects: 1,
       });
-      await upstream.body?.cancel?.();
+      try { await upstream.body?.cancel?.(); } catch {}
       if (controller.signal.aborted || res.destroyed) return;
       const redirected = upstream.url && upstream.url !== new URL(target).href ? upstream.url : undefined;
       res.writeHead(200, { 'Content-Type': 'application/json', ...options.corsHeaders(req) });
@@ -106,7 +110,7 @@ export function handleDevCheckUrl<RequestSource extends DevPageRequest>(
       res.writeHead(200, { 'Content-Type': 'application/json', ...options.corsHeaders(req) });
       res.end(JSON.stringify({ status: 0, error: 'URL check failed' }));
     } finally {
-      clearTimeout(timeout); req.removeListener('aborted', abort); res.removeListener('close', abort);
+      clearTimeout(timeout); req.removeListener('aborted', abort); res.removeListener('close', onClose);
     }
   })();
 }
@@ -120,7 +124,8 @@ export function handleDevRawProxy<RequestSource extends DevPageRequest>(
   }
   const controller = new AbortController();
   const abort = () => controller.abort(new Error('Client disconnected'));
-  req.once('aborted', abort); res.once('close', abort);
+  const onClose = () => { if (!res.writableEnded) abort(); };
+  req.once('aborted', abort); res.once('close', onClose);
   void (async () => {
     try {
       const upstream = await fetchWithValidatedRedirects(target, {
@@ -143,6 +148,6 @@ export function handleDevRawProxy<RequestSource extends DevPageRequest>(
       const blocked = ['PROXY_REDIRECT_BLOCKED', 'PROXY_DNS_BLOCKED'].includes(errorCode(error));
       res.writeHead(blocked ? 400 : 502, options.corsHeaders(req));
       res.end(blocked ? 'URL blocked by SSRF guard' : 'Proxy request failed');
-    } finally { req.removeListener('aborted', abort); res.removeListener('close', abort); }
+    } finally { req.removeListener('aborted', abort); res.removeListener('close', onClose); }
   })();
 }

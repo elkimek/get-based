@@ -17,6 +17,7 @@ import {
 import { errorCode } from '../lib/error-utils.js';
 
 export const DEFAULT_UVDATA_UPSTREAM = 'https://uvdata.getbased.health';
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 function errorResponse(req: ProxyCaller, status: number, error: string) {
   return proxyJsonResponse(req, status, { error });
@@ -100,7 +101,10 @@ export async function handleCamsRelay(
       signal: req.signal,
       ...(useOfficialUpstream ? { maxRedirects: 0 } : {}),
     });
-    const body = await readResponseTextWithCap(response, PROXY_MAX_CREDENTIAL_RESPONSE_BYTES);
+    const isNullBodyStatus = NULL_BODY_STATUSES.has(response.status);
+    const body = isNullBodyStatus
+      ? (await response.body?.cancel?.().catch(() => {}), null)
+      : await readResponseTextWithCap(response, PROXY_MAX_CREDENTIAL_RESPONSE_BYTES);
     const contentType = response.headers.get('content-type') || '';
     if (/(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)/i.test(contentType)) {
       return errorResponse(req, 502, 'CAMS relay returned an invalid content type');
@@ -111,7 +115,7 @@ export async function handleCamsRelay(
         ...proxyCorsHeaders(req),
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
-        'Content-Type': 'application/json',
+        ...(isNullBodyStatus ? {} : { 'Content-Type': 'application/json' }),
       },
     });
   } catch (error) {

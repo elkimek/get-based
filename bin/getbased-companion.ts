@@ -2,6 +2,7 @@
 
 import type { CompanionServiceCommand } from '../lib/companion-install-support.js';
 
+import { realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import {
@@ -82,8 +83,13 @@ export async function main(args: string[], options: { bundlePath?: string } = {}
   throw new Error(`Unknown command: ${command}\n\n${HELP}`);
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
-if (invokedPath === import.meta.url) {
+function realFileUrl(candidate: string) {
+  try { return pathToFileURL(realpathSync(candidate)).href; }
+  catch { return pathToFileURL(resolve(candidate)).href; }
+}
+const invokedPath = process.argv[1] ? realFileUrl(process.argv[1]) : '';
+const selfPath = realFileUrl(fileURLToPath(import.meta.url));
+if (invokedPath === selfPath) {
   main(process.argv.slice(2)).catch(error => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

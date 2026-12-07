@@ -12,7 +12,10 @@ import { prepareCompanionAgentCommands, requireSafeAbsolutePath, installPosixCom
 export const MACOS_COMPANION_LABEL = 'health.getbased.companion';
 
 function xml(value: string) {
-  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  return String(value)
+    // Strip invalid XML 1.0 control characters so plist files always parse.
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 

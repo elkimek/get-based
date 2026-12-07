@@ -53,18 +53,34 @@ export function createCompanionRequestHandler(
         incoming.destroy();
         return;
       }
+      const origin = `http://${host}:${currentPort}`;
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl, origin);
+      } catch {
+        outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end('{"error":"invalid_request_target"}');
+        incoming.destroy();
+        return;
+      }
+      if (parsedUrl.origin !== origin) {
+        outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end('{"error":"invalid_request_target"}');
+        incoming.destroy();
+        return;
+      }
+      const method = String(incoming.method || 'GET').toUpperCase();
       const chunks: Buffer[] = [];
       let receivedBytes = 0;
-      const pathname = rawUrl.split('?')[0];
-      const isUpload = pathname === '/v1/uploads';
-      if (isUpload && incoming.method === 'POST' && canAcceptUpload && !canAcceptUpload(headers)) {
+      const isUpload = parsedUrl.pathname === '/v1/uploads' && method === 'POST';
+      if (isUpload && canAcceptUpload && !canAcceptUpload(headers)) {
         outgoing.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
         outgoing.end('{"error":"unauthorized"}');
         incoming.destroy();
         return;
       }
       const requestLimit = isUpload ? maxImageRequestBytes : maxRequestBytes;
-      if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
+      if (method !== 'GET' && method !== 'HEAD') {
         const declaredBytes = Number(incoming.headers['content-length'] || 0);
         if (Number.isFinite(declaredBytes) && declaredBytes > requestLimit) {
           outgoing.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -84,8 +100,8 @@ export function createCompanionRequestHandler(
           chunks.push(buffer);
         }
       }
-      const request = new Request(`http://${host}:${getPort()}${incoming.url || '/'}`, {
-        method: incoming.method,
+      const request = new Request(parsedUrl.toString(), {
+        method,
         headers,
         body: chunks.length ? Buffer.concat(chunks) : undefined,
         signal: abortController.signal,
@@ -97,7 +113,10 @@ export function createCompanionRequestHandler(
         outgoing.end();
         return;
       }
-      for await (const chunk of response.body) outgoing.write(chunk);
+      for await (const chunk of response.body) {
+        if (abortController.signal.aborted) break;
+        outgoing.write(chunk);
+      }
       outgoing.end();
     } catch {
       if (!outgoing.headersSent) outgoing.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

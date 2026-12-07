@@ -108,7 +108,7 @@ export function classifyDevProxyOperation(payload: unknown): ProxyValidation<{ o
   }
   if ((payload as Record<string, unknown>).meteo === 'cams') requested.push('cams');
   if ((payload as Record<string, unknown>).meteo === 'postal_geocode') requested.push('postal-geocode');
-  if (requested.length > 1 || (requested.length === 1 && (payload as Record<string, unknown>).url)) {
+  if (requested.length > 1 || (requested.length === 1 && Object.prototype.hasOwnProperty.call(payload, 'url'))) {
     return { ok: false, error: 'Proxy request must select exactly one operation' };
   }
   return { ok: true, operation: requested[0] || 'generic' };
@@ -184,6 +184,21 @@ function boundUpstreamTimeout(
   });
 }
 
+function bindClientDisconnect(req: IncomingMessage, res: ServerResponse, onDisconnect: () => void) {
+  const onClose = () => { if (!res.writableEnded) onDisconnect(); };
+  req.once?.('aborted', onDisconnect);
+  res.once?.('close', onClose);
+  return () => {
+    req.removeListener?.('aborted', onDisconnect);
+    res.removeListener?.('close', onClose);
+  };
+}
+
+function normalizeRoundedCoord(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 function handleDevPostalGeocode(
   payload: Record<string, unknown>, req: IncomingMessage,
   res: ServerResponse, corsHeaders: DevCorsHeaders,
@@ -191,7 +206,8 @@ function handleDevPostalGeocode(
   const country = typeof payload.country === 'string' ? payload.country.trim() : '';
   const postalCode = typeof payload.postalCode === 'string' ? payload.postalCode.trim() : '';
   if (!country || !postalCode || country.length > 80 || postalCode.length > 24
-      || (postalCode && !/^[\p{L}\p{N} .-]+$/u.test(postalCode))) {
+      || !/^[\p{L}\p{N} .'-]+$/u.test(country)
+      || !/^[\p{L}\p{N} .-]+$/u.test(postalCode)) {
     writeJson(req, res, corsHeaders, 400, { error: 'Invalid country/postal code' });
     return;
   }
@@ -204,33 +220,44 @@ function handleDevPostalGeocode(
   });
   const endpoint = `https://nominatim.openstreetmap.org/search?${qs.toString()}`;
   let finished = false;
+  let cleanupDisconnect = () => {};
   const fail = (status: number, message: string) => {
     if (finished) return;
     finished = true;
+    cleanupDisconnect();
     writeJson(req, res, corsHeaders, status, { error: message });
   };
   const upstream = https.get(endpoint, {
+    lookup: devProxyDnsLookup,
     headers: {
       'Accept': 'application/json',
       'User-Agent': 'getbased-health-location-proxy/1.0 (+https://getbased.health)',
     },
   }, upstreamRes => {
+    const declaredBytes = Number.parseInt(String(upstreamRes.headers?.['content-length'] || '0'), 10);
+    if (Number.isFinite(declaredBytes) && declaredBytes > 64 * 1024) {
+      fail(502, 'Location response exceeds size cap');
+      upstreamRes.destroy?.();
+      return;
+    }
     const chunks: Buffer[] = [];
     let bytes = 0;
     upstreamRes.on('data', chunk => {
       if (finished) return;
-      bytes += chunk.length;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      bytes += buf.byteLength;
       if (bytes > 64 * 1024) {
         fail(502, 'Location response exceeds size cap');
-        upstreamRes.destroy();
+        upstreamRes.destroy?.();
         return;
       }
-      chunks.push(chunk);
+      chunks.push(buf);
     });
     upstreamRes.on('end', () => {
       if (finished) return;
-      if ((upstreamRes.statusCode || 500) >= 400) {
-        fail(upstreamRes.statusCode || 502, 'Location lookup unavailable');
+      const status = upstreamRes.statusCode || 500;
+      if (status >= 300) {
+        fail(status >= 400 ? status : 502, 'Location lookup unavailable');
         return;
       }
       try {
@@ -246,9 +273,10 @@ function handleDevPostalGeocode(
           return;
         }
         finished = true;
+        cleanupDisconnect();
         writeJson(req, res, corsHeaders, 200, {
-          latitude: Math.round(latitude * 10) / 10,
-          longitude: Math.round(longitude * 10) / 10,
+          latitude: normalizeRoundedCoord(latitude),
+          longitude: normalizeRoundedCoord(longitude),
           accuracyKm: 11,
           timezone: null,
           label: typeof match!.display_name === 'string' ? match!.display_name : `${postalCode}, ${country}`,
@@ -262,9 +290,11 @@ function handleDevPostalGeocode(
     });
     upstreamRes.on('error', error => fail(502, `Location lookup unavailable: ${errorMessage(error)}`));
   });
+  cleanupDisconnect = bindClientDisconnect(req, res, () => upstream.destroy());
   boundUpstreamTimeout(upstream, req, res, corsHeaders);
   upstream.on('error', error => {
-    fail(502, `Location lookup unavailable: ${errorMessage(error)}`);
+    const code = (error as { code?: unknown } | null)?.code;
+    fail(code === 'PROXY_DNS_BLOCKED' ? 403 : 502, code === 'PROXY_DNS_BLOCKED' ? 'URL not allowed' : `Location lookup unavailable: ${errorMessage(error)}`);
   });
 }
 
@@ -272,15 +302,26 @@ function proxyOAuthToken(
   req: IncomingMessage, res: ServerResponse, corsHeaders: DevCorsHeaders,
   endpoint: string, form: URLSearchParams, errorPrefix: string, headers: Record<string, string> = {},
 ) {
+  let cleanupDisconnect = () => {};
   const tokenReq = https.request(endpoint, {
     method: 'POST',
+    lookup: devProxyDnsLookup,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
   }, tokenRes => {
+    tokenRes.once?.('end', cleanupDisconnect);
+    tokenRes.once?.('close', cleanupDisconnect);
     _sendCappedProxyResponse(req, res, tokenRes, corsHeaders);
   });
+  cleanupDisconnect = bindClientDisconnect(req, res, () => tokenReq.destroy());
   boundUpstreamTimeout(tokenReq, req, res, corsHeaders);
   tokenReq.on('error', error => {
-    writeJson(req, res, corsHeaders, 502, { error: `${errorPrefix}: ${errorMessage(error)}` });
+    cleanupDisconnect();
+    const code = (error as { code?: unknown } | null)?.code;
+    writeJson(
+      req, res, corsHeaders,
+      code === 'PROXY_DNS_BLOCKED' ? 403 : 502,
+      { error: code === 'PROXY_DNS_BLOCKED' ? 'URL not allowed' : `${errorPrefix}: ${errorMessage(error)}` },
+    );
   });
   tokenReq.write(form.toString());
   tokenReq.end();
@@ -301,15 +342,24 @@ function relayDevOAuthToken(
     writeJson(req, res, corsHeaders, 400, { error: result.error });
     return;
   }
-  if (spec.basicAuth && /[:\r\n]/.test(String(result.clientId || ''))) {
-    writeJson(req, res, corsHeaders, 400, { error: 'Invalid OAuth client_id' });
+  if (spec.basicAuth) {
+    let clientIdStr: string;
+    try { clientIdStr = String(result.clientId || ''); } catch {
+      writeJson(req, res, corsHeaders, 400, { error: 'Invalid OAuth client_id' });
+      return;
+    }
+    if (/[:\r\n\0]/.test(clientIdStr)) {
+      writeJson(req, res, corsHeaders, 400, { error: 'Invalid OAuth client_id' });
+      return;
+    }
+    const headers = {
+      Accept: 'application/json;charset=UTF-8',
+      Authorization: `Basic ${Buffer.from(`${clientIdStr}:${spec.secret}`).toString('base64')}`,
+    };
+    proxyOAuthToken(req, res, corsHeaders, spec.endpoint, result.form, spec.errorPrefix, headers);
     return;
   }
-  const headers = spec.basicAuth ? {
-    Accept: 'application/json;charset=UTF-8',
-    Authorization: `Basic ${Buffer.from(`${result.clientId}:${spec.secret}`).toString('base64')}`,
-  } : {};
-  proxyOAuthToken(req, res, corsHeaders, spec.endpoint, result.form, spec.errorPrefix, headers);
+  proxyOAuthToken(req, res, corsHeaders, spec.endpoint, result.form, spec.errorPrefix, {});
 }
 
 export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, options: DevProxyOptions) {
@@ -327,24 +377,40 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
   }
   if (req.method !== 'POST') return false;
 
-  let body = '';
+  const declaredBytes = Number.parseInt(String(req.headers?.['content-length'] || ''), 10);
+  if (Number.isFinite(declaredBytes) && declaredBytes > PROXY_MAX_REQUEST_BYTES) {
+    writeJson(req, res, corsHeaders, 413, '{"error":"Proxy request body too large"}');
+    req.pause?.();
+    return true;
+  }
+  const bodyChunks: Buffer[] = [];
   let bytes = 0;
   let aborted = false;
   req.on('data', chunk => {
     if (aborted) return;
-    bytes += chunk.length;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    bytes += buf.byteLength;
     if (bytes > PROXY_MAX_REQUEST_BYTES) {
       aborted = true;
+      bodyChunks.length = 0;
       writeJson(req, res, corsHeaders, 413, '{"error":"Proxy request body too large"}');
       req.destroy();
       return;
     }
-    body += chunk;
+    bodyChunks.push(buf);
   });
+  req.on('error', () => { aborted = true; bodyChunks.length = 0; });
   req.on('end', () => {
     if (aborted) return;
+    const body = bytes ? Buffer.concat(bodyChunks, bytes).toString('utf8') : '';
+    let payload: Record<string, unknown>;
     try {
-      const payload: Record<string, unknown> = JSON.parse(body);
+      payload = JSON.parse(body);
+    } catch (error) {
+      writeJson(req, res, corsHeaders, 400, { error: `Invalid JSON: ${errorMessage(error)}` });
+      return;
+    }
+    try {
       const classified = classifyDevProxyOperation(payload);
       if (!classified.ok) {
         writeJson(req, res, corsHeaders, 400, { error: classified.error });
@@ -499,21 +565,34 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
           if (normalized.time) query.set('time', normalized.time);
           upstreamUrl = `${upstream}/uv?${query.toString()}`;
         }
-        const parsedUpstream = new URL(upstreamUrl);
+        let parsedUpstream: URL;
+        try {
+          parsedUpstream = new URL(upstreamUrl);
+        } catch {
+          writeJson(req, res, corsHeaders, 502, { error: 'CAMS relay upstream URL is invalid.' });
+          return;
+        }
+        if (parsedUpstream.protocol !== 'https:' && parsedUpstream.protocol !== 'http:') {
+          writeJson(req, res, corsHeaders, 502, { error: 'CAMS relay upstream URL must use HTTP or HTTPS.' });
+          return;
+        }
         const transport = parsedUpstream.protocol === 'https:' ? https : http;
         const responseCapBytes = 256 * 1024;
+        let cleanupCamsDisconnect = () => {};
         const camsReq = transport.request(upstreamUrl, {
           method: usePrivateRoute ? 'POST' : 'GET',
           headers: upstreamHeaders,
         }, camsRes => {
           const contentType = camsRes.headers['content-type'] || 'application/json';
           if (usePrivateRoute && !/^application\/json(?:;|$)/i.test(contentType)) {
+            cleanupCamsDisconnect();
             try { camsRes.destroy(); } catch {}
             writeJson(req, res, corsHeaders, 502, { error: 'CAMS relay returned an invalid content type' });
             return;
           }
           const declaredBytes = Number.parseInt(camsRes.headers['content-length'] || '0', 10);
           if (declaredBytes > responseCapBytes) {
+            cleanupCamsDisconnect();
             try { camsRes.destroy(); } catch {}
             writeJson(req, res, corsHeaders, 502, { error: 'CAMS response exceeds size cap' });
             return;
@@ -524,6 +603,7 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
           const fail = (message: string) => {
             if (finished) return;
             finished = true;
+            cleanupCamsDisconnect();
             try { camsRes.destroy(); } catch {}
             writeJson(req, res, corsHeaders, 502, { error: message });
           };
@@ -540,8 +620,11 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
           camsRes.on('end', () => {
             if (finished) return;
             finished = true;
+            cleanupCamsDisconnect();
             res.writeHead(camsRes.statusCode || 502, {
               'Content-Type': contentType,
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Security-Policy': "default-src 'none'; sandbox",
               ...corsHeaders(req),
               'Access-Control-Allow-Methods': 'POST, OPTIONS',
               'Access-Control-Allow-Headers': 'Content-Type',
@@ -552,9 +635,10 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
           camsRes.on('aborted', () => fail('CAMS upstream response aborted'));
           camsRes.on('close', () => { if (!finished) fail('CAMS upstream connection closed prematurely'); });
         });
-        req.once('aborted', () => camsReq.destroy());
+        cleanupCamsDisconnect = bindClientDisconnect(req, res, () => camsReq.destroy());
         boundUpstreamTimeout(camsReq, req, res, corsHeaders);
         camsReq.on('error', error => {
+          cleanupCamsDisconnect();
           writeJson(req, res, corsHeaders, 502, { error: `CAMS upstream unreachable: ${errorMessage(error)}` });
         });
         if (requestBody) camsReq.write(requestBody);
@@ -598,6 +682,7 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
         const parsedCurrent = new URL(currentUrl);
         const transport = parsedCurrent.protocol === 'https:' ? https : http;
         let redirected = false;
+        let cleanupDisconnect = () => {};
         const proxyReq = transport.request(
           currentUrl,
           { method: currentMethod, headers: currentHeaders, lookup: devProxyDnsLookup },
@@ -607,6 +692,7 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
             const location = Array.isArray(rawLocation) ? rawLocation[0] : rawLocation;
             if (DEV_PROXY_REDIRECT_STATUSES.has(status) && location) {
               redirected = true;
+              cleanupDisconnect();
               try { proxyRes.destroy?.(); } catch {}
               try { proxyReq.destroy?.(); } catch {}
               if (redirects >= DEV_PROXY_MAX_REDIRECTS) {
@@ -644,13 +730,15 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
               sendProxyRequest(nextUrl, nextMethod, nextHeaders, nextBody, redirects + 1);
               return;
             }
+            proxyRes.once?.('end', cleanupDisconnect);
+            proxyRes.once?.('close', cleanupDisconnect);
             _sendCappedProxyResponse(req, res, proxyRes, corsHeaders);
           },
         );
-        req.once?.('aborted', () => proxyReq.destroy());
-        res.once?.('close', () => { if (!res.writableEnded) proxyReq.destroy(); });
+        cleanupDisconnect = bindClientDisconnect(req, res, () => proxyReq.destroy());
         boundUpstreamTimeout(proxyReq, req, res, corsHeaders);
         proxyReq.on('error', error => {
+          cleanupDisconnect();
           if (redirected) return;
           const code = (error as { code?: unknown } | null)?.code;
           writeJson(
@@ -665,7 +753,7 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
 
       sendProxyRequest(targetUrl, fetchMethod, requestHeaders, initialBody, 0);
     } catch (error) {
-      writeJson(req, res, corsHeaders, 400, { error: `Invalid JSON: ${errorMessage(error)}` });
+      writeJson(req, res, corsHeaders, 502, { error: `Proxy dispatch failed: ${errorMessage(error)}` });
     }
   });
   return true;

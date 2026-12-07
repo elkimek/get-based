@@ -121,9 +121,23 @@ export function startDevAgentHost(options: DevAgentHostOptions): DevAgentHostCon
 
   const configuredPort = String(env.GETBASED_AGENT_HOST_PORT || '').trim();
   const port = Number(configuredPort || 8324);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    const invalidPortMessage = 'GETBASED_AGENT_HOST_PORT must be an integer from 1 to 65535.';
+    for (const agent of agents) Object.assign(agent, { compatible: false, status: 'unavailable', message: invalidPortMessage });
+    return {
+      describe: () => ({ agents }),
+      refresh: () => {
+        agents = detectLocalClis(execImpl, env, options.platform);
+        for (const agent of agents) Object.assign(agent, { compatible: false, status: 'unavailable', message: invalidPortMessage });
+        return { agents };
+      },
+      close() {},
+    };
+  }
   let endpoint = `http://127.0.0.1:${port}`;
   let status = 'starting';
   let message = '';
+  let portConflict = false;
   let hostInfo: DevHostInfo = {};
   let ended = false;
   let closed = false;
@@ -165,7 +179,10 @@ export function startDevAgentHost(options: DevAgentHostOptions): DevAgentHostCon
   });
   child.stderr?.on('data', chunk => {
     if (ended || closed) return;
-    message = String(chunk).trim().slice(0, 240);
+    if (portConflict) return;
+    const text = String(chunk).trim().slice(0, 240);
+    if (!text) return;
+    message = text;
     if (!message.includes('EADDRINUSE')) return;
     if (!configuredPort) {
       status = 'starting';
@@ -173,6 +190,7 @@ export function startDevAgentHost(options: DevAgentHostOptions): DevAgentHostCon
     }
     // Port occupancy is not proof of companion identity. Never send the
     // installation bearer token to the process that happens to own this port.
+    portConflict = true;
     status = 'unavailable';
     message = `The configured companion port is already in use at ${endpoint}. Stop the other process or choose another port.`;
   });
