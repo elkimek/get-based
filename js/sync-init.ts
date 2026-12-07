@@ -3,7 +3,7 @@ import type { RuntimeDependencyUpdates } from './runtime-callbacks.js';
 
 import { isDebugMode, showNotification } from './utils.js';
 import { createSyncQueries, createSyncSchema } from './sync-schema.js';
-import { getSyncBlocker, getSyncRelay } from './sync-environment.js';
+import { getSyncBlocker, getSyncRelay, getSyncRelayError } from './sync-environment.js';
 import {
   isSyncConfigured, isSyncEnabled, primeSyncState, setSyncEnabled,
 } from './sync-settings-state.js';
@@ -103,6 +103,14 @@ async function runInitSync() {
     console.warn('[sync] Cannot init:', blocker);
     return;
   }
+  const initialRelayError = getSyncRelayError();
+  if (!getSyncRelay() || initialRelayError) {
+    const reason = initialRelayError || 'Stored custom sync relay URL is invalid. Update it in Settings → Sync.';
+    setSyncAppOwnerError(reason);
+    console.warn('[sync] Cannot init:', reason);
+    showNotification(`Sync paused: ${reason}`, 'error', 8000);
+    return;
+  }
 
   // Reuse the retained runtime when resuming from Pause. Pause unsubscribes
   // application listeners without resetting the owner or Evolu database.
@@ -123,6 +131,13 @@ async function runInitSync() {
 
   try {
     const relay = getSyncRelay();
+    if (!relay) {
+      const reason = getSyncRelayError() || 'Stored custom sync relay URL is invalid. Update it in Settings → Sync.';
+      setSyncAppOwnerError(reason);
+      console.warn('[sync] Cannot init:', reason);
+      showNotification(`Sync paused: ${reason}`, 'error', 8000);
+      return;
+    }
     const { createSyncEvoluClient } = await import('./sync-evolu8-candidate.js');
     const evolu = await createSyncEvoluClient({
       createSyncSchema,

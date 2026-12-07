@@ -14,7 +14,11 @@ import { isMalformedPulledImportedData } from '../js/sync-pull-merge.js';
 import { createPulledAISettingsSelection, selectPulledAISettings } from '../js/sync-pull.js';
 import { applyDisplayPrefs } from '../js/sync-apply.js';
 import { collectChatData } from '../js/sync-payload-collectors.js';
-import { normalizeSyncRelayUrl, getSyncRelay, setSyncRelay, checkRelayConnection } from '../js/sync-environment.js';
+import { normalizeSyncRelayUrl, getSyncRelay, getSyncRelayError, setSyncRelay, checkRelayConnection } from '../js/sync-environment.js';
+import { configureSyncMessenger, queueMessengerRevocation } from '../js/sync-messenger.js';
+import { initSync } from '../js/sync-init.js';
+import { getSyncAppOwnerError, setSyncAppOwnerError } from '../js/sync-runtime.js';
+import { setSyncEnabled } from '../js/sync-settings-state.js';
 import { resolveRelaySelfServiceUrl } from '../js/sync-relay-self-service.js';
 import { configureRelayHealth, compactOwnerSelfServe, getRelayQuotaEstimate, notePushCommitted, verifyPushLanded } from '../js/sync-relay-health.js';
 import { createEvolu8IdentityVault } from '../js/sync-evolu8-identity-vault.js';
@@ -414,14 +418,55 @@ describe('Sync & Evolu Engine Audit — Relay, Identity Vault, Health & Cleanup'
       expect(() => setSyncRelay(bad)).toThrow();
     }
 
-    // Corrupted stored relay falls back safely to default
-    localStorage.setItem('labcharts-sync-relay', 'ws://evil-remote.example');
-    expect(getSyncRelay()).toBe('wss://sync.getbased.health');
+    // Invalid stored custom relay fails closed instead of silently rerouting to sync.getbased.health
+    localStorage.setItem('labcharts-sync-relay', 'ws://192.168.1.10:4003');
+    expect(getSyncRelay()).toBe('');
+    expect(getSyncRelayError()).toMatch(/wss:\/\//);
+    expect(resolveRelaySelfServiceUrl(getSyncRelay())).toBeNull();
 
     setSyncRelay('wss://custom.relay.test/');
     expect(getSyncRelay()).toBe('wss://custom.relay.test');
+    expect(getSyncRelayError()).toBeNull();
     setSyncRelay('');
     expect(localStorage.getItem('labcharts-sync-relay')).toBeNull();
+    expect(getSyncRelay()).toBe('wss://sync.getbased.health');
+    expect(getSyncRelayError()).toBeNull();
+  });
+
+  it('refuses to probe, init sync, or queue messenger revocations against the default relay when a stored custom relay is invalid', async () => {
+    localStorage.setItem('labcharts-sync-relay', 'ws://192.168.1.10:4003');
+
+    const wsUrls: string[] = [];
+    vi.stubGlobal('WebSocket', class {
+      constructor(url: string) { wsUrls.push(url); }
+      close() {}
+    });
+    expect(await checkRelayConnection(100)).toBe(false);
+    expect(wsUrls).toEqual([]);
+
+    configureSyncMessenger({
+      getSyncRelay,
+      getAppOwner: () => ({ id: 'owner-invalid-relay', writeKey: new Uint8Array([1, 2, 3, 4]) }),
+    });
+    try {
+      await expect(queueMessengerRevocation('tok_invalid_relay')).rejects.toThrow(/relay URL is invalid/i);
+    } finally {
+      configureSyncMessenger({ getSyncRelay: () => 'wss://sync.getbased.health', getAppOwner: () => null });
+    }
+
+    vi.stubGlobal('navigator', {
+      locks: { request: vi.fn() },
+      storage: { getDirectory: vi.fn() },
+    });
+    setSyncAppOwnerError(null);
+    setSyncEnabled(true, { persist: true });
+    try {
+      await initSync();
+      expect(getSyncAppOwnerError()).toMatch(/wss:\/\//);
+    } finally {
+      setSyncEnabled(false, { persist: true });
+      setSyncAppOwnerError(null);
+    }
   });
 
   it('strips embedded credentials in resolveRelaySelfServiceUrl and avoids //ping in checkRelayConnection', async () => {

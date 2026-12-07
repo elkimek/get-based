@@ -23,12 +23,25 @@ export function normalizeSyncRelayUrl(value: string): string {
   return url.toString().replace(/\/+$/, '');
 }
 
-export function getSyncRelay() {
+export function getSyncRelayError(): string | null {
+  if (getUtilsRuntimeHostname().endsWith('.onion')) return null;
   const custom = localStorage.getItem(SYNC_RELAY_KEY);
+  if (!custom || !custom.trim()) return null;
+  try {
+    normalizeSyncRelayUrl(custom);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Stored custom sync relay URL is invalid.';
+  }
+}
+
+export function getSyncRelay() {
   // On .onion, always use the onion relay (ignore stored clearnet relay)
   if (getUtilsRuntimeHostname().endsWith('.onion')) return ONION_RELAY;
-  if (!custom) return DEFAULT_RELAY;
-  try { return normalizeSyncRelayUrl(custom) || DEFAULT_RELAY; } catch { return DEFAULT_RELAY; }
+  const custom = localStorage.getItem(SYNC_RELAY_KEY);
+  if (!custom || !custom.trim()) return DEFAULT_RELAY;
+  // Never silently reroute a user who configured a custom relay back to the operated default relay.
+  try { return normalizeSyncRelayUrl(custom); } catch { return ''; }
 }
 
 export function setSyncRelay(url: string) {
@@ -41,6 +54,7 @@ export function setSyncRelay(url: string) {
 export function checkRelayConnection(timeout = 4000) {
   return new Promise<boolean>(resolve => {
     const relay = getSyncRelay().replace(/\/+$/, '');
+    if (!relay) { resolve(false); return; }
     let settled = false;
     try {
       const ws = new WebSocket(relay + '/ping');
