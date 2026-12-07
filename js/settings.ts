@@ -307,8 +307,10 @@ async function handleSettingsClick(event: Event) {
     void removeImportedEntryFromSettings(actionEl.dataset.entryDate || '');
   } else if (action === 'review-import') {
     event.preventDefault();
+    const profileId = (settingsRuntime as SettingsOperations).getActiveProfileId();
     try {
       const { openImportReviewFromSnapshot } = await loadImportUI();
+      if ((settingsRuntime as SettingsOperations).getActiveProfileId() !== profileId) return;
       closeSettingsModal();
       openImportReviewFromSnapshot(actionEl.dataset.snapId || '');
     } catch (err) {
@@ -317,11 +319,14 @@ async function handleSettingsClick(event: Event) {
     }
   } else if (action === 'remove-import-snapshot') {
     event.preventDefault();
+    const profileId = (settingsRuntime as SettingsOperations).getActiveProfileId();
+    const snapId = actionEl.dataset.snapId || '';
     const confirmed = await showConfirmDialog('Delete this import? This will remove all markers from this file and cannot be undone.');
-    if (!confirmed) return;
+    if (!confirmed || (settingsRuntime as SettingsOperations).getActiveProfileId() !== profileId) return;
     try {
       const { deleteImportSnapshot } = await loadPdfImport();
-      const ok = await deleteImportSnapshot(actionEl.dataset.snapId || '');
+      if ((settingsRuntime as SettingsOperations).getActiveProfileId() !== profileId) return;
+      const ok = await deleteImportSnapshot(snapId);
       if (ok) refreshDataEntriesSection();
     } catch (err) {
       if (isDebugMode()) console.error('Delete import snapshot failed:', err);
@@ -545,7 +550,7 @@ function loadSettingsCommitHash() {
   if (!el) return;
   const render = (sha: unknown, ref: unknown) => {
     const e = document.getElementById('settings-commit-hash');
-    if (!e) return;
+    if (!e || e !== el || !el.isConnected) return;
     const fullSha = String(sha || '').trim();
     if (!/^[a-f0-9]{40}$/i.test(fullSha)) {
       e.textContent = '';
@@ -574,7 +579,7 @@ function loadSettingsCommitHash() {
   fetch('/api/commit')
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(({ sha, ref }: { sha?: unknown; ref?: unknown }) => render(sha, ref))
-    .catch(() => { const e = document.getElementById('settings-commit-hash'); if (e) e.textContent = ''; });
+    .catch(() => { const e = document.getElementById('settings-commit-hash'); if (e && e === el && el.isConnected) e.textContent = ''; });
 }
 
 function notifySettingsWearablesRendered(): void {
@@ -655,6 +660,12 @@ export function closeSettingsModal() {
   disposeSettingsProviderPanels();
   disposeNutritionAISettings();
   disposeWearablesSettings();
+  disposeSettingsRecords();
+  disposeSettingsProtection();
+  disposeMessengerSection();
+  disposeVoiceSettingsPanel();
+  disposePrivacySettingsPanel();
+  disposeDisplaySettingsPanel();
   closeModalOverlay('settings-modal-overlay');
   updateChatNudgeRuntime();
   (settingsRuntime as SettingsOperations).refreshMobileDashboardActiveTab();

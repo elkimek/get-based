@@ -59,7 +59,7 @@ export function hydrateCliAgentSettings(host = document.querySelector<HTMLElemen
   if (!host?.isConnected) return;
   const initial = { ...buildCliAgentSettingsSnapshot([],presentationContext()),phase:'scanning' as const,showSetup:false };
   const view = mountCliAgentSettings(host,initial,{
-    pair:async code => { try { await pairLocalCompanion(code); await refreshDetectedAgentList({refresh:true}); } catch (error) { showNotification(error instanceof Error ? error.message : 'Could not pair Companion.', 'error'); } },
+    pair:code => cliController.pair(code),
     scan:() => refreshDetectedAgentList({ refresh:true }),platform:setCLICompanionPlatform,copy:action => action === 'run' ? copyCLICompanionRunCommand() : action === 'start' ? copyCLICompanionStartCommand() : copyCLICompanionUpdateCommand(),
     login:copyCLIAgentLoginCommand,test:testLocalCodex,toggle:toggleLocalCodex,disclose:toggleCLIAgentOptions,control:controlCLICompanion,
   }); view.setBusy(cliController.isBusy()); void refreshDetectedAgentList({ refresh:true });
@@ -72,7 +72,8 @@ export function setCLICompanionPlatform(platform: string): void {
   if (!['linux','macos','windows'].includes(platform)) return;
   companionPlatformOverride = platform as CompanionPlatform;
   const view = getCliAgentSettingsView(); if (!view) return;
-  view.refresh({ ...view.getSnapshot(),platform:companionPlatformOverride,runCommand:getCompanionCommand(companionPlatformOverride,'run'),startCommand:getCompanionCommand(companionPlatformOverride,'start') });
+  const origin = presentationContext().origin;
+  view.refresh({ ...view.getSnapshot(),platform:companionPlatformOverride,runCommand:getCompanionCommand(companionPlatformOverride,'run',{ origin }),startCommand:getCompanionCommand(companionPlatformOverride,'start',{ origin }) });
 }
 export const copyCLICompanionRunCommand = () => cliController.copy('run');
 export const copyCLICompanionStartCommand = () => cliController.copy('start');
@@ -86,7 +87,9 @@ export function filterCLIAgentModelOptions(query: unknown) {
 export function setCLIAgentProviderFilter(provider: unknown): void {
   agentProviderFilter = String(provider || '').slice(0,80);
   const host = document.getElementById('cli-agent-options');
-  if (host?.isConnected) showAgentModelControls(host, agentModels);
+  const agent = getAgentHostAgent();
+  const target = getAgentHostTarget(agent);
+  if (host?.isConnected && agentModelsAgentId === agent && agentModelsTargetId === target) showAgentModelControls(host, agentModels);
 }
 
 function modelsSnapshot(models: AgentModel[]) {
@@ -108,6 +111,7 @@ export async function refreshDetectedAgentList(options: { refresh?: boolean | un
   const view = getCliAgentSettingsView(); if (!view) return;
   const request = ++discoveryRequest;
   ++modelRequest;
+  ++selectionRequest;
   const context = JSON.stringify([getAgentHostAgent(),getChatBackend()]);
   const current = () => request === discoveryRequest && view.isCurrent() && context === JSON.stringify([getAgentHostAgent(),getChatBackend()]);
   view.refresh({ ...view.getSnapshot(),phase:'scanning',error:'' });
@@ -279,14 +283,19 @@ export async function setCLIAgentEffort(effort: string) {
   const initiatingConnection = captureAgentConnection();
   const agent = getAgentHostAgent();
   const target = getAgentHostTarget(agent);
-  await saveAgentChatSettings({ effort });
-  if (!operation.current() || !initiatingConnection.isCurrent()) return;
-  showNotification(effort ? `Reasoning set to ${effort}` : 'The agent will use its default reasoning effort', 'success');
-  const options = document.getElementById('cli-agent-options');
-  if (options?.isConnected && agentModelsAgentId === agent && agentModelsTargetId === target) showAgentModelControls(options, agentModels);
-  else if (options?.isConnected) {
-    showAgentModelControls(options, [], '', 'Refreshing CLI model options…');
-    void hydrateAgentModelControls();
+  try {
+    await saveAgentChatSettings({ effort });
+    if (!operation.current() || !initiatingConnection.isCurrent()) return;
+    showNotification(effort ? `Reasoning set to ${effort}` : 'The agent will use its default reasoning effort', 'success');
+    const options = document.getElementById('cli-agent-options');
+    if (options?.isConnected && agentModelsAgentId === agent && agentModelsTargetId === target) showAgentModelControls(options, agentModels);
+    else if (options?.isConnected) {
+      showAgentModelControls(options, [], '', 'Refreshing CLI model options…');
+      void hydrateAgentModelControls();
+    }
+  } catch (error) {
+    if (!operation.unchanged() || !initiatingConnection.isCurrent()) return;
+    showNotification(error instanceof Error ? error.message : 'Could not update reasoning effort.', 'error', 9000);
   }
 }
 
@@ -310,6 +319,7 @@ const cliController = createCliAgentSettingsController({
   connect:connectDetectedAgent,models:listAgentModels,discover:discoverLocalChatAgents,save:saveAgentChatSettings,control:controlAgentHost,
   target:getAgentHostTarget,cacheModels:cacheAgentModelCatalog,
   setBackend:setChatBackend,notify:showNotification,confirm:showConfirmDialog,clipboard:text => navigator.clipboard.writeText(text),
+  pair:code => pairLocalCompanion(code),
   refresh:refreshDetectedAgentList,resetModels:() => { ++selectionRequest; ++modelRequest; agentModels=[];agentTargets=[];agentModelsAgentId='';agentModelsTargetId='';hydratedAgentId='';agentProviderFilter=''; },
   busyChanged:busy => getCliAgentSettingsView()?.setBusy(busy),
 });

@@ -106,10 +106,16 @@ export function handleLocalModelProgress(event: Event, _panel: HTMLElement): voi
 }
 export async function verifyRenderedLocalModels(panel: HTMLElement): Promise<void> {
   for (const kind of (['stt', 'tts'] as VoiceKind[])) {
+    if (activeModelOperations[kind]) continue;
     const model = currentModel(kind); const backend = selectedBackend(kind);
     if (!isLocalVoiceModelReady(kind, model, backend)) continue;
-    const ready = await verifyLocalVoiceModelReady(kind, model, backend);
-    if (ready || !getVoiceSettingsView(panel) || model !== currentModel(kind) || backend !== selectedBackend(kind)) continue;
+    let ready = true;
+    try {
+      ready = await verifyLocalVoiceModelReady(kind, model, backend);
+    } catch {
+      continue;
+    }
+    if (ready || activeModelOperations[kind] || !getVoiceSettingsView(panel) || model !== currentModel(kind) || backend !== selectedBackend(kind)) continue;
     publishModel(kind, { status: 'Download needed because cached model files are missing.', state: 'missing', ready: false, progress: false });
   }
 }

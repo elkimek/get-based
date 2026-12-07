@@ -15,10 +15,11 @@
   }
   onDestroy(() => { ++keyboardRequest; });
   onMount(() => {
+    if (typeof matchMedia !== 'function') return;
     const media = matchMedia('(min-width: 721px)');
     const update = () => { orientation = media.matches ? 'vertical' : 'horizontal'; };
-    update(); media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    update(); media?.addEventListener?.('change', update);
+    return () => media?.removeEventListener?.('change', update);
   });
   function navigateWithKeyboard(event: KeyboardEvent): void {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="tab"]') : null;
@@ -46,6 +47,8 @@
       if (result !== false && bar?.isConnected && target.isConnected && selected.isConnected
         && target.closest('[role="tablist"]') === bar && selected.closest('[role="tablist"]') === bar
         && (document.activeElement === sourceFocus || document.activeElement === selected)) selected.focus();
+    }, () => {
+      if (request === keyboardRequest) keyboardDestination = null;
     });
   }
 </script>

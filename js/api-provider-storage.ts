@@ -75,6 +75,9 @@ function cleanLocalAiServerUrl(value: unknown) {
   if (!raw) return raw;
   try {
     const parsed = new URL(raw);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+      return '';
+    }
     parsed.hash = '';
     parsed.search = '';
     parsed.pathname = parsed.pathname.replace(/\/(?:v1(?:\/(?:models|chat\/completions))?|api\/v1\/models)\/?$/i, '') || '/';
@@ -87,8 +90,16 @@ function cleanLocalAiServerUrl(value: unknown) {
 export function getOllamaConfig() {
   const defaults = { url: 'http://localhost:11434', model: 'llama3.2', mode: 'ollama', apiKey: '' };
   try {
-    const config = { ...defaults, ...(JSON.parse(getCachedKey('labcharts-ollama') ?? 'null') as Partial<StoredLocalAiConfig>) };
-    config.url = cleanLocalAiServerUrl(config.url) || defaults.url;
+    const parsed = JSON.parse(getCachedKey('labcharts-ollama') ?? 'null') as Partial<StoredLocalAiConfig> | null;
+    const config = { ...defaults, ...parsed };
+    const rawUrl = String(config.url || '').trim();
+    const cleaned = cleanLocalAiServerUrl(rawUrl);
+    if (rawUrl && !cleaned) {
+      config.url = defaults.url;
+      config.apiKey = '';
+    } else {
+      config.url = cleaned || defaults.url;
+    }
     return config;
   }
   catch { return defaults; }
@@ -131,7 +142,11 @@ function normalizedLocalAiOrigin(url: unknown) {
   const cleaned = cleanLocalAiServerUrl(url);
   if (!cleaned) return '';
   try {
-    return new URL(cleaned).origin;
+    const parsed = new URL(cleaned);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.origin === 'null') {
+      return '';
+    }
+    return parsed.origin;
   } catch {
     return '';
   }
@@ -146,7 +161,11 @@ export function getOllamaMainModel() { return localStorage.getItem('labcharts-ol
 export function setOllamaMainModel(model: string) { saveSelectedModel('labcharts-ollama-model', model); }
 export function getOllamaPIIUrl() { return cleanLocalAiServerUrl(localStorage.getItem('labcharts-ollama-pii-url') || getOllamaConfig().url); }
 export function setOllamaPIIUrl(url: unknown) {
-  const cleaned = cleanLocalAiServerUrl(url);
+  const raw = String(url || '').trim();
+  const cleaned = cleanLocalAiServerUrl(raw);
+  if (raw && !cleaned) {
+    throw new Error('Local AI URL must use http:// or https:// without embedded credentials');
+  }
   if (normalizedLocalAiOrigin(getOllamaPIIUrl()) !== normalizedLocalAiOrigin(cleaned)) {
     const stored = getCachedKey('labcharts-ollama-pii-key');
     if (stored && !stored.startsWith(OLLAMA_PII_KEY_PREFIX)) {
@@ -174,7 +193,9 @@ export function getOllamaPIIApiKey() {
   }
   try {
     const main = getOllamaConfig();
-    return new URL(getOllamaPIIUrl()).origin === new URL(main.url).origin ? (main.apiKey as string) : '';
+    const piiOrigin = normalizedLocalAiOrigin(getOllamaPIIUrl());
+    const mainOrigin = normalizedLocalAiOrigin(main.url);
+    return piiOrigin && piiOrigin === mainOrigin ? (main.apiKey as string) : '';
   } catch {
     return '';
   }
@@ -426,7 +447,13 @@ export function syncRoutstrModelSelection(regularModels: StoredProviderModel[], 
 }
 
 export function getPpqKey() { return getCachedKey('labcharts-ppq-key') || ''; }
-export async function savePpqKey(key: string) { await encryptedSetProviderItemRuntime('labcharts-ppq-key', key); updateKeyCache('labcharts-ppq-key', key); markAISettingsLocal(); }
+export function savePpqKey(key: string) {
+  return enqueueEncryptedWrite('labcharts-ppq-key', async () => {
+    await encryptedSetProviderItemRuntime('labcharts-ppq-key', key);
+    updateKeyCache('labcharts-ppq-key', key);
+    markAISettingsLocal();
+  });
+}
 export function hasPpqKey() { return !!getPpqKey(); }
 export function getPpqModel() { return localStorage.getItem('labcharts-ppq-model') || 'claude-sonnet-4.6'; }
 export function setPpqModel(model: string) { saveSelectedModel('labcharts-ppq-model', model); }
@@ -473,10 +500,12 @@ export function getPpqModelDisplay() {
   return m ? (m.name || m.id) : id;
 }
 export function getPpqCreditId() { return getCachedKey('labcharts-ppq-credit-id') || ''; }
-export async function savePpqCreditId(id: string) {
-  await encryptedSetProviderItemRuntime('labcharts-ppq-credit-id', id);
-  updateKeyCache('labcharts-ppq-credit-id', id);
-  markAISettingsLocal();
+export function savePpqCreditId(id: string) {
+  return enqueueEncryptedWrite('labcharts-ppq-credit-id', async () => {
+    await encryptedSetProviderItemRuntime('labcharts-ppq-credit-id', id);
+    updateKeyCache('labcharts-ppq-credit-id', id);
+    markAISettingsLocal();
+  });
 }
 
 const CUSTOM_KEY_PREFIX = 'getbased-custom-credential-v1:';
@@ -485,7 +514,14 @@ function boundCustomCredential(url: string, key: string) {
 }
 export function getCustomApiUrl() { return localStorage.getItem('labcharts-custom-url') || ''; }
 export function setCustomApiUrl(url: string) {
-  if (url !== getCustomApiUrl()) {
+  const trimmed = String(url || '').trim();
+  let normalized = '';
+  if (trimmed) {
+    const check = normalizeCustomApiBaseUrl(trimmed);
+    if (check.error || !check.url) throw new Error(check.error || 'Enter a valid Custom API base URL');
+    normalized = check.url;
+  }
+  if (normalized !== getCustomApiUrl()) {
     // A legacy plaintext-in-vault credential has no authenticated endpoint yet.
     const old = getCachedKey('labcharts-custom-key');
     if (old && !old.startsWith(CUSTOM_KEY_PREFIX)) {
@@ -493,7 +529,7 @@ export function setCustomApiUrl(url: string) {
       updateKeyCache('labcharts-custom-key', '');
     }
   }
-  localStorage.setItem('labcharts-custom-url', url);
+  localStorage.setItem('labcharts-custom-url', normalized);
   markAISettingsLocal();
 }
 export function getCustomApiKey() {
@@ -504,12 +540,42 @@ export function getCustomApiKey() {
     return Array.isArray(pair) && pair[0] === getCustomApiUrl() && typeof pair[1] === 'string' ? pair[1] : '';
   } catch { return ''; }
 }
-export async function saveCustomApiKey(key: string) {
-  return saveCustomApiConnection(getCustomApiUrl(), key);
-}
 // Publish a coherent endpoint/key cache only after the encrypted write succeeds.
 // Connection writes serialize; failed endpoint storage restores the previous key.
 let customConnectionWrite: Promise<unknown> = Promise.resolve();
+async function writeCustomApiConnection(normalizedUrl: string, key: string): Promise<void> {
+  const previousKey = getCachedKey('labcharts-custom-key') || '';
+  const boundKey = boundCustomCredential(normalizedUrl, key);
+  await encryptedSetProviderItemRuntime('labcharts-custom-key', boundKey);
+  try {
+    if (normalizedUrl) {
+      const endpointChanged = getCustomApiUrl() !== normalizedUrl;
+      localStorage.setItem('labcharts-custom-url', normalizedUrl);
+      if (endpointChanged) for (const name of ['labcharts-custom-model', 'labcharts-custom-models', 'labcharts-custom-vision-models']) localStorage.removeItem(name);
+    }
+    else for (const name of ['labcharts-custom-url', 'labcharts-custom-model', 'labcharts-custom-models', 'labcharts-custom-vision-models']) localStorage.removeItem(name);
+    if (boundKey) localStorage.removeItem('labcharts-custom-key-requires-binding');
+  } catch (error) {
+    await encryptedSetProviderItemRuntime('labcharts-custom-key', previousKey);
+    throw error;
+  }
+  updateKeyCache('labcharts-custom-key', boundKey);
+  markAISettingsLocal();
+}
+export function saveCustomApiKey(key: string): Promise<void> {
+  const operation = customConnectionWrite.then(async () => {
+    const trimmedUrl = getCustomApiUrl().trim();
+    let normalizedUrl = '';
+    if (trimmedUrl) {
+      const check = normalizeCustomApiBaseUrl(trimmedUrl);
+      if (check.error || !check.url) throw new Error(check.error || 'Enter a valid Custom API base URL');
+      normalizedUrl = check.url;
+    }
+    await writeCustomApiConnection(normalizedUrl, key);
+  });
+  customConnectionWrite = operation.catch(() => {});
+  return operation;
+}
 export function saveCustomApiConnection(url: string, key: string): Promise<void> {
   const trimmedUrl = String(url || '').trim();
   let normalizedUrl = '';
@@ -518,24 +584,7 @@ export function saveCustomApiConnection(url: string, key: string): Promise<void>
     if (check.error || !check.url) return Promise.reject(new Error(check.error || 'Enter a valid Custom API base URL'));
     normalizedUrl = check.url;
   }
-  const operation = customConnectionWrite.then(async () => {
-    const previousKey = getCachedKey('labcharts-custom-key') || '';
-    const boundKey = boundCustomCredential(normalizedUrl, key);
-    await encryptedSetProviderItemRuntime('labcharts-custom-key', boundKey);
-    try {
-      if (normalizedUrl) {
-        const endpointChanged = getCustomApiUrl() !== normalizedUrl;
-        localStorage.setItem('labcharts-custom-url', normalizedUrl);
-        if (endpointChanged) for (const name of ['labcharts-custom-model', 'labcharts-custom-models', 'labcharts-custom-vision-models']) localStorage.removeItem(name);
-      }
-      else for (const name of ['labcharts-custom-url', 'labcharts-custom-model', 'labcharts-custom-models', 'labcharts-custom-vision-models']) localStorage.removeItem(name);
-    } catch (error) {
-      await encryptedSetProviderItemRuntime('labcharts-custom-key', previousKey);
-      throw error;
-    }
-    updateKeyCache('labcharts-custom-key', boundKey);
-    markAISettingsLocal();
-  });
+  const operation = customConnectionWrite.then(() => writeCustomApiConnection(normalizedUrl, key));
   customConnectionWrite = operation.catch(() => {});
   return operation;
 }

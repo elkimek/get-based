@@ -30,6 +30,7 @@ interface CliControllerPorts {
   confirm(text: string): Promise<unknown>;
   clipboard(text: string): Promise<unknown>;
   refresh(options?: { refresh?: boolean }): Promise<unknown>;
+  pair?(code: string): Promise<unknown>;
   resetModels(): void;
   busyChanged(value: boolean): void;
 }
@@ -186,5 +187,17 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
       return undefined;
     });
   }
-  return { isBusy: () => busy, copy, login, test, toggle, control };
+  async function pair(code: string) {
+    if (!ports.pair) return;
+    return run(async scope => {
+      try {
+        await ports.pair!(code);
+        if (!scope.view.isCurrent()) return;
+        await ports.refresh({ refresh: true });
+      } catch (error) {
+        if (scope.view.isCurrent()) ports.notify(error instanceof Error ? error.message : 'Could not pair Companion.', 'error');
+      }
+    });
+  }
+  return { isBusy: () => busy, pair, copy, login, test, toggle, control };
 }

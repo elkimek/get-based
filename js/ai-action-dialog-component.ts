@@ -8,7 +8,7 @@ import { loadSettingsStylesheet } from './settings-styles.js';
 // Keep the overlay identity stable for the published synchronous entry points.
 const current = new Map<string, { close(restoreFocus?: boolean): void }>();
 export function showAiActionDialog(content: AiDialogContent, choose: (id: string) => unknown): void {
-  current.get(content.overlayId)?.close();
+  current.get(content.overlayId)?.close(false);
   let overlay = document.getElementById(content.overlayId);
   if (!overlay) {
     overlay = document.createElement('div');
@@ -33,8 +33,9 @@ export function showAiActionDialog(content: AiDialogContent, choose: (id: string
     if (focusTimer !== undefined) clearTimeout(focusTimer);
     host.removeEventListener('mousedown', onMouseDown);
     host.removeEventListener('click', onBackdrop);
+    const hadFocusTrap = !!releaseFocus;
     releaseFocus?.(restoreFocus);
-    closeModalOverlay(host, { restoreFocus });
+    closeModalOverlay(host, { restoreFocus: hadFocusTrap ? false : restoreFocus });
     void unmount(component); flushSync();
     if (current.get(content.overlayId) === owner) current.delete(content.overlayId);
   };

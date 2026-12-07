@@ -56,8 +56,8 @@ export async function readAssistantConnections(signal?: AbortSignal) {
   });
   let companion = host.token ? 'unreachable or unavailable' : 'not paired';
   if (host.token) {
-    const results = await Promise.allSettled(agents.map(async provider => {
-      if (!isAgentAllowedForDeployment(provider)) return [];
+    const allowedAgents = agents.filter(provider => isAgentAllowedForDeployment(provider));
+    const results = await Promise.allSettled(allowedAgents.map(async provider => {
       const targets = await listAgentExecutionTargets({ ...host, agent: provider });
       return targets.slice(0, 20).filter(target => typeof target.id === 'string' && /^[a-z0-9-]{1,80}$/.test(target.id)).map(target => ({
         id: `cli:${provider}:${target.id}`, label: `${labels[provider]} · ${target.id}`, configured: true,
@@ -153,7 +153,7 @@ export async function commitAssistantConnection(leaseId: string, patch: Assistan
   assertLease(lease, options.canCommit);
   if (!accepted) return conflict('Destination activation was not approved. Nothing was changed.');
   // Recheck reachability/catalog after any native approval wait, before the lock.
-  const refreshed = await readConnection(patch.connectionId); assertLease(lease, options.canCommit);
+  const refreshed = await readConnection(patch.connectionId, options.signal); assertLease(lease, options.canCommit);
   const readinessCurrent = () => { try { assertLease(lease, options.canCommit); return !isChatRuntimeStreaming(); } catch { return false; } };
   const ready = after.backend === 'direct' ? lease.destinationManaged
     ? await lease.destinationManaged.check(after.model, { ...options, isCurrent: readinessCurrent })

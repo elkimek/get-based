@@ -44,7 +44,9 @@ export const CLOUD_AI_CONSENT_VERSION = '2026-08-31';
 export const CLOUD_AI_CONSENT_KEY = 'labcharts-cloud-ai-consent';
 
 const sessionApprovals = new Set<string>();
+const sessionApprovalMeta = new Map<string, { accepted: true; provider: string; recipient: string; endpointOrigin: string; route: string }>();
 const sessionRouteConfirmations = new Set<string>();
+const sessionRouteMeta = new Map<string, { confirmed: true; provider: string; recipient: string; endpointOrigin: string; route: string }>();
 let sessionTransparencyAcknowledged = false;
 const pendingPrompts = new Map<string, Promise<boolean>>();
 const promptQueue: PromptTask[] = [];
@@ -124,7 +126,21 @@ export function cloudAIConsentDetails(provider: string, options: AIProcessingOpt
 }
 
 export function getCloudAIConsentRecord() {
-  return readRecord(CLOUD_AI_CONSENT_KEY);
+  const stored = readRecord(CLOUD_AI_CONSENT_KEY);
+  if (sessionApprovalMeta.size === 0) return stored;
+  const baseApprovals = stored?.version === CLOUD_AI_CONSENT_VERSION
+    && stored?.approvals && typeof stored.approvals === 'object'
+    ? stored.approvals
+    : {};
+  const merged: Record<string, { accepted?: unknown; recipient?: unknown; provider?: unknown }> = { ...baseApprovals };
+  for (const [scope, entry] of sessionApprovalMeta) {
+    if (merged[scope]?.accepted !== true) merged[scope] = entry;
+  }
+  return {
+    ...(stored?.version === CLOUD_AI_CONSENT_VERSION ? stored : {}),
+    version: CLOUD_AI_CONSENT_VERSION,
+    approvals: merged,
+  };
 }
 
 export function hasCloudAIConsent(provider: string, options: AIProcessingOptions = {}) {
@@ -138,7 +154,14 @@ export function hasCloudAIConsent(provider: string, options: AIProcessingOptions
 
 function storeRemoteApproval(details: ConsentDetails) {
   sessionApprovals.add(details.scope);
-  const previous = getCloudAIConsentRecord();
+  sessionApprovalMeta.set(details.scope, {
+    accepted: true,
+    provider: details.provider,
+    recipient: details.label,
+    endpointOrigin: details.origin,
+    route: details.route,
+  });
+  const previous = readRecord(CLOUD_AI_CONSENT_KEY);
   const approvals = previous?.version === CLOUD_AI_CONSENT_VERSION
     && previous?.approvals && typeof previous.approvals === 'object'
     ? previous.approvals
@@ -168,12 +191,27 @@ function storeRemoteApproval(details: ConsentDetails) {
 
 export function withdrawCloudAIConsent() {
   sessionApprovals.clear();
+  sessionApprovalMeta.clear();
   try { localStorage.removeItem(CLOUD_AI_CONSENT_KEY); } catch {}
   dispatchChange('cloud-ai-consent-changed');
 }
 
 export function getAIRouteConfirmationRecord() {
-  return readRecord(AI_ROUTE_CONFIRMATION_KEY);
+  const stored = readRecord(AI_ROUTE_CONFIRMATION_KEY);
+  if (sessionRouteMeta.size === 0) return stored;
+  const baseConfirmations = stored?.version === AI_ROUTE_CONFIRMATION_VERSION
+    && stored?.confirmations && typeof stored.confirmations === 'object'
+    ? stored.confirmations
+    : {};
+  const merged: Record<string, { confirmed?: unknown; endpointOrigin?: unknown; recipient?: unknown }> = { ...baseConfirmations };
+  for (const [scope, entry] of sessionRouteMeta) {
+    if (merged[scope]?.confirmed !== true) merged[scope] = entry;
+  }
+  return {
+    ...(stored?.version === AI_ROUTE_CONFIRMATION_VERSION ? stored : {}),
+    version: AI_ROUTE_CONFIRMATION_VERSION,
+    confirmations: merged,
+  };
 }
 
 export function hasAIRouteConfirmation(provider: string, options: AIProcessingOptions = {}) {
@@ -187,7 +225,14 @@ export function hasAIRouteConfirmation(provider: string, options: AIProcessingOp
 
 function storeRouteConfirmation(details: ConsentDetails) {
   sessionRouteConfirmations.add(details.scope);
-  const previous = getAIRouteConfirmationRecord();
+  sessionRouteMeta.set(details.scope, {
+    confirmed: true,
+    provider: details.provider,
+    recipient: details.label,
+    endpointOrigin: details.origin,
+    route: details.route,
+  });
+  const previous = readRecord(AI_ROUTE_CONFIRMATION_KEY);
   const confirmations = previous?.version === AI_ROUTE_CONFIRMATION_VERSION
     && previous?.confirmations && typeof previous.confirmations === 'object'
     ? previous.confirmations
@@ -215,6 +260,7 @@ function storeRouteConfirmation(details: ConsentDetails) {
 
 export function withdrawAIRouteConfirmations() {
   sessionRouteConfirmations.clear();
+  sessionRouteMeta.clear();
   try { localStorage.removeItem(AI_ROUTE_CONFIRMATION_KEY); } catch {}
   dispatchChange('ai-route-confirmation-changed');
 }
@@ -295,7 +341,24 @@ function showPrompt({
   document.body.appendChild(overlay);
   document.body.classList.add('cloud-ai-consent-visible');
   return new Promise<boolean>(resolve => {
+    let settled = false;
+    let focusTimer: ReturnType<typeof setTimeout> | null = null;
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const visible = document.querySelectorAll('.modal-overlay.show,.confirm-overlay.show,[data-modal-focus-trap]');
+      if (visible.length > 0 && visible[visible.length - 1] !== overlay) return;
+      event.preventDefault();
+      finish(false);
+    };
+    const observer = typeof MutationObserver === 'function'
+      ? new MutationObserver(() => { if (!overlay.isConnected) finish(false); })
+      : null;
     const finish = (granted: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (focusTimer !== null) { clearTimeout(focusTimer); focusTimer = null; }
+      observer?.disconnect();
+      document.removeEventListener('keydown', onKeydown);
       overlay.remove();
       document.body.classList.remove('cloud-ai-consent-visible');
       if (previousFocus?.isConnected) previousFocus.focus();
@@ -305,6 +368,7 @@ function showPrompt({
       if (approve) approve.disabled = !checkbox.checked;
     });
     overlay.addEventListener('click', event => {
+      if (settled) return;
       const target = event.target instanceof Element
         ? event.target.closest('[data-ai-processing-action]')
         : null;
@@ -316,7 +380,12 @@ function showPrompt({
         finish(true);
       }
     });
-    setTimeout(() => checkbox?.focus(), 30);
+    document.addEventListener('keydown', onKeydown);
+    observer?.observe(document.body, { childList: true });
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      if (!settled && overlay.isConnected) checkbox?.focus();
+    }, 30);
   });
 }
 
@@ -479,7 +548,7 @@ function processingApprovalSatisfied(provider: string, options: AIProcessingOpti
   if (!hasAcknowledgedAITransparency()) return false;
   if (details.boundary === 'same-device') return true;
   if (details.boundary === 'private-network') {
-    return hasAIRouteConfirmation(provider, { endpoint: details.endpoint });
+    return hasAIRouteConfirmation(provider, { ...options, endpoint: details.endpoint });
   }
   return hasCloudAIConsent(provider, {
     endpoint: details.endpoint,
@@ -503,8 +572,16 @@ export function requestAIProcessingApproval(provider: string, { kind = 'text', e
         interactive: kind !== 'automatic-insight' });
     })();
   }
-  const options = { endpoint, modelId, agentId, targetId };
-  const initialDetails = cloudAIConsentDetails(provider, options);
+  const initialOptions: AIProcessingOptions = { endpoint, modelId, agentId, targetId };
+  const initialDetails = cloudAIConsentDetails(provider, initialOptions);
+  // Pin the resolved endpoint so a queued request approves the exact destination
+  // it started with even if live settings change while another prompt is open.
+  const options: AIProcessingOptions = {
+    endpoint: endpoint || initialDetails.endpoint,
+    modelId,
+    agentId,
+    targetId,
+  };
   const promptKey = initialDetails.boundary === 'same-device'
     ? 'transparency'
     : `processing:${initialDetails.scope}`;
@@ -512,7 +589,7 @@ export function requestAIProcessingApproval(provider: string, { kind = 'text', e
     const details = cloudAIConsentDetails(provider, options);
     const needsTransparency = !hasAcknowledgedAITransparency();
     const needsDestination = details.boundary === 'private-network'
-      ? !hasAIRouteConfirmation(provider, { endpoint: details.endpoint })
+      ? !hasAIRouteConfirmation(provider, { ...options, endpoint: details.endpoint })
       : details.boundary === 'remote'
         ? !hasCloudAIConsent(provider, { endpoint: details.endpoint, modelId, agentId, targetId })
         : false;

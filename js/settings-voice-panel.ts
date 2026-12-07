@@ -7,7 +7,7 @@ import type { VoiceCatalogEntry } from './voice-catalog-storage.js';
 type VoiceSettings = ReturnType<typeof getVoiceSettings>;
 type VoiceModelOption = Awaited<ReturnType<VoiceProvider['listModels']>>[number];
 type PpqCatalogContext = { generation: number; language: string };
-type CatalogRequest = { generation: number; controller: AbortController; promise: Promise<VoiceCatalogEntry[]> };
+type CatalogRequest = { generation: number; panel: HTMLElement; fingerprint: string; controller: AbortController; promise: Promise<VoiceCatalogEntry[]> };
 
 // settings-voice-panel.js — Voice settings actions and hydration.
 
@@ -295,7 +295,9 @@ async function hydratePpqVoiceCatalog(panel: HTMLElement, { force = false } = {}
   }
   const context = catalogContext(panel, 'ppq');
   if (!context) return [];
-  if (ppqCatalogRequest && !force) return ppqCatalogRequest.promise;
+  if (ppqCatalogRequest && !force && ppqCatalogRequest.panel === panel && ppqCatalogRequest.fingerprint === context.fingerprint) {
+    return ppqCatalogRequest.promise;
+  }
   if (ppqCatalogRequest) ppqCatalogRequest.controller.abort();
   const generation = ++ppqCatalogGeneration;
   const controller = new AbortController();
@@ -332,7 +334,7 @@ async function hydratePpqVoiceCatalog(panel: HTMLElement, { force = false } = {}
     .finally(() => {
       if (ppqCatalogRequest?.generation === generation) ppqCatalogRequest = null;
     });
-  ppqCatalogRequest = { generation, controller, promise };
+  ppqCatalogRequest = { generation, panel, fingerprint: context.fingerprint, controller, promise };
   return promise;
 }
 
@@ -385,9 +387,11 @@ async function handleTestProvider(panel: HTMLElement, button: HTMLButtonElement)
     if (!context.current()) return;
     if (['local-server', 'xai', 'elevenlabs', 'openrouter', 'ppq', 'venice'].includes(providerId)) {
       const { requestAIProviderActivation } = await import('./cloud-ai-consent.js');
+      if (!context.current()) return;
       const activated = await requestAIProviderActivation(providerId, {
         endpoint: providerId === 'local-server' ? settings.localServerUrl : '',
       });
+      if (!context.current()) return;
       if (!activated) {
         setTestStatus(panel, providerId, 'Connection verified — AI voice not activated.');
         return;
@@ -452,7 +456,7 @@ async function handleRefreshVoices(panel: HTMLElement, button: HTMLButtonElement
         : {});
     showNotification(`${voices.length} voices loaded.`, 'success');
   } catch (error) {
-    showNotification(getErrorMessage(error, 'Could not load voices'), 'error', 6000);
+    if (context.current()) showNotification(getErrorMessage(error, 'Could not load voices'), 'error', 6000);
   } finally {
     setActionBusy(button, false);
   }

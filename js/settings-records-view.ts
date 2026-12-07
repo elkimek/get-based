@@ -12,13 +12,20 @@ interface StoredImportRecord {
 }
 function text(value: unknown): string { return value == null ? '' : String(value); }
 function displayDate(value: unknown): string {
-  return new Date(text(value || '') + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const raw = text(value || '').trim();
+  if (!raw) return 'Unknown date';
+  const parsed = new Date(raw + 'T00:00:00');
+  return Number.isFinite(parsed.getTime())
+    ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    : raw;
 }
 function markerCount(value: unknown): string { return `${value} marker${value === 1 ? '' : 's'}`; }
 export function formatSettingsTokens(value: unknown): string {
-  if ((value as number) >= 1_000_000) return ((value as number) / 1_000_000).toFixed(1) + 'M';
-  if ((value as number) >= 1_000) return ((value as number) / 1_000).toFixed(1) + 'k';
-  return String(value);
+  const count = Number(value);
+  if (!Number.isFinite(count) || count < 0) return '0';
+  if (count >= 1_000_000) return (count / 1_000_000).toFixed(1) + 'M';
+  if (count >= 1_000) return (count / 1_000).toFixed(1) + 'k';
+  return String(Math.round(count));
 }
 
 export function getDataEntriesSnapshot(): DataEntriesSnapshot {

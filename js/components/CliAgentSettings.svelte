@@ -13,7 +13,10 @@
   export function setBusy(value: boolean): void { busy = value; }
   export function getModelHost(): HTMLElement | null { return modelHost; }
   export function resizeFrame(event: Pick<MessageEvent,'data'|'origin'|'source'>): void {
-    if (!frame || event.data?.type !== 'getbased-companion-panel-size' || !Number.isFinite(event.data.height) || event.source !== frame.contentWindow || event.origin !== new URL(frame.src).origin) return;
+    if (!frame || !frame.src || event.data?.type !== 'getbased-companion-panel-size' || !Number.isFinite(event.data.height) || event.source !== frame.contentWindow) return;
+    let frameOrigin = '';
+    try { frameOrigin = new URL(frame.src).origin; } catch { return; }
+    if (event.origin !== frameOrigin) return;
     frameHeight = Math.max(64,Math.min(800,Math.ceil(event.data.height)));
     const styles = getComputedStyle(frame);
     frame.contentWindow?.postMessage({ type:'getbased-companion-panel-theme',colors:Object.fromEntries(Object.entries({ bg:'--bg-card',text:'--text-primary',muted:'--text-muted',border:'--border',button:'--bg-card',accent:'--accent' }).map(([name,variable]) => [name,styles.getPropertyValue(variable).trim()])) },event.origin);
