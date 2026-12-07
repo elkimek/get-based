@@ -41,8 +41,10 @@ export function displayCustomMarker(value: unknown): { markerKey: string; marker
   if (source.markerId && source.categories) return null;
   if (typeof source.markerName === 'string' && validCustomMarkerKey(source.markerKey)) {
     const category = agentDataObject(source.category); validateMarkerRange(source.refMin, source.refMax);
+    const hasOptimal = Object.hasOwn(source, 'optimalMin') || Object.hasOwn(source, 'optimalMax');
+    if (hasOptimal) validateMarkerRange(source.optimalMin ?? null, source.optimalMax ?? null);
     return { markerKey: source.markerKey, markerName: source.markerName, unit: String(source.unit), category: { key: String(category.key), label: String(category.label), group: String(category.group) },
-      refMin: source.refMin as number | null, refMax: source.refMax as number | null, ...(Object.hasOwn(source, 'optimalMin') ? { optimalMin: source.optimalMin, optimalMax: source.optimalMax } : {}), ...(source.effects ? { effects: source.effects as NativeCustomMarkerReview['effects'] } : {}) };
+      refMin: source.refMin as number | null, refMax: source.refMax as number | null, ...(hasOptimal ? { optimalMin: source.optimalMin ?? null, optimalMax: source.optimalMax ?? null } : {}), ...(source.effects ? { effects: source.effects as NativeCustomMarkerReview['effects'] } : {}) };
   }
   if (source.definitionName) {
     const record = customMarkerRemovalSnapshot(source);
@@ -56,7 +58,11 @@ export function projectCustomMarker(proposal: AgentDataProposal) {
   const baseline: unknown = JSON.parse(proposal.baseline), patch = parseAgentDataPatch(proposal.patch);
   if (proposal.operation === 'add') {
     customMarkerInput(patch); const snapshot = customMarkerCreationSnapshot(baseline), preview = snapshot.preview;
-    if (!preview || preview.plan.markerKey !== proposal.recordId || preview.plan.markerId !== snapshot.markerId || !/^[a-f0-9]{64}$/.test(preview.revision)) throw new Error('Prepare a fresh native marker creation preview.');
+    if (!preview || typeof preview !== 'object' || !preview.plan || typeof preview.plan !== 'object'
+      || preview.plan.markerKey !== proposal.recordId || preview.plan.markerId !== snapshot.markerId
+      || typeof preview.revision !== 'string' || !/^[a-f0-9]{64}$/.test(preview.revision)) {
+      throw new Error('Prepare a fresh native marker creation preview.');
+    }
     return { before: null, after: displayCustomMarker(preview.plan) };
   }
   if (proposal.operation !== 'remove') throw new Error('Custom markers support add or reviewed native removal.');

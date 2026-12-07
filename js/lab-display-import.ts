@@ -24,7 +24,11 @@ export function mergeRestoredDisplayMetadata(current: ImportedDataOperations, im
       assignSafeEntries(current[field] as Record<string, unknown>, importData[field], false);
     }
   }
-  if (importData.labOrdering != null) current.labOrdering = importData.labOrdering;
+  if (importData.labOrdering && typeof importData.labOrdering === 'object' && !Array.isArray(importData.labOrdering)) {
+    const safeOrdering: Record<string, unknown> = {};
+    assignSafeEntries(safeOrdering, importData.labOrdering, true);
+    current.labOrdering = safeOrdering;
+  }
 }
 
 export function mergeImportedGeneticsLifecycle(
@@ -115,8 +119,10 @@ export function mergeRestoredProfileExtras(current: ImportedDataOperations, impo
   if (importData.biologyScoreContextAI && typeof importData.biologyScoreContextAI === 'object' && !Array.isArray(importData.biologyScoreContextAI)) {
     const incoming = importData.biologyScoreContextAI as { updatedAt?: unknown; summary?: unknown };
     const existing = current.biologyScoreContextAI as { updatedAt?: unknown } | undefined;
-    const incomingAt = Number(incoming.updatedAt || 0);
-    const existingAt = Number(existing?.updatedAt || 0);
+    const rawIncomingAt = Number(incoming.updatedAt);
+    const rawExistingAt = Number(existing?.updatedAt);
+    const incomingAt = Number.isFinite(rawIncomingAt) ? rawIncomingAt : 0;
+    const existingAt = Number.isFinite(rawExistingAt) ? rawExistingAt : 0;
     if ((typeof incoming.summary === 'string' || incomingAt > 0) && (!existing || incomingAt >= existingAt)) {
       current.biologyScoreContextAI = importData.biologyScoreContextAI;
     }

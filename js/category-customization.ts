@@ -167,7 +167,8 @@ export function showEmojiPicker(anchorEl: Element, callback: (emoji: string | nu
   }
   (anchorEl.closest('[role="dialog"]') || document.body).appendChild(picker);
   if (picker.popover) picker.showPopover();
-  setTimeout(() => picker.querySelector('input')?.focus(), 50);
+  let closed = false;
+  const focusTimer = setTimeout(() => { if (!closed) picker.querySelector('input')?.focus(); }, 50);
 
   // Close on outside click
   function onClickOutside(e: MouseEvent) {
@@ -176,6 +177,8 @@ export function showEmojiPicker(anchorEl: Element, callback: (emoji: string | nu
   }
   function onEsc(e: KeyboardEvent) { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); picker.remove(); cleanup(); if (anchorEl instanceof HTMLElement) anchorEl.focus(); } }
   function cleanup() {
+    closed = true;
+    if (typeof clearTimeout === 'function') clearTimeout(focusTimer);
     document.removeEventListener('mousedown', onClickOutside);
     document.defaultView?.removeEventListener('keydown', onEsc, true);
     closeCurrentEmojiPicker = undefined;
@@ -186,13 +189,16 @@ export function showEmojiPicker(anchorEl: Element, callback: (emoji: string | nu
 }
 
 export function changeCategoryIcon(categoryKey: string) {
+  if (!categoryKey || categoryKey === '__proto__' || categoryKey === 'constructor' || categoryKey === 'prototype') return;
+  const owner = labelEditorOwner();
   const data = getActiveData();
-  const cat = data.categories[categoryKey];
+  const cat = Object.hasOwn(data.categories, categoryKey) ? data.categories[categoryKey] : null;
   if (!cat) return;
   const eventTarget = typeof event !== 'undefined' && event?.target instanceof Element ? event.target : null;
   const anchor = eventTarget || document.querySelector('.category-header h2 span') || document.body;
-  const hasOverride = categoryKey in (state.importedData?.categoryIcons || {});
+  const hasOverride = Object.hasOwn(state.importedData?.categoryIcons || {}, categoryKey);
   showEmojiPicker(anchor, (emoji) => {
+    if (!owner.current() || emoji === undefined) return;
     if (emoji === null) {
       // Reset to default
       if (state.importedData.categoryIcons) delete state.importedData.categoryIcons[categoryKey];

@@ -114,8 +114,8 @@ export function migrateCustomMarkerIdentities<T extends OptionalMarkerMap>(custo
 }
 
 export function getCustomMarkerId(customMarkers: OptionalMarkerMap, dotKey: unknown) {
-  if (typeof dotKey !== 'string') return null;
-  const definition = customMarkers?.[dotKey];
+  if (typeof dotKey !== 'string' || !customMarkers || !Object.hasOwn(customMarkers, dotKey)) return null;
+  const definition = customMarkers[dotKey];
   return isDefinition(definition) && isCustomMarkerId(definition.markerId)
     ? definition.markerId as string
     : null;
@@ -131,6 +131,6 @@ export function getCustomMarkerDotKey(customMarkers: OptionalMarkerMap, markerId
 
 export function resolveCustomMarkerDotKey(customMarkers: OptionalMarkerMap, value: unknown) {
   if (typeof value !== 'string') return null;
-  if (isDefinition(customMarkers?.[value])) return value;
+  if (customMarkers && Object.hasOwn(customMarkers, value) && isDefinition(customMarkers[value])) return value;
   return getCustomMarkerDotKey(customMarkers, value);
 }

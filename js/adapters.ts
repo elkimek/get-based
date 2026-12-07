@@ -61,31 +61,41 @@ function _detectFAProduct(fileName?: string | null, pdfText?: string | null) {
   return null;
 }
 
+const UNSAFE_ADAPTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function _sanitizeAdapterKeyPart(value: unknown): string {
+  const cleaned = typeof value === 'string' ? value.replace(/[^a-zA-Z0-9_]/g, '') : '';
+  return cleaned && !UNSAFE_ADAPTER_KEYS.has(cleaned) ? cleaned : '';
+}
+
 function _normalizeFAMarkers(markers: AdapterParsedMarker[], fileName?: string | null, pdfText?: string | null, detectedProduct?: AdapterProduct | null) {
   const standardCats = new Set(Object.keys(MARKER_SCHEMA));
   let product = detectedProduct || _detectFAProduct(fileName, pdfText);
   // Fallback: derive from first non-generic suggestedGroup the AI returned
   if (!product) {
-    const firstLabel = markers.find(m => m.suggestedCategoryLabel && !/fatty|omega|saturated|trans|mono/i.test(m.suggestedCategoryLabel))?.suggestedCategoryLabel;
+    const firstLabel = markers.find(m => typeof m.suggestedCategoryLabel === 'string' && m.suggestedCategoryLabel && !/fatty|omega|saturated|trans|mono/i.test(m.suggestedCategoryLabel))?.suggestedCategoryLabel;
     if (firstLabel) {
-      const prefix = firstLabel.toLowerCase().replace(/[^a-z0-9]/g, '') + 'FA';
+      const basePrefix = firstLabel.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const prefix = basePrefix ? `${basePrefix}FA` : 'fattyAcidsTest';
       product = { prefix, label: firstLabel };
     } else {
       product = { prefix: 'fattyAcidsTest', label: 'Fatty Acids Test' };
     }
   }
   for (const m of markers) {
+    if (!m || typeof m !== 'object') continue;
     // Never rewrite markers already matched to standard schema categories
-    if (m.mappedKey) {
+    if (typeof m.mappedKey === 'string' && m.mappedKey) {
       const catKey = m.mappedKey.split('.')[0];
       if (standardCats.has(catKey!)) {
         if (isDebugMode()) console.log(`[FA Normalize] Skipping ${m.mappedKey} — standard category`);
         continue;
       }
     }
-    const markerPart = m.suggestedKey ? m.suggestedKey.split('.').pop()
-      : m.mappedKey ? m.mappedKey.split('.').pop()
-      : m.rawName.replace(/[^a-zA-Z0-9_]/g, '');
+    const rawPart = typeof m.suggestedKey === 'string' && m.suggestedKey ? m.suggestedKey.split('.').pop()
+      : typeof m.mappedKey === 'string' && m.mappedKey ? m.mappedKey.split('.').pop()
+      : (typeof m.rawName === 'string' ? m.rawName : '');
+    const markerPart = _sanitizeAdapterKeyPart(rawPart);
     if (!markerPart) continue;
     m.mappedKey = null;
     m.suggestedKey = `${product.prefix}.${markerPart}`;
@@ -182,8 +192,11 @@ function _normalizeBiostarks(markers: AdapterParsedMarker[]) {
   nameLookup.set('free carnitine', 'biostarksAmino.carnitine');
 
   for (const m of markers) {
-    const name = (m.rawName || m.suggestedName || '').toLowerCase().trim();
-    const key = m.mappedKey || m.suggestedKey || '';
+    if (!m || typeof m !== 'object') continue;
+    const rawName = typeof m.rawName === 'string' ? m.rawName : '';
+    const suggestedName = typeof m.suggestedName === 'string' ? m.suggestedName : '';
+    const name = (rawName || suggestedName).toLowerCase().trim();
+    const key = (typeof m.mappedKey === 'string' && m.mappedKey) || (typeof m.suggestedKey === 'string' && m.suggestedKey) || '';
 
     // Already correctly mapped to a BioStarks adapter key — skip
     if (biostarksKeys.has(key)) continue;
@@ -206,15 +219,15 @@ function _normalizeBiostarks(markers: AdapterParsedMarker[]) {
     // Standard schema mapping — keep for BioStarks markers not defined in the
     // adapter (e.g. active B12, vitamin D, ferritin, lipids, glucose), but keep
     // the old unit-based mineral guard as a fallback for variant RBC labels.
-    if (m.mappedKey) {
+    if (typeof m.mappedKey === 'string' && m.mappedKey) {
       const catKey = m.mappedKey.split('.')[0];
       if (standardCats.has(catKey!)) {
-        const unit = (m.unit || '').toLowerCase();
+        const unit = (typeof m.unit === 'string' ? m.unit : '').toLowerCase();
         if (unit.includes('ghb') || unit.includes('g hb')) {
           const markerPart = m.mappedKey.split('.')[1];
           const mineralKey = `biostarksMineral.${markerPart}`;
-          if (BIOSTARKS_MARKERS[mineralKey]) {
-            const def = BIOSTARKS_MARKERS[mineralKey];
+          if (Object.hasOwn(BIOSTARKS_MARKERS, mineralKey)) {
+            const def = BIOSTARKS_MARKERS[mineralKey]!;
             m.mappedKey = null;
             m.suggestedKey = mineralKey;
             m.suggestedCategoryLabel = def.categoryLabel;

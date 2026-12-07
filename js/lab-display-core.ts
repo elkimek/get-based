@@ -26,7 +26,7 @@ function categories(data: Partial<ProfileData>) {
 }
 export function labCategoryDisplay(data: Partial<ProfileData>, key: string, catalog = categories(data)): LabCategoryRecord {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(key) || ['constructor', 'prototype', '__proto__'].includes(key) || !Object.hasOwn(catalog, key)) throw new Error('Choose an exact existing lab category key.');
-  const category = catalog[key]!, labels = customMarkerMap(data, 'categoryLabels'), baseLabel = text(category.label), override = labels[key];
+  const category = catalog[key]!, labels = customMarkerMap(data, 'categoryLabels'), baseLabel = text(category.label), override = Object.hasOwn(labels, key) ? labels[key] : undefined;
   if (override != null && typeof override !== 'string') throw new Error('Review this category label in its native editor.');
   return { id: key, key, label: override == null ? baseLabel : text(override), baseLabel, group: text(category.contextGroup || category.group || baseLabel), hasOverride: Object.hasOwn(labels, key) };
 }
@@ -38,8 +38,8 @@ export function labMarkerDisplay(data: Partial<ProfileData>, key: string, catalo
   const identity = resolveMarkerIdentity(data, key); if (!identity) throw new Error('This marker has no unambiguous native identity.');
   if (identity.custom && Object.keys(customMarkerMap(data, 'customMarkers')).filter(other => customMarkerDefinitionId(data, other) === identity.markerId).length !== 1) throw new Error('This custom marker identity needs review in its native editor.');
   const placement = plan[identity.markerId]; if (!placement) throw new Error('Review this marker placement in its native editor.');
-  const labels = customMarkerMap(data, 'markerLabels'), name = labels[key] ?? marker.name, baseName = text(marker.name);
-  const placements = customMarkerMap(data, 'markerPlacements'), saved = placements[identity.markerId];
+  const labels = customMarkerMap(data, 'markerLabels'), name = Object.hasOwn(labels, key) ? labels[key] : marker.name, baseName = text(marker.name);
+  const placements = customMarkerMap(data, 'markerPlacements'), saved = Object.hasOwn(placements, identity.markerId) ? placements[identity.markerId] : undefined;
   if (saved != null && typeof saved !== 'string' && !object(saved)) throw new Error('Review the saved placement in its native editor.');
   return { id: key, markerId: identity.markerId, name: text(name), baseName, nativeCategory: categoryInfo(category), category: categoryInfo(labCategoryDisplay(data, placement.effectiveCategoryKey, catalog)),
     hasNameOverride: Object.hasOwn(labels, key), hasPlacementOverride: typeof saved === 'string' || object(saved) && typeof saved.categoryKey === 'string', placementReason: placement.reason };
@@ -66,8 +66,9 @@ export function labDisplayState(data: Partial<ProfileData>, resource: LabDisplay
   const placements = { markerPlacements: structuredClone(data.markerPlacements || {}) }; migrateMarkerPlacements(placements);
   // Placement feasibility depends on the complete definition/placement registry.
   // These raw fields never leave the native owner; public snapshots carry a hash.
+  const markerLabels = customMarkerMap(data, 'markerLabels');
   return { record, definitions, categoryLabels: data.categoryLabels ?? null,
-    ...(resource === 'markerDisplay' ? { markerLabel: customMarkerMap(data, 'markerLabels')[id] ?? null, placements: placements.markerPlacements } : {}) };
+    ...(resource === 'markerDisplay' ? { markerLabel: Object.hasOwn(markerLabels, id) ? markerLabels[id] ?? null : null, placements: placements.markerPlacements } : {}) };
 }
 export function applyNativeLabDisplay(data: ProfileData, resource: LabDisplayResource, id: string, command: LabDisplayCommand) {
   const before = labDisplayRecord(data, resource, id);

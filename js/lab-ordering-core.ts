@@ -127,5 +127,9 @@ export function projectLabOrder<T>(entries: readonly T[], identify: (value: T) =
 }
 /** Malformed foreign preferences never erase or reorder native display data. */
 export function projectNativeLabOrder<T>(entries: readonly T[], identify: (value: T) => string, raw: unknown, scope: string): T[] {
-  try { const record = parseLabOrderRecord(labOrderingMap(raw)[scope]); return record.commands.length ? projectLabOrder(entries, identify, record) : [...entries]; } catch { return [...entries]; }
+  try {
+    const map = labOrderingMap(raw);
+    const record = parseLabOrderRecord(Object.hasOwn(map, scope) ? map[scope] : undefined);
+    return record.commands.length ? projectLabOrder(entries, identify, record) : [...entries];
+  } catch { return [...entries]; }
 }

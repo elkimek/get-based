@@ -86,7 +86,10 @@ export function validateMigrationArchive(value: unknown): asserts value is Migra
   }
   if (typeof value.inventory.walletRecovery !== 'boolean') throw new Error('Invalid migration inventory.');
   for (const [key, stored] of Object.entries(value.local)) {
-    if (typeof stored !== 'string' || excludedMigrationLocalKey(key) || key === 'labcharts-backup-restore-pending') throw new Error('The migration file contains an invalid setting.');
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype'
+      || typeof stored !== 'string' || excludedMigrationLocalKey(key) || key === 'labcharts-backup-restore-pending') {
+      throw new Error('The migration file contains an invalid setting.');
+    }
   }
   const validCredentialKey = (key: string) =>
     (key.startsWith('labcharts-') || /^getbased-profile-shares-v1:[A-Za-z0-9_-]{20,80}$/.test(key))
@@ -105,7 +108,14 @@ export function validateMigrationArchive(value: unknown): asserts value is Migra
       stores.add(store.name);
       const keyPath = (path: unknown) => path === null || typeof path === 'string' || Array.isArray(path) && path.every(item => typeof item === 'string');
       if (!keyPath(store.keyPath)) throw new Error('Invalid migration key path.');
-      for (const index of store.indexes) if (!record(index) || typeof index.name !== 'string' || !keyPath(index.keyPath) || index.keyPath === null || typeof index.unique !== 'boolean' || typeof index.multiEntry !== 'boolean') throw new Error('Invalid migration index.');
+      const indexNames = new Set<string>();
+      for (const index of store.indexes) {
+        if (!record(index) || typeof index.name !== 'string' || !index.name || indexNames.has(index.name)
+          || !keyPath(index.keyPath) || index.keyPath === null || typeof index.unique !== 'boolean' || typeof index.multiEntry !== 'boolean') {
+          throw new Error('Invalid migration index.');
+        }
+        indexNames.add(index.name);
+      }
       const keys = new Set<string>();
       for (const entry of store.records) {
         if (!record(entry) || !Object.hasOwn(entry, 'key') || !Object.hasOwn(entry, 'value')) throw new Error('Invalid migration record.');
@@ -135,8 +145,15 @@ export function validateMigrationArchive(value: unknown): asserts value is Migra
     if (contract.stores.some(store => !stores.has(store))) throw new Error('A migration database is missing a store.');
   }
   const paths = new Set<string>();
+  const directories = new Set<string>();
   for (const file of value.files) {
-    if (!record(file) || !validMigrationFilePath(file.path) || typeof file.bytes !== 'string' || paths.has(file.path)) throw new Error('Invalid migration file.');
+    if (!record(file) || !validMigrationFilePath(file.path) || typeof file.bytes !== 'string' || paths.has(file.path) || directories.has(file.path)) throw new Error('Invalid migration file.');
+    const parts = file.path.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const ancestor = parts.slice(0, i).join('/');
+      if (paths.has(ancestor)) throw new Error('Invalid migration file.');
+      directories.add(ancestor);
+    }
     try { atob(file.bytes); } catch { throw new Error('A migration file contains invalid bytes.'); }
     paths.add(file.path);
   }
@@ -144,6 +161,9 @@ export function validateMigrationArchive(value: unknown): asserts value is Migra
 }
 export async function inspectMigrationArchive(blob: Blob, password: string): Promise<MigrationArchive> {
   if (blob.size > Math.ceil((512 * 1024 * 1024 + 16) / 3) * 4 + 4096) throw new Error('This migration file is too large to read safely in this browser.');
-  const value = await openMigration(JSON.parse(await blob.text()), password);
+  let parsed: unknown;
+  try { parsed = JSON.parse(await blob.text()); }
+  catch { throw new Error('Unsupported migration archive.'); }
+  const value = await openMigration(parsed, password);
   validateMigrationArchive(value); return value;
 }

@@ -286,6 +286,9 @@ export async function prepareMigrationDestination(data: MigrationPortableData, p
       data.local[storageKey] = 'd1:' + bytesToBase64(envelope.iv) + ':' + bytesToBase64(new Uint8Array(envelope.ciphertext));
     }
   }
+  if (Object.keys(data.credentials).length && !destinationVaultKey) {
+    throw new Error('The destination credential vault is missing.');
+  }
   if (needsIdentityVault) {
     if (!destinationVaultKey) throw new Error('The destination credential vault is missing.');
     for (const database of data.databases) {

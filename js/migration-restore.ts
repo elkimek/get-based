@@ -88,7 +88,9 @@ export async function requireEmptyMigrationDestination(): Promise<void> {
         if (String(row.key) === 'nutrition-summary:v1' && name.startsWith('getbased-nutrition-')) {
           const meta = database.stores.find(store => store.name === 'meta')!;
           const key = (meta.records.find(record => record.key === 'meal-device-key:v1')?.value as {value?: CryptoKey} | undefined)?.value;
-          const summary = key ? await decryptMigrationDeviceValue(key, (row.value as {value: unknown}).value) : null;
+          let summary: unknown = null;
+          try { summary = key ? await decryptMigrationDeviceValue(key, (row.value as {value: unknown}).value) : null; }
+          catch { conflict(); }
           if ((summary as {totalMeals?: unknown} | null)?.totalMeals === 0) continue;
         }
         if (String(row.key) === 'biometrics-migrated-v1' && name.startsWith('labcharts-wearables-')) {
@@ -114,8 +116,15 @@ export async function restoreMigrationArchive(blob: Blob, password: string, orig
   const archive = await inspectMigrationArchive(blob, password);
   const sourceKey = await sourceMigrationKey(archive.local, originalPassphrase);
   const storedProfiles = archive.local['labcharts-profiles'];
-  const profiles: unknown = storedProfiles ? JSON.parse(storedProfiles.startsWith('v1:') && sourceKey
-    ? await decryptMigrationSourceValue(sourceKey, storedProfiles, 'labcharts-profiles') : storedProfiles) : [];
+  let profiles: unknown = [];
+  if (storedProfiles) {
+    try {
+      profiles = JSON.parse(storedProfiles.startsWith('v1:') && sourceKey
+        ? await decryptMigrationSourceValue(sourceKey, storedProfiles, 'labcharts-profiles') : storedProfiles);
+    } catch {
+      throw new Error('The migration profile index is invalid.');
+    }
+  }
   if (!Array.isArray(profiles) || profiles.some(profile => !profile || typeof profile.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(profile.id))) throw new Error('The migration profile index is invalid.');
   const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   const id = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -180,7 +189,11 @@ export async function restoreMigrationArchive(blob: Blob, password: string, orig
       progress('Verifying all restored records…');
       const databases = [];
       for (const database of prepared.databases) databases.push(await readMigrationDatabase(database.name));
-      const readLocal = Object.fromEntries(Object.keys(prepared.local).map(key => [key, localStorage.getItem(key)!]));
+      const readLocal = Object.fromEntries(Object.keys(prepared.local).map(key => {
+        const stored = localStorage.getItem(key);
+        if (stored === null) throw new Error('The destination verification did not match. Keep the source and resume recovery with the same file.');
+        return [key, stored];
+      }));
       const portable = await makeMigrationPortable(readLocal, databases, originalPassphrase);
       const actual = {...portable, files: await readMigrationFiles()};
       if (await migrationDigest(verificationShape(actual)) !== expected) throw new Error('The destination verification did not match. Keep the source and resume recovery with the same file.');
