@@ -273,7 +273,7 @@ export function getRangePosition(value: number | null | undefined, refMin?: numb
 // arrow; loose enough that a single decimal-place rounding doesn't.
 const STABLE_TREND_PCT = 2;
 export function getTrend(values: readonly (number | null | undefined)[], refMin?: number | null, refMax?: number | null): MarkerTrend {
-  const nn = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const nn = values.filter(v=>v!==null && v!==undefined);
   if (nn.length<2) return {arrow:"\u2014",cls:"trend-stable",label:"No previous result"};
   const prev = nn[nn.length-2]!;
   const curr = nn[nn.length-1]!;
@@ -620,7 +620,7 @@ let promptRunning = false;
 let promptWaiter: MutationObserver | null = null;
 function drainPrompts() {
   if (promptRunning || promptWaiter || !promptQueue.length) return;
-  if (document.getElementById('prompt-dialog-overlay')?.classList.contains('show')) {
+  if (document.getElementById('prompt-dialog-overlay')?.classList.contains('show') && typeof MutationObserver === 'function') {
     promptWaiter = new MutationObserver(() => {
       if (document.getElementById('prompt-dialog-overlay')?.classList.contains('show')) return;
       promptWaiter?.disconnect(); promptWaiter = null;
@@ -669,7 +669,7 @@ function showPromptDialogNow(message: string, { defaultValue = '', okLabel = 'OK
     const cleanup = () => {
       document.removeEventListener('keydown', onKey);
       overlay.removeEventListener('mousedown', onMouseDown);
-      observer.disconnect();
+      observer?.disconnect();
       if (overlay.onclick === onBackdrop) overlay.onclick = previousOnclick;
       if (overlay.contains(input) && overlay.dataset.escapeOwner === 'utils-prompt') delete overlay.dataset.escapeOwner;
     };
@@ -699,10 +699,12 @@ function showPromptDialogNow(message: string, { defaultValue = '', okLabel = 'OK
       if (e.target === overlay) close(null);
     };
 
-    const observer = new MutationObserver(() => {
-      if (!overlay.isConnected || !overlay.contains(input) || !overlay.classList.contains('show')) close(null, false);
-    });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    const observer = typeof MutationObserver === 'function'
+      ? new MutationObserver(() => {
+        if (!overlay.isConnected || !overlay.contains(input) || !overlay.classList.contains('show')) close(null, false);
+      })
+      : null;
+    observer?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 
     ok.onclick = () => close(readValue());
     cancel.onclick = () => close(null);

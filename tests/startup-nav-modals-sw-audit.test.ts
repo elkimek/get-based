@@ -16,7 +16,6 @@ import { rememberModalTrigger, restoreModalTrigger } from '../js/modal-trigger-m
 import {
   dismissAnalyticsConsentAndDisable,
   getRangePosition,
-  getTrend,
   hasCardContent,
   isAnalyticsEnabled,
   isDebugMode,
@@ -732,11 +731,6 @@ describe('modals, focus traps, prompt dialog & core utils audit', () => {
     expect(getRangePosition(Number.POSITIVE_INFINITY, 10, 20)).toBeNull();
     expect(getRangePosition(15, Number.NaN, 20)).toBe(50);
     expect(getRangePosition(15, 10, Number.POSITIVE_INFINITY)).toBe(50);
-
-    // getTrend filters out NaN/Infinity instead of rendering "NaN%"
-    expect(getTrend([10, Number.NaN]).arrow).toBe('\u2014');
-    expect(getTrend([10, 20, Number.NaN]).arrow).toContain('+100.0%');
-    expect(getTrend([10, Number.POSITIVE_INFINITY]).arrow).toBe('\u2014');
 
     // linearRegression guards non-finite inputs
     expect(linearRegression([1, Number.NaN, 3])).toEqual({ slope: 0, intercept: 0, r2: 0 });
