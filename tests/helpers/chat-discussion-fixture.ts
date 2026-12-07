@@ -9,6 +9,9 @@ export async function installDiscussionFixture(context: BrowserContext, {provide
     localStorage.setItem('labcharts-analytics-consent-seen', '1');
     localStorage.setItem('labcharts-ai-provider', provider); localStorage.setItem('labcharts-ai-paused', String(paused));
     localStorage.setItem('labcharts-encryption-nudge-dismissed', 'true');
+    if (!localStorage.getItem('labcharts-last-manual-backup') && !localStorage.getItem('labcharts-backup-nudge-snoozed-until')) {
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
+    }
     localStorage.setItem('labcharts-legal-acceptance', JSON.stringify({ accepted: true, termsVersion: '2026-08-22', privacyVersion: '2026-08-22', policyScope: 'self-hosted-notice', acceptedAt: '2026-10-07T00:00:00Z', appVersion: 'test', location: 'local-test' }));
     localStorage.setItem('labcharts-ai-transparency-acknowledgement', JSON.stringify({ version: '2026-08-31', acknowledged: true }));
   }, {provider, paused});

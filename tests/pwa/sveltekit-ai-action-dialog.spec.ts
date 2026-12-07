@@ -27,6 +27,7 @@ async function seed(context: BrowserContext, credits=false) {
     };
     for(const name of ['emptyTour','tour'])localStorage.setItem(`labcharts-default-${name}`,'completed');
     localStorage.setItem('labcharts-encryption-nudge-dismissed','true');localStorage.setItem('labcharts-analytics-consent-seen','1');
+    if(!localStorage.getItem('labcharts-last-manual-backup')&&!localStorage.getItem('labcharts-backup-nudge-snoozed-until'))localStorage.setItem('labcharts-last-manual-backup',new Date().toISOString());
     localStorage.setItem('labcharts-legal-acceptance',JSON.stringify({accepted:true,termsVersion:'2026-08-22',privacyVersion:'2026-08-22',policyScope:'self-hosted-notice',acceptedAt:'2026-10-06T00:00:00Z',appVersion:'test',location:'local-test'}));
     localStorage.setItem('labcharts-ai-transparency-acknowledgement',JSON.stringify({version:'2026-08-31',acknowledged:true,acknowledgedAt:'2026-10-06T00:00:00Z'}));
     if(localStorage.getItem('static-ai-dialog-seeded'))return;

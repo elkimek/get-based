@@ -177,8 +177,13 @@ export function maybeShowEncryptionNudge() {
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
+function hasForegroundModalOpen() {
+  return Boolean(document.querySelector('[data-modal-focus-trap].show, #modal-overlay.show, #settings-modal.show, .modal-overlay.show'));
+}
+
 function backupNudgeBlockedByTimingOrUi() {
   if (document.getElementById('tour-overlay')) return true;
+  if (hasForegroundModalOpen()) return true;
   const folderBackupState = getFolderBackupState();
   if (folderBackupState?.folderName && !folderBackupState?.permissionLost) return true;
   const snoozedUntil = localStorage.getItem('labcharts-backup-nudge-snoozed-until');
@@ -205,7 +210,7 @@ function scheduleBackupNudgeDialog(): void {
   }
 
   setTimeout(() => {
-    if (isPassphraseDialogVisible()) return;
+    if (isPassphraseDialogVisible() || hasForegroundModalOpen()) return;
     let owner: PassphraseOwner;
     owner = openPassphraseDialog('backup-nudge', {
       submit:()=>{owner.close();exportEncryptedBackup();},

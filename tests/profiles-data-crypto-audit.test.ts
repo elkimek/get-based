@@ -913,6 +913,21 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
       expect(document.getElementById('backup-nudge-download')).not.toBeNull();
     });
 
+    it('maybeShowBackupNudge defers when a foreground modal is already open', async () => {
+      await preparePassphrasePresentation();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      state.importedData = { ...createDefaultProfileData(), entries: [{ date: '2026-06-01', markers: { 'biochemistry.glucose': 5.1 } }] };
+      const openModal = document.createElement('div');
+      openModal.id = 'modal-overlay';
+      openModal.className = 'modal-overlay show';
+      document.body.appendChild(openModal);
+
+      maybeShowBackupNudge();
+      vi.advanceTimersByTime(600);
+
+      expect(document.getElementById('backup-nudge-download')).toBeNull();
+    });
+
     it('deleteProfile and concurrent saveImportedDataForProfile share data->list lock order without deadlocking', async () => {
       let durable = [makeProfile('a'), makeProfile('b')];
       configureProfileDeps({
