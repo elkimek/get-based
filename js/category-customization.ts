@@ -167,7 +167,8 @@ export function showEmojiPicker(anchorEl: Element, callback: (emoji: string | nu
   }
   (anchorEl.closest('[role="dialog"]') || document.body).appendChild(picker);
   if (picker.popover) picker.showPopover();
-  const focusTimer = setTimeout(() => picker.querySelector('input')?.focus(), 50);
+  let closed = false;
+  const focusTimer = setTimeout(() => { if (!closed) picker.querySelector('input')?.focus(); }, 50);
 
   // Close on outside click
   function onClickOutside(e: MouseEvent) {
@@ -176,7 +177,8 @@ export function showEmojiPicker(anchorEl: Element, callback: (emoji: string | nu
   }
   function onEsc(e: KeyboardEvent) { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); picker.remove(); cleanup(); if (anchorEl instanceof HTMLElement) anchorEl.focus(); } }
   function cleanup() {
-    clearTimeout(focusTimer);
+    closed = true;
+    if (typeof clearTimeout === 'function') clearTimeout(focusTimer);
     document.removeEventListener('mousedown', onClickOutside);
     document.defaultView?.removeEventListener('keydown', onEsc, true);
     closeCurrentEmojiPicker = undefined;
