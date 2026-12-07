@@ -40,7 +40,13 @@ export function createCompanionRequestHandler(
       }
       const currentPort = getPort();
       const rawHost = String(headers.get('host') || '').trim().toLowerCase();
-      if (rawHost && rawHost !== `${host}:${currentPort}` && rawHost !== `localhost:${currentPort}` && rawHost !== `[::1]:${currentPort}`) {
+      const allowedHosts = new Set([`${host}:${currentPort}`, `localhost:${currentPort}`, `[::1]:${currentPort}`]);
+      if (currentPort === 80) {
+        allowedHosts.add(host);
+        allowedHosts.add('localhost');
+        allowedHosts.add('[::1]');
+      }
+      if (rawHost && !allowedHosts.has(rawHost)) {
         outgoing.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
         outgoing.end('{"error":"host_not_allowed"}');
         incoming.destroy();
@@ -54,6 +60,7 @@ export function createCompanionRequestHandler(
         return;
       }
       const origin = `http://${host}:${currentPort}`;
+      const expectedOrigin = new URL(origin).origin;
       let parsedUrl: URL;
       try {
         parsedUrl = new URL(rawUrl, origin);
@@ -63,7 +70,7 @@ export function createCompanionRequestHandler(
         incoming.destroy();
         return;
       }
-      if (parsedUrl.origin !== origin) {
+      if (parsedUrl.origin !== expectedOrigin) {
         outgoing.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         outgoing.end('{"error":"invalid_request_target"}');
         incoming.destroy();

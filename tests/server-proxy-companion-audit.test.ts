@@ -270,6 +270,7 @@ describe('P1: Companion HTTP parser differential and non-POST upload cap bypass'
   function setupCompanionHttp(overrides: {
     method?: string;
     url?: string;
+    port?: number;
     headers?: Record<string, string>;
     chunks?: (string | Uint8Array)[];
     canAcceptUpload?: (headers: Headers) => boolean;
@@ -300,13 +301,27 @@ describe('P1: Companion HTTP parser differential and non-POST upload cap bypass'
     const handler = createCompanionRequestHandler({
       handleRequest: service,
       host: '127.0.0.1',
-      getPort: () => 8324,
+      getPort: () => overrides.port ?? 8324,
       maxRequestBytes: 8,
       maxImageRequestBytes: 32,
       ...(overrides.canAcceptUpload ? { canAcceptUpload: overrides.canAcceptUpload } : {}),
     });
     return { incoming, outgoing, service, run: () => handler(incoming, outgoing) };
   }
+
+  it('accepts requests when Companion runs on default HTTP port 80', async () => {
+    for (const hostHeader of ['127.0.0.1:80', '127.0.0.1', 'localhost']) {
+      const f = setupCompanionHttp({
+        method: 'GET',
+        url: '/v1/health',
+        port: 80,
+        headers: { host: hostHeader },
+      });
+      await f.run();
+      expect(f.service).toHaveBeenCalledOnce();
+      expect(f.outgoing.status).toBe(200);
+    }
+  });
 
   it('rejects unauthenticated POST /v1/uploads#bypass before reading body', async () => {
     const f = setupCompanionHttp({
@@ -412,6 +427,27 @@ describe('P1: OS installers permissions, atomic replacement, escaping, and path 
     });
     expect(plist).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
     expect(plist).toContain('<key>PATH</key><string>/usr/bin:/bin</string>');
+  });
+
+  it('Windows installer allows specific UNC network home paths while rejecting bare roots and drive-relative paths', () => {
+    const uncWithLocalAppData = resolveWindowsCompanionPaths({
+      homeDirectory: '\\\\server\\users\\Alex',
+      env: { LOCALAPPDATA: 'C:\\Users\\Alex\\AppData\\Local' },
+    });
+    expect(uncWithLocalAppData.runtimeDirectory).toBe('C:\\Users\\Alex\\AppData\\Local\\getbased\\companion');
+
+    const uncOnly = resolveWindowsCompanionPaths({
+      homeDirectory: '\\\\server\\users\\Alex',
+      env: {},
+    });
+    expect(uncOnly.runtimeDirectory).toBe('\\\\server\\users\\Alex\\AppData\\Local\\getbased\\companion');
+
+    for (const bad of ['\\', 'C:\\', '\\\\server\\share', '\\\\server\\share\\', '\\Users\\Alex']) {
+      expect(() => resolveWindowsCompanionPaths({
+        homeDirectory: bad,
+        env: { LOCALAPPDATA: 'C:\\Users\\Alex\\AppData\\Local' },
+      })).toThrow('specific absolute path');
+    }
   });
 
   it('Windows installer rejects bare root, quote/percent injection in paths, and avoids PATH=. without Codex', () => {
@@ -524,18 +560,59 @@ describe('P1/P2: dev-api-proxy, dev-url-fetch, dev-catalog, dev-agent-host, and 
     expect(typeof capturedOptions?.lookup).toBe('function');
   });
 
-  it('handleDevFetchPage ignores normal res close emitted after writableEnded', async () => {
-    const req = new EventEmitter();
-    const res = Object.assign(new Writable({
+  it('handleDevFetchPage ignores normal res close emitted after writableEnded and aborts on premature close', async () => {
+    // 1. After writableEnded=true, close must NOT abort the fetch signal.
+    const req1 = new EventEmitter();
+    const res1 = Object.assign(new Writable({
       write(_chunk, _enc, cb) { cb(); },
     }), {
       headersSent: false,
       writeHead: vi.fn(function (this: { headersSent: boolean }) { this.headersSent = true; }),
     });
-    handleDevFetchPage(req, res as unknown as Parameters<typeof handleDevFetchPage>[1], 'http://127.0.0.1/blocked', {
+    let capturedSignal1: AbortSignal | undefined;
+    let resolveFetch1!: (value: Response) => void;
+    const pendingFetch1 = new Promise<Response>(resolve => { resolveFetch1 = resolve; });
+    handleDevFetchPage(req1, res1 as unknown as Parameters<typeof handleDevFetchPage>[1], 'https://example.com/product', {
       corsHeaders: () => ({}),
+      fetchWithRedirects: (_url, _init, opts) => {
+        capturedSignal1 = opts?.signal ?? undefined;
+        return pendingFetch1;
+      },
     });
-    expect(res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+    expect(capturedSignal1).toBeDefined();
+    expect(capturedSignal1!.aborted).toBe(false);
+    res1.end();
+    expect(res1.writableEnded).toBe(true);
+    res1.emit('close');
+    expect(capturedSignal1!.aborted).toBe(false);
+    resolveFetch1(new Response('<html>ok</html>', { status: 200 }));
+    await pendingFetch1;
+    await new Promise<void>(resolve => setImmediate(resolve));
+
+    // 2. Before writableEnded, close MUST abort the in-flight fetch signal.
+    const req2 = new EventEmitter();
+    const res2 = Object.assign(new Writable({
+      write(_chunk, _enc, cb) { cb(); },
+    }), {
+      headersSent: false,
+      writeHead: vi.fn(function (this: { headersSent: boolean }) { this.headersSent = true; }),
+    });
+    let capturedSignal2: AbortSignal | undefined;
+    let resolveFetch2!: (value: Response) => void;
+    const pendingFetch2 = new Promise<Response>(resolve => { resolveFetch2 = resolve; });
+    handleDevFetchPage(req2, res2 as unknown as Parameters<typeof handleDevFetchPage>[1], 'https://example.com/product', {
+      corsHeaders: () => ({}),
+      fetchWithRedirects: (_url, _init, opts) => {
+        capturedSignal2 = opts?.signal ?? undefined;
+        return pendingFetch2;
+      },
+    });
+    expect(capturedSignal2!.aborted).toBe(false);
+    res2.emit('close');
+    expect(capturedSignal2!.aborted).toBe(true);
+    resolveFetch2(new Response('<html>ok</html>', { status: 200 }));
+    await pendingFetch2;
+    await new Promise<void>(resolve => setImmediate(resolve));
   });
 
   it('_isHostOriginMatch rejects bare .ts.net and malformed Host ports/queries', () => {

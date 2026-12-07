@@ -17,7 +17,9 @@ function requireWindowsAbsolutePath(value: unknown, label: string) {
     throw new Error(`${label} must be a specific absolute path.`);
   }
   const normalized = win32.resolve(raw);
-  if (!/^[A-Za-z]:\\/.test(normalized) || /^[A-Za-z]:\\?$/.test(normalized)) {
+  const parsed = win32.parse(normalized);
+  const isDriveOrUnc = /^[A-Za-z]:\\/.test(normalized) || /^\\\\[^\\]+\\[^\\]+\\/.test(normalized);
+  if (!isDriveOrUnc || normalized === parsed.root) {
     throw new Error(`${label} must be a specific absolute path.`);
   }
   return normalized;

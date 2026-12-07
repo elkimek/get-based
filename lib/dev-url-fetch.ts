@@ -24,7 +24,10 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
   req: RequestSource,
   res: DevPageResponse,
   target: unknown,
-  options: { corsHeaders: (req: RequestSource) => Record<string, string> },
+  options: {
+    corsHeaders: (req: RequestSource) => Record<string, string>;
+    fetchWithRedirects?: typeof fetchWithValidatedRedirects;
+  },
 ) {
   const corsHeaders = options.corsHeaders;
   if (!isAllowedProxyUrl(target)) {
@@ -38,10 +41,11 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
   const onClose = () => { if (!res.writableEnded) abort(); };
   req.once('aborted', abort);
   res.once('close', onClose);
+  const fetchPage = options.fetchWithRedirects || fetchWithValidatedRedirects;
 
   void (async () => {
     try {
-      const pageResponse = await fetchWithValidatedRedirects(target, {
+      const pageResponse = await fetchPage(target, {
         method: 'GET',
         headers: {
           'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -54,7 +58,7 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
       // facts are small; the previous dev-only cap made valid URLs look
       // unfetchable while the same URL worked after deployment.
       const html = await readResponseTextWithCap(pageResponse, PROXY_MAX_RESPONSE_BYTES);
-      if (controller.signal.aborted || res.destroyed || res.headersSent) return;
+      if (controller.signal.aborted || res.destroyed || res.headersSent || res.writableEnded) return;
       res.writeHead(200, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
@@ -62,7 +66,7 @@ export function handleDevFetchPage<RequestSource extends DevPageRequest>(
       });
       res.end(JSON.stringify({ status: pageResponse.status, html }));
     } catch (error) {
-      if (res.headersSent || res.destroyed) return;
+      if (res.headersSent || res.destroyed || res.writableEnded) return;
       const message = errorCode(error) === 'PROXY_RESPONSE_TOO_LARGE'
         ? 'Page response exceeds size cap'
         : 'Page fetch failed';
