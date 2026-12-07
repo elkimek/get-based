@@ -195,6 +195,7 @@ export function scheduleOwnerStorageRefresh(delayMs = 1500) {
 let _lastRelaySnapshot: (RelaySnapshot & { ownerKey?: string }) | null = null;
 let _lastVerifyVerdict: RelayHealthVerdict = { verdict: 'unknown', at: 0, reason: null };
 let _lastPushCommittedAt = 0;
+let _lastPushCommittedOwnerKey = '';
 
 function currentSnapshotOwnerKey() {
   const ownerId = _appOwner()?.id ? String(_appOwner()!.id) : '';
@@ -208,6 +209,7 @@ export function getRelayHealthVerdict() {
 // Exported for sync.js push acknowledgement wiring; not part of the public UI surface.
 export function notePushCommitted() {
   _lastPushCommittedAt = Date.now();
+  _lastPushCommittedOwnerKey = currentSnapshotOwnerKey();
 }
 
 export async function verifyPushLanded() {
@@ -223,6 +225,10 @@ export async function verifyPushLanded() {
   }
   if (_lastRelaySnapshot && _lastRelaySnapshot.ownerKey !== ownerKey) {
     _lastRelaySnapshot = null;
+  }
+  if (_lastPushCommittedAt > 0 && _lastPushCommittedOwnerKey !== ownerKey) {
+    _lastPushCommittedAt = 0;
+    _lastPushCommittedOwnerKey = '';
   }
   if (_lastPushCommittedAt > 0 && fresh.messageCount === 0 && fresh.storedBytes === 0) {
     _lastVerifyVerdict = {
@@ -296,10 +302,12 @@ export async function compactOwnerSelfServe() {
     throw new Error(`Relay returned ${r.status}${detail}`);
   }
   const body = await r.json() as CompactOwnerReply | null;
-  // Reset health verification baseline so post-compaction smaller byte counts
-  // are never falsely compared against pre-compaction history.
   _lastRelaySnapshot = null;
+  _lastPushCommittedAt = 0;
+  _lastPushCommittedOwnerKey = '';
   _lastVerifyVerdict = { verdict: 'unknown', at: Date.now(), reason: null };
+  try { localStorage.removeItem('labcharts-relay-quota-warned'); } catch {}
+  try { localStorage.removeItem(`labcharts-${ownerId}-relay-quota-warned`); } catch {}
   if (String(_appOwner()?.id || '') === ownerId && _getSelfBaseUrl() === base) {
     if (typeof body?.afterStoredBytes === 'number') {
       _setRelayQuotaBytes(body.afterStoredBytes);
@@ -307,8 +315,6 @@ export async function compactOwnerSelfServe() {
       resetRelayQuotaEstimate();
     }
   }
-  try { localStorage.removeItem('labcharts-relay-quota-warned'); } catch {}
-  try { localStorage.removeItem(`labcharts-${ownerId}-relay-quota-warned`); } catch {}
   return body;
 }
 

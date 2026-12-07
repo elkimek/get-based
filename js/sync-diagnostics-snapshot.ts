@@ -72,7 +72,9 @@ export function _syncDiag() {
     const key = localStorage.key(i);
     if (key?.endsWith('-sync-ts')) {
       const ts = parseInt(localStorage.getItem(key) || '', 10);
-      tsList.push({ key, ts: Number.isFinite(ts) ? ts : 0, date: Number.isFinite(ts) ? new Date(ts).toISOString() : 'invalid' });
+      const parsedDate = Number.isFinite(ts) ? new Date(ts) : null;
+      const valid = parsedDate !== null && Number.isFinite(parsedDate.getTime());
+      tsList.push({ key, ts: valid ? ts : 0, date: valid ? parsedDate.toISOString() : 'invalid' });
     }
   }
   info.localTimestamps = tsList;

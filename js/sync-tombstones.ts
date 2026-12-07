@@ -4,6 +4,10 @@ interface ProfileRelayClient {
   getQueryRows(query: unknown): readonly SyncProfileRow[] | null | undefined;
   update?(table: 'profileData', row: { id: unknown; profileId: string; isDeleted: 1; syncedAt: string }): unknown;
 }
+interface ProfileListLockContext {
+  read: () => Promise<SyncProfileRecord[]>;
+  persist: (profiles: SyncProfileRecord[]) => Promise<void>;
+}
 interface SyncTombstoneDeps {
   getEvolu: () => ProfileRelayClient | null | undefined;
   getProfileQuery: () => unknown;
@@ -13,6 +17,7 @@ interface SyncTombstoneDeps {
   debug: (...args: unknown[]) => void;
   getProfiles: () => SyncProfileRecord[];
   saveProfiles: (profiles: SyncProfileRecord[]) => Promise<void>;
+  withProfileListLock: null | (<T>(operation: (ctx: ProfileListLockContext) => Promise<T>) => Promise<T>);
   loadProfile: (profileId: string) => unknown;
   notify: (message: string, type: string, duration: number) => unknown;
 }
@@ -39,6 +44,7 @@ let _pushProfile: SyncTombstoneDeps['pushProfile'] = null;
 let _debug: SyncTombstoneDeps['debug'] = () => {};
 let _getProfiles: SyncTombstoneDeps['getProfiles'] = () => [];
 let _saveProfiles: SyncTombstoneDeps['saveProfiles'] = async () => {};
+let _withProfileListLock: SyncTombstoneDeps['withProfileListLock'] = null;
 let _loadProfile: SyncTombstoneDeps['loadProfile'] = () => {};
 let _notify: SyncTombstoneDeps['notify'] = showNotification;
 let profileResetModulePromise: Promise<typeof import('./clear-all-profile-reset.js')> | undefined;
@@ -57,6 +63,7 @@ export function configureSyncTombstones({
   debug,
   getProfiles,
   saveProfiles,
+  withProfileListLock,
   loadProfile,
   notify,
 }: Partial<SyncTombstoneDeps> = {}) {
@@ -69,6 +76,7 @@ export function configureSyncTombstones({
     debug: _debug,
     getProfiles: _getProfiles,
     saveProfiles: _saveProfiles,
+    withProfileListLock: _withProfileListLock,
     loadProfile: _loadProfile,
     notify: _notify,
   };
@@ -79,7 +87,13 @@ export function configureSyncTombstones({
   if (typeof pushProfile === 'function') _pushProfile = pushProfile;
   if (typeof debug === 'function') _debug = debug;
   if (typeof getProfiles === 'function') _getProfiles = getProfiles;
-  if (typeof saveProfiles === 'function') _saveProfiles = saveProfiles;
+  if (typeof saveProfiles === 'function') {
+    _saveProfiles = saveProfiles;
+    if (withProfileListLock === undefined) _withProfileListLock = null;
+  }
+  if (typeof withProfileListLock === 'function' || withProfileListLock === null) {
+    _withProfileListLock = withProfileListLock;
+  }
   if (typeof loadProfile === 'function') _loadProfile = loadProfile;
   if (typeof notify === 'function') _notify = notify;
   return previous;
@@ -241,16 +255,28 @@ export async function applyRemoteTombstones() {
   }
   if (wipedIds.length === 0) return;
 
-  const latestProfiles = _getProfiles();
-  const survivors = latestProfiles.filter(profile => !wipedIds.includes(profile.id));
-  if (survivors.length === 0) {
-    // Adopt a clear-all replacement already in this batch; otherwise create a
-    // temporary fallback for the inbound pull to replace.
-    const profileReset = await loadProfileResetModule();
-    const relayReplacement = await profileReset.findRelayReplacementProfile(latestLiveRows, tombIds);
-    survivors.push(relayReplacement || profileReset.createSyncFallbackProfile(latestProfiles, wipedIds.join(',')));
+  // Pre-load fallback dependencies before entering the profile-list lock so
+  // concurrent profile creation during async waits is never clobbered.
+  let profileReset: Awaited<ReturnType<typeof loadProfileResetModule>> | null = null;
+  let relayReplacement: SyncProfileRecord | null = null;
+  if (_getProfiles().every(profile => wipedIds.includes(profile.id))) {
+    profileReset = await loadProfileResetModule();
+    relayReplacement = await profileReset.findRelayReplacementProfile(latestLiveRows, tombIds);
   }
-  await _saveProfiles(survivors);
+  const commitSurvivors = async (readLatest: () => Promise<SyncProfileRecord[]>, persistLatest: (next: SyncProfileRecord[]) => Promise<void>) => {
+    const latestProfiles = await readLatest();
+    const survivors = latestProfiles.filter(profile => !wipedIds.includes(profile.id));
+    if (survivors.length === 0) {
+      const resetMod = profileReset || await loadProfileResetModule();
+      const replacement = relayReplacement ?? await resetMod.findRelayReplacementProfile(latestLiveRows, tombIds);
+      survivors.push(replacement || resetMod.createSyncFallbackProfile(latestProfiles, wipedIds.join(',')));
+    }
+    await persistLatest(survivors);
+    return survivors;
+  };
+  const survivors = _withProfileListLock
+    ? await _withProfileListLock(({ read, persist }) => commitSurvivors(read, persist))
+    : await commitSurvivors(async () => _getProfiles(), _saveProfiles);
   for (const id of wipedIds) localStorage.removeItem(TOMBSTONE_QUARANTINE_KEY(id));
   dbg(`Applied ${wipedIds.length} remote tombstone(s):`, wipedIds.join(', '));
 
@@ -285,12 +311,23 @@ export async function applyPendingTombstone(profileId: string) {
     clearLocalProfileDeleteIntent(profileId);
     throw error;
   }
-  const latestProfiles = _getProfiles();
-  const survivors = latestProfiles.filter(p => p.id !== profileId);
-  if (survivors.length === 0) {
-    survivors.push((await loadProfileResetModule()).createSyncFallbackProfile(latestProfiles, profileId));
+  let profileReset: Awaited<ReturnType<typeof loadProfileResetModule>> | null = null;
+  if (_getProfiles().every(p => p.id === profileId)) {
+    profileReset = await loadProfileResetModule();
   }
-  await _saveProfiles(survivors);
+  const commitSurvivors = async (readLatest: () => Promise<SyncProfileRecord[]>, persistLatest: (next: SyncProfileRecord[]) => Promise<void>) => {
+    const latestProfiles = await readLatest();
+    const next = latestProfiles.filter(p => p.id !== profileId);
+    if (next.length === 0) {
+      const resetMod = profileReset || await loadProfileResetModule();
+      next.push(resetMod.createSyncFallbackProfile(latestProfiles, profileId));
+    }
+    await persistLatest(next);
+    return next;
+  };
+  const survivors = _withProfileListLock
+    ? await _withProfileListLock(({ read, persist }) => commitSurvivors(read, persist))
+    : await commitSurvivors(async () => _getProfiles(), _saveProfiles);
   localStorage.removeItem(TOMBSTONE_QUARANTINE_KEY(profileId));
   if (state.currentProfile === profileId) await _loadProfile(survivors[0]!.id);
   return { ok: true };

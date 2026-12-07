@@ -214,14 +214,16 @@ export function bindSyncSubscriptions({ evolu, profileQuery, tombstoneQuery, ite
   }));
 }
 
+let _relayProbeGeneration = 0;
+
 async function runRelayProbe(generation: number) {
   const ok = await (0, subscriptionDependencies.checkRelayConnection)();
   if (generation !== _subscriptionGeneration || !(0, subscriptionDependencies.isSyncEnabled)()) return;
   (0, subscriptionDependencies.updateSyncStatus)({ relay: ok ? 'connected' : 'unreachable', relayCheckedAt: Date.now() });
 }
 
-function onRelayProbeError(generation: number, error: unknown) {
-  if (generation !== _subscriptionGeneration || !(0, subscriptionDependencies.isSyncEnabled)()) return;
+function onRelayProbeError(error: unknown) {
+  if (_relayProbeGeneration !== _subscriptionGeneration || !(0, subscriptionDependencies.isSyncEnabled)()) return;
   const message = (error as { message?: string } | null | undefined)?.message || String(error);
   const at = Date.now();
   (0, subscriptionDependencies.debug)('relay probe error:', error);
@@ -234,9 +236,11 @@ function onRelayProbeError(generation: number, error: unknown) {
 
 export function startRelayProbe() {
   const generation = _subscriptionGeneration;
-  runRelayProbe(generation).catch(error => onRelayProbeError(generation, error));
+  _relayProbeGeneration = generation;
+  runRelayProbe(generation).catch(onRelayProbeError);
   if (_relayProbeInterval) clearInterval(_relayProbeInterval);
   _relayProbeInterval = setInterval(() => {
-    runRelayProbe(generation).catch(error => onRelayProbeError(generation, error));
+    _relayProbeGeneration = generation;
+    runRelayProbe(generation).catch(onRelayProbeError);
   }, 60000);
 }

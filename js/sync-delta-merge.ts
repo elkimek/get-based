@@ -142,14 +142,14 @@ export async function _mergeItemRowsIntoImported<Data extends DeltaImportedData>
   // counts for arrays still present in the relay's row set so a profile
   // switch doesn't carry stale counts forward.
   resetPullDeltaSnapshot(profileId);
-  const _DELTA_ARRAYS_SET = new Set<string>(DELTA_ARRAYS);
-  const _DELTA_MAPS_SET = new Set(DELTA_MAPS);
-  const _DELTA_SCALARS_SET = new Set(DELTA_SCALARS);
   const captureMapValue = (surface: string) => ({
     onValue: (id: string, value: { key?: string; hash: string | null }) => {
       if (options.mapSnapshots) (options.mapSnapshots[surface] ??= Object.create(null))[id] = value;
     },
   });
+  const _DELTA_ARRAYS_SET = new Set<string>(DELTA_ARRAYS);
+  const _DELTA_MAPS_SET = new Set(DELTA_MAPS);
+  const _DELTA_SCALARS_SET = new Set(DELTA_SCALARS);
   // Lifecycle state precedes transport deletes and metadata, independently of
   // relay scan order. A final reconciliation also covers metadata-only rows.
   const lifecycle = byArray.get('geneticsLifecycle');

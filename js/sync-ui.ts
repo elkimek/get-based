@@ -325,7 +325,11 @@ export function bindSyncUIStatusUpdates() {
 // selection prompt on browsers without clipboard API permission.
 export async function copySyncEvents(btn?: HTMLElement | null) {
   const events = getRecentSyncEvents();
-  const lines = events.map(e => `${Number.isFinite(e.at) ? new Date(e.at).toISOString() : 'invalid-time'}  ${e.kind.padEnd(12)}  ${e.text}`);
+  const lines = events.map(e => {
+    const parsed = Number.isFinite(e.at) ? new Date(e.at) : null;
+    const stamp = parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : 'invalid-time';
+    return `${stamp}  ${e.kind.padEnd(12)}  ${e.text}`;
+  });
   const blob = `Sync activity (${events.length} events) — ${new Date().toISOString()}\n` +
                `Relay: ${getSyncRelay() || '(none)'}\n` +
                `Sync enabled: ${currentSyncEnabled()}\n\n` +

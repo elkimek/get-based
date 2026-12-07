@@ -26,7 +26,9 @@ function projectRows(rows: readonly EvoluDiagnosticRow[]) {
   }).filter(() => true) };
 }
 function formatUtcClock(ts: number): string {
-  return Number.isFinite(ts) ? new Date(ts).toISOString().slice(11, 19) : '';
+  if (!Number.isFinite(ts)) return '';
+  const date = new Date(ts);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(11, 19) : '';
 }
 function formatUtcClockZ(ts: number): string {
   const clock = formatUtcClock(ts);

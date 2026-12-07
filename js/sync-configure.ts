@@ -5,6 +5,7 @@ import { saveImportedData } from './data.js';
 import {
   createDefaultProfileData, getProfiles, loadProfile, migrateProfileData, saveProfiles,
 } from './profile.js';
+import { withProfileListLock } from './profile-list-store.js';
 import { configureRelayHealth } from './sync-relay-health.js';
 import { logSyncEvent, updateSyncStatus } from './sync-state.js';
 import { isSyncConfigured, isSyncEnabled, SYNC_STORAGE_KEY } from './sync-settings-state.js';
@@ -117,6 +118,7 @@ export function configureSyncModules({ enableSync }: {
     debug: dbg,
     getProfiles,
     saveProfiles: (saveProfiles as NonNullable<NonNullable<Parameters<typeof configureSyncTombstones>[0]>['saveProfiles']>),
+    withProfileListLock: (withProfileListLock as NonNullable<NonNullable<Parameters<typeof configureSyncTombstones>[0]>['withProfileListLock']>),
     loadProfile,
   });
 

@@ -97,11 +97,13 @@ export async function mergeMapRowsIntoImported(
     const itemId = keyIdFn(rawKey), tomb = itemId ? tombRows.get(itemId) : null;
     if (!historyCarrier && tomb && compareSyncRows(tomb, entry.row) >= 0 && !restoredGenetics(rawKey, entry.v, tomb)) continue;
     if (newerManualField(rawKey, entry.v)) continue;
-    const currentValue = readOwn(rawKey);
-    curMap![rawKey] = arrayName === 'labPanelTombstones' ? mergeLabPanelTombstone(rawKey, currentValue, entry.v)
-      : arrayName === 'geneticsSnpTombstones' ? mergeGeneticsSnpState(rawKey, currentValue, entry.v)
-      : arrayName === 'geneticsLifecycle' ? mergeGeneticsScopeState(rawKey, currentValue, entry.v)
-      : arrayName === 'genetics.snps' ? fresherGeneticsCall(geneticsRecordAllowed(imported.geneticsLifecycle, currentValue) ? currentValue : undefined, entry.v) : entry.v;
+    if (!Object.hasOwn(curMap!, rawKey) && rawKey in curMap!) {
+      Object.defineProperty(curMap!, rawKey, { value: undefined, writable: true, enumerable: true, configurable: true });
+    }
+    curMap![rawKey] = arrayName === 'labPanelTombstones' ? mergeLabPanelTombstone(rawKey, curMap![rawKey], entry.v)
+      : arrayName === 'geneticsSnpTombstones' ? mergeGeneticsSnpState(rawKey, curMap![rawKey], entry.v)
+      : arrayName === 'geneticsLifecycle' ? mergeGeneticsScopeState(rawKey, curMap![rawKey], entry.v)
+      : arrayName === 'genetics.snps' ? fresherGeneticsCall(geneticsRecordAllowed(imported.geneticsLifecycle, curMap![rawKey]) ? curMap![rawKey] : undefined, entry.v) : entry.v;
     if (itemId && !entry.row.isDeleted) options.onValue?.(itemId, { key: rawKey, hash: entry.wireHash });
   }
   for (const [id] of tombRows) {

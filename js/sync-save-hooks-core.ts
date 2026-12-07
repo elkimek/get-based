@@ -102,14 +102,14 @@ export function createSyncSaveHooks({
         // Read fresh profile data at send time so a pull or local edit during
         // the retry window is never overwritten by the older snapshot captured
         // when the AI-settings change event fired.
-        const freshData = profileId === state.currentProfile && state.importedData
+        importedData = profileId === state.currentProfile && state.importedData
           ? state.importedData
           : (await readProfileImportedData(profileId)) || importedData;
         if (!(0, syncSaveHooksDeps.isSyncEnabled)() || isProfileSyncBlocked(profileId)) return;
-        const result = await (0, syncSaveHooksDeps.pushProfile)(profileId, freshData) as {ok?: unknown; skipped?: unknown} | null | undefined;
+        const result = await (0, syncSaveHooksDeps.pushProfile)(profileId, importedData) as {ok?: unknown; skipped?: unknown} | null | undefined;
         // A successful unchanged receipt is terminal, just like a commit.
         // Only an unsuccessful skipped attempt still needs a retry.
-        if (result?.skipped && result.ok !== true && attempt < 60) scheduleAISettingsPush(profileId, freshData, attempt + 1);
+        if (result?.skipped && result.ok !== true && attempt < 60) scheduleAISettingsPush(profileId, importedData, attempt + 1);
       } catch {}
     }, attempt === 0 ? 250 : 1000);
   }

@@ -4,6 +4,12 @@ import type { EvoluDiagnostics } from './sync-diagnostics-snapshot.js';
 // Render the diagnostics object as plain text - meant for the Copy button
 // in showSyncDiagnose, so a user can paste the device's state into chat /
 // support without retyping. Mirrors the modal's structure exactly.
+function safeIsoTimestamp(ts: unknown): string | null {
+  if (typeof ts !== 'number' || !Number.isFinite(ts)) return null;
+  const date = new Date(ts);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 export function _evoluDiagnosticsText(d: EvoluDiagnostics) {
   const rowParseFailureCount = Number.isSafeInteger(d.rowParseFailureCount) && d.rowParseFailureCount > 0
     ? d.rowParseFailureCount
@@ -48,7 +54,8 @@ export function _evoluDiagnosticsText(d: EvoluDiagnostics) {
       lines.push('  recent pushes:');
       lines.push('    when                blob       delta      ops  arrays');
       for (const p of t.pushes.slice(-6).reverse()) {
-        const when = Number.isFinite(p.at) ? new Date(p.at).toISOString().slice(11, 19) + 'Z' : '--------Z';
+        const iso = safeIsoTimestamp(p.at);
+        const when = iso ? iso.slice(11, 19) + 'Z' : '--------Z';
         const blob = String((p.blobBytes || 0) + 'b').padStart(9);
         const delta = String((p.totalDeltaBytes || 0) + 'b').padStart(9);
         const ops = String(p.totalOps || 0).padStart(3);
@@ -61,7 +68,8 @@ export function _evoluDiagnosticsText(d: EvoluDiagnostics) {
     }
     const pullArrays = Object.keys(t.pull.perArray || {});
     if (pullArrays.length > 0) {
-      lines.push(`  pull-side rows (latest merge ${t.pull.mergedAt && Number.isFinite(t.pull.mergedAt) ? new Date(t.pull.mergedAt).toISOString() : '-'}):`);
+      const mergedIso = t.pull.mergedAt ? safeIsoTimestamp(t.pull.mergedAt) : null;
+      lines.push(`  pull-side rows (latest merge ${mergedIso || '-'}):`);
       for (const name of pullArrays.sort()) {
         const v = t.pull.perArray[name]!;
         lines.push(`    ${name.padEnd(20)} live=${v.live} tombstones=${v.tombstones}`);

@@ -474,6 +474,31 @@ describe('Sync & Evolu Engine Audit — Relay, Identity Vault, Health & Cleanup'
     }));
     await compactOwnerSelfServe();
     expect(getRelayQuotaEstimate()?.bytes).toBe(0);
+
+    // Owner A pushes, then switches to fresh owner C whose relay is empty: must not report 'wedged'
+    owner = { id: 'owner-A', writeKey: new Uint8Array([1, 2, 3, 4]) };
+    notePushCommitted();
+    owner = { id: 'owner-C', writeKey: new Uint8Array([5, 5, 5, 5]) };
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ storedBytes: 0, messageCount: 0, lastWriteToken: null }),
+    })));
+    const freshOwnerVerdict = await verifyPushLanded();
+    expect(freshOwnerVerdict.verdict).toBe('unknown');
+    expect(freshOwnerVerdict.reason).toBe('no-baseline-yet');
+
+    // Post-compaction empty log on the same owner must also not report 'wedged'
+    notePushCommitted();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/self/compact-owner')) {
+        return { ok: true, json: async () => ({ afterStoredBytes: 0 }) };
+      }
+      return { ok: true, json: async () => ({ storedBytes: 0, messageCount: 0, lastWriteToken: null }) };
+    }));
+    await compactOwnerSelfServe();
+    const afterEmptyCompact = await verifyPushLanded();
+    expect(afterEmptyCompact.verdict).toBe('unknown');
+    expect(afterEmptyCompact.reason).toBe('no-baseline-yet');
   });
 
   it('rejects blank or non-string ownerId/mnemonic in createEvolu8IdentityVault.write()', async () => {
@@ -719,6 +744,31 @@ describe('Sync & Evolu Engine Audit — Concurrency, Lifecycle, Diagnostics & UI
     expect(projected.telemetry?.recentRows[0]!.when).toBe('—');
     expect(projected.telemetry?.pull?.mergedAt).toBe('—');
 
+    // Out-of-range finite timestamps (beyond JS Date ±8.64e15 ms) must never throw RangeError
+    localStorage.setItem('labcharts-overflow-sync-ts', '8640000000000001');
+    const overflowDiag = _syncDiag();
+    expect(overflowDiag.localTimestamps?.find(entry => entry.key === 'labcharts-overflow-sync-ts')).toEqual({
+      key: 'labcharts-overflow-sync-ts',
+      ts: 0,
+      date: 'invalid',
+    });
+    diag.deltaTelemetry = {
+      pushes: [{ at: 8_640_000_000_000_001, blobBytes: 10, totalDeltaBytes: 5, totalOps: 1, perArray: {} }],
+      pull: { perArray: { notes: { live: 1, tombstones: 0 } }, mergedAt: 8_640_000_000_000_001 },
+      summary: { count: 1, totalBlobBytes: 10, totalDeltaBytes: 5, totalOps: 1, ratio: 0.5 },
+    };
+    expect(_evoluDiagnosticsText(diag)).toContain('--------Z');
+    expect(_evoluDiagnosticsText(diag)).toContain('latest merge -');
+    const overflowProjected = projectSyncDiagnose({
+      diagnostics: diag,
+      healthVerdict: { verdict: 'healthy', at: 8_640_000_000_000_001, reason: null },
+      quota: null,
+      isDebug: true,
+      cutoverEnabled: false,
+    });
+    expect(overflowProjected.telemetry?.recentRows[0]!.when).toBe('—');
+    expect(overflowProjected.telemetry?.pull?.mergedAt).toBe('—');
+
     // Sync popover Escape dismissal and listener cleanup
     document.body.innerHTML = '<div id="sync-indicator-slot"></div>';
     configureSyncUI({ isSyncEnabled: () => true });
@@ -762,5 +812,21 @@ describe('Sync & Evolu Engine Audit — Concurrency, Lifecycle, Diagnostics & UI
     await prepareRelayCompaction();
     expect(forcePull).toHaveBeenCalledOnce();
     expect(getSyncDirtyToken(profileId)).toBeTruthy();
+  });
+
+  it('re-reads durable profiles under withProfileListLock in applyPendingTombstone so a concurrently added profile is kept', async () => {
+    let persisted: Array<{ id: string; name?: unknown }> = [];
+    const durable = [{ id: 'last-prof', name: 'Last' }];
+    configureSyncTombstones({
+      getProfiles: () => [{ id: 'last-prof', name: 'Last' }],
+      withProfileListLock: async op => op({
+        read: async () => [...durable, { id: 'newly-added', name: 'Concurrent New' }],
+        persist: async next => { persisted = next; },
+      }),
+      loadProfile: vi.fn(),
+    });
+    state.currentProfile = 'last-prof';
+    await applyPendingTombstone('last-prof');
+    expect(persisted.map(p => p.id)).toEqual(['newly-added']);
   });
 });

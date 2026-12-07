@@ -34,8 +34,13 @@ function _currentEvolu() {
 // Apply after the blob commits. A partial failure keeps the snapshot unchanged
 // so failed rows are retried on the next push. Continue queuing remaining ops.
 export function _applyArrayDelta(arrayName: string, plan: { ops: readonly DeltaOperation[] }, onComplete?: (ok: boolean) => void) {
-  const evolu = _currentEvolu();
-  if (!evolu) { onComplete?.(false); return false; }
+  const rawEvolu = _currentEvolu();
+  if (!rawEvolu) { onComplete?.(false); return false; }
+  let lastResult: unknown;
+  const evolu = {
+    insert: (...args: Parameters<typeof rawEvolu.insert>) => (lastResult = rawEvolu.insert(...args)),
+    update: (...args: Parameters<typeof rawEvolu.update>) => (lastResult = rawEvolu.update(...args)),
+  };
   let allOk = true, remaining = plan.ops.length, queued = false, completed = false;
   const settle = () => {
     if (queued && remaining === 0 && !completed) { completed = true; onComplete?.(allOk); }
@@ -50,14 +55,14 @@ export function _applyArrayDelta(arrayName: string, plan: { ops: readonly DeltaO
     };
     try {
       const options = onComplete ? {onComplete: acknowledge} : undefined;
-      let res: unknown;
-      if (op.kind === 'insert') res = evolu.insert("itemRow", op.args, options);
-      else if (op.kind === 'update') res = evolu.update("itemRow", op.args, options);
-      else if (op.kind === 'tombstone') res = evolu.update("itemRow", op.args, options);
-      if (res && typeof res === 'object' && 'ok' in res && (res as { ok?: unknown }).ok === false) {
+      lastResult = undefined;
+      if (op.kind === 'insert') evolu.insert("itemRow", op.args, options);
+      else if (op.kind === 'update') evolu.update("itemRow", op.args, options);
+      else if (op.kind === 'tombstone') evolu.update("itemRow", op.args, options);
+      if (lastResult && typeof lastResult === 'object' && 'ok' in lastResult && (lastResult as { ok?: unknown }).ok === false) {
         allOk = false;
         acknowledge();
-        const err = (res as { error?: unknown }).error;
+        const err = (lastResult as { error?: unknown }).error;
         console.warn(`[sync] delta op ${op.kind} ${arrayName} rejected:`, getErrorMessage(err, err));
       }
     } catch (e) {

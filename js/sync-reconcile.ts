@@ -105,7 +105,7 @@ export async function reconcileLocalStorageWithEvolu() {
   // local has remote lacks. Without (b) the start-then-stop-then-close sequence
   // strands the stop on the phone forever - relay row keeps endedAt=null and
   // every other device shows the session as still running.
-  const localHasUnsynced = remoteImported ? localHasRowsRemoteLacks(capturedData, remoteImported) : false;
+  const localHasUnsynced = remoteImported ? localHasRowsRemoteLacks(state.importedData, remoteImported) : false;
   if (!localHasUnsynced && !localAiSettingsDiffer && !localChatDiffer) {
     _debug('No local changes');
     return;
@@ -116,5 +116,6 @@ export async function reconcileLocalStorageWithEvolu() {
   // Force-push so the next watchdog cycle can't lose us a clearly-needed
   // catch-up. Bypasses the _syncing guard if it was wedged from a prior
   // session - the same wedge that caused the divergence in the first place.
-  await _pushProfile(profileId, capturedData, { force: true, skipUnchanged: true });
+  if (!isCurrent()) return;
+  await _pushProfile(state.currentProfile, state.importedData, { force: true, skipUnchanged: true });
 }
