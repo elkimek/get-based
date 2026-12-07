@@ -111,9 +111,9 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
   cancelBtn?.addEventListener('click', cleanup);
   copyBtn?.addEventListener('click', async () => {
     const text = words.join(' ');
-    const fallbackCopy = () => {
+    const fallbackCopy = (value = text) => {
       const ta = document.createElement('textarea');
-      ta.value = text;
+      ta.value = value;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
@@ -122,20 +122,29 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
       ta.value = '';
       ta.remove();
     };
+    const scheduleClipboardClear = () => {
+      if (clipboardClearTimer) clearTimeout(clipboardClearTimer);
+      clipboardClearTimer = setTimeout(() => {
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText('').catch(() => {
+            try { fallbackCopy(' '); } catch {}
+          });
+        } else {
+          try { fallbackCopy(' '); } catch {}
+        }
+      }, 60_000);
+    };
     try {
       if (navigator.clipboard?.writeText) {
         try {
           await navigator.clipboard.writeText(text);
-          if (clipboardClearTimer) clearTimeout(clipboardClearTimer);
-          clipboardClearTimer = setTimeout(() => {
-            navigator.clipboard?.writeText?.('').catch(() => {});
-          }, 60_000);
         } catch {
           fallbackCopy();
         }
       } else {
         fallbackCopy();
       }
+      scheduleClipboardClear();
       copyBtn!.textContent = '✓ Copied';
       setTimeout(() => { if (copyBtn) copyBtn.textContent = 'Copy mnemonic'; }, 1500);
     } catch {
