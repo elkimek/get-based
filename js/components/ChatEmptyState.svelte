@@ -28,7 +28,7 @@
 <div data-chat-empty-view class="gb:onboarding:contents gb:onboarding:[&_.chat-onboard-back-btn]:min-h-[45px] gb:onboarding:[&_.chat-onboard-back-btn]:min-w-[45px]">
   {#if view.kind === 'general'}
     <div class="chat-empty gb:onboarding:flex gb:onboarding:flex-1 gb:onboarding:flex-col gb:onboarding:items-center gb:onboarding:justify-center gb:onboarding:p-5 gb:onboarding:text-center gb:onboarding:text-[13px] gb:onboarding:text-secondary">
-      <div class="chat-empty-icon gb:onboarding:mb-2 gb:onboarding:text-[32px]">{view.icon}</div>{' '}<div>{view.greeting}</div>
+      <div class="chat-empty-icon gb:onboarding:mb-2 gb:onboarding:text-[32px]" aria-hidden="true">{view.icon}</div>{' '}<div>{view.greeting}</div>
       <div class="chat-prompts gb:onboarding:mt-4 gb:onboarding:flex gb:onboarding:w-full gb:onboarding:flex-col gb:onboarding:gap-2">{#each view.actions as item}{@render action(item)}{' '}{/each}</div>
     </div>
   {:else}
@@ -38,7 +38,7 @@
       {#if view.label}<div class={`chat-onboard-complete-label ${ONBOARDING_COMPLETE}`}>{view.label}</div>{/if}
       <p>{#if view.strong}<strong>{view.strong}</strong>{' '}{/if}{view.body}</p>
       {#if view.progressPercent !== null}
-        <div class="chat-onboard-progress gb:onboarding:mt-2 gb:onboarding:mb-1 gb:onboarding:h-1.5 gb:onboarding:overflow-hidden gb:onboarding:rounded-[3px] gb:onboarding:bg-line"><div class="chat-onboard-progress-bar gb:onboarding:h-full gb:onboarding:rounded-[3px] gb:onboarding:bg-[image:var(--accent-gradient)] gb:onboarding:transition-[width] gb:onboarding:duration-[400ms] gb:onboarding:motion-reduce:transition-none" style:width={`${view.progressPercent}%`}></div></div>
+        <div class="chat-onboard-progress gb:onboarding:mt-2 gb:onboarding:mb-1 gb:onboarding:h-1.5 gb:onboarding:overflow-hidden gb:onboarding:rounded-[3px] gb:onboarding:bg-line" role="progressbar" aria-label="Context card progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={view.progressPercent}><div class="chat-onboard-progress-bar gb:onboarding:h-full gb:onboarding:rounded-[3px] gb:onboarding:bg-[image:var(--accent-gradient)] gb:onboarding:transition-[width] gb:onboarding:duration-[400ms] gb:onboarding:motion-reduce:transition-none" style:width={`${view.progressPercent}%`}></div></div>
         <p class="gb:onboarding:mt-1 gb:onboarding:mb-0 gb:onboarding:text-xs gb:onboarding:text-muted">The more context I have, the better I can connect the dots and spot gaps worth exploring. Everything is optional.</p>
       {/if}
       {#if view.contextCards}

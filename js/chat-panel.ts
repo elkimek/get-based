@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { setChatVoiceAvailable } from './chat-voice-view.js';
 import { refreshChatHeaderWebSearch } from './chat-header-presentation.js';
 import { closePersonalityPickerView } from './chat-personality-picker-view.js';
+import { closeDiscussionPickerView } from './chat-discussion-view.js';
 // chat-panel.js — Chat panel chrome, web-search toggle, and input state
 
 import { isAIPaused } from './api.js';
@@ -314,13 +315,6 @@ export async function openChatPanel(prefillMessage?: Parameters<typeof setChatIn
   if (fab) fab.classList.add('hidden');
   dismissCurrentChatNudge();
   try {
-    await loadCustomPersonalities();
-    if (!isCurrent()) return cancelOpening();
-    loadChatPersonality();
-    refreshChatBackendControl();
-    updateChatHeaderTitle();
-    updatePersonalityBar();
-    updateWebSearchToggleVisibility();
     // Reloading the persisted thread would erase an in-flight answer or
     // invalidate the message objects referenced by active speech playback.
     const generationInProgress = (panelCallbacks as PanelCallbackOperations).isChatStreaming?.() === true;
@@ -328,10 +322,19 @@ export async function openChatPanel(prefillMessage?: Parameters<typeof setChatIn
     const liveSessionInProgress = generationInProgress || voicePlaybackInProgress;
     let threadsLoaded = true;
     if (!liveSessionInProgress) {
-      threadsLoaded = await loadChatThreads();
+      const [, loaded] = await Promise.all([loadCustomPersonalities(), loadChatThreads()]);
       if (!isCurrent()) return cancelOpening();
+      threadsLoaded = loaded;
       if (threadsLoaded !== false) ensureActiveThread();
+    } else {
+      await loadCustomPersonalities();
+      if (!isCurrent()) return cancelOpening();
     }
+    loadChatPersonality();
+    refreshChatBackendControl();
+    updateChatHeaderTitle();
+    updatePersonalityBar();
+    updateWebSearchToggleVisibility();
     restoreRailState();
     initChatLayout();
     renderThreadList();
@@ -391,6 +394,10 @@ export function updateChatInputState() {
 }
 
 if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('resize', () => {
+    const panel = document.getElementById('chat-panel');
+    if (panel?.classList.contains('open')) updateChatPanelAccessibility(panel, true);
+  });
   globalThis.addEventListener('getbased:profile-chat-state-changed', updateChatInputState);
   const refreshAgentChatUi = () => {
     refreshChatBackendControl();
@@ -414,7 +421,7 @@ export function closeChatPanel() {
   syncChatLayout();
   if (panel) updateChatPanelAccessibility(panel, false);
   closePersonalityPickerView();
-  document.querySelector('.discuss-persona-picker')?.remove();
+  closeDiscussionPickerView();
   document.getElementById('chat-backdrop')?.classList.remove('open');
   // body.style.overflow no longer set on open (so nothing to restore)
   // Drop the dashboard-shift body classes so the layout reflows back.

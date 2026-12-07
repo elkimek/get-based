@@ -9,6 +9,7 @@ import { hasAIProvider, supportsVision, getAIProvider, getActiveModelId } from '
 import { openChatImageLightbox } from './chat-image-lightbox-component.js';
 import { ChatAttachmentDrafts, type ChatAttachment } from './chat-attachment-drafts.js';
 import { configureChatAttachmentActions, publishChatAttachments, captureChatAttachmentOwner } from './chat-attachment-view.js';
+import { currentChatDiscussion } from './chat-discussion-view.js';
 export type { ChatAttachment } from './chat-attachment-drafts.js';
 import { state } from './state.js';
 import { isCodexChatBackend } from './chat-backend-selection.js';
@@ -91,6 +92,21 @@ export async function handleChatFiles(files: File[] | FileList | null | undefine
   const scopeIsCurrent = () => owns() && scope === attachmentDraftKey();
   const selectedFiles = Array.from(files || []);
   if (selectedFiles.length === 0) return;
+  if (currentChatDiscussion()?.round) {
+    const blockedImages = selectedFiles.filter(file => isChatImageFile(file) || file.type.startsWith('image/'));
+    if (blockedImages.length > 0) {
+      showNotification('End the discussion before attaching photos.', 'info');
+    }
+    const nonImageFiles = selectedFiles.filter(file => !blockedImages.includes(file));
+    if (nonImageFiles.length === 0) return;
+    try {
+      await (chatImageDeps.importFiles as (files: File[]) => unknown)(nonImageFiles);
+    } catch (error) {
+      console.error('[chat-files] import failed:', error);
+      showNotification('Import failed — check the file and try again.', 'error');
+    }
+    return;
+  }
   const imageFiles = canAttachImages() ? selectedFiles.filter(isChatImageFile) : [];
   const importFiles = selectedFiles.filter(file => !imageFiles.includes(file));
   for (const file of imageFiles) {

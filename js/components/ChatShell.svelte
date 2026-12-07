@@ -3,8 +3,9 @@
   import { dropChatAttachments } from '../chat-attachment-view.js';
   import { ATTACHMENT_DROP } from '../chat-attachment-classes.js';
   let dropActive = $state(false);
-  function dragOver(event: DragEvent) { if (Array.from(event.dataTransfer?.types || []).includes('Files')) { event.preventDefault(); event.stopPropagation(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; flushSync(() => { dropActive = true; }); } }
-  function drop(event: DragEvent) { if (event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); flushSync(() => { dropActive = false; }); if (event.dataTransfer) dropChatAttachments(event.currentTarget as HTMLElement, event.dataTransfer); }
+  function clearDrop() { if (dropActive) flushSync(() => { dropActive = false; }); }
+  function dragOver(event: DragEvent) { if (Array.from(event.dataTransfer?.types || []).includes('Files')) { event.preventDefault(); event.stopPropagation(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; if (!dropActive) flushSync(() => { dropActive = true; }); } }
+  function drop(event: DragEvent) { if (event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); clearDrop(); if (event.dataTransfer) dropChatAttachments(event.currentTarget as HTMLElement, event.dataTransfer); }
   import ChatHeader from './ChatHeader.svelte';
   import { flushSync } from 'svelte';
   import ChatPersonalityPicker from './ChatPersonalityPicker.svelte';
@@ -21,9 +22,9 @@
 </script>
 <!-- Stable service-owned hosts retain their children while the remaining Chat
      features migrate. This component owns the shell's initial structure. -->
-<svelte:window onresize={requestChatLayoutSync} />
+<svelte:window onresize={requestChatLayoutSync} ondragend={clearDrop} onblur={clearDrop} />
 <div id="chat-shell" data-chat-layout-view style={componentStaticStyles.contents} use:registerLayout>
-<div class="chat-backdrop" id="chat-backdrop"></div>
+<div class="chat-backdrop gb:chat-layout:min-[769px]:bg-transparent!" id="chat-backdrop"></div>
   <button class="chat-fab" id="chat-fab" data-chat-action="toggle-panel" aria-label="Ask AI" title="Ask AI">
     <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
   </button>
@@ -62,7 +63,8 @@
     <div class="chat-panel-conversation gb:attachment:[&.chat-drop-active]:outline-2 gb:attachment:[&.chat-drop-active]:outline-dashed gb:attachment:[&.chat-drop-active]:outline-accent gb:attachment:[&.chat-drop-active]:-outline-offset-[5px]" data-chat-attachment-drop class:chat-drop-active={dropActive} ondragover={dragOver} ondragleave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))flushSync(()=>{dropActive=false;});}} ondrop={drop}>
       <ChatHeader {layout} />
       <ChatPersonalityPicker />
-      <div class="chat-messages" id="chat-messages" role="log" aria-live="off" aria-busy="false" aria-label="Conversation"></div>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="chat-messages" id="chat-messages" role="log" tabindex="0" aria-live="off" aria-busy="false" aria-label="Conversation"></div>
       <span class="sr-only" id="chat-stream-status" role="status" aria-live="polite" aria-atomic="true"></span>
       <div class="chat-scroll-control">
         <button type="button" class="chat-jump-latest" id="chat-jump-latest" aria-label="Jump to latest message" hidden>

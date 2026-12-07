@@ -3,7 +3,7 @@ import { filterDatesByRange } from './data.js';
 import { computeBiologyScores } from './biology-score-compute.js';
 import { state } from './state.js';
 import { routeRevision } from './route-lifecycle.js';
-import { createNewThread } from './chat-loader.js';
+import { createNewThread, loadChatThreads } from './chat-loader.js';
 import { buildBiologyScoreCoveragePlannerModel, formatBiologyScoreCoveragePlannerPrompt } from './biology-score-coverage-planner.js';
 import { createLabContextDisclosure } from './lab-context-disclosure.js';
 import type { ActiveData } from './data-view-types.js';
@@ -29,6 +29,15 @@ export function configureBiologyScoreNavigation(deps: BiologyScoreNavigationDeps
 }
 
 let biologyScoreDelegatesInstalled = false;
+
+async function openBiologyScoresNewChatThread(prompt: string) {
+  const profile = state.currentProfile;
+  const loaded = await loadChatThreads();
+  if (loaded === false || state.currentProfile !== profile) return;
+  const created = await createNewThread();
+  if (!created || state.currentProfile !== profile) return;
+  await openBiologyScoresChatPanel(prompt);
+}
 export function installBiologyScoreDelegates() {
   if (biologyScoreDelegatesInstalled || typeof document === 'undefined') return;
   biologyScoreDelegatesInstalled = true;
@@ -62,8 +71,7 @@ export function installBiologyScoreDelegates() {
         event.preventDefault();
         return;
       }
-      createNewThread();
-      openBiologyScoresChatPanel('Interpret my Biology Scores. Focus on the strongest and most strained patterns, any stale or mixed-date scores that need retesting, and the most useful next checks. Treat the scores as deterministic pattern summaries, not diagnoses.');
+      void openBiologyScoresNewChatThread('Interpret my Biology Scores. Focus on the strongest and most strained patterns, any stale or mixed-date scores that need retesting, and the most useful next checks. Treat the scores as deterministic pattern summaries, not diagnoses.');
       event.preventDefault();
     } else if (action === 'plan-coverage-chat') {
       if (!canOpenBiologyScoresChatPanel()) {
@@ -84,8 +92,7 @@ export function installBiologyScoreDelegates() {
       const detailScores = scores.filter((score) => score.id !== 'biologicalCoherence');
       const coherence = scores.find((score) => score.id === 'biologicalCoherence');
       const planner = buildBiologyScoreCoveragePlannerModel(detailScores, coherence);
-      createNewThread();
-      openBiologyScoresChatPanel(formatBiologyScoreCoveragePlannerPrompt(planner));
+      void openBiologyScoresNewChatThread(formatBiologyScoreCoveragePlannerPrompt(planner));
       event.preventDefault();
     } else if (action === 'read-score-ai') {
       event.preventDefault();

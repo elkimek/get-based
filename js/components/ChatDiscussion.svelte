@@ -48,7 +48,7 @@
       <div class="chat-discussion-mode-actions gb:composer:flex gb:composer:items-center gb:composer:flex-wrap gb:composer:justify-end gb:composer:gap-[5px]">
         {#if round.pending}<button type="button" class="chat-discussion-resume {DISCUSSION_BUTTON}" disabled={round.saving} data-chat-message-action="resume-discussion">Resume {round.pending}</button>{/if}
         <button type="button" class="chat-discussion-pause {DISCUSSION_BUTTON} gb:composer:border-danger gb:composer:text-danger-ink" disabled={round.saving} hidden={!round.progress} data-chat-message-action="pause-discussion">Pause round</button>
-        <button type="button" class="chat-discussion-add {DISCUSSION_BUTTON}" disabled={round.saving} data-chat-action="start-discussion">Add participant</button>
+        <button type="button" class="chat-discussion-add {DISCUSSION_BUTTON}" disabled={round.saving || Boolean(round.progress)} data-chat-action="start-discussion">Add participant</button>
         <button type="button" class="chat-discussion-end {DISCUSSION_BUTTON}" disabled={round.saving} data-chat-message-action="end-discussion">End</button>
       </div>
     </div>

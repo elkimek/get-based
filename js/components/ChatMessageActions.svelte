@@ -9,6 +9,8 @@
   import ChatSpeechButton from './ChatSpeechButton.svelte';
   let { view }: { view: ChatMessageActionsView } = $props();
   let pendingReviews = $derived(view.reviews.filter(review => review.lifecycle.canReview).length);
+  let dataCards = $derived(view.reviews.flatMap(review => review.kind === 'data' ? [review.card] : []));
+  let appControls = $derived(view.reviews.flatMap(review => review.kind === 'app' ? [review.control] : []));
   let copied = $state<ChatCopyMode>('idle');
   let contextOpen = $state(false);
   function own(root: HTMLElement) { return ownChatMessageActions(root, view.index, {
@@ -28,10 +30,8 @@
     </div>
   {:else}
     {#if pendingReviews}<p class="chat-review-summary gb:message-actions:mt-3 gb:message-actions:text-xs gb:message-actions:text-secondary" role="status">{pendingReviews} {pendingReviews === 1 ? 'change awaiting' : 'changes awaiting'} review. Proposed changes require Apply.</p>{/if}
-    {#each view.reviews as review}
-      {#if review.kind === 'data'}<ChatAgentDraftCards cards={[review.card]} index={String(view.index)}/>
-      {:else}<ChatAppControlCards controls={[review.control]} index={view.index}/>{/if}
-    {/each}
+    {#if dataCards.length}<ChatAgentDraftCards cards={dataCards} index={String(view.index)}/>{/if}
+    {#if appControls.length}<ChatAppControlCards controls={appControls} index={view.index}/>{/if}
     <div class="chat-action-bar gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:gap-1 gb:message-actions:mt-2 gb:message-actions:pt-2 gb:message-actions:border-t gb:message-actions:border-line">
       {#if view.retry}<button class={MESSAGE_ACTION_BUTTON} type="button" data-chat-message-action={view.retry.action} data-chat-message-persona-id={view.retry.personaId} title={view.retry.title}><ChatMessageIcon name="refresh"/><span>{view.retry.label}</span></button>{/if}
       {#if view.resume}<button class={MESSAGE_ACTION_BUTTON} type="button" data-chat-message-action="resume-discussion" title="Retry every remaining discussion response"><span>Resume round</span></button>{/if}

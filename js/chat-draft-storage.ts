@@ -120,11 +120,24 @@ export function evictProfileChatDrafts(profileId: string): Promise<void> {
   return removals.length ? Promise.all(removals).then(() => {}) : Promise.resolve();
 }
 
+function flushPendingDraftTimers() {
+  for (const key of [...writeTimers.keys()]) {
+    cancelScheduledWrite(key);
+    void queueCachedValue(key);
+  }
+}
+
 if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('labcharts-profile-deleted', event => {
     const deletedId = (event as CustomEvent<{ profileId?: unknown }>).detail?.profileId;
     if (typeof deletedId === 'string' && deletedId) evictProfileChatDrafts(deletedId);
   });
+  globalThis.addEventListener('pagehide', flushPendingDraftTimers);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingDraftTimers();
+    });
+  }
 }
 
 /** Persist and verify every known composer draft before a full-page migration. */

@@ -11,6 +11,7 @@ import {
   callAssistantFeatureAI, getAssistantFeatureIdentity, hasAssistantFeatureProvider,
 } from './ai-feature-routing.js';
 import { renderThreadList, saveChatThreadIndex } from './chat-threads.js';
+import { updateSummaryButton } from './chat-header-presentation.js';
 import { renderMarkdown } from './markdown.js';
 import { closeModalOverlay, openModalOverlay, trapModalFocus } from './modal-lifecycle.js';
 import { renderHTML as renderSummaryPresentation } from './components/ChatSummaryPresentation.svelte.html.js';
@@ -119,6 +120,7 @@ export async function summarizeThread() {
     const saved = _getLatestSavedSummary(thread.id);
     _showSummaryModal(thread.summary, {
       ...thread,
+      _savedId: saved?.id,
       summaryAttribution: saved?.attribution === 'Written with Grok' ? saved.attribution : 'AI-generated',
     });
     return;
@@ -273,8 +275,35 @@ if (typeof globalThis.addEventListener === 'function') {
 
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
+  const target = _getSavedSummaries().find(s => s.id === id);
+  const threadId = target?.threadId;
   deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
   await saveImportedData();
+  if (threadId) {
+    const thread = state.chatThreads.find(t => t.id === threadId);
+    if (thread) {
+      const remaining = _getLatestSavedSummary(threadId);
+      if (remaining && typeof remaining.content === 'string') {
+        thread.summary = remaining.content;
+        if (typeof remaining.createdAt === 'string') thread.summaryDate = remaining.createdAt;
+        else delete thread.summaryDate;
+        if (typeof remaining.model === 'string') thread.summaryModel = remaining.model;
+        else delete thread.summaryModel;
+        thread.summaryAttribution = remaining.attribution === 'Written with Grok' ? remaining.attribution : 'AI-generated';
+        if (remaining.cost) thread.summaryCost = remaining.cost as NonNullable<typeof thread.summaryCost>;
+        else delete thread.summaryCost;
+      } else {
+        delete thread.summary;
+        delete thread.summaryDate;
+        delete thread.summaryModel;
+        delete thread.summaryCost;
+        delete thread.summaryAttribution;
+      }
+      await saveChatThreadIndex();
+      renderThreadList();
+    }
+  }
+  updateSummaryButton();
   renderSavedSummaries();
   _closeSummaryModal();
   showNotification('Summary deleted', 'info');
@@ -376,24 +405,37 @@ export function copySummary() {
   const text = _activeSummary.attribution
     ? `${_activeSummary.content}\n\n${_activeSummary.attribution}`
     : _activeSummary.content;
-  (navigator.clipboard.writeText as (text: unknown) => ReturnType<typeof navigator.clipboard.writeText>)(text).then(() => {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') {
+    showNotification('Could not copy summary to clipboard', 'error');
+    return;
+  }
+  Promise.resolve((writeText as (text: unknown) => Promise<void>).call(navigator.clipboard, text)).then(() => {
     showNotification('Summary copied to clipboard', 'info');
+  }).catch(() => {
+    showNotification('Could not copy summary to clipboard', 'error');
   });
 }
 
 export function downloadSummary() {
   if (!_activeSummary?.content) return;
   const name = _activeSummary.name || 'summary';
-  const filename = (name as { replace(pattern: RegExp, replacement: string): unknown }).replace(/[^a-zA-Z0-9_-]/g, '_') + '_summary.md';
-  const dateLine = _activeSummary.date ? `_Summarized ${new Date(_activeSummary.date as ConstructorParameters<typeof Date>[0]).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}${_activeSummary.model ? ' \u00b7 ' + _activeSummary.model : ''}_` : '';
+  const safeBase = String(name).replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'summary';
+  const filename = safeBase + '_summary.md';
+  const parsedDate = _activeSummary.date ? new Date(_activeSummary.date as ConstructorParameters<typeof Date>[0]) : null;
+  const validDate = parsedDate && Number.isFinite(parsedDate.getTime())
+    ? parsedDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : '';
+  const dateLine = validDate ? `_Summarized ${validDate}${_activeSummary.model ? ' \u00b7 ' + _activeSummary.model : ''}_` : '';
   const header = `# ${name}\n\n${dateLine}\n\n---\n\n`;
   const attribution = _activeSummary.attribution ? `\n\n${_activeSummary.attribution}` : '';
   const blob = new Blob([header + _activeSummary.content + attribution], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function printSummary() {

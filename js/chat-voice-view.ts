@@ -10,6 +10,7 @@ function current(candidate: CaptureOwner): boolean {
 export function configureChatVoiceActions(next: () => unknown): void { toggle = next; }
 export function configureChatVoiceCancellation(next: () => unknown): void { cancel = next; }
 export function toggleOwnedChatVoice(root: HTMLElement): void { if (owner?.root === root && current(owner)) void toggle?.(); }
+export function cancelOwnedChatVoice(root: HTMLElement): void { if (owner?.root === root && current(owner)) void cancel?.(); }
 export function publishChatCapture(mode: ChatCaptureMode, text = ''): void {
   view = { ...view, mode, text };
   if (owner && current(owner)) owner.render(view);

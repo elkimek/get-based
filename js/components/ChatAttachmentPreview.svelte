@@ -20,7 +20,7 @@
 <div class={ATTACHMENT_PREVIEW} id="chat-attach-preview" hidden={!view.attachments.length} bind:this={preview}>
   {#each view.attachments as attachment, index (attachment)}
     <div class={ATTACHMENT_THUMB} title={chatAttachmentName(attachment.name)}>
-      {#if chatAttachmentImageURL(attachment.previewUrl)}<img src={chatAttachmentImageURL(attachment.previewUrl)} alt={chatAttachmentName(attachment.name)} class="gb:attachment:size-full gb:attachment:object-cover gb:attachment:rounded-control"/>{/if}
+      {#if chatAttachmentImageURL(attachment.previewUrl)}<img src={chatAttachmentImageURL(attachment.previewUrl)} alt={chatAttachmentName(attachment.name)} data-chat-message-action="open-image-lightbox" data-chat-message-src={chatAttachmentImageURL(attachment.previewUrl)} class="gb:attachment:size-full gb:attachment:object-cover gb:attachment:rounded-control gb:attachment:cursor-zoom-in"/>{/if}
       <button class={ATTACHMENT_REMOVE} type="button" aria-label={`Remove ${chatAttachmentName(attachment.name)}`} onclick={event=>remove(attachment,index,event)}>×</button>
     </div>
   {/each}

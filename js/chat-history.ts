@@ -15,6 +15,7 @@ import {
 import { renderSavedSummaries } from './chat-summaries.js';
 import { getActivePersonality, updateChatHeaderTitle } from './chat-personalities.js';
 import { renderChatMessagesRuntime, stopChatGenerationRuntime, updateDiscussButtonRuntime } from './chat-runtime.js';
+import { stopVoiceActivity } from './voice-loader.js';
 import { normalizeChatMessages } from './chat-storage-safety.js';
 import { isChatThreadDeletePending, nextPersonaMetadataStamp } from './chat-thread-index-storage.js';
 import { supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
@@ -24,6 +25,7 @@ const notifiedChatHistoryKeys = new Set<string>();
 let historyLoadRevision = 0;
 const pendingHistoryWrites = new Map<string, Promise<boolean>>();
 const clearingHistoryKeys = new Set<string>();
+const lastSavedBodyByKey = new Map<string, { raw: string; value: string }>();
 
 function clearChatHistoryWriteBlock(key: string) {
   blockedChatHistoryKeys.delete(key);
@@ -96,6 +98,7 @@ export async function loadChatHistory() {
     const history = normalizeChatMessages(parsed);
     if (!isCurrent()) return false;
     state.chatHistory = history;
+    lastSavedBodyByKey.set(key, { raw: storedRaw, value: JSON.stringify(history) });
     clearChatHistoryWriteBlock(key);
   } catch {
     if (!isCurrent()) return false;
@@ -145,11 +148,21 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
     && state.chatThreads.some(t => t.id === threadId)
     && ownsHistory();
   if (!isCurrent()) return false;
-  invalidateThreadContentCache();
   supersedePendingContextProposals(history);
   supersedePendingDataProposals(history);
   const value = JSON.stringify(history);
   const messageCount = history.length;
+  const cachedBeforeQueue = lastSavedBodyByKey.get(key);
+  if (
+    !pendingHistoryWrites.has(key)
+    && cachedBeforeQueue
+    && cachedBeforeQueue.value === value
+    && localStorage.getItem(key) === cachedBeforeQueue.raw
+    && targetThread.messageCount === messageCount
+    && !mayInitializePersona
+  ) {
+    return true;
+  }
   const personality = state.currentChatPersonality;
   const p = options.preservePersonality ? null : getActivePersonality();
   const previous = pendingHistoryWrites.get(key);
@@ -164,12 +177,27 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
     try {
       if (previous) await previous;
       if (!isCurrent()) return false;
-      const previousValue = await encryptedGetItem(key);
-      if (!isCurrent()) return false;
       previousRaw = localStorage.getItem(key);
-      await encryptedSetItem(key, value);
-      bodyWritten = true;
-      writtenRaw = localStorage.getItem(key);
+      const cached = lastSavedBodyByKey.get(key);
+      const previousValue = previousRaw !== null && cached?.raw === previousRaw
+        ? cached.value
+        : await encryptedGetItem(key);
+      if (!isCurrent()) return false;
+      thread = state.chatThreads.find(t => t.id === threadId);
+      if (!thread) return false;
+      const mayNeedPersonaInit = !!p && mayInitializePersona && thread === targetThread && hasNoPersona(thread);
+      if (previousRaw !== null && previousValue === value && thread.messageCount === messageCount && !mayNeedPersonaInit) {
+        lastSavedBodyByKey.set(key, { raw: previousRaw, value });
+        return true;
+      }
+      if (previousValue !== value) invalidateThreadContentCache(threadId);
+      if (previousRaw === null || previousValue !== value) {
+        await encryptedSetItem(key, value);
+        bodyWritten = true;
+        writtenRaw = localStorage.getItem(key);
+      } else {
+        writtenRaw = previousRaw;
+      }
       if (!isCurrent()) return false;
       thread = state.chatThreads.find(t => t.id === threadId);
       if (!thread) return false;
@@ -196,6 +224,7 @@ export async function saveChatHistory(options: ChatHistorySaveOptions = {}) {
       const saved = await saveChatThreadIndex();
       if (!saved) return false;
       committed = true;
+      if (writtenRaw !== null) lastSavedBodyByKey.set(key, { raw: writtenRaw, value });
       if (!isCurrent()) return false;
       renderThreadList();
       return true;
@@ -245,6 +274,7 @@ export async function clearChatHistory() {
     clearingHistoryKeys.add(clearKey);
     try {
       stopChatGenerationRuntime();
+      stopVoiceActivity();
       const pending = pendingHistoryWrites.get(clearKey);
       if (pending) await pending;
       if (!isCurrent()) return false;
@@ -275,7 +305,9 @@ export async function clearChatHistory() {
             return false;
           }
           localStorage.removeItem(key);
+          lastSavedBodyByKey.delete(key);
           clearChatHistoryWriteBlock(key);
+          invalidateThreadContentCache(state.currentThreadId);
           renderThreadList();
           if (state.importedData.chatSummaries) {
             deleteImportedArrayItems(state.importedData, 'chatSummaries', s => s.threadId === state.currentThreadId);
@@ -285,7 +317,9 @@ export async function clearChatHistory() {
         } else {
           state.chatHistory = [];
           localStorage.removeItem(key);
+          lastSavedBodyByKey.delete(key);
           clearChatHistoryWriteBlock(key);
+          invalidateThreadContentCache(state.currentThreadId);
         }
       } else {
         state.chatHistory = [];

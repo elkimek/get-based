@@ -85,6 +85,7 @@ export async function saveNativeChatThreadIndex(profile: string, threads: readon
     const before = localStorage.getItem(key), publication = publications.get(profile);
     const owner = nativeOwners.get(profile);
     if (!current()) throw new ChatThreadIndexConflict('The originating conversation view changed before saving. Nothing was written.');
+    if (!owner && before !== null) throw new ChatThreadIndexConflict('Conversation storage was not loaded in this view. Reload it before saving.');
     if (owner && owner.raw !== before) throw new ChatThreadIndexConflict('Conversation storage changed outside this view. Reload it before saving.');
     if (before !== observed && !(publication && publication.version !== version && publication.raw === before)) throw new ChatThreadIndexConflict('Another conversation writer replaced this save baseline. Reload before saving.');
     for (let attempt = 0; attempt < 3; attempt++) {

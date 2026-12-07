@@ -2,7 +2,7 @@ import {tsStateStyles} from './ts-state-ui-inline-style-map.generated.js';
 import { state } from './state.js';
 import { LATITUDE_BANDS } from './constants.js';
 import { saveImportedDataForProfile } from './data.js';
-import { getLatitudeFromLocation, getLocationCache, latitudeToBand, renameProfile, setProfileDob, setProfileLocation, setProfileSex } from './profile.js';
+import { getLatitudeFromLocation, getLocationCache, getProfileLocation, latitudeToBand, renameProfile, setProfileDob, setProfileLocation, setProfileSex } from './profile.js';
 import { logManualMetric, refreshManualSummary } from './wearables-manual.js';
 import { getChatProfileSetupOwner } from './chat-profile-setup-component.js';
 import { createChatProfileOnboardingController } from './chat-profile-onboarding-controller.js';
@@ -25,7 +25,7 @@ export function createChatProfileOnboarding(callbacks: {
 }) {
   const controller = createChatProfileOnboardingController({
     rename: renameProfile, dob: setProfileDob, sex: setProfileSex, height: callbacks.height,
-    location: (profile, country) => setProfileLocation(profile, country, ''),
+    location: (profile, country) => setProfileLocation(profile, country, getProfileLocation(profile).zip || ''),
     data: (profile, data, baseline) => saveImportedDataForProfile(profile, data, { forceProfileScope: true, baseData: baseline }),
     async weight(profile, date, value, unit) {
       await logManualMetric(profile, 'weight', { date, value, unit });

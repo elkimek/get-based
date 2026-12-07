@@ -11,6 +11,7 @@ import { escapeAttr, showNotification } from './utils.js';
 import { renderThreadList } from './chat-threads.js';
 import { capturePersonaSelection, commitPersonaSelection } from './chat-personality-selection.js';
 import { configurePersonalityPicker, getPersonalityPickerView, closePersonalityPickerView } from './chat-personality-picker-view.js';
+import { closeDiscussionPickerView } from './chat-discussion-view.js';
 import { updateChatContextStatus } from './chat-context-status.js';
 import {
   renderChatMessagesRuntime,
@@ -107,7 +108,7 @@ export function updatePersonalityBar() {
 export function togglePersonalityBar() {
   const view = getPersonalityPickerView(); if (!view) return;
   if (view.isOpen()) { view.setOpen(false); return; }
-  document.querySelector('.discuss-persona-picker')?.remove();
+  closeDiscussionPickerView();
   document.getElementById('chat-thread-rail')?.classList.remove('open');
   requestChatLayoutSync();
   updatePersonalityBar(); view.setOpen(true);

@@ -155,10 +155,27 @@ export function saveAgentSelectionSettings(settings: Pick<AgentChatSettings, 'ag
   globalThis.dispatchEvent?.(new CustomEvent('getbased:agent-host-settings-changed'));
 }
 export async function saveAgentChatSettings(settings: AgentChatSettings) {
-  if (settings.endpoint !== undefined) localStorage.setItem(ENDPOINT_KEY, normalizeAgentHostEndpoint(settings.endpoint));
-  persistAgentSelection(settings);
-  if (settings.token !== undefined) await encryptedSetCredentialItem(AGENT_HOST_TOKEN_KEY, settings.token.trim());
-  globalThis.dispatchEvent?.(new CustomEvent('getbased:agent-host-settings-changed'));
+  let changed = false;
+  if (settings.endpoint !== undefined) {
+    const normalized = normalizeAgentHostEndpoint(settings.endpoint);
+    if (localStorage.getItem(ENDPOINT_KEY) !== normalized) {
+      localStorage.setItem(ENDPOINT_KEY, normalized);
+      changed = true;
+    }
+  }
+  const hasSelection = settings.agent !== undefined || settings.target !== undefined || settings.model !== undefined || settings.effort !== undefined;
+  if (hasSelection) {
+    persistAgentSelection(settings);
+    changed = true;
+  }
+  if (settings.token !== undefined) {
+    const trimmed = settings.token.trim();
+    if (trimmed !== getAgentHostToken() || localStorage.getItem(AGENT_HOST_TOKEN_KEY) === null) {
+      await encryptedSetCredentialItem(AGENT_HOST_TOKEN_KEY, trimmed);
+      changed = true;
+    }
+  }
+  if (changed) globalThis.dispatchEvent?.(new CustomEvent('getbased:agent-host-settings-changed'));
 }
 
 export function getAgentModelEffort(model: string, agent = getAgentHostAgent(), target = getAgentHostTarget(agent)) {

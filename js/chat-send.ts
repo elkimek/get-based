@@ -167,11 +167,21 @@ export function restoreChatGenerationUI() {
 export function createTypewriter(el: HTMLElement, typingEl: HTMLElement, container: HTMLElement, isCurrent: ()=>unknown = () => true) {
   let target: unknown = '';
   let displayed = 0;
+  let frameId: number | null = null;
   let timer: ReturnType<typeof setTimeout>|null = null;
+  const schedule = (fn: () => void) => {
+    if (typeof requestAnimationFrame === 'function') frameId = requestAnimationFrame(fn);
+    else timer = setTimeout(fn, 16);
+  };
+  const cancel = () => {
+    if (frameId !== null && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(frameId); frameId = null; }
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+  };
 
   function tick() {
-    if (!isCurrent()) { timer = null; stopChatThinkingStatus(typingEl); return; }
-    if (displayed >= (target as TypewriterTarget).length) { timer = null; return; }
+    frameId = null; timer = null;
+    if (!isCurrent()) { stopChatThinkingStatus(typingEl); return; }
+    if (displayed >= (target as TypewriterTarget).length) return;
     const behind = (target as TypewriterTarget).length - displayed;
     const batch = Math.max(1, Math.ceil(behind * 0.3));
     displayed = Math.min(displayed + batch, (target as TypewriterTarget).length);
@@ -180,7 +190,7 @@ export function createTypewriter(el: HTMLElement, typingEl: HTMLElement, contain
     if (!el.parentNode) container.appendChild(el);
     publishChatLiveText(el, (target as TypewriterTarget).slice(0, displayed));
     notifyChatContentAdded(container);
-    timer = setTimeout(tick, 16);
+    if (displayed < (target as TypewriterTarget).length) schedule(tick);
   }
 
   return {
@@ -189,7 +199,7 @@ export function createTypewriter(el: HTMLElement, typingEl: HTMLElement, contain
       if (typeof text === 'string' && typeof target === 'string' && !text.startsWith(target.slice(0, displayed))) { displayed = 0; publishChatLiveText(el, ''); }
       target = text;
       if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        if (timer) { clearTimeout(timer); timer = null; }
+        cancel();
         displayed = (target as TypewriterTarget).length;
         stopChatThinkingStatus(typingEl);
         if (typingEl.parentNode) typingEl.remove();
@@ -198,13 +208,16 @@ export function createTypewriter(el: HTMLElement, typingEl: HTMLElement, contain
         notifyChatContentAdded(container);
         return;
       }
-      if (!timer) tick();
+      if (frameId === null && timer === null) tick();
     },
     stop() {
-      if (timer) { clearTimeout(timer); timer = null; }
+      cancel();
       displayed = (target as TypewriterTarget).length;
       stopChatThinkingStatus(typingEl);
-    }
+    },
+    getTarget() {
+      return typeof target === 'string' ? target : '';
+    },
   };
 }
 
@@ -482,9 +495,24 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
       if (index < 0) toolActivity.push(step); else toolActivity[index] = step;
       stopChatThinkingStatus(typingEl); typingEl.remove();
       liveMessage?.setToolActivity([...toolActivity]);
+      notifyChatContentAdded(container);
     };
     const onKnowledgeResult = (result: NonNullable<Awaited<ReturnType<typeof queryLensMulti>>>) => {
-      if (scopeIsCurrent() && !controller.signal.aborted) _lensResultForMsg = result;
+      if (!scopeIsCurrent() || controller.signal.aborted) return;
+      if (!_lensResultForMsg) { _lensResultForMsg = result; return; }
+      const existingChunks = Array.isArray(_lensResultForMsg.chunks) ? _lensResultForMsg.chunks : [];
+      const nextChunks = Array.isArray(result.chunks) ? result.chunks : [];
+      const seen = new Set(existingChunks.map(chunk => `${chunk.source || ''}\u0000${chunk.text || ''}`));
+      const merged = existingChunks.slice();
+      for (const chunk of nextChunks) {
+        const key = `${chunk.source || ''}\u0000${chunk.text || ''}`;
+        if (!seen.has(key)) { seen.add(key); merged.push(chunk); }
+      }
+      _lensResultForMsg = {
+        ..._lensResultForMsg,
+        ...result,
+        chunks: merged,
+      };
     };
     let aiResult;
     if (useCodexAgent) {
@@ -557,7 +585,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
     if (!useCodexAgent) contextSnapshot = mergeAgentContextReceipts(aiResult.toolCalls, contextSnapshot);
     if (useCodexAgent && 'model' in aiResult && aiResult.model) {
       _msgModelId = ((aiResult as Awaited<ReturnType<typeof callCodexAgent>>)).model;
-      _msgModelDisplay = getAgentModelDisplay(((aiResult as Awaited<ReturnType<typeof callCodexAgent>>)).model, getCachedAgentModelCatalog(getAgentHostAgent(), _msgAgentTarget));
+      _msgModelDisplay = getAgentModelDisplay(((aiResult as Awaited<ReturnType<typeof callCodexAgent>>)).model, getCachedAgentModelCatalog(_msgAgentId || getAgentHostAgent(), _msgAgentTarget));
     }
     const fullText = aiResult.text;
     const usage = (aiResult.usage as {inputTokens?:number;outputTokens?:number}|undefined);
@@ -675,21 +703,21 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
         provider: _msgProvider, agentId: _msgAgentId, modelId: _msgModelId, modelDisplay: _msgModelDisplay,
       });
       await saveChatHistory();
-      if (scopeIsCurrent()) renderChatMessages({ preserveScroll: true });
+      if (scopeIsCurrent()) renderChatMessages({ preserveScroll: true, ...(liveMessage ? { disposeLiveMessage: liveMessage.dispose } : {}) });
       return;
     }
 
     // Abort: save partial streamed text as a normal message
     if (error.name === 'AbortError') {
       streamOutcome = 'stopped';
-      // Read partial text from the DOM (typewriter accumulates into textContent)
-      const partialText = liveMessage?.getText().trim() || '';
+      typewriter?.stop();
+      // Prefer full received typewriter target so buffered tokens aren't lost on Stop
+      const partialText = (typewriter?.getTarget() || liveMessage?.getText() || '').trim();
       if ((partialText || toolActivity.length) && aiMsgEl) {
-        const personality = getActivePersonality();
-        (state.chatHistory.push as (...messages:unknown[])=>number)({ role: 'assistant', content: partialText || 'Response stopped.', ...(toolActivity.length ? { toolActivity: normalizeChatToolActivity(toolActivity) } : {}), personalityName: personality.name, personalityIcon: personality.icon, provider: _msgProvider, agentId: _msgAgentId, modelId: _msgModelId, modelDisplay: _msgModelDisplay, stopped: true });
+        (state.chatHistory.push as (...messages:unknown[])=>number)({ role: 'assistant', content: partialText || 'Response stopped.', ...(toolActivity.length ? { toolActivity: normalizeChatToolActivity(toolActivity) } : {}), personalityName: pendingPersonality.name, personalityIcon: pendingPersonality.icon, provider: _msgProvider, agentId: _msgAgentId, modelId: _msgModelId, modelDisplay: _msgModelDisplay, stopped: true });
         await saveChatHistory();
         if (!scopeIsCurrent()) return;
-        renderChatMessages({ preserveScroll: true });
+        renderChatMessages({ preserveScroll: true, ...(liveMessage ? { disposeLiveMessage: liveMessage.dispose } : {}) });
       }
     } else {
       streamOutcome = 'failed';
@@ -702,15 +730,14 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
         const errorMessage = agentRestartRequired
           ? technicalMessage
           : 'I couldn\'t complete this response. Check your provider connection and try again.';
-        const personality = getActivePersonality();
         (state.chatHistory.push as (...messages:unknown[])=>number)({
           role: 'assistant',
           content: errorMessage,
           ...(toolActivity.length ? { toolActivity: normalizeChatToolActivity(toolActivity) } : {}),
           error: true,
           errorDetail: technicalMessage,
-          personalityName: personality.name,
-          personalityIcon: personality.icon,
+          personalityName: pendingPersonality.name,
+          personalityIcon: pendingPersonality.icon,
           provider: _msgProvider,
           agentId: _msgAgentId,
           modelId: _msgModelId,
@@ -718,7 +745,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
         });
         await saveChatHistory();
         if (!scopeIsCurrent()) return;
-        renderChatMessages({ preserveScroll: true });
+        renderChatMessages({ preserveScroll: true, ...(liveMessage ? { disposeLiveMessage: liveMessage.dispose } : {}) });
         console.warn('[chat] AI request failed', technicalMessage);
         showNotification(agentRestartRequired
           ? technicalMessage
@@ -751,7 +778,9 @@ export async function sendChatMessage({ prepareRetry = null, retry = null }: Cha
 export function handleChatKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Enter' && !event.shiftKey) {
+    if (globalThis.matchMedia?.('(pointer: coarse)').matches) return;
     event.preventDefault();
+    if (isChatStreaming()) return;
     sendChatMessage();
   }
 }

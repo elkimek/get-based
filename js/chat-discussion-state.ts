@@ -6,7 +6,7 @@ import { getCustomPersonalities } from './chat-personalities.js';
 import { saveChatThreadIndex } from './chat-threads.js';
 import type { ChatThread } from '../types/chat-data.js';
 
-interface DiscussionMessageReader { role?: unknown; personalityName?: unknown; personalityIcon?: unknown }
+interface DiscussionMessageReader { role?: unknown; personalityName?: unknown; personalityIcon?: unknown; discussion?: unknown; joined?: unknown }
 interface CollectedDiscussionPersona { id: string; name: unknown; icon: unknown }
 interface TransientDiscussionReader { _discussionPersonas?: unknown; _discussionOriginalPersonality?: unknown }
 export type DiscussionThreadReader = { [Field in keyof ChatThread]: Field extends 'discussionPersonas' | 'discussionPendingPersonas' | 'discussionOriginalPersonality' | 'discussionEnded' ? unknown : ChatThread[Field] };
@@ -21,11 +21,15 @@ export function getThreadPersonaCount() {
 }
 
 export function collectDiscussionPersonas() {
+  // Only fall back to history when this thread actually ran a discussion;
+  // switching personas mid-thread in ordinary chat must not hijack future turns.
+  const history = state.chatHistory as DiscussionMessageReader[];
+  if (!history.some(m => m.discussion || m.joined)) return [];
   // Walk history backwards to find the 2 most recently active personas.
   const seenIds = new Set<string>();
   const personas: CollectedDiscussionPersona[] = [];
-  for (let i = state.chatHistory.length - 1; i >= 0; i--) {
-    const m = state.chatHistory[i] as DiscussionMessageReader;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]!;
     if (m.role !== 'assistant' || !m.personalityName) continue;
 
     let pid: string | null = null;

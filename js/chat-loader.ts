@@ -85,6 +85,7 @@ function blockChatInPublicDemo(label: string) {
 
 export function openChatPanel(...args: unknown[]) { return callChatModule('openChatPanel', args, state.currentProfile); }
 export function toggleChatPanel(...args: unknown[]) { return callChatModule('toggleChatPanel', args, state.currentProfile); }
+export function loadChatThreads(...args: unknown[]) { return callChatModule('loadChatThreads', args, state.currentProfile); }
 export function createNewThread(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('createNewThread', args); }
 export function createThreadProject(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('createThreadProject', args); }
 export function clearChatHistory(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('clearChatHistory', args); }
@@ -175,6 +176,8 @@ export function handleChatKeydown(event: unknown) {
   const keyEvent = event as { isComposing?: unknown; keyCode?: unknown; key?: unknown; shiftKey?: unknown; preventDefault?: (() => unknown) | null } | null | undefined;
   if (!keyEvent || keyEvent.isComposing || keyEvent.keyCode === 229) return false;
   if (keyEvent.key !== 'Enter' || keyEvent.shiftKey) return false;
+  if (globalThis.matchMedia?.('(pointer: coarse)').matches) return false;
   keyEvent.preventDefault?.();
+  if (isChatStreaming()) return false;
   return sendChatMessage();
 }

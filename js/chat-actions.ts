@@ -364,6 +364,12 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
     }).catch(() => showNotification('The app control could not be opened. Check Display settings.', 'error'));
   } else if (action === 'regenerate-last-message') {
     regenerateLastMessage();
+  } else if (action === 'continue-truncated') {
+    const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
+    if (input && !input.disabled) {
+      input.value = 'Continue';
+      void (chatMessageActionDeps.sendChatMessage as () => unknown)();
+    }
   } else if (action === 'copy-message') {
     const index = readMessageIndex(actionEl);
     if (index == null) return false;

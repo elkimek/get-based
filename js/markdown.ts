@@ -4,6 +4,8 @@ import { escapeHTML } from './utils.js';
 import { parseConversationSourceLink } from '../shared/conversation-search-contract.js';
 
 const MAX_BLOCKQUOTE_DEPTH = 8;
+const MARKDOWN_CACHE_LIMIT = 250;
+const markdownRenderCache = new Map<string, string>();
 
 function normalizeComparisonEntities(text: string) {
   return text
@@ -29,7 +31,9 @@ export function applyInlineMarkdown(text: unknown) {
   };
 
   const formatEmphasis = (value: string) => value
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~(.+?)~~/g, '<del>$1</del>')
     .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
 
   let html = formatEmphasis(escapeHTML(normalizeComparisonEntities(String(text ?? ''))
@@ -66,7 +70,21 @@ export function applyInlineMarkdown(text: unknown) {
 }
 
 export function renderMarkdown(text: unknown) {
-  return renderMarkdownBlocks(String(text ?? ''), 0);
+  const source = String(text ?? '');
+  if (!source) return '';
+  const cached = markdownRenderCache.get(source);
+  if (cached !== undefined) {
+    markdownRenderCache.delete(source);
+    markdownRenderCache.set(source, cached);
+    return cached;
+  }
+  const html = renderMarkdownBlocks(source, 0);
+  if (markdownRenderCache.size >= MARKDOWN_CACHE_LIMIT) {
+    const oldest = markdownRenderCache.keys().next().value;
+    if (oldest !== undefined) markdownRenderCache.delete(oldest);
+  }
+  markdownRenderCache.set(source, html);
+  return html;
 }
 
 function renderMarkdownBlocks(text: string, blockquoteDepth: number): string {
@@ -105,11 +123,11 @@ function renderMarkdownBlocks(text: string, blockquoteDepth: number): string {
       continue;
     }
 
-    // Headings
-    const headingMatch = line.match(/^(#{1,3})\s+(.+)/);
+    // Headings (# through ######)
+    const headingMatch = line.match(/^(#{1,6})\s+(.+)/);
     if (headingMatch) {
-      const level = headingMatch[1]!.length;
-      blocks.push(`<div class="chat-h${level}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
+      const level = Math.min(3, headingMatch[1]!.length);
+      blocks.push(`<div class="chat-h${level}" role="heading" aria-level="${Math.min(6, headingMatch[1]!.length + 2)}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
       i++;
       continue;
     }
@@ -177,7 +195,7 @@ function renderMarkdownBlocks(text: string, blockquoteDepth: number): string {
     const paraLines: string[] = [];
     while (i < lines.length && lines[i]!.trim() !== '' &&
       !lines[i]!.trimStart().startsWith('```') &&
-      !/^(#{1,3})\s+/.test(lines[i]!) &&
+      !/^(#{1,6})\s+/.test(lines[i]!) &&
       !/^\s*>\s?/.test(lines[i]!) &&
       !/^\s*[-*+]\s+/.test(lines[i]!) &&
       !/^\s*\d+[.)]\s+/.test(lines[i]!) &&

@@ -169,12 +169,14 @@ async function saveEffort(value: string, expected: number) {
   if (!source) return;
   const state = source.state;
   if (value && !state.efforts.includes(value)) return;
+  const revision = ++selectionRevision;
+  const isCurrent = () => revision === selectionRevision && source.context.current(true);
   try {
     const lease = captureAssistantSelection();
-    await commitAssistantSelection(lease.leaseId, { effort: value }, { canCommit: () => source.context.current(true) });
-    if (source.context.current(true)) refreshChatModelControls();
+    await commitAssistantSelection(lease.leaseId, { effort: value }, { canCommit: isCurrent });
+    if (isCurrent()) refreshChatModelControls();
   } catch (error) {
-    if (source.context.current(true)) {
+    if (isCurrent()) {
       showNotification(error instanceof Error ? error.message : 'Could not save reasoning effort.', 'error', 8000);
       refreshChatModelControls();
     }

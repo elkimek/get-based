@@ -1,6 +1,6 @@
 import type { ChatHeaderState } from './chat-header-contract.js';
 
-export type ChatHeaderAction = 'rail' | 'summary' | 'clear' | 'fullscreen' | 'close' | 'context';
+export type ChatHeaderAction = 'rail' | 'new' | 'summary' | 'clear' | 'fullscreen' | 'close' | 'context';
 export interface ChatHeaderActions {
   act(action: ChatHeaderAction): unknown;
   webSearch(enabled: boolean): unknown;

@@ -70,6 +70,7 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
       ),
       // Venice's encrypted route carries actions inside encrypted message content.
       protocol: provider === 'venice' && (getVeniceE2EE() || isE2EEModel(model)) ? 'structured' : 'native',
+      modelCacheKey: provider && model ? `${provider}\u0000${model}` : '',
       canRepair: authorization.current,
       reviewRequested,
       getPreparedReviews: () => authorization.current() ? projectChatTurnReviews(runtime, profileId).outcome.reviews : [],

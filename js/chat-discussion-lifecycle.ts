@@ -64,6 +64,8 @@ export function endDiscussion() {
   const oldPersonality = state.currentChatPersonality;
   const personalityKey = `labcharts-${state.currentProfile}-chatPersonality`, oldStoredPersonality = localStorage.getItem(personalityKey);
   const orig = (state as DiscussionLifecycleState)._discussionOriginalPersonality;
+  // Abort any in-flight discussion round so its completion cannot resurrect the ended discussion.
+  getChatAbortController()?.abort();
   // Keep the discussion controls visible until the locked index save commits.
   // Closing a page as soon as the controls disappear must not lose this action.
   setDiscussionSaving(true);
@@ -101,6 +103,8 @@ export function endDiscussion() {
 }
 
 export function finishDiscussionRound(personas: unknown, originalPersonality: unknown, threadId: unknown = state.currentThreadId, origin?: DiscussionOrigin) {
+  const existingThread = state.chatThreads.find(t => t.id === threadId);
+  if (existingThread?.discussionEnded) return;
   persistDiscussionThreadState(threadId, personas, originalPersonality, origin);
   if (!isRoundThreadActive(threadId, origin) || getChatAbortController()) return;
   (state as DiscussionLifecycleState).currentChatPersonality = originalPersonality;

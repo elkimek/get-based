@@ -135,6 +135,15 @@ function handleChatEmptyClick(event: Event) {
   }
 }
 
+let locationSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearPendingLocationSave() {
+  if (locationSaveTimer !== null) {
+    clearTimeout(locationSaveTimer);
+    locationSaveTimer = null;
+  }
+}
+
 function handleChatEmptyChange(event: Event) {
   const actionEl = closestChatEmptyAction(event);
   if (!actionEl || !isChatOptionalSetupActionCurrent(actionEl)) return;
@@ -142,7 +151,11 @@ function handleChatEmptyChange(event: Event) {
   if (!action) return;
 
   if (action === 'save-profile') {
+    clearPendingLocationSave();
     void saveChatProfile(false, actionEl);
+  } else if (action === 'save-location') {
+    clearPendingLocationSave();
+    void saveChatLocation(actionEl);
   } else if (action === 'height-unit-changed') {
     onboardHeightUnitChanged(actionEl);
   } else if (action === 'import-mtdna-file' && actionEl instanceof HTMLInputElement) {
@@ -157,7 +170,15 @@ function handleChatEmptyChange(event: Event) {
 function handleChatEmptyInput(event: Event) {
   const actionEl = closestChatEmptyAction(event);
   if (!actionEl || !isChatOptionalSetupActionCurrent(actionEl)) return;
-  if (actionEl.dataset.chatEmptyAction === 'save-location') void saveChatLocation(actionEl);
+  if (actionEl.dataset.chatEmptyAction === 'save-location') {
+    clearPendingLocationSave();
+    locationSaveTimer = setTimeout(() => {
+      locationSaveTimer = null;
+      if (actionEl.isConnected && isChatOptionalSetupActionCurrent(actionEl)) {
+        void saveChatLocation(actionEl);
+      }
+    }, 250);
+  }
 }
 
 function installChatEmptyStateDelegates(container: HTMLElement|null) {
@@ -328,10 +349,29 @@ function renderInitialNoDataState(container: HTMLElement, panel: HTMLElement|nul
 function renderDataContextNudgeState(container: HTMLElement, context: PersonaContext) {
   return renderEmptyPresentationState(container, 'nudge', context);
 }
+function buildDataAwareLabPrompts(): string[] {
+  const data = getActiveData();
+  const categories = Object.values(data.categories || {});
+  const hasMultipleDraws = (data.dates?.length || 0) >= 2;
+  const hasThyroid = Boolean((data.categories as Record<string, { markers?: Record<string, { values?: unknown[] }> }> | undefined)?.thyroid?.markers
+    && Object.values((data.categories as Record<string, { markers?: Record<string, { values?: unknown[] }> }>).thyroid!.markers!).some(m => Array.isArray(m.values) && m.values.some(v => v != null)));
+  const hasFlagged = categories.some(cat => Object.values(cat.markers || {}).some(m => {
+    const vals = Array.isArray(m.values) ? m.values : [];
+    let latest: number | null = null;
+    for (let i = vals.length - 1; i >= 0; i--) { if (typeof vals[i] === 'number') { latest = vals[i] as number; break; } }
+    if (latest === null) return false;
+    return (typeof m.refMin === 'number' && latest < m.refMin) || (typeof m.refMax === 'number' && latest > m.refMax);
+  }));
+  const prompts = ['What are my most concerning results?'];
+  if (hasMultipleDraws) prompts.push('How has my bloodwork changed over time?');
+  if (hasFlagged) prompts.push('Are there any patterns in my flagged markers?');
+  if (hasThyroid) prompts.push('Explain my thyroid panel');
+  prompts.push('What should I test next?');
+  if (prompts.length < 4) prompts.push('Give me an overview of my key biomarkers');
+  return prompts;
+}
+
 function renderGeneralPromptState(container: HTMLElement, context: PersonaContext) {
-  const prompts = _getNoDataPrompts() || [
-    'What are my most concerning results?', 'How has my bloodwork changed over time?',
-    'Are there any patterns in my flagged markers?', 'Explain my thyroid panel', 'What should I test next?',
-  ];
+  const prompts = _getNoDataPrompts() || buildDataAwareLabPrompts();
   return renderEmptyPresentationState(container, 'general', context, { prompts });
 }
