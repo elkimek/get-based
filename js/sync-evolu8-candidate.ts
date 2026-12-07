@@ -457,7 +457,14 @@ export async function createEvolu8Candidate({
   const initialGeneration = readEvolu8Generation(storage);
   let current: { evolu: EvoluDataClient; deps: EvoluDeps; run: EvoluRun } | null = null;
   let disposed = false;
+  let resetEpoch = 0;
   let preparedGeneration: number | null = null;
+  let lifecycleQueue: Promise<void> = Promise.resolve();
+  const serializeLifecycle = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = lifecycleQueue.then(work, work);
+    lifecycleQueue = next.then(() => undefined, () => undefined);
+    return next;
+  };
   const querySubscriptions = new Set<QuerySubscription>();
   const errorSubscriptions = new Set<ErrorSubscription>();
   const replicationSubscriptions = new Set<ReplicationSubscription>();
@@ -547,27 +554,32 @@ export async function createEvolu8Candidate({
   };
 
   const bindSubscriptions = async () => {
-    if (!current) return;
+    const runtime = current;
+    if (!runtime || disposed) return;
     // Errors and persistence must remain visible while a replacement database
     // waits for its first query, including a held/refused database on restore.
     for (const subscription of errorSubscriptions) {
-      const notify = () => subscription.listener(current!.deps.evoluError.get());
-      subscription.unsubscribe = current!.deps.evoluError.subscribe(notify);
+      const notify = () => { if (current === runtime && !disposed) subscription.listener(runtime.deps.evoluError.get()); };
+      subscription.unsubscribe = runtime.deps.evoluError.subscribe(notify);
       notify();
     }
     for (const subscription of replicationSubscriptions) {
-      subscription.unsubscribe = current.deps.syncState.subscribe(() => subscription.listener(ownerReplicationStatus()));
+      subscription.unsubscribe = runtime.deps.syncState.subscribe(() => {
+        if (current === runtime && !disposed) subscription.listener(ownerReplicationStatus());
+      });
       subscription.listener(ownerReplicationStatus());
     }
     for (const listener of persistenceSubscriptions) notifyPersistence(listener);
     await Promise.all([...querySubscriptions].map(subscription =>
-      current!.evolu.loadQuery(subscription.query).catch(() => [])));
+      runtime.evolu.loadQuery(subscription.query).catch(() => [])));
+    if (current !== runtime || disposed) return;
     for (const subscription of querySubscriptions) {
-      subscription.unsubscribe = current!.evolu.subscribeQuery(subscription.query)(subscription.listener);
+      subscription.unsubscribe = runtime.evolu.subscribeQuery(subscription.query)(subscription.listener);
     }
   };
 
-  const replaceRuntime = async (identity: EvoluIdentity, nextGeneration: number) => {
+  const replaceRuntime = async (identity: EvoluIdentity, nextGeneration: number, expectedResetEpoch = resetEpoch) => {
+    if (disposed || resetEpoch !== expectedResetEpoch) return;
     const previous = current;
     unbindSubscriptions();
     current = null;
@@ -576,13 +588,22 @@ export async function createEvolu8Candidate({
       await disposeResource(previous.run).catch(() => {});
       await disposeResource(previous.deps).catch(() => {});
     }
-    current = await startRuntime(identity, nextGeneration);
+    if (disposed || resetEpoch !== expectedResetEpoch) return;
+    const started = await startRuntime(identity, nextGeneration);
+    if (disposed || resetEpoch !== expectedResetEpoch) {
+      await disposeResource(started.evolu).catch(() => {});
+      await disposeResource(started.run).catch(() => {});
+      await disposeResource(started.deps).catch(() => {});
+      return;
+    }
+    current = started;
     await bindSubscriptions();
+    if (current !== started || disposed || resetEpoch !== expectedResetEpoch) return;
     // Cleanup is best-effort and never delays owner/query readiness. A stale
     // database that is still open in another tab is protected by Evolu's lock
     // and will be retried on a later startup.
     void cleanupSupersededEvolu8Databases({
-      activeDatabaseName: current!.evolu.name,
+      activeDatabaseName: started.evolu.name,
     }).then(({ deleted }) => {
       if (deleted.length > 0) {
         console.info(`[sync] Reclaimed ${deleted.length} superseded Evolu 8 database(s)`);
@@ -610,7 +631,13 @@ export async function createEvolu8Candidate({
       return () => {persistenceSubscriptions.delete(listener);};
     },
     subscribeOwnerSyncStatus: (listener: (status: OwnerReplicationStatus) => void) => {
-      const subscription: ReplicationSubscription = {listener, unsubscribe: current!.deps.syncState.subscribe(() => listener(ownerReplicationStatus()))};
+      const runtime = current;
+      const subscription: ReplicationSubscription = {
+        listener,
+        unsubscribe: runtime ? runtime.deps.syncState.subscribe(() => {
+          if (current === runtime && !disposed) listener(ownerReplicationStatus());
+        }) : null,
+      };
       replicationSubscriptions.add(subscription);
       listener(ownerReplicationStatus());
       return () => {
@@ -624,10 +651,10 @@ export async function createEvolu8Candidate({
     upsert: (...args: Parameters<EvoluDataClient['upsert']>) => current!.evolu.upsert(...args),
     loadQuery: (...args: Parameters<EvoluDataClient['loadQuery']>) => current!.evolu.loadQuery(...args),
     loadQueries: (...args: Parameters<EvoluDataClient['loadQueries']>) => current!.evolu.loadQueries(...args),
-    getQueryRows: (...args: Parameters<EvoluDataClient['getQueryRows']>) => current!.evolu.getQueryRows(...args),
+    getQueryRows: (...args: Parameters<EvoluDataClient['getQueryRows']>) => current?.evolu.getQueryRows(...args) ?? [],
     exportDatabase: (...args: Parameters<EvoluDataClient['exportDatabase']>) => current!.evolu.exportDatabase(...args),
     subscribeQuery: (query: unknown) => (listener: () => void) => {
-      const subscription: QuerySubscription = { query, listener, unsubscribe: current!.evolu.subscribeQuery(query)(listener) };
+      const subscription: QuerySubscription = { query, listener, unsubscribe: current ? current.evolu.subscribeQuery(query)(listener) : null };
       querySubscriptions.add(subscription);
       return () => {
         if (!querySubscriptions.delete(subscription)) return;
@@ -636,52 +663,66 @@ export async function createEvolu8Candidate({
       };
     },
     subscribeError: (listener: (error: EvoluError) => void) => {
-      const notify = () => listener(current!.deps.evoluError.get());
-      const subscription: ErrorSubscription = { listener, unsubscribe: current!.deps.evoluError.subscribe(notify) };
+      const runtime = current;
+      const notify = () => { if (current === runtime && !disposed) listener(runtime?.deps.evoluError.get() ?? null); };
+      const subscription: ErrorSubscription = { listener, unsubscribe: runtime ? runtime.deps.evoluError.subscribe(notify) : null };
       errorSubscriptions.add(subscription);
-      notify();
+      if (runtime) notify();
       return () => {
         if (!errorSubscriptions.delete(subscription)) return;
         try { subscription.unsubscribe?.(); } catch {}
         subscription.unsubscribe = null;
       };
     },
-    restoreAppOwner: async (mnemonic: string, _options: { reload?: boolean } = {}) => {
-      const validatedMnemonic = modern.Mnemonic.orThrow(mnemonic);
-      const appOwner = createModernOwner(modern, validatedMnemonic);
-      const nextIdentity = { ownerId: appOwner.id, mnemonic: validatedMnemonic };
-      const nextGeneration = consumeHistoryResetGeneration();
-      // Keep the v7 rollback identity aligned, but load its worker only for an
-      // actual identity change. Token invalidation happens synchronously.
-      const invalidation = identityVault.invalidate();
-      const legacy = await resolveLegacyEvolu();
-      await Promise.all([
-        Promise.resolve(invalidation),
-        legacy.restoreAppOwner(validatedMnemonic, { reload: false }),
-      ]);
-      try {
-        await identityVault.write(nextIdentity);
-      } catch (error) {
-        console.warn('[sync] Evolu 8 restored identity could not be persisted:', error);
-      }
-      await replaceRuntime(nextIdentity, nextGeneration);
+    restoreAppOwner: (mnemonic: string, _options: { reload?: boolean } = {}) => {
+      const startResetEpoch = resetEpoch;
+      return serializeLifecycle(async () => {
+        if (disposed) throw new Error('Sync client has been disposed');
+        if (resetEpoch !== startResetEpoch) return;
+        const validatedMnemonic = modern.Mnemonic.orThrow(mnemonic);
+        const appOwner = createModernOwner(modern, validatedMnemonic);
+        const nextIdentity = { ownerId: appOwner.id, mnemonic: validatedMnemonic };
+        const nextGeneration = consumeHistoryResetGeneration();
+        // Keep the v7 rollback identity aligned, but load its worker only for an
+        // actual identity change. Token invalidation happens synchronously.
+        const invalidation = identityVault.invalidate();
+        const legacy = await resolveLegacyEvolu();
+        await Promise.all([
+          Promise.resolve(invalidation),
+          legacy.restoreAppOwner(validatedMnemonic, { reload: false }),
+        ]);
+        if (disposed || resetEpoch !== startResetEpoch) return;
+        try {
+          await identityVault.write(nextIdentity);
+        } catch (error) {
+          console.warn('[sync] Evolu 8 restored identity could not be persisted:', error);
+        }
+        await replaceRuntime(nextIdentity, nextGeneration, startResetEpoch);
+      });
     },
     resetAppOwner: async (_options: { reload?: boolean } = {}) => {
+      // Advance generation and invalidate the persisted identity immediately
+      // when reset is requested, even if runtime cleanup must wait behind an
+      // in-flight restore/database lock. Keeping this async ensures storage
+      // quota failures reject as a Promise before invalidating the vault.
       consumeHistoryResetGeneration();
-      const invalidation = identityVault.invalidate();
-      const legacy = await resolveLegacyEvolu();
-      await Promise.all([
-        Promise.resolve(invalidation),
-        legacy.resetAppOwner({ reload: false }),
-      ]);
-      unbindSubscriptions();
-      const previous = current;
-      current = null;
-      if (previous) {
-        await disposeResource(previous.evolu).catch(() => {});
-        await disposeResource(previous.run).catch(() => {});
-        await disposeResource(previous.deps).catch(() => {});
-      }
+      resetEpoch += 1;
+      const invalidation = Promise.resolve(identityVault.invalidate()).catch(() => {});
+      return serializeLifecycle(async () => {
+        const legacy = await resolveLegacyEvolu();
+        await Promise.all([
+          invalidation,
+          legacy.resetAppOwner({ reload: false }),
+        ]);
+        unbindSubscriptions();
+        const previous = current;
+        current = null;
+        if (previous) {
+          await disposeResource(previous.evolu).catch(() => {});
+          await disposeResource(previous.run).catch(() => {});
+          await disposeResource(previous.deps).catch(() => {});
+        }
+      });
     },
     [asyncDisposeSymbol]: async () => {
       if (disposed) return;

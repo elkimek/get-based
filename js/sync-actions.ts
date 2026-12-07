@@ -222,8 +222,9 @@ async function flushDirtyProfilesForRelayCompaction(profiles: readonly StoredPro
   for (const profile of profiles) {
     const profileId = profile?.id;
     if (!profileId) continue;
-    if (getProfileSyncBlockReason(profileId, profiles)) {
-      discardSyncProfileDirty(profileId);
+    const blockReason = getProfileSyncBlockReason(profileId, profiles);
+    if (blockReason) {
+      if (blockReason !== 'pending-delete') discardSyncProfileDirty(profileId);
       continue;
     }
     // Token-safe clearing in pushProfile leaves a newer generation dirty if

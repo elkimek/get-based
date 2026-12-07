@@ -96,7 +96,7 @@ export async function acknowledgePulledScalarSnapshots(profileId: string, commit
   const rows = evolu.getQueryRows(query) || [];
   for (const scalarName of DELTA_SCALARS) {
     const matching = rows.filter(row => row?.profileId === profileId && row.arrayName === scalarName && row.itemId === scalarName);
-    const canonical = matching.slice().sort((a, b) => String(b.syncedAt || '').localeCompare(String(a.syncedAt || ''))
+    const canonical = matching.slice().sort((a, b) => (Date.parse(String(b.syncedAt || '')) || 0) - (Date.parse(String(a.syncedAt || '')) || 0)
       || Number(!!b.isDeleted) - Number(!!a.isDeleted))[0];
     if (!canonical || !canonical.syncedAt) continue;
     let value = getAt(committed, scalarName);
@@ -142,22 +142,25 @@ export async function _mergeItemRowsIntoImported<Data extends DeltaImportedData>
   // counts for arrays still present in the relay's row set so a profile
   // switch doesn't carry stale counts forward.
   resetPullDeltaSnapshot(profileId);
+  const captureMapValue = (surface: string) => ({
+    onValue: (id: string, value: { key?: string; hash: string | null }) => {
+      if (options.mapSnapshots) (options.mapSnapshots[surface] ??= Object.create(null))[id] = value;
+    },
+  });
   const _DELTA_ARRAYS_SET = new Set<string>(DELTA_ARRAYS);
   const _DELTA_MAPS_SET = new Set(DELTA_MAPS);
   const _DELTA_SCALARS_SET = new Set(DELTA_SCALARS);
   // Lifecycle state precedes transport deletes and metadata, independently of
   // relay scan order. A final reconciliation also covers metadata-only rows.
   const lifecycle = byArray.get('geneticsLifecycle');
-  if (lifecycle) await mergeMapRowsIntoImported(imported, 'geneticsLifecycle', lifecycle);
+  if (lifecycle) await mergeMapRowsIntoImported(imported, 'geneticsLifecycle', lifecycle, captureMapValue('geneticsLifecycle'));
   const snpHistory = byArray.get('geneticsSnpTombstones');
-  if (snpHistory) await mergeMapRowsIntoImported(imported, 'geneticsSnpTombstones', snpHistory);
+  if (snpHistory) await mergeMapRowsIntoImported(imported, 'geneticsSnpTombstones', snpHistory, captureMapValue('geneticsSnpTombstones'));
   for (const [arrayName, arrRows] of byArray) {
     if (arrayName === 'geneticsSnpTombstones' || arrayName === 'geneticsLifecycle') continue;
     if (_DELTA_SCALARS_SET.has(arrayName!) || arrayName === PROFILE_METADATA_SURFACE) continue;
     if (_DELTA_MAPS_SET.has(arrayName!)) {
-      await mergeMapRowsIntoImported(imported, arrayName!, arrRows, {onValue: (id, value) => {
-        if (options.mapSnapshots) (options.mapSnapshots[arrayName!] ??= Object.create(null))[id] = value;
-      }});
+      await mergeMapRowsIntoImported(imported, arrayName!, arrRows, captureMapValue(arrayName!));
       continue;
     }
     if (!arrayName || !_DELTA_ARRAYS_SET.has(arrayName)) continue;

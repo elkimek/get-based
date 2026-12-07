@@ -25,6 +25,15 @@ function projectRows(rows: readonly EvoluDiagnosticRow[]) {
       sun: literal(r.sun), dev: literal(r.dev), bytes: literal(r.bytes) };
   }).filter(() => true) };
 }
+function formatUtcClock(ts: number): string {
+  if (!Number.isFinite(ts)) return '';
+  const date = new Date(ts);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(11, 19) : '';
+}
+function formatUtcClockZ(ts: number): string {
+  const clock = formatUtcClock(ts);
+  return clock ? `${clock}Z` : '—';
+}
 function projectHealth(healthVerdict: SyncDiagnoseInput['healthVerdict']) {
   const v = healthVerdict?.verdict || 'unknown';
   const isHealthy = v === 'healthy';
@@ -32,7 +41,7 @@ function projectHealth(healthVerdict: SyncDiagnoseInput['healthVerdict']) {
   const tone = isHealthy ? 'success' : needsAttention ? 'danger' : 'neutral';
   const label = isHealthy ? 'Verified' : needsAttention ? 'Needs attention' : 'Waiting for verification';
   const detail = isHealthy
-    ? `The relay confirmed a recent update from this device${healthVerdict?.at ? ` at ${new Date(healthVerdict.at).toISOString().slice(11, 19)} UTC` : ''}.`
+    ? `The relay confirmed a recent update from this device${healthVerdict?.at ? ` at ${formatUtcClock(healthVerdict.at)} UTC` : ''}.`
     : needsAttention
       ? 'A recent update was not reflected by the relay. Try Sync now once; use recovery tools only if the warning remains.'
       : 'No failed update was detected. This becomes verified after this device sends a change.';
@@ -97,7 +106,7 @@ function projectTelemetry(t: EvoluDiagnostics['deltaTelemetry'], isDebug: boolea
   const healthy = s.ratio < 0.05;
   const ratioColor = healthy ? 'var(--green)' : 'var(--orange)';
   const recentRows = t.pushes.slice(-6).reverse().map(p => {
-    const when = new Date(p.at).toISOString().slice(11, 19) + 'Z';
+    const when = formatUtcClockZ(p.at);
     const arrays = Object.entries(p.perArray || {})
       .filter(([, v]) => (v.ins + v.upd + v.tom) > 0)
       .map(([k, v]) => `${text(k)}(${v.ins}/${v.upd}/${v.tom})`).join(' ');
@@ -105,7 +114,7 @@ function projectTelemetry(t: EvoluDiagnostics['deltaTelemetry'], isDebug: boolea
   });
   const pullArrays = Object.keys(t.pull.perArray || {}).sort();
   const pull = pullArrays.length === 0 ? null : {
-    mergedAt: t.pull.mergedAt ? new Date(t.pull.mergedAt).toISOString().slice(11, 19) + 'Z' : '—',
+    mergedAt: t.pull.mergedAt ? formatUtcClockZ(t.pull.mergedAt) : '—',
     arrays: pullArrays.map(name => {
       const v = t.pull.perArray[name]!;
       return `${text(name)} live=${v.live} tomb=${v.tombstones}`;

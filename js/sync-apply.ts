@@ -192,9 +192,9 @@ async function applyAISettingsUnlocked(settings: Record<string, unknown> | null 
 }
 
 export function applyDisplayPrefs(profileId: string, prefs: Record<string, string> | null | undefined) {
-  if (!prefs) return;
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return;
   for (const suffix of DISPLAY_PREF_SUFFIXES) {
-    if (suffix in prefs) {
+    if (Object.hasOwn(prefs, suffix) && typeof prefs[suffix] === 'string' && prefs[suffix]!.length <= 128) {
       localStorage.setItem(`labcharts-${profileId}-${suffix}`, prefs[suffix]!);
     }
   }

@@ -83,7 +83,18 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
   const copyBtn = (overlay.querySelector('#rotate-copy-btn') as HTMLButtonElement | null);
   const check = (overlay.querySelector('#rotate-saved-check') as HTMLInputElement | null);
   const applyBtn = (overlay.querySelector('#rotate-apply-btn') as HTMLButtonElement | null);
+  let cleanedUp = false;
+  let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cleanup();
+    }
+  };
   const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    document.removeEventListener('keydown', onKeyDown);
     mnemonic = null;
     if (Array.isArray(words)) {
       words.fill('');
@@ -92,19 +103,36 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
     closeModalOverlay(overlay);
     overlay.remove();
   };
+  document.addEventListener('keydown', onKeyDown);
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) cleanup();
+  });
   closeBtn?.addEventListener('click', cleanup);
   cancelBtn?.addEventListener('click', cleanup);
   copyBtn?.addEventListener('click', async () => {
     const text = words.join(' ');
-    const fallbackCopy = () => {
+    const fallbackCopy = (value = text) => {
       const ta = document.createElement('textarea');
-      ta.value = text;
+      ta.value = value;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
+      ta.value = '';
       ta.remove();
+    };
+    const scheduleClipboardClear = () => {
+      if (clipboardClearTimer) clearTimeout(clipboardClearTimer);
+      clipboardClearTimer = setTimeout(() => {
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText('').catch(() => {
+            try { fallbackCopy(' '); } catch {}
+          });
+        } else {
+          try { fallbackCopy(' '); } catch {}
+        }
+      }, 60_000);
     };
     try {
       if (navigator.clipboard?.writeText) {
@@ -116,6 +144,7 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
       } else {
         fallbackCopy();
       }
+      scheduleClipboardClear();
       copyBtn!.textContent = '✓ Copied';
       setTimeout(() => { if (copyBtn) copyBtn.textContent = 'Copy mnemonic'; }, 1500);
     } catch {
@@ -126,11 +155,18 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
     if (applyBtn) applyBtn.disabled = !check!.checked;
   });
   applyBtn?.addEventListener('click', async () => {
+    if (cleanedUp) return;
     applyBtn.disabled = true;
     applyBtn.textContent = 'Applying…';
     try {
       if (!currentSyncEnabled()) {
-        await enableSyncForDiagnose({ skipPush: true });
+        const enabled = await enableSyncForDiagnose({ skipPush: true });
+        if (enabled === false) {
+          showNotification('Sync could not be started on this device. Retry after resolving the error.', 'error');
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Apply on this device';
+          return;
+        }
       }
       const ok = await restoreMnemonicForDiagnose(words.join(' '), { seedLocal: true });
       if (!ok) {

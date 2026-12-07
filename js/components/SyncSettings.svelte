@@ -13,12 +13,14 @@
   let mnemonicMessage = $state('Loading...');
   let mnemonicWarning = $state(false);
   let revealedMnemonic = $state('');
+  let syncToggleInput: HTMLInputElement | undefined = $state();
   const mask = '•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••';
   export function clearSecrets(): void { revealedMnemonic = ''; }
   export function refresh(next: SyncSettingsSnapshot): void {
     if (next.relay !== snapshot.relay) relayValue = next.relay;
     if (next.selfServiceUrl !== snapshot.selfServiceUrl) selfServiceValue = next.selfServiceUrl;
     snapshot = next; clearSecrets();
+    if (syncToggleInput) syncToggleInput.checked = next.enabled;
     connected = null; identityCode = null; identityUnavailable = false;
     mnemonicReady = false; mnemonicMessage = 'Loading...'; mnemonicWarning = false;
   }
@@ -59,7 +61,7 @@
     <div class="sync-settings-state gb:sync:flex gb:sync:items-center gb:sync:gap-[9px] gb:sync:shrink-0">
       <span class="sync-settings-badge gb:sync:px-[7px] gb:sync:py-0.5 gb:sync:border gb:sync:rounded-full gb:sync:text-[10px] gb:sync:font-bold gb:sync:tracking-[0.04em] gb:sync:uppercase {snapshot.enabled ? 'gb:sync:text-success-ink gb:sync:border-[color-mix(in_srgb,var(--green)_45%,var(--border))] gb:sync:bg-[color-mix(in_srgb,var(--green)_10%,transparent)]' : snapshot.paused ? 'gb:sync:text-warning-ink gb:sync:border-[color-mix(in_srgb,var(--yellow)_45%,var(--border))] gb:sync:bg-[color-mix(in_srgb,var(--yellow)_10%,transparent)]' : 'gb:sync:text-secondary gb:sync:border-line'}" class:is-enabled={snapshot.enabled} class:is-paused={snapshot.paused}>{snapshot.enabled ? 'Enabled' : snapshot.paused ? 'Paused' : 'Off'}</span>
       <label class="sync-settings-toggle gb:sync:relative gb:sync:inline-flex gb:sync:items-center gb:sync:justify-center gb:sync:min-w-8 gb:sync:min-h-7 gb:sync:[@media(pointer:coarse)]:min-w-11 gb:sync:[@media(pointer:coarse)]:min-h-11 gb:sync:cursor-pointer">
-        <input type="checkbox" aria-label="Toggle cross-device sync" checked={snapshot.enabled} data-sync-action="toggle-sync" disabled={!!snapshot.blocker && !snapshot.enabled} class="gb:peer gb:sync:sr-only">
+        <input bind:this={syncToggleInput} type="checkbox" aria-label="Toggle cross-device sync" checked={snapshot.enabled} data-sync-action="toggle-sync" disabled={!!snapshot.blocker && !snapshot.enabled} class="gb:peer gb:sync:sr-only">
         <span aria-hidden="true" class="sync-settings-toggle-slider gb:sync:relative gb:sync:block gb:sync:w-8 gb:sync:h-[18px] gb:sync:rounded-full gb:sync:bg-line gb:sync:transition-colors gb:sync:motion-reduce:transition-none gb:sync:peer-checked:bg-accent gb:sync:peer-disabled:opacity-45 gb:sync:peer-disabled:cursor-not-allowed gb:sync:peer-focus-visible:outline-2 gb:sync:peer-focus-visible:outline-offset-2 gb:sync:peer-focus-visible:outline-accent gb:sync:before:content-[''] gb:sync:before:absolute gb:sync:before:top-0.5 gb:sync:before:left-0.5 gb:sync:before:size-3.5 gb:sync:before:rounded-full gb:sync:before:bg-[var(--bg-primary)] gb:sync:before:transition-transform gb:sync:peer-checked:before:translate-x-3.5"></span>
       </label>
     </div>

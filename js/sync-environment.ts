@@ -6,26 +6,70 @@ const SYNC_RELAY_KEY = 'labcharts-sync-relay';
 const DEFAULT_RELAY = 'wss://sync.getbased.health';
 const ONION_RELAY = 'ws://udou6gehyfpfccdjpibmuttaoauawmh5cgzszffnskbvczppvr2sfjad.onion';
 
-export function getSyncRelay() {
+export function normalizeSyncRelayUrl(value: string): string {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  let url: URL;
+  try { url = new URL(text); } catch {
+    throw new Error('Enter a valid wss:// relay URL (ws:// is allowed only for localhost or .onion).');
+  }
+  const isLocalOrOnion = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.onion');
+  if (url.protocol !== 'wss:' && !(url.protocol === 'ws:' && isLocalOrOnion)) {
+    throw new Error('Relay URL must use wss:// (ws:// is allowed only for localhost or .onion).');
+  }
+  if (url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
+    throw new Error('Relay URL cannot contain credentials, query parameters, or fragments.');
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
+export function getSyncRelayError(): string | null {
+  if (getUtilsRuntimeHostname().endsWith('.onion')) return null;
   const custom = localStorage.getItem(SYNC_RELAY_KEY);
+  if (!custom || !custom.trim()) return null;
+  try {
+    normalizeSyncRelayUrl(custom);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Stored custom sync relay URL is invalid.';
+  }
+}
+
+export function getSyncRelay() {
   // On .onion, always use the onion relay (ignore stored clearnet relay)
   if (getUtilsRuntimeHostname().endsWith('.onion')) return ONION_RELAY;
-  return custom || DEFAULT_RELAY;
+  const custom = localStorage.getItem(SYNC_RELAY_KEY);
+  if (!custom || !custom.trim()) return DEFAULT_RELAY;
+  // Never silently reroute a user who configured a custom relay back to the operated default relay.
+  try { return normalizeSyncRelayUrl(custom); } catch { return ''; }
 }
 
 export function setSyncRelay(url: string) {
-  localStorage.setItem(SYNC_RELAY_KEY, url);
+  const normalized = normalizeSyncRelayUrl(url);
+  if (!normalized) localStorage.removeItem(SYNC_RELAY_KEY);
+  else localStorage.setItem(SYNC_RELAY_KEY, normalized);
 }
 
 // Probe relay connectivity via a test WebSocket
 export function checkRelayConnection(timeout = 4000) {
   return new Promise<boolean>(resolve => {
-    const relay = getSyncRelay();
+    const relay = getSyncRelay().replace(/\/+$/, '');
+    if (!relay) { resolve(false); return; }
+    let settled = false;
     try {
       const ws = new WebSocket(relay + '/ping');
-      const timer = setTimeout(() => { ws.close(); resolve(false); }, timeout);
-      ws.onopen = () => { clearTimeout(timer); ws.close(); resolve(true); };
-      ws.onerror = () => { clearTimeout(timer); ws.close(); resolve(false); };
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ws.onopen = null;
+        ws.onerror = null;
+        try { ws.close(); } catch {}
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), timeout);
+      ws.onopen = () => finish(true);
+      ws.onerror = () => finish(false);
     } catch { resolve(false); }
   });
 }

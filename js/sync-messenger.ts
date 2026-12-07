@@ -99,7 +99,10 @@ export function configureSyncMessengerContextPreparation(prepare: ContextPrepara
 }
 
 function currentSyncRelay() {
-  try { return _getSyncRelay?.() || 'wss://sync.getbased.health'; } catch { return 'wss://sync.getbased.health'; }
+  try {
+    const relay = _getSyncRelay?.();
+    return typeof relay === 'string' ? relay.trim() : '';
+  } catch { return ''; }
 }
 
 function currentAppOwner() {
@@ -462,7 +465,7 @@ export function captureAgentAccessOperationScope(profileOverride?: string): Agen
       && ownerIdString(latest) === ownerId && sameKey && currentSyncRelay() === relay;
   } };
   operationOrigins.set(scope, { owner: ownerId && writeKey ? { id: ownerId, writeKey } : null,
-    profileId, relay: relay.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://') });
+    profileId, relay: relay.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://').replace(/\/+$/, '') });
   return Object.freeze(scope);
 }
 
@@ -474,6 +477,7 @@ export async function queueMessengerRevocation(token: string | null | undefined,
   if (!token) return;
   const origin = operationOrigins.get(scope || captureAgentAccessOperationScope());
   if (!origin) throw new Error('Agent Access operation scope is invalid');
+  if (!origin.relay) throw new Error('Sync relay URL is invalid. Update your relay URL in Settings → Sync.');
   const ownerId = ownerIdString(origin.owner);
   if (!ownerId) throw new Error('Connect your Sync identity to withdraw the published Agent Access snapshot.');
   const record: PendingRevocation = { token, ownerId, profileId: origin.profileId, relay: origin.relay };
@@ -490,7 +494,8 @@ async function sendQueuedRevocations(origin?: AgentAccessOperationOrigin) {
   if (!keys.length) return true;
   const { encryptedGetItem, encryptedRemoveItem } = await import('./crypto.js');
   const owner = origin ? origin.owner : currentAppOwner();
-  const relay = origin?.relay ?? currentSyncRelay().replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
+  const relay = origin?.relay ?? currentSyncRelay().replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://').replace(/\/+$/, '');
+  if (!relay) return false;
   const results = await Promise.all(keys.map(async key => {
     try {
       const raw = await encryptedGetItem(key, { throwOnDecryptError: true });
@@ -593,6 +598,10 @@ export function pushContextToGateway() {
   const profileId = state.currentProfile || 'default';
   const scope = captureAgentAccessOperationScope();
   const origin = operationOrigins.get(scope)!;
+  if (!origin.relay) {
+    dbg('Skipped Agent Access context push — invalid or unavailable relay URL');
+    return;
+  }
   // Demo profiles are intentionally local-only. Agent Access uses a separate
   // relay endpoint, so the Evolu push guard alone is not sufficient.
   if (isDemoProfileId(profileId, _getProfiles())) return;

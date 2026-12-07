@@ -166,7 +166,7 @@ export async function pushProfile(profileId: unknown, importedData: unknown, opt
   // surfaces, ~1-3 ms — paid only when cutover is on.
   if (_isPhase2CutoverEnabled(profileId) && outboundData && typeof outboundData === 'object') {
     try {
-      const driftCheck = getDeltaCutoverReadiness(profileId);
+      const driftCheck = getDeltaCutoverReadiness(profileId, outboundData);
       if (driftCheck && !driftCheck.ready) {
         const blockerNames = Object.entries(driftCheck.surfaces || {})
           .filter(([, v]) => v && v.status === 'missing-rows')
@@ -248,7 +248,13 @@ export async function pushProfile(profileId: unknown, importedData: unknown, opt
       return { ok: true, skipped: true, reason: 'unchanged' };
     }
 
-    const syncedAt = new Date().toISOString();
+    let maxSeenClock = 0;
+    for (const row of rows || []) {
+      if (row?.profileId !== profileId) continue;
+      const seen = Date.parse(typeof row.syncedAt === 'string' ? row.syncedAt : '');
+      if (Number.isFinite(seen)) maxSeenClock = Math.max(maxSeenClock, seen);
+    }
+    const syncedAt = new Date(Math.max(Date.now(), maxSeenClock + 1)).toISOString();
     const queueMsg = `Queued ${profileId.slice(0,8)} — sun=${sunCount} dev=${devCount}`;
     const queuedAt = Date.now();
     _debug(`${queueMsg} @ ${queuedAt}`);
@@ -337,24 +343,32 @@ export async function pushProfile(profileId: unknown, importedData: unknown, opt
 
       try {
         if (!isCurrentSnapshot()) { completed = true; finish(superseded()); return; }
+        let writeRes: unknown;
         if (existing) {
           // profileId is repeated on every update so post-compaction replicas
           // see it on every CRDT message — without this, a relay that drops
           // the original insert from `evolu_message` (e.g. /compact-owner)
           // strands every receiving device with an empty profileId column,
           // which onSyncReceived's allowlist regex rejects → row never merges.
-          evolu.update("profileData", {
+          writeRes = evolu.update("profileData", {
             id: existing.id,
             profileId,
             dataJson,
             syncedAt,
           }, { onComplete });
         } else {
-          evolu.insert("profileData", {
+          writeRes = evolu.insert("profileData", {
             profileId,
             dataJson,
             syncedAt,
           }, { onComplete });
+        }
+        if (!completed && writeRes && typeof writeRes === 'object' && 'ok' in writeRes && (writeRes as { ok?: unknown }).ok === false) {
+          const err = (writeRes as { error?: unknown }).error;
+          console.error('[sync] Push rejected:', err);
+          updateCurrentStatus({ push: 'error', lastError: { type: 'PushError', message: getErrorMessage(err), at: Date.now() } });
+          finish({ ok: false, error: err });
+          return;
         }
         // local-sync-ts is now bumped inside onComplete only — see comment there.
       } catch (e) {

@@ -31,7 +31,7 @@ import {
   pushContextToGateway, revokeMessengerToken,
 } from './sync-messenger.js';
 import {
-  checkRelayConnection, getSyncBlocker, getSyncRelay, setSyncRelay,
+  checkRelayConnection, getSyncBlocker, getSyncRelay, getSyncRelayError, setSyncRelay,
 } from './sync-environment.js';
 import {
   getMnemonic, getMnemonicResolutionError, getSyncIdentityFingerprint, getSyncIdentityOwnerId,
@@ -99,7 +99,7 @@ export {
   migrateLocalAgentAccessToProfile, refreshAgentAccessFromSyncedProfile,
   revokeMessengerTokenRemote, setAgentAccessWearableSeriesDays, queueMessengerRevocation, flushQueuedMessengerRevocations,
   pushContextToGateway, revokeMessengerToken,
-  checkRelayConnection, getSyncBlocker, getSyncRelay, setSyncRelay,
+  checkRelayConnection, getSyncBlocker, getSyncRelay, getSyncRelayError, setSyncRelay,
   getMnemonic, getMnemonicResolutionError, getSyncIdentityFingerprint, getSyncIdentityOwnerId,
   restoreFromMnemonic,
   getEvoluDiagnostics,

@@ -96,6 +96,7 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
     }
   }
   for (const [rawKey, value] of Object.entries(obj)) {
+    if (_isProtoPollutionKey(rawKey)) continue;
     if (mapName === 'labPanelTombstones') parseLabPanelTombstone(rawKey, value);
     if (mapName === 'geneticsSnpTombstones') parseGeneticsSnpState(rawKey, value);
     if (mapName === 'geneticsLifecycle') parseGeneticsScopeState(rawKey, value);
@@ -142,6 +143,9 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
   const nextCount = Object.keys(next).length;
   const wouldEmitMassiveTombstone = prevCount >= 20 && nextCount < prevCount * 0.5;
   if (wouldEmitMassiveTombstone) {
+    for (const prevId of Object.keys(prev)) {
+      if (!Object.prototype.hasOwnProperty.call(next, prevId)) next[prevId] = prev[prevId];
+    }
     try {
       if (typeof console !== 'undefined' && console.warn) {
         console.warn(`[sync] _planKeyedMapDelta refused tombstone storm for ${mapName}: prev=${prevCount} next=${nextCount}. Likely transient state during pull-merge - push deferred.`);

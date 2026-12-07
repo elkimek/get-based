@@ -120,37 +120,33 @@ export async function collectChatData(profileId: string) {
   const personality = localStorage.getItem(`labcharts-${profileId}-chatPersonality`);
   const hasCustomPersonalityState = customStored !== null || customDeletedStored !== null;
   const threadsRaw = await encryptedGetItem(threadsKey) || localStorage.getItem(threadsKey);
-  if (!threadsRaw) {
-    return Object.keys(deletedThreads).length > 0 || hasCustomPersonalityState
-      ? {
-          threads: [],
-          messages: {},
-          deletedThreads: Object.keys(deletedThreads).length > 0 ? deletedThreads : undefined,
-          customPersonalities,
-          customPersonalityDeleted,
-          activePersonality: personality || undefined,
-        }
-      : null;
-  }
+  const fallbackChatData = () => Object.keys(deletedThreads).length > 0 || hasCustomPersonalityState
+    ? {
+        threads: [],
+        messages: {},
+        deletedThreads: Object.keys(deletedThreads).length > 0 ? deletedThreads : undefined,
+        customPersonalities,
+        customPersonalityDeleted,
+        activePersonality: personality || undefined,
+      }
+    : null;
+  if (!threadsRaw) return fallbackChatData();
   try {
     const threads = JSON.parse(threadsRaw);
-    if (!Array.isArray(threads)) {
-      return Object.keys(deletedThreads).length > 0
-        ? { threads: [], messages: {}, deletedThreads }
-        : null;
-    }
+    if (!Array.isArray(threads)) return fallbackChatData();
     if (threads.length === 0 && Object.keys(deletedThreads).length === 0 && !hasCustomPersonalityState) return null;
-    const messages: Record<string, unknown> = {};
-    for (const t of threads as Array<{ id?: unknown; messageCount?: unknown }>) {
+    const messages: Record<string, unknown> = Object.create(null);
+    for (const t of threads as Array<{ id?: unknown; messageCount?: unknown } | null | undefined>) {
+      if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !t.id || CHAT_DELETED_PROTO_KEYS.has(t.id)) continue;
       const msgKey = `labcharts-${profileId}-chat-t_${t.id}`;
       const msgRaw = await encryptedGetItem(msgKey) || localStorage.getItem(msgKey);
       if (!msgRaw) {
-        if ((Number(t.messageCount) || 0) === 0) messages[t.id as string] = [];
+        if ((Number(t.messageCount) || 0) === 0) messages[t.id] = [];
         continue;
       }
       // Per-thread try/catch - a single corrupted thread payload must NOT
       // nuke the entire chat-data collection.
-      try { messages[t.id as string] = JSON.parse(msgRaw); } catch {}
+      try { messages[t.id] = JSON.parse(msgRaw); } catch {}
     }
     return {
       threads,
@@ -162,8 +158,7 @@ export async function collectChatData(profileId: string) {
     };
   } catch {
     // An unreadable index must not discard independently durable deletions.
-    return Object.keys(deletedThreads).length > 0
-      ? { threads: [], messages: {}, deletedThreads } : null;
+    return fallbackChatData();
   }
 }
 

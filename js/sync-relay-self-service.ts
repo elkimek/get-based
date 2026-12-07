@@ -28,7 +28,7 @@ export function resolveRelaySelfServiceUrl(relay: string | null | undefined, ove
     if (url.protocol === 'wss:') url.protocol = 'https:';
     else if (url.protocol === 'ws:') url.protocol = 'http:';
     else return null;
-    url.pathname = ''; url.search = ''; url.hash = '';
+    url.username = ''; url.password = ''; url.pathname = ''; url.search = ''; url.hash = '';
     if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) url.port = '4003';
     return url.toString().replace(/\/$/, '');
   } catch { return null; }

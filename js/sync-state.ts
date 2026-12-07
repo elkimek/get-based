@@ -50,7 +50,9 @@ const _syncStatus: SyncStatus & Record<string, unknown> = { ...DEFAULT_SYNC_STAT
 const _syncStatusListeners = new Set<(status: SyncStatus) => void>();
 
 function _emitSyncStatus() {
-  for (const fn of _syncStatusListeners) fn(_syncStatus);
+  for (const fn of _syncStatusListeners) {
+    try { fn(_syncStatus); } catch {}
+  }
 }
 
 export function consumeRebroadcastBudget(profileId: string) {

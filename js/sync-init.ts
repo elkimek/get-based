@@ -3,7 +3,7 @@ import type { RuntimeDependencyUpdates } from './runtime-callbacks.js';
 
 import { isDebugMode, showNotification } from './utils.js';
 import { createSyncQueries, createSyncSchema } from './sync-schema.js';
-import { getSyncBlocker, getSyncRelay } from './sync-environment.js';
+import { getSyncBlocker, getSyncRelay, getSyncRelayError } from './sync-environment.js';
 import {
   isSyncConfigured, isSyncEnabled, primeSyncState, setSyncEnabled,
 } from './sync-settings-state.js';
@@ -78,7 +78,18 @@ export async function waitForInitialReplicaQuiet({
 
 function dbg(...args: unknown[]) { if (isDebugMode()) console.log('[sync]', ...args); }
 
+let _initPromise: Promise<void> | null = null;
+
 export async function initSync() {
+  if (_initPromise) return _initPromise;
+  const run = runInitSync().finally(() => {
+    if (_initPromise === run) _initPromise = null;
+  });
+  _initPromise = run;
+  return run;
+}
+
+async function runInitSync() {
   primeSyncState();
   if (!isSyncConfigured()) return;
   let needsInitialReplicaBarrier = false;
@@ -90,6 +101,14 @@ export async function initSync() {
   if (blocker) {
     setSyncAppOwnerError(blocker);
     console.warn('[sync] Cannot init:', blocker);
+    return;
+  }
+  const initialRelayError = getSyncRelayError();
+  if (!getSyncRelay() || initialRelayError) {
+    const reason = initialRelayError || 'Stored custom sync relay URL is invalid. Update it in Settings → Sync.';
+    setSyncAppOwnerError(reason);
+    console.warn('[sync] Cannot init:', reason);
+    showNotification(`Sync paused: ${reason}`, 'error', 8000);
     return;
   }
 
@@ -112,6 +131,13 @@ export async function initSync() {
 
   try {
     const relay = getSyncRelay();
+    if (!relay) {
+      const reason = getSyncRelayError() || 'Stored custom sync relay URL is invalid. Update it in Settings → Sync.';
+      setSyncAppOwnerError(reason);
+      console.warn('[sync] Cannot init:', reason);
+      showNotification(`Sync paused: ${reason}`, 'error', 8000);
+      return;
+    }
     const { createSyncEvoluClient } = await import('./sync-evolu8-candidate.js');
     const evolu = await createSyncEvoluClient({
       createSyncSchema,
@@ -119,6 +145,11 @@ export async function initSync() {
       reloadUrl: getSyncReloadUrlRuntime(),
       enableLogging: isDebugMode(),
     });
+    if (!isSyncConfigured()) {
+      const disposable = evolu as { [Symbol.asyncDispose]?: () => Promise<void> };
+      void disposable[Symbol.asyncDispose]?.().catch(() => {});
+      return;
+    }
     setSyncEvolu(evolu);
     needsInitialReplicaBarrier = evolu.__evoluClientVersion === 8 && isSyncEnabled();
     if (needsInitialReplicaBarrier) beginSyncRebroadcastSettling();
