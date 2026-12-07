@@ -50,9 +50,16 @@ export function _applyArrayDelta(arrayName: string, plan: { ops: readonly DeltaO
     };
     try {
       const options = onComplete ? {onComplete: acknowledge} : undefined;
-      if (op.kind === 'insert') evolu.insert("itemRow", op.args, options);
-      else if (op.kind === 'update') evolu.update("itemRow", op.args, options);
-      else if (op.kind === 'tombstone') evolu.update("itemRow", op.args, options);
+      let res: unknown;
+      if (op.kind === 'insert') res = evolu.insert("itemRow", op.args, options);
+      else if (op.kind === 'update') res = evolu.update("itemRow", op.args, options);
+      else if (op.kind === 'tombstone') res = evolu.update("itemRow", op.args, options);
+      if (res && typeof res === 'object' && 'ok' in res && (res as { ok?: unknown }).ok === false) {
+        allOk = false;
+        acknowledge();
+        const err = (res as { error?: unknown }).error;
+        console.warn(`[sync] delta op ${op.kind} ${arrayName} rejected:`, getErrorMessage(err, err));
+      }
     } catch (e) {
       allOk = false;
       acknowledge();

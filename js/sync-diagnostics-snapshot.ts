@@ -72,7 +72,7 @@ export function _syncDiag() {
     const key = localStorage.key(i);
     if (key?.endsWith('-sync-ts')) {
       const ts = parseInt(localStorage.getItem(key) || '', 10);
-      tsList.push({ key, ts, date: new Date(ts).toISOString() });
+      tsList.push({ key, ts: Number.isFinite(ts) ? ts : 0, date: Number.isFinite(ts) ? new Date(ts).toISOString() : 'invalid' });
     }
   }
   info.localTimestamps = tsList;
@@ -135,7 +135,10 @@ export async function getEvoluDiagnostics() {
         profileId: row.profileId || payloadProfileId,
         profileIdSource: row.profileId ? 'column' : (payloadProfileId ? 'payload' : 'missing'),
         syncedAt: row.syncedAt,
-        syncedAtMs: row.syncedAt ? new Date(row.syncedAt as string).getTime() : 0,
+        syncedAtMs: (() => {
+          const parsedMs = row.syncedAt ? new Date(row.syncedAt as string).getTime() : 0;
+          return Number.isFinite(parsedMs) ? parsedMs : 0;
+        })(),
         sun, dev, format,
         isDeleted: !!row.isDeleted,
         bytes: ((row.dataJson || '') as { length?: number }).length,

@@ -12,6 +12,15 @@ import { confirmSyncDiagnoseActionRuntime } from './sync-diagnose-runtime.js';
 import { prepareRelayCompaction, rebuildOwnerRelayState } from './sync-actions.js';
 import { getSyncEvolu } from './sync-runtime.js';
 
+function closeDiagnoseOverlay(btn?: SyncDiagnoseActionElement | null) {
+  const overlay = btn?.closest?.('.modal-overlay');
+  if (!overlay) return false;
+  const closeBtn = overlay.querySelector<HTMLElement>('[data-sync-diagnose-close]');
+  if (closeBtn) closeBtn.click();
+  else overlay.remove();
+  return true;
+}
+
 async function waitForRelayRebuild() {
   const delays = [0, 500, 1500, 3000];
   let latest: Awaited<ReturnType<typeof fetchOwnerStorageFromRelay>> = null;
@@ -63,10 +72,7 @@ export async function confirmCompactRelay(btn?: SyncDiagnoseActionElement | null
       : 'updated';
     showNotification(`Relay storage reduced and rebuilt · ${rebuilt.succeeded} profile(s) sent · ${after}`, 'success');
     if (btn?.dataset) delete btn.dataset.syncRebuildOnly;
-    if (btn) {
-      const overlay = btn.closest?.('.modal-overlay');
-      if (overlay) overlay.remove();
-    }
+    closeDiagnoseOverlay(btn);
     if (document.getElementById('sync-popover')) {
       toggleSyncDetail(); toggleSyncDetail();
     }
@@ -101,15 +107,11 @@ export async function refreshRelayStorage(btn?: SyncDiagnoseActionElement | null
     if (document.getElementById('sync-popover')) {
       toggleSyncDetail(); toggleSyncDetail();
     }
-    if (btn) {
-      const overlay = btn.closest?.('.modal-overlay');
-      if (overlay) {
-        // Re-render the modal in place - close and reopen via the same
-        // entrypoint so all sections (including the now-fresh quota
-        // tile) re-derive from the updated cache.
-        overlay.remove();
-        showSyncDiagnoseForActions();
-      }
+    if (closeDiagnoseOverlay(btn)) {
+      // Re-render the modal in place - close via lifecycle and reopen via the
+      // same entrypoint so all sections (including the now-fresh quota tile)
+      // re-derive from the updated cache without leaking scroll lock.
+      showSyncDiagnoseForActions();
     }
   } catch (e) {
     showNotification(`Refresh failed: ${getErrorMessage(e, e)}`, 'error');

@@ -62,7 +62,7 @@ export function isSafeProfileId(profileId: unknown): profileId is string {
 }
 
 export function isMalformedPulledImportedData(importedData: unknown) {
-  return importedData !== null && (!importedData || typeof importedData !== 'object');
+  return importedData !== null && (!importedData || typeof importedData !== 'object' || Array.isArray(importedData));
 }
 
 // Recover profileId from the payload when the column is empty. After relay
@@ -193,10 +193,17 @@ function preserveFreshLocalBiologyScoreContextAI(merged: PulledImportedData, loc
 function preserveFreshLocalBiologyScoreAI(merged: PulledImportedData, localImported: MaybePulledData, remoteImported: MaybePulledData) {
   const candidateMaps = [merged.biologyScoreAI || {}, localImported?.biologyScoreAI || {}, remoteImported?.biologyScoreAI || {}];
   const keys = new Set(candidateMaps.flatMap(map => Object.keys(map || {})));
-  const mergedAnswers = { ...(merged.biologyScoreAI || {}) };
+  const mergedAnswers: Record<string, BiologyAIAnswer | null | undefined> = Object.create(null);
+  for (const [k, v] of Object.entries(merged.biologyScoreAI || {})) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    mergedAnswers[k] = v;
+  }
   let changed = false;
   for (const scoreId of keys) {
-    const candidates = candidateMaps.map(map => map?.[scoreId]).filter(item => item && typeof item === 'object');
+    if (scoreId === '__proto__' || scoreId === 'constructor' || scoreId === 'prototype') continue;
+    const candidates = candidateMaps
+      .map(map => (map && Object.hasOwn(map, scoreId) ? map[scoreId] : undefined))
+      .filter(item => item && typeof item === 'object');
     if (!candidates.length) continue;
     const best = mergeBiologyScoreAIRecords(...candidates);
     if (JSON.stringify(mergedAnswers[scoreId]) !== JSON.stringify(best)) {

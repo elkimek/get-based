@@ -462,7 +462,7 @@ export function captureAgentAccessOperationScope(profileOverride?: string): Agen
       && ownerIdString(latest) === ownerId && sameKey && currentSyncRelay() === relay;
   } };
   operationOrigins.set(scope, { owner: ownerId && writeKey ? { id: ownerId, writeKey } : null,
-    profileId, relay: relay.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://') });
+    profileId, relay: relay.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://').replace(/\/+$/, '') });
   return Object.freeze(scope);
 }
 
@@ -490,7 +490,7 @@ async function sendQueuedRevocations(origin?: AgentAccessOperationOrigin) {
   if (!keys.length) return true;
   const { encryptedGetItem, encryptedRemoveItem } = await import('./crypto.js');
   const owner = origin ? origin.owner : currentAppOwner();
-  const relay = origin?.relay ?? currentSyncRelay().replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
+  const relay = origin?.relay ?? currentSyncRelay().replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://').replace(/\/+$/, '');
   const results = await Promise.all(keys.map(async key => {
     try {
       const raw = await encryptedGetItem(key, { throwOnDecryptError: true });

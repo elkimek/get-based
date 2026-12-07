@@ -45,7 +45,9 @@ let _relayProbeInterval: ReturnType<typeof setInterval> | null = null;
 let _pendingReceiveTimer: ReturnType<typeof setTimeout> | null = null;
 let _lastPollProfileSignature = '';
 let _lastPollTombstoneSignature = '';
+let _lastPollItemRowSignature = '';
 let _subscriptionFireCount = 0;
+let _subscriptionGeneration = 0;
 let _unsubscribeCallbacks: Array<() => void> = [];
 const RECEIVE_RETRY_MS = 500;
 
@@ -86,8 +88,10 @@ export function clearSyncSubscriptionTimers() {
     clearTimeout(_pendingReceiveTimer);
     _pendingReceiveTimer = null;
   }
+  _subscriptionGeneration++;
   _lastPollProfileSignature = '';
   _lastPollTombstoneSignature = '';
+  _lastPollItemRowSignature = '';
   _subscriptionFireCount = 0;
 }
 
@@ -166,12 +170,17 @@ export function bindSyncSubscriptions({ evolu, profileQuery, tombstoneQuery, ite
     if (!evolu || !profileQuery || !tombstoneQuery) return;
     const rows = evolu.getQueryRows(profileQuery);
     const tombstones = evolu.getQueryRows(tombstoneQuery);
+    const itemRows = itemRowQuery ? evolu.getQueryRows(itemRowQuery) : null;
     const profileSignature = rowsSignature(rows);
     const tombstoneSignature = rowsSignature(tombstones);
-    if (profileSignature !== _lastPollProfileSignature || tombstoneSignature !== _lastPollTombstoneSignature) {
+    const itemRowSignature = rowsSignature(itemRows);
+    if (profileSignature !== _lastPollProfileSignature
+        || tombstoneSignature !== _lastPollTombstoneSignature
+        || itemRowSignature !== _lastPollItemRowSignature) {
       (0, subscriptionDependencies.debug)(`poll: row signature changed, triggering onSyncReceived`);
       _lastPollProfileSignature = profileSignature;
       _lastPollTombstoneSignature = tombstoneSignature;
+      _lastPollItemRowSignature = itemRowSignature;
       requestSyncReceive('poll');
     }
   }, 30000);
@@ -205,12 +214,14 @@ export function bindSyncSubscriptions({ evolu, profileQuery, tombstoneQuery, ite
   }));
 }
 
-async function runRelayProbe() {
+async function runRelayProbe(generation: number) {
   const ok = await (0, subscriptionDependencies.checkRelayConnection)();
+  if (generation !== _subscriptionGeneration || !(0, subscriptionDependencies.isSyncEnabled)()) return;
   (0, subscriptionDependencies.updateSyncStatus)({ relay: ok ? 'connected' : 'unreachable', relayCheckedAt: Date.now() });
 }
 
-function onRelayProbeError(error: unknown) {
+function onRelayProbeError(generation: number, error: unknown) {
+  if (generation !== _subscriptionGeneration || !(0, subscriptionDependencies.isSyncEnabled)()) return;
   const message = (error as { message?: string } | null | undefined)?.message || String(error);
   const at = Date.now();
   (0, subscriptionDependencies.debug)('relay probe error:', error);
@@ -222,9 +233,10 @@ function onRelayProbeError(error: unknown) {
 }
 
 export function startRelayProbe() {
-  runRelayProbe().catch(onRelayProbeError);
+  const generation = _subscriptionGeneration;
+  runRelayProbe(generation).catch(error => onRelayProbeError(generation, error));
   if (_relayProbeInterval) clearInterval(_relayProbeInterval);
   _relayProbeInterval = setInterval(() => {
-    runRelayProbe().catch(onRelayProbeError);
+    runRelayProbe(generation).catch(error => onRelayProbeError(generation, error));
   }, 60000);
 }

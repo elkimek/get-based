@@ -89,17 +89,19 @@ export async function mergeMapRowsIntoImported(
       if (tomb && (!live || compareSyncRows(tomb, live.row) >= 0)) delete curMap![k];
     }
   }
+  const readOwn = (key: string) => Object.hasOwn(curMap!, key) ? curMap![key] : undefined;
   const newerManualField = (key: string, incoming: unknown) => arrayName === 'manualBodyReadings'
-    && pickTimestamp(curMap![key]) > pickTimestamp(incoming);
+    && pickTimestamp(readOwn(key)) > pickTimestamp(incoming);
   for (const [rawKey, entry] of liveByRawKey) {
     if (_isProtoPollutionKey(rawKey)) continue;
     const itemId = keyIdFn(rawKey), tomb = itemId ? tombRows.get(itemId) : null;
     if (!historyCarrier && tomb && compareSyncRows(tomb, entry.row) >= 0 && !restoredGenetics(rawKey, entry.v, tomb)) continue;
     if (newerManualField(rawKey, entry.v)) continue;
-    curMap![rawKey] = arrayName === 'labPanelTombstones' ? mergeLabPanelTombstone(rawKey, curMap![rawKey], entry.v)
-      : arrayName === 'geneticsSnpTombstones' ? mergeGeneticsSnpState(rawKey, curMap![rawKey], entry.v)
-      : arrayName === 'geneticsLifecycle' ? mergeGeneticsScopeState(rawKey, curMap![rawKey], entry.v)
-      : arrayName === 'genetics.snps' ? fresherGeneticsCall(geneticsRecordAllowed(imported.geneticsLifecycle, curMap![rawKey]) ? curMap![rawKey] : undefined, entry.v) : entry.v;
+    const currentValue = readOwn(rawKey);
+    curMap![rawKey] = arrayName === 'labPanelTombstones' ? mergeLabPanelTombstone(rawKey, currentValue, entry.v)
+      : arrayName === 'geneticsSnpTombstones' ? mergeGeneticsSnpState(rawKey, currentValue, entry.v)
+      : arrayName === 'geneticsLifecycle' ? mergeGeneticsScopeState(rawKey, currentValue, entry.v)
+      : arrayName === 'genetics.snps' ? fresherGeneticsCall(geneticsRecordAllowed(imported.geneticsLifecycle, currentValue) ? currentValue : undefined, entry.v) : entry.v;
     if (itemId && !entry.row.isDeleted) options.onValue?.(itemId, { key: rawKey, hash: entry.wireHash });
   }
   for (const [id] of tombRows) {

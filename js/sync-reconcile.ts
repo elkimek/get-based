@@ -62,27 +62,34 @@ export function configureSyncReconcile({
 export async function reconcileLocalStorageWithEvolu() {
   const evolu = _getEvolu();
   const profileQuery = _getProfileQuery();
-  if (!evolu || !_isSyncEnabled() || !state.currentProfile || !state.importedData) return;
-  if (getProfileSyncBlockReason(state.currentProfile, _getProfiles())) return;
+  const profileId = state.currentProfile;
+  const capturedData = state.importedData;
+  if (!evolu || !_isSyncEnabled() || !profileId || !capturedData) return;
+  if (getProfileSyncBlockReason(profileId, _getProfiles())) return;
   if (isRestoreJoinPending()) {
     _debug('Startup reconciliation skipped until restored mnemonic pulls remote owner data');
-    logSyncEvent('reconcile', `Reconcile ${state.currentProfile.slice(0, 8)} skipped - restore join pending`);
+    logSyncEvent('reconcile', `Reconcile ${profileId.slice(0, 8)} skipped - restore join pending`);
     return;
   }
   const rows = evolu.getQueryRows(profileQuery);
-  const existing = latestProfileRow(rows, state.currentProfile);
+  const existing = latestProfileRow(rows, profileId);
   // No existing row -> first sync ever for this profile, normal push path
   // (onDataSaved or enableSync) will handle it. Skip.
   if (!existing) return;
+  const isCurrent = () => !!_getEvolu() && _isSyncEnabled()
+    && state.currentProfile === profileId && state.importedData === capturedData;
   let remoteImported;
   let localAiSettingsDiffer = false;
   let localChatDiffer = false;
   try {
     const parsed = await parseSyncPayload(existing.dataJson);
+    if (!isCurrent()) return;
     remoteImported = (parsed?.importedData || null) as Parameters<typeof localHasRowsRemoteLacks>[1];
-    localChatDiffer = await chatDataNeedsRebroadcast(state.currentProfile, parsed?.chatData);
+    localChatDiffer = await chatDataNeedsRebroadcast(profileId, parsed?.chatData);
+    if (!isCurrent()) return;
     const remoteAiSettings = (parsed?.aiSettings || {}) as Record<string, unknown>;
     const localAiSettings = await collectAISettings();
+    if (!isCurrent()) return;
     localAiSettingsDiffer = Object.entries(localAiSettings)
       .some(([key, val]) => remoteAiSettings?.[key] !== val);
   } catch {
@@ -98,16 +105,16 @@ export async function reconcileLocalStorageWithEvolu() {
   // local has remote lacks. Without (b) the start-then-stop-then-close sequence
   // strands the stop on the phone forever - relay row keeps endedAt=null and
   // every other device shows the session as still running.
-  const localHasUnsynced = remoteImported ? localHasRowsRemoteLacks(state.importedData, remoteImported) : false;
+  const localHasUnsynced = remoteImported ? localHasRowsRemoteLacks(capturedData, remoteImported) : false;
   if (!localHasUnsynced && !localAiSettingsDiffer && !localChatDiffer) {
     _debug('No local changes');
     return;
   }
   const reason = localHasUnsynced ? 'unsynced rows' : localChatDiffer ? 'unsynced chat' : 'newer local AI settings';
   _debug(reason);
-  logSyncEvent('reconcile', `Reconcile ${state.currentProfile.slice(0, 8)} - local has ${reason}`);
+  logSyncEvent('reconcile', `Reconcile ${profileId.slice(0, 8)} - local has ${reason}`);
   // Force-push so the next watchdog cycle can't lose us a clearly-needed
   // catch-up. Bypasses the _syncing guard if it was wedged from a prior
   // session - the same wedge that caused the divergence in the first place.
-  await _pushProfile(state.currentProfile, state.importedData, { force: true, skipUnchanged: true });
+  await _pushProfile(profileId, capturedData, { force: true, skipUnchanged: true });
 }

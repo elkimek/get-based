@@ -122,11 +122,32 @@ async function handleSettingsSyncClick(event: Event) {
   event.preventDefault();
 
   if (action === 'apply-tombstone') {
-    await (settingsSyncPanelDeps.applyPendingTombstone as (...args: Parameters<typeof applyPendingTombstone>) => unknown)(actionEl.dataset.tombId || '');
-    getSettingsModuleFunction('openSettingsModal')?.('data');
+    const button = actionEl instanceof HTMLButtonElement ? actionEl : null;
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    try {
+      await (settingsSyncPanelDeps.applyPendingTombstone as (...args: Parameters<typeof applyPendingTombstone>) => unknown)(actionEl.dataset.tombId || '');
+      getSettingsModuleFunction('openSettingsModal')?.('data');
+    } catch (err) {
+      if (button) button.disabled = false;
+      showNotification(`Could not apply profile deletion: ${getErrorMessage(err, 'Try again.')}`, 'error');
+    }
   } else if (action === 'reject-tombstone') {
-    await (settingsSyncPanelDeps.rejectPendingTombstone as (...args: Parameters<typeof rejectPendingTombstone>) => unknown)(actionEl.dataset.tombId || '');
-    getSettingsModuleFunction('openSettingsModal')?.('data');
+    const button = actionEl instanceof HTMLButtonElement ? actionEl : null;
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    try {
+      const result = await (settingsSyncPanelDeps.rejectPendingTombstone as (...args: Parameters<typeof rejectPendingTombstone>) => unknown)(actionEl.dataset.tombId || '') as { ok?: unknown; reason?: unknown } | null | undefined;
+      if (result && result.ok === false) {
+        if (button) button.disabled = false;
+        showNotification(`Could not restore profile (${String(result.reason || 'sync unavailable')}).`, 'error');
+        return;
+      }
+      getSettingsModuleFunction('openSettingsModal')?.('data');
+    } catch (err) {
+      if (button) button.disabled = false;
+      showNotification(`Could not restore profile: ${getErrorMessage(err, 'Try again.')}`, 'error');
+    }
   } else if (action === 'toggle-mnemonic') {
     toggleMnemonicVisibility();
   } else if (action === 'copy-mnemonic') {
@@ -193,7 +214,11 @@ async function handleSettingsSyncChange(event: Event) {
   if (!action) return;
 
   if (action === 'toggle-sync' && actionEl instanceof HTMLInputElement) {
-    void toggleSync(actionEl.checked);
+    const togglePromise = toggleSync(actionEl.checked);
+    // Keep the switch DOM state aligned with real sync state if setup opens or
+    // a concurrent toggle is already in progress.
+    actionEl.checked = isSyncEnabled();
+    void togglePromise;
   } else if (action === 'setup-ack' && actionEl instanceof HTMLInputElement) {
     updateSyncSetupAck();
   } else if (action === 'toggle-messenger' && actionEl instanceof HTMLInputElement) {
@@ -449,7 +474,13 @@ function saveSyncRelay() {
     showNotification('Relay URL must start with wss:// or ws://', 'error');
     return;
   }
-  setSyncRelay(url);
+  try {
+    setSyncRelay(url);
+    input.value = getSyncRelay();
+  } catch (error) {
+    showNotification(getErrorMessage(error, 'Invalid relay URL'), 'error');
+    return;
+  }
   showNotification('Relay saved — restart sync to apply', 'success');
   updateRelayStatus();
 }

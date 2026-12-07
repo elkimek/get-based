@@ -54,7 +54,9 @@ function handleSyncUIClick(event: MouseEvent) {
     void _forceResendCurrentProfile();
     toggleSyncDetail();
   } else if (action === 'clean-storage') {
-    Promise.resolve(_cleanStorage()).then(() => toggleSyncDetail());
+    Promise.resolve(_cleanStorage()).then(() => toggleSyncDetail()).catch(err => {
+      showNotification(`Storage cleanup failed: ${err?.message || err}`, 'error');
+    });
   } else if (action === 'test-relay') {
     Promise.resolve(_checkRelayConnection()).then(ok => {
       showNotification(ok ? 'Relay reachable' : 'Relay UNREACHABLE', ok ? 'success' : 'error');
@@ -262,9 +264,18 @@ function patchSyncChildren(current: Node, next: Node) {
   while (cursor) { const nextSibling = cursor.nextSibling; current.removeChild(cursor); cursor = nextSibling; }
 }
 
+let _popoverCleanup: (() => void) | null = null;
+
+function closeSyncDetailPopover() {
+  _popoverCleanup?.();
+  _popoverCleanup = null;
+  document.getElementById('sync-popover')?.remove();
+}
+
 export function toggleSyncDetail() {
   const existing = document.getElementById('sync-popover');
-  if (existing) { existing.remove(); return; }
+  if (existing) { closeSyncDetailPopover(); return; }
+  closeSyncDetailPopover();
   const btn = document.getElementById('sync-indicator-btn');
   if (!btn) return;
   const pop = createSyncDetail();
@@ -272,9 +283,29 @@ export function toggleSyncDetail() {
   if (!parent) return;
   parent.style.position = tsStaticStyles.syncPopoverAnchor;
   parent.appendChild(pop);
-  // Close on outside click.
-  const close = (e: MouseEvent) => { if (!pop!.contains(e.target as Node | null) && e.target !== btn && !btn.contains(e.target as Node | null)) { pop!.remove(); document.removeEventListener('click', close); } };
-  setTimeout(() => document.addEventListener('click', close), 0);
+  // Close on outside click or Escape key, and remove listeners on any close path.
+  const onOutsideClick = (e: MouseEvent) => {
+    if (!pop.contains(e.target as Node | null) && e.target !== btn && !btn.contains(e.target as Node | null)) {
+      closeSyncDetailPopover();
+    }
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSyncDetailPopover();
+      btn.focus();
+    }
+  };
+  const bindTimer = setTimeout(() => {
+    if (!pop.isConnected) return;
+    document.addEventListener('click', onOutsideClick);
+    document.addEventListener('keydown', onKeyDown);
+  }, 0);
+  _popoverCleanup = () => {
+    clearTimeout(bindTimer);
+    document.removeEventListener('click', onOutsideClick);
+    document.removeEventListener('keydown', onKeyDown);
+  };
 }
 
 export function bindSyncUIStatusUpdates() {
@@ -294,7 +325,7 @@ export function bindSyncUIStatusUpdates() {
 // selection prompt on browsers without clipboard API permission.
 export async function copySyncEvents(btn?: HTMLElement | null) {
   const events = getRecentSyncEvents();
-  const lines = events.map(e => `${new Date(e.at).toISOString()}  ${e.kind.padEnd(12)}  ${e.text}`);
+  const lines = events.map(e => `${Number.isFinite(e.at) ? new Date(e.at).toISOString() : 'invalid-time'}  ${e.kind.padEnd(12)}  ${e.text}`);
   const blob = `Sync activity (${events.length} events) — ${new Date().toISOString()}\n` +
                `Relay: ${getSyncRelay() || '(none)'}\n` +
                `Sync enabled: ${currentSyncEnabled()}\n\n` +

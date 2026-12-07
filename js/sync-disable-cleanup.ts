@@ -8,7 +8,7 @@ export function isSyncDisableCleanupKey(key: string | null | undefined) {
       || key.includes('-relay-bytes-')
       || key.startsWith('labcharts-relay-cap-')
       || key === 'labcharts-sync-restore-join-pending'
-      || key === 'labcharts-relay-quota-warned');
+      || key.endsWith('-relay-quota-warned'));
 }
 
 export function clearSyncDisableStorage(options: { preserveDirtyProfileIds?: readonly unknown[] | undefined } = {}) {

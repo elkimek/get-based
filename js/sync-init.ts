@@ -78,7 +78,18 @@ export async function waitForInitialReplicaQuiet({
 
 function dbg(...args: unknown[]) { if (isDebugMode()) console.log('[sync]', ...args); }
 
+let _initPromise: Promise<void> | null = null;
+
 export async function initSync() {
+  if (_initPromise) return _initPromise;
+  const run = runInitSync().finally(() => {
+    if (_initPromise === run) _initPromise = null;
+  });
+  _initPromise = run;
+  return run;
+}
+
+async function runInitSync() {
   primeSyncState();
   if (!isSyncConfigured()) return;
   let needsInitialReplicaBarrier = false;
@@ -119,6 +130,11 @@ export async function initSync() {
       reloadUrl: getSyncReloadUrlRuntime(),
       enableLogging: isDebugMode(),
     });
+    if (!isSyncConfigured()) {
+      const disposable = evolu as { [Symbol.asyncDispose]?: () => Promise<void> };
+      void disposable[Symbol.asyncDispose]?.().catch(() => {});
+      return;
+    }
     setSyncEvolu(evolu);
     needsInitialReplicaBarrier = evolu.__evoluClientVersion === 8 && isSyncEnabled();
     if (needsInitialReplicaBarrier) beginSyncRebroadcastSettling();

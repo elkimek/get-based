@@ -103,6 +103,11 @@ export async function _planArrayDelta(
     const nextCount = Object.keys(next).length;
     const wouldEmitMassiveTombstone = prevCount >= 20 && nextCount < prevCount * 0.5;
     if (wouldEmitMassiveTombstone) {
+      for (const prevId of Object.keys(prev)) {
+        if (!Object.prototype.hasOwnProperty.call(next, prevId) && !explicitTombstones.has(prevId)) {
+          next[prevId] = prev[prevId];
+        }
+      }
       try {
         if (typeof console !== 'undefined' && console.warn) {
           console.warn(`[sync] _planArrayDelta refused tombstone storm for ${arrayName}: prev=${prevCount} next=${nextCount}. Likely transient state during pull-merge - push deferred.`);

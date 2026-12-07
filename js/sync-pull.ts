@@ -42,7 +42,7 @@ import {
   captureSyncPullBaseline, isMalformedPulledImportedData, isSafeProfileId, mergePulledImportedData,
   mergePulledProfile, persistPulledImportedData, prepareSyncPullRows,
 } from './sync-pull-merge.js';
-import { maybeScheduleRebroadcast } from './sync-pull-rebroadcast.js';
+import { clearSyncRebroadcastTimers, maybeScheduleRebroadcast } from './sync-pull-rebroadcast.js';
 import { applyRemoteTombstones } from './sync-tombstones.js';
 import { clearRestoreJoinPending, isRestoreJoinPending } from './sync-identity.js';
 import {
@@ -107,7 +107,7 @@ export function createPulledAISettingsSelection(): PulledAISettingsSelection {
  * explicit clock so an unrelated newer profile save cannot hide funded keys.
  */
 export function selectPulledAISettings(selection: PulledAISettingsSelection, settings: unknown, rowSyncedAt: unknown) {
-  if (!settings || typeof settings !== 'object') return selection;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return selection;
   const next = { ...selection };
   const rowTs = Number.isFinite(Number(rowSyncedAt)) ? Number(rowSyncedAt) : 0;
   if (rowTs > next.latestAiRowTs) {
@@ -198,6 +198,7 @@ export function clearSyncPullTimers() {
   _chatPullRetryTimers.clear();
   if (_localWriteRetryTimer !== null) clearTimeout(_localWriteRetryTimer);
   _localWriteRetryTimer = null;
+  clearSyncRebroadcastTimers();
 }
 
 let _localWriteRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -262,6 +263,7 @@ async function receiveSync() {
     dbg('onSyncReceived skipped:', !evolu ? 'no evolu' : !profileQuery ? 'no query' : 'already pulling');
     return;
   }
+  const isPullCurrent = () => currentEvolu() === evolu && currentProfileQuery() === profileQuery && _isSyncEnabled();
   _pulling = true;
   clearStaleSyncHashKeysOnce(dbg);
   updateSyncStatus({ pull: 'pulling' });
@@ -303,12 +305,14 @@ async function receiveSync() {
     // layer quarantines any delete that collides with a dirty local profile,
     // so this cannot erase pending edits before the dirty-profile pass.
     await applyRemoteTombstones();
+    if (!isPullCurrent()) return;
 
     // Paused devices keep dirty markers while offline. Effective tombstones
     // and quarantined deletes are applied first so a dirty local snapshot
     // cannot recreate a profile before the user has accepted or rejected its
     // deletion. Policy-blocked dirty markers are discarded as intentional.
     const dirty = await _pushDirtyProfiles({ force: true });
+    if (!isPullCurrent()) return;
     if (dirty.failed > 0 || dirty.skipped > 0) {
       logSyncEvent('skip', 'Pull deferred — local changes are not committed yet');
       return;
@@ -329,6 +333,7 @@ async function receiveSync() {
     let aiSettingsSelection = createPulledAISettingsSelection();
 
     for (const row of rows) {
+      if (!isPullCurrent()) break;
       try {
         const profileId = row.profileId;
         // Allowlist regex - defense-in-depth against a compromised relay
@@ -416,6 +421,7 @@ async function receiveSync() {
         // persistence/render so an old local row cannot recreate a pulse the
         // user deleted on another device.
         await _reconcilePulledManualWearables(profileId, merged);
+        if (!isPullCurrent()) break;
         const committedPull = await persistPulledImportedData(localKey, profileId, merged, remoteUpdated);
         if (committedPull.retry) { scheduleLocalWritePullRetry(); continue; }
         if (restoreJoinApplied) clearRestoreJoinPending();
@@ -466,7 +472,7 @@ async function receiveSync() {
     // Apply general settings from the newest row, but choose Routstr's global
     // session by its own clock across every profile row.
     const selectedAiSettings = combinePulledAISettings(aiSettingsSelection);
-    if (selectedAiSettings) {
+    if (selectedAiSettings && isPullCurrent()) {
       await (await loadSyncApply()).applyAISettings(selectedAiSettings, {
         preferRemote: preferRemoteAiSettings,
       });

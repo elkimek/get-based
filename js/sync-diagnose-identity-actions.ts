@@ -83,7 +83,18 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
   const copyBtn = (overlay.querySelector('#rotate-copy-btn') as HTMLButtonElement | null);
   const check = (overlay.querySelector('#rotate-saved-check') as HTMLInputElement | null);
   const applyBtn = (overlay.querySelector('#rotate-apply-btn') as HTMLButtonElement | null);
+  let cleanedUp = false;
+  let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cleanup();
+    }
+  };
   const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    document.removeEventListener('keydown', onKeyDown);
     mnemonic = null;
     if (Array.isArray(words)) {
       words.fill('');
@@ -92,6 +103,10 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
     closeModalOverlay(overlay);
     overlay.remove();
   };
+  document.addEventListener('keydown', onKeyDown);
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) cleanup();
+  });
   closeBtn?.addEventListener('click', cleanup);
   cancelBtn?.addEventListener('click', cleanup);
   copyBtn?.addEventListener('click', async () => {
@@ -104,12 +119,17 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
+      ta.value = '';
       ta.remove();
     };
     try {
       if (navigator.clipboard?.writeText) {
         try {
           await navigator.clipboard.writeText(text);
+          if (clipboardClearTimer) clearTimeout(clipboardClearTimer);
+          clipboardClearTimer = setTimeout(() => {
+            navigator.clipboard?.writeText?.('').catch(() => {});
+          }, 60_000);
         } catch {
           fallbackCopy();
         }
@@ -126,11 +146,18 @@ export async function confirmRotateIdentity(btn?: SyncDiagnoseActionElement | nu
     if (applyBtn) applyBtn.disabled = !check!.checked;
   });
   applyBtn?.addEventListener('click', async () => {
+    if (cleanedUp) return;
     applyBtn.disabled = true;
     applyBtn.textContent = 'Applying…';
     try {
       if (!currentSyncEnabled()) {
-        await enableSyncForDiagnose({ skipPush: true });
+        const enabled = await enableSyncForDiagnose({ skipPush: true });
+        if (enabled === false) {
+          showNotification('Sync could not be started on this device. Retry after resolving the error.', 'error');
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Apply on this device';
+          return;
+        }
       }
       const ok = await restoreMnemonicForDiagnose(words.join(' '), { seedLocal: true });
       if (!ok) {

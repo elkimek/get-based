@@ -112,10 +112,12 @@ async function accessVault<Result>(indexedDb: IDBFactory, mode: IDBTransactionMo
 
 function createCommitToken() {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
-  const bytes = new Uint8Array(16);
-  globalThis.crypto?.getRandomValues?.(bytes);
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-    || `${Date.now()}-${Math.random()}`;
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now()}-${Math.random()}`;
 }
 
 function readCommitToken(storage: EvoluIdentityStorage | null | undefined) {
@@ -198,6 +200,9 @@ export function createEvolu8IdentityVault({
   const write = async ({ ownerId, mnemonic }: { ownerId: unknown; mnemonic: unknown }) => {
     if (!indexedDb || typeof storage?.setItem !== 'function' || typeof storage?.getItem !== 'function') {
       throw new Error('Evolu 8 identity vault storage is unavailable');
+    }
+    if (typeof ownerId !== 'string' || !ownerId.trim() || typeof mnemonic !== 'string' || !mnemonic.trim()) {
+      throw new Error('Evolu 8 identity vault requires a valid ownerId and mnemonic');
     }
     const publishToken = storage.setItem.bind(storage);
     const readToken = storage.getItem.bind(storage);

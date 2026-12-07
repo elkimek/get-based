@@ -16,8 +16,12 @@ function agentAccessRevokedAt(value: unknown): number {
 
 function agentAccessCreatedAt(value: unknown): number {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
-  const createdAt = Number((value as { createdAt?: unknown }).createdAt);
-  return Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0;
+  const record = value as { credentialCreatedAt?: unknown; createdAt?: unknown };
+  const credentialCreatedAt = Number(record.credentialCreatedAt);
+  const createdAt = Number(record.createdAt);
+  const a = Number.isFinite(credentialCreatedAt) && credentialCreatedAt > 0 ? credentialCreatedAt : 0;
+  const b = Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0;
+  return Math.max(a, b);
 }
 
 export async function mergeScalarRowsIntoImported(
@@ -26,27 +30,34 @@ export async function mergeScalarRowsIntoImported(
     clockedBaseline?: boolean; baselineValue?: unknown; profileId?: string | undefined; localValue?: unknown; hasLocal?: boolean;
     onVersion?: (version: ScalarVersion) => void} = {},
 ) {
-  let live = 0, tombs = 0, chosenAt = '', tombstonedAt = '';
+  let live = 0, tombs = 0;
   let chosen: {v?: unknown} | null = null;
   const geneticsCandidates: unknown[] = [];
   const agentAccessCandidates: unknown[] = [];
   let chosenRow: DeltaItemRow | null = null;
+  let tombRow: DeltaItemRow | null = null;
   for (const row of arrRows) {
     if (row.itemId !== arrayName) continue;
-    if (row.isDeleted) {tombs++; if (String(row.syncedAt || '') > tombstonedAt) tombstonedAt = String(row.syncedAt || ''); continue;}
+    if (row.isDeleted) {
+      tombs++;
+      if (!tombRow || compareSyncRows(row, tombRow) > 0) tombRow = row;
+      continue;
+    }
     try {
       const parsed = await decodeRowPayload(row) as {v?: unknown} | null;
       if (!parsed || !Object.hasOwn(parsed, 'v')) continue;
       live++;
       if (arrayName === 'genetics') geneticsCandidates.push(parsed.v);
       if (arrayName === 'agentAccess') agentAccessCandidates.push(parsed.v);
-      if (!chosenRow || compareSyncRows(row, chosenRow) > 0) { chosen = parsed; chosenRow = row; chosenAt = String(row.syncedAt || ''); }
+      if (!chosenRow || compareSyncRows(row, chosenRow) > 0) { chosen = parsed; chosenRow = row; }
     } catch { /* Malformed rows cannot replace valid data. */ }
   }
   let selected: {value: unknown; clock: number} | null = null;
-  const deleted = !!tombstonedAt && tombstonedAt >= chosenAt;
+  const tombClock = tombRow ? (Date.parse(String(tombRow.syncedAt || '')) || 0) : 0;
+  const chosenClock = chosenRow ? (Date.parse(String(chosenRow.syncedAt || '')) || 0) : 0;
+  const deleted = !!tombRow && tombClock > 0 && (!chosenRow || compareSyncRows(tombRow, chosenRow) > 0);
   if (deleted || chosen) selected = {value: deleted ? null : chosen!.v,
-    clock: Date.parse(deleted ? tombstonedAt : chosenAt) || 0};
+    clock: deleted ? tombClock : chosenClock};
   const baselineAt = options.hasBaseline ? options.baselineSyncedAt || 0 : 0;
   if (options.hasBaseline && baselineAt > 0 && baselineAt >= (selected?.clock || 0)) {
     selected = {value: options.clockedBaseline ? options.baselineValue : getAt(imported, arrayName), clock: baselineAt};

@@ -192,9 +192,14 @@ export function scheduleOwnerStorageRefresh(delayMs = 1500) {
   }, Math.max(0, delayMs));
 }
 
-let _lastRelaySnapshot: RelaySnapshot | null = null;
+let _lastRelaySnapshot: (RelaySnapshot & { ownerKey?: string }) | null = null;
 let _lastVerifyVerdict: RelayHealthVerdict = { verdict: 'unknown', at: 0, reason: null };
 let _lastPushCommittedAt = 0;
+
+function currentSnapshotOwnerKey() {
+  const ownerId = _appOwner()?.id ? String(_appOwner()!.id) : '';
+  return `${_getSelfBaseUrl() || ''}|${ownerId}`;
+}
 
 export function getRelayHealthVerdict() {
   return { ..._lastVerifyVerdict };
@@ -206,6 +211,7 @@ export function notePushCommitted() {
 }
 
 export async function verifyPushLanded() {
+  const ownerKey = currentSnapshotOwnerKey();
   const fresh = await fetchOwnerStorageFromRelay();
   if (!fresh) {
     _lastVerifyVerdict = { verdict: 'unknown', at: Date.now(), reason: 'relay-unreachable' };
@@ -214,6 +220,9 @@ export async function verifyPushLanded() {
   if (fresh.messageCount === null) {
     _lastVerifyVerdict = { verdict: 'unknown', at: Date.now(), reason: 'pre-1.2.3-relay' };
     return _lastVerifyVerdict;
+  }
+  if (_lastRelaySnapshot && _lastRelaySnapshot.ownerKey !== ownerKey) {
+    _lastRelaySnapshot = null;
   }
   if (_lastPushCommittedAt > 0 && fresh.messageCount === 0 && fresh.storedBytes === 0) {
     _lastVerifyVerdict = {
@@ -225,6 +234,7 @@ export async function verifyPushLanded() {
   }
   if (!_lastRelaySnapshot) {
     _lastRelaySnapshot = {
+      ownerKey,
       storedBytes: fresh.storedBytes,
       messageCount: fresh.messageCount,
       lastWriteToken: fresh.lastWriteToken,
@@ -251,6 +261,7 @@ export async function verifyPushLanded() {
     };
   }
   _lastRelaySnapshot = {
+    ownerKey,
     storedBytes: fresh.storedBytes,
     messageCount: fresh.messageCount,
     lastWriteToken: fresh.lastWriteToken,
@@ -285,10 +296,16 @@ export async function compactOwnerSelfServe() {
     throw new Error(`Relay returned ${r.status}${detail}`);
   }
   const body = await r.json() as CompactOwnerReply | null;
-  if (typeof body?.afterStoredBytes === 'number') {
-    _setRelayQuotaBytes(body.afterStoredBytes);
-  } else {
-    resetRelayQuotaEstimate();
+  // Reset health verification baseline so post-compaction smaller byte counts
+  // are never falsely compared against pre-compaction history.
+  _lastRelaySnapshot = null;
+  _lastVerifyVerdict = { verdict: 'unknown', at: Date.now(), reason: null };
+  if (String(_appOwner()?.id || '') === ownerId && _getSelfBaseUrl() === base) {
+    if (typeof body?.afterStoredBytes === 'number') {
+      _setRelayQuotaBytes(body.afterStoredBytes);
+    } else {
+      resetRelayQuotaEstimate();
+    }
   }
   try { localStorage.removeItem('labcharts-relay-quota-warned'); } catch {}
   try { localStorage.removeItem(`labcharts-${ownerId}-relay-quota-warned`); } catch {}

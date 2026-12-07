@@ -17,6 +17,14 @@ import {
 } from './sync-diagnose-actions-context.js';
 import { confirmSyncDiagnoseActionRuntime } from './sync-diagnose-runtime.js';
 
+function closeDiagnoseOverlay(btn?: SyncDiagnoseActionElement | null) {
+  const overlay = btn?.closest?.('.modal-overlay');
+  if (!overlay) return;
+  const closeBtn = overlay.querySelector<HTMLElement>('[data-sync-diagnose-close]');
+  if (closeBtn) closeBtn.click();
+  else overlay.remove();
+}
+
 // "Reset window" - drops the rolling per-push telemetry log so the user
 // can start a fresh measurement span.
 export async function confirmResetDeltaTelemetry(btn?: SyncDiagnoseActionElement | null) {
@@ -27,10 +35,7 @@ export async function confirmResetDeltaTelemetry(btn?: SyncDiagnoseActionElement
   if (!proceed) return;
   if (state.currentProfile && resetDeltaTelemetry(state.currentProfile)) {
     try { showNotification('Telemetry window reset', 'success'); } catch {}
-    if (btn) {
-      const overlay = btn.closest?.('.modal-overlay');
-      if (overlay) overlay.remove();
-    }
+    closeDiagnoseOverlay(btn);
   } else {
     try { showNotification('Could not reset telemetry (no active profile?)', 'error'); } catch {}
   }
@@ -52,10 +57,7 @@ export async function confirmEnablePhase2(btn?: SyncDiagnoseActionElement | null
   if (result.ok) {
     try { showNotification('Phase 2 enabled — next push will use per-row only', 'success'); } catch {}
     logSyncEvent('cutover', `Phase 2 enabled for ${state.currentProfile.slice(0, 8)}`);
-    if (btn) {
-      const overlay = btn.closest?.('.modal-overlay');
-      if (overlay) overlay.remove();
-    }
+    closeDiagnoseOverlay(btn);
   } else {
     try { showNotification(`Could not enable Phase 2 (${result.reason})`, 'error'); } catch {}
   }
@@ -86,10 +88,7 @@ export async function confirmBackfillBlockers(btn?: SyncDiagnoseActionElement | 
   }
   try { showNotification(`Backfilled ${cleared} surface${cleared === 1 ? '' : 's'} — re-open Diagnose to verify`, 'success'); } catch {}
   logSyncEvent('backfill', `Backfilled ${cleared} surface(s) for ${profileId.slice(0, 8)}: ${blockers.join(',')}`);
-  if (btn) {
-    const overlay = btn.closest?.('.modal-overlay');
-    if (overlay) overlay.remove();
-  }
+  closeDiagnoseOverlay(btn);
 }
 
 export async function confirmDisablePhase2(btn?: SyncDiagnoseActionElement | null) {
@@ -100,10 +99,7 @@ export async function confirmDisablePhase2(btn?: SyncDiagnoseActionElement | nul
   if (disablePhase2CutoverForDiagnose(state.currentProfile)) {
     try { showNotification('Phase 2 disabled — back to dual-write', 'success'); } catch {}
     logSyncEvent('cutover', `Phase 2 disabled for ${state.currentProfile.slice(0, 8)}`);
-    if (btn) {
-      const overlay = btn.closest?.('.modal-overlay');
-      if (overlay) overlay.remove();
-    }
+    closeDiagnoseOverlay(btn);
   } else {
     try { showNotification('Could not disable Phase 2', 'error'); } catch {}
   }

@@ -20,6 +20,12 @@ import {
 // post-compaction mutations that win over the rebuild. initSync brackets this
 // short startup window and performs a final pull before releasing it.
 let _startupSettling = false;
+const _rebroadcastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function clearSyncRebroadcastTimers() {
+  for (const timer of _rebroadcastTimers.values()) clearTimeout(timer);
+  _rebroadcastTimers.clear();
+}
 
 export function beginSyncRebroadcastSettling() {
   _startupSettling = true;
@@ -81,18 +87,26 @@ export function maybeScheduleRebroadcast({
   // state. Capturing `merged` here is unsafe: another pull or local edit can
   // replace state.importedData during the 100ms gap, and the delayed stale
   // snapshot would then regress scalar fields on every device.
-  setTimeout(async () => {
-    if (profileId !== state.currentProfile && !readProfileData) {
-      dbg(debug, `Rebroadcast aborted — active profile switched`);
-      return;
+  const prev = _rebroadcastTimers.get(profileId);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(async () => {
+    if (_rebroadcastTimers.get(profileId) === timer) _rebroadcastTimers.delete(profileId);
+    try {
+      if (profileId !== state.currentProfile && !readProfileData) {
+        dbg(debug, `Rebroadcast aborted — active profile switched`);
+        return;
+      }
+      const latestImported = profileId === state.currentProfile
+        ? state.importedData : await readProfileData?.(profileId);
+      if (!latestImported || typeof latestImported !== 'object') {
+        dbg(debug, `Rebroadcast aborted — active profile data unavailable`);
+        return;
+      }
+      await Promise.resolve(pushProfile(profileId, latestImported));
+    } catch (error) {
+      dbg(debug, `Rebroadcast failed for ${profileId.slice(0, 8)}:`, error);
     }
-    const latestImported = profileId === state.currentProfile
-      ? state.importedData : await readProfileData?.(profileId);
-    if (!latestImported || typeof latestImported !== 'object') {
-      dbg(debug, `Rebroadcast aborted — active profile data unavailable`);
-      return;
-    }
-    pushProfile(profileId, latestImported);
   }, 100);
+  _rebroadcastTimers.set(profileId, timer);
   return true;
 }

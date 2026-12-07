@@ -154,7 +154,8 @@ export async function deleteProfileFromRelay(profileId: string | null | undefine
     if (!matching.length) return { skipped: true, reason: 'no-row' };
     // Carry profileId explicitly so post-compaction replicas of this
     // tombstone still know which local profile to wipe.
-    const syncedAt = new Date().toISOString();
+    const nextClock = matching.reduce((max, row) => Math.max(max, rowClock(row) + 1), Date.now());
+    const syncedAt = new Date(nextClock).toISOString();
     for (const row of matching) {
       evolu.update!('profileData', { id: row.id, profileId, isDeleted: 1, syncedAt });
     }
@@ -240,13 +241,14 @@ export async function applyRemoteTombstones() {
   }
   if (wipedIds.length === 0) return;
 
-  const survivors = profiles.filter(profile => !wipedIds.includes(profile.id));
+  const latestProfiles = _getProfiles();
+  const survivors = latestProfiles.filter(profile => !wipedIds.includes(profile.id));
   if (survivors.length === 0) {
     // Adopt a clear-all replacement already in this batch; otherwise create a
     // temporary fallback for the inbound pull to replace.
     const profileReset = await loadProfileResetModule();
     const relayReplacement = await profileReset.findRelayReplacementProfile(latestLiveRows, tombIds);
-    survivors.push(relayReplacement || profileReset.createSyncFallbackProfile(profiles, wipedIds.join(',')));
+    survivors.push(relayReplacement || profileReset.createSyncFallbackProfile(latestProfiles, wipedIds.join(',')));
   }
   await _saveProfiles(survivors);
   for (const id of wipedIds) localStorage.removeItem(TOMBSTONE_QUARANTINE_KEY(id));
@@ -283,9 +285,10 @@ export async function applyPendingTombstone(profileId: string) {
     clearLocalProfileDeleteIntent(profileId);
     throw error;
   }
-  const survivors = profiles.filter(p => p.id !== profileId);
+  const latestProfiles = _getProfiles();
+  const survivors = latestProfiles.filter(p => p.id !== profileId);
   if (survivors.length === 0) {
-    survivors.push((await loadProfileResetModule()).createSyncFallbackProfile(profiles, profileId));
+    survivors.push((await loadProfileResetModule()).createSyncFallbackProfile(latestProfiles, profileId));
   }
   await _saveProfiles(survivors);
   localStorage.removeItem(TOMBSTONE_QUARANTINE_KEY(profileId));
