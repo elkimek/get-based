@@ -1,5 +1,6 @@
 import { configureRuntimeFunctions } from './runtime-callbacks.js';
 interface ProfileCleanupDeps {
+  encryptedGetItem: typeof encryptedGetItem;
   encryptedRemoveItem: typeof encryptedRemoveItem;
   getBlobKeys: () => Promise<readonly string[]>;
   getDatabaseNames: () => Promise<readonly string[]>;
@@ -10,7 +11,7 @@ interface ProfileCleanupDeps {
 
 // profile-storage-cleanup.ts — complete profile-scoped browser storage cleanup.
 
-import { encryptedRemoveItem } from './crypto.js';
+import { encryptedGetItem, encryptedRemoveItem } from './crypto.js';
 import { getBlobKeys } from './blob-storage.js';
 import { profileStorageKey } from './profile-storage-key.js';
 import { clearProfileReadBlock } from './profile-load-safety.js';
@@ -33,6 +34,7 @@ const ALTERNATE_LOCAL_PREFIXES = [
 ];
 
 const cleanupDeps: ProfileCleanupDeps = {
+  encryptedGetItem,
   encryptedRemoveItem,
   getBlobKeys,
   getDatabaseNames: async () => {
@@ -97,7 +99,11 @@ export async function listStoredProfileIds(seedIds: readonly unknown[] = []) {
   return [...ids];
 }
 
-function siblingProfilePrefixes(profileId: string, storage: Storage | null | undefined): string[] {
+function siblingProfilePrefixes(
+  profileId: string,
+  storage: Storage | null | undefined,
+  extraProfileIds: readonly unknown[] = [],
+): string[] {
   const siblings = new Set<string>();
   const prefix = `${profileId}-`;
   const consider = (candidate: unknown) => {
@@ -105,6 +111,7 @@ function siblingProfilePrefixes(profileId: string, storage: Storage | null | und
       siblings.add(`labcharts-${candidate}-`);
     }
   };
+  for (const id of extraProfileIds) consider(id);
   if (Array.isArray(state.profiles)) {
     for (const profile of state.profiles) consider((profile as { id?: unknown } | null)?.id);
   }
@@ -126,11 +133,31 @@ function siblingProfilePrefixes(profileId: string, storage: Storage | null | und
   return [...siblings];
 }
 
-function clearProfileLocalKeys(profileId: string) {
+async function discoverSiblingProfileIds(): Promise<string[]> {
+  const ids = new Set<string>();
+  try {
+    const rawProfiles = await cleanupDeps.encryptedGetItem('labcharts-profiles');
+    if (rawProfiles) {
+      const parsed: unknown = JSON.parse(rawProfiles);
+      if (Array.isArray(parsed)) {
+        for (const profile of parsed) addProfileId(ids, (profile as { id?: unknown } | null)?.id);
+      }
+    }
+  } catch {}
+  try {
+    for (const key of await cleanupDeps.getBlobKeys()) addProfileIdFromBlobKey(ids, key);
+  } catch {}
+  try {
+    for (const name of await cleanupDeps.getDatabaseNames()) addProfileIdFromDatabaseName(ids, name);
+  } catch {}
+  return [...ids];
+}
+
+function clearProfileLocalKeys(profileId: string, extraProfileIds: readonly unknown[] = []) {
   const storage = globalThis.localStorage;
   const standardPrefix = `labcharts-${profileId}-`;
   const alternateKeys = new Set(ALTERNATE_LOCAL_PREFIXES.map(prefix => `${prefix}${profileId}`));
-  const protectedPrefixes = siblingProfilePrefixes(profileId, storage);
+  const protectedPrefixes = siblingProfilePrefixes(profileId, storage, extraProfileIds);
   for (const key of storageKeys(storage)) {
     if (alternateKeys.has(key)) {
       storage.removeItem(key);
@@ -179,9 +206,12 @@ export async function clearProfileStorage(profileId: string) {
     cleanupDeps.encryptedRemoveItem(profileStorageKey(profileId, 'persona-transaction'), { throwOnBlobError: true }),
   ]);
 
+  // Discover fresh sibling profile IDs (including cross-tab encrypted/IDB
+  // profiles) before prefix cleanup so hyphen-prefixed IDs cannot wipe siblings.
+  const discoveredSiblings = await discoverSiblingProfileIds();
   // Prefix cleanup covers chat messages even when an encrypted/corrupt thread
   // index cannot be parsed, plus new profile-scoped keys added in the future.
-  clearProfileLocalKeys(profileId);
+  clearProfileLocalKeys(profileId, discoveredSiblings);
   clearProfileSessionKeys(profileId);
   clearProfileReadBlock(profileId);
   if (globalThis.localStorage?.getItem(AGENT_ACCESS_MIGRATION_PROFILE_KEY) === profileId

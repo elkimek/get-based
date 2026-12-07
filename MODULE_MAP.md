@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7320 |
+| Internal import edges | 7322 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -65,7 +65,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 
 | High fan-in | Dependants | High fan-out | Imports |
 | --- | ---: | --- | ---: |
-| [`js/state.ts`](js/state.ts) | 345 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
+| [`js/state.ts`](js/state.ts) | 346 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
 | [`js/utils.ts`](js/utils.ts) | 275 | [`js/agent-data-bindings.ts`](js/agent-data-bindings.ts) | 46 |
 | [`js/caught-error.ts`](js/caught-error.ts) | 99 | [`js/chat-send.ts`](js/chat-send.ts) | 42 |
 | [`js/data.ts`](js/data.ts) | 98 | [`js/agent-tool-bindings.ts`](js/agent-tool-bindings.ts) | 37 |
@@ -2033,7 +2033,7 @@ Native browser modules shipped with the static application.
 - [`js/data-protection-status.ts`](js/data-protection-status.ts) → [`js/backup.ts`](js/backup.ts), [`js/crypto.ts`](js/crypto.ts), [`js/sync-settings-state.ts`](js/sync-settings-state.ts)
 - [`js/data-view-controls.ts`](js/data-view-controls.ts) → [`js/chart-layers-presentation.ts`](js/chart-layers-presentation.ts), [`js/components/LabDateRange.svelte`](js/components/LabDateRange.svelte), [`js/cycle-draw-phases.ts`](js/cycle-draw-phases.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/display-preferences.ts`](js/display-preferences.ts), [`js/header-date-range.ts`](js/header-date-range.ts), [`js/lab-date-range-presentation.ts`](js/lab-date-range-presentation.ts), [`js/lab-overlay-preferences.ts`](js/lab-overlay-preferences.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/state.ts`](js/state.ts), [`js/unit-profiles.ts`](js/unit-profiles.ts), [`js/utils-runtime.ts`](js/utils-runtime.ts), [`js/utils.ts`](js/utils.ts), [`shared/app-navigation-contract.ts`](shared/app-navigation-contract.ts)
 - [`js/data-view-types.ts`](js/data-view-types.ts) → no in-scope imports
-- [`js/data-wipe.ts`](js/data-wipe.ts) → [`js/app-erasure-hooks.ts`](js/app-erasure-hooks.ts)
+- [`js/data-wipe.ts`](js/data-wipe.ts) → [`js/app-erasure-hooks.ts`](js/app-erasure-hooks.ts), [`js/blob-storage.ts`](js/blob-storage.ts), [`js/state.ts`](js/state.ts)
 - [`js/data.ts`](js/data.ts) → [`js/biology-score-persistence.ts`](js/biology-score-persistence.ts), [`js/crypto.ts`](js/crypto.ts), [`js/data-calculated-markers.ts`](js/data-calculated-markers.ts), [`js/data-core.ts`](js/data-core.ts), [`js/data-custom-markers.ts`](js/data-custom-markers.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/data-view-controls.ts`](js/data-view-controls.ts), [`js/lab-date-range.ts`](js/lab-date-range.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/lab-panel-deletions.ts`](js/lab-panel-deletions.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts), [`js/marker-analysis.ts`](js/marker-analysis.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/marker-placement.ts`](js/marker-placement.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile-load-safety.ts`](js/profile-load-safety.ts), [`js/profile.ts`](js/profile.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/sync-save-hooks.ts`](js/sync-save-hooks.ts), [`js/unit-profiles.ts`](js/unit-profiles.ts), [`js/utils.ts`](js/utils.ts)
 
 </details>

@@ -26,6 +26,7 @@ import {
   mutateProfiles,
   readCurrentProfiles,
   saveProfiles as saveStoredProfiles,
+  withProfileListLock,
 } from './profile-list-store.js';
 import {
   clearLocalProfileDeleteIntent, isDemoProfileId, markLocalProfileDeleteIntent,
@@ -458,44 +459,48 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
   const initialProfiles = getProfiles();
   if (initialProfiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
   if (await profileDeps.showConfirmDialog('Delete this profile and all its data? This cannot be undone.')) {
-    const currentProfiles = await readCurrentProfiles().catch(() => getProfiles());
-    if (!currentProfiles.some(p => p.id === profileId)) {
-      if (onComplete) onComplete();
-      return;
-    }
-    if (currentProfiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
-    // Persist the user's decision before any async cleanup. If the relay is
-    // unavailable, the next pull will retry the tombstone instead of accepting
-    // an old live row and recreating the deleted profile.
-    markLocalProfileDeleteIntent(profileId, isDemoProfileId(profileId, currentProfiles) ? 'local-demo' : 'local');
-    try {
-      await queueProfileDataWrite(profileId, async () => {
-        const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
-        let agentAccess: { token?: unknown } | null = null;
-        if (raw) {
-          try {
-            const parsed: unknown = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              agentAccess = (parsed as { agentAccess?: { token?: unknown } | null }).agentAccess ?? null;
-            }
-          } catch {
-            // Corrupt JSON must not make a broken profile undeletable.
+    const outcome = await withProfileListLock(async ({ read, persist: saveProfiles }) => {
+      const currentProfiles = await read().catch(() => getProfiles());
+      if (!currentProfiles.some(p => p.id === profileId)) return { status: 'already-deleted' as const, updated: currentProfiles };
+      if (currentProfiles.length <= 1) return { status: 'last-profile' as const, updated: currentProfiles };
+      // Persist the user's decision before any async cleanup. If the relay is
+      // unavailable, the next pull will retry the tombstone instead of accepting
+      // an old live row and recreating the deleted profile.
+      markLocalProfileDeleteIntent(profileId, isDemoProfileId(profileId, currentProfiles) ? 'local-demo' : 'local');
+      try {
+        await queueProfileDataWrite(profileId, async () => {
+          const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
+          let agentAccess: { token?: unknown } | null = null;
+          if (raw) {
+            try {
+              const parsed: unknown = JSON.parse(raw);
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                agentAccess = (parsed as { agentAccess?: { token?: unknown } | null }).agentAccess ?? null;
+              }
+            } catch { /* Corrupt JSON must not make a broken profile undeletable. */ }
           }
-        }
-        if (typeof agentAccess?.token === 'string' && agentAccess.token) {
-          const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
-          await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
-        }
-        await clearProfileStorage(profileId);
-      });
-    } catch (error) {
-      clearLocalProfileDeleteIntent(profileId);
-      console.warn('[profile] Profile cleanup failed:', error);
+          if (typeof agentAccess?.token === 'string' && agentAccess.token) {
+            const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
+            await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
+          }
+          await clearProfileStorage(profileId);
+        });
+      } catch (error) {
+        clearLocalProfileDeleteIntent(profileId);
+        return { status: 'cleanup-failed' as const, error, updated: currentProfiles };
+      }
+      const updated = currentProfiles.filter(p => p.id !== profileId) as ProfileRecord[];
+      await saveProfiles(updated);
+      return { status: 'deleted' as const, updated };
+    });
+    if (outcome.status === 'already-deleted') { if (onComplete) onComplete(); return; }
+    if (outcome.status === 'last-profile') { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
+    if (outcome.status === 'cleanup-failed') {
+      console.warn('[profile] Profile cleanup failed:', outcome.error);
       profileDeps.showNotification('Could not delete all profile data. Close other Get Based tabs and try again.', 'error', 8000);
       return;
     }
-    const updated = currentProfiles.filter(p => p.id !== profileId) as ProfileRecord[];
-    await saveProfiles(updated);
+    const updated = outcome.updated;
     // Propagate the delete to the relay so other devices stop seeing this
     // profile. Without this, a paired device pulling later would resurrect
     // the profile (the Evolu row's dataJson outlives our local wipe).

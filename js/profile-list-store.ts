@@ -244,3 +244,15 @@ export function mutateProfiles<T>(mutate: (profiles: StoredProfileRecord[]) => {
     return result.value;
   });
 }
+
+export function withProfileListLock<T>(
+  operation: (ctx: {
+    read: () => Promise<StoredProfileRecord[]>;
+    persist: (profiles: StoredProfileRecord[]) => Promise<void>;
+  }) => Promise<T>,
+): Promise<T> {
+  return enqueueProfileWrite(() => operation({
+    read: readDurableProfiles,
+    persist: persistProfiles,
+  }));
+}

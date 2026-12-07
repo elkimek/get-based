@@ -119,23 +119,30 @@ export async function verifyStoredDataKey(
   key: CryptoKey,
   deps: { isSensitiveKey: (storageKey: string) => boolean; getBlobKeys: () => Promise<string[]>; getBlob: (storageKey: string) => Promise<string | null> },
 ): Promise<void> {
-  const verifyCandidate = async (storageKey: string, raw: string) => {
+  let authFailure: unknown = null;
+  const tryVerifyCandidate = async (storageKey: string, raw: string): Promise<boolean> => {
     const parsed = parseEncryptedStringEnvelope(raw);
-    if (!parsed) throw new Error('Invalid encrypted storage value.');
-    await decryptAesGcmString(key, parsed.iv, parsed.ciphertext, parsed.aadBound ? storageKey : undefined);
+    if (!parsed) return false;
+    try {
+      await decryptAesGcmString(key, parsed.iv, parsed.ciphertext, parsed.aadBound ? storageKey : undefined);
+      return true;
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'OperationError') {
+        authFailure = authFailure ?? error;
+      }
+      return false;
+    }
   };
   const profilesRaw = localStorage.getItem('labcharts-profiles');
   if (typeof profilesRaw === 'string' && profilesRaw.startsWith('v1:')) {
-    await verifyCandidate('labcharts-profiles', profilesRaw);
-    return;
+    if (await tryVerifyCandidate('labcharts-profiles', profilesRaw)) return;
   }
   for (let i = 0; i < localStorage.length; i++) {
     const lsKey = localStorage.key(i);
-    if (!lsKey || !deps.isSensitiveKey(lsKey)) continue;
+    if (!lsKey || lsKey === 'labcharts-profiles' || !deps.isSensitiveKey(lsKey)) continue;
     const raw = localStorage.getItem(lsKey);
     if (typeof raw === 'string' && raw.startsWith('v1:')) {
-      await verifyCandidate(lsKey, raw);
-      return;
+      if (await tryVerifyCandidate(lsKey, raw)) return;
     }
   }
   try {
@@ -143,11 +150,9 @@ export async function verifyStoredDataKey(
       if (!deps.isSensitiveKey(blobKey)) continue;
       const raw = await deps.getBlob(blobKey);
       if (typeof raw === 'string' && raw.startsWith('v1:')) {
-        await verifyCandidate(blobKey, raw);
-        return;
+        if (await tryVerifyCandidate(blobKey, raw)) return;
       }
     }
-  } catch (error) {
-    if ((error as { name?: string })?.name === 'OperationError') throw error;
-  }
+  } catch {}
+  if (authFailure) throw authFailure;
 }

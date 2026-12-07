@@ -19,6 +19,8 @@ import {
   encryptAesGcmString,
   formatEncryptedStringEnvelope,
   parseEncryptedStringEnvelope,
+  verifyStoredDataKey,
+  wrapDataKey,
 } from '../js/crypto-passphrase-key.js';
 import {
   configureCryptoUi,
@@ -759,5 +761,156 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
     expect(isProfileReadBlocked('one')).toBe(true);
     clearProfileReadBlock('one');
     expect(isProfileReadBlocked('one')).toBe(false);
+  });
+
+  // ═══════════════════════════════════════════════
+  // 6. Greptile Review Follow-up Regressions
+  // ═══════════════════════════════════════════════
+  describe('review follow-up regressions', () => {
+    it('serializes concurrent deletions of the last two profiles so one survivor always remains', async () => {
+      let durable = [makeProfile('a'), makeProfile('b')];
+      const notify = vi.fn();
+      configureProfileDeps({
+        showConfirmDialog: async () => true,
+        showNotification: notify,
+        deleteProfileFromRelay: () => {},
+        encryptedGetItem: async () => JSON.stringify(durable),
+        encryptedSetItem: async (_key, value) => { durable = JSON.parse(value); },
+      });
+      let releaseFirstCleanup!: () => void;
+      const firstCleanupBlocked = new Promise<void>(resolve => { releaseFirstCleanup = resolve; });
+      let calls = 0;
+      configureProfileStorageCleanupDeps({
+        deleteWearablesDB: async () => {
+          if (++calls === 1) await firstCleanupBlocked;
+        },
+        deleteCycleDB: async () => {},
+        deleteNutritionDB: async () => {},
+        encryptedRemoveItem: async () => {},
+        getBlobKeys: async () => [],
+        getDatabaseNames: async () => [],
+      });
+      state.profiles = structuredClone(durable);
+      state.currentProfile = 'a';
+
+      const deleteA = deleteProfile('a');
+      const deleteB = deleteProfile('b');
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+      releaseFirstCleanup();
+      await Promise.all([deleteA, deleteB]);
+
+      expect(durable.map(p => p.id)).toEqual(['b']);
+      expect(notify).toHaveBeenCalledWith('Cannot delete the last profile', 'error');
+    });
+
+    it('eraseAllLocalAppData discovers inactive IDB blob profiles when indexedDB.databases() is unavailable', async () => {
+      await setBlob('labcharts-second-client-imported', 'v1:encrypted-blob');
+      localStorage.setItem('labcharts-active-profile', 'default');
+      localStorage.setItem('labcharts-profiles', 'v1:encrypted-profiles');
+      state.profiles = null;
+      state.currentProfile = 'default';
+
+      const realIdb = globalThis.indexedDB;
+      const deletedNames: string[] = [];
+      globalThis.indexedDB = {
+        open: realIdb.open.bind(realIdb),
+        deleteDatabase: (name: string) => {
+          deletedNames.push(name);
+          return realIdb.deleteDatabase(name);
+        },
+      } as unknown as IDBFactory;
+
+      await eraseAllLocalAppData();
+
+      expect(deletedNames).toContain('labcharts-wearables-second-client');
+      expect(deletedNames).toContain('labcharts-cycle-second-client');
+      expect(deletedNames).toContain('getbased-nutrition-second-client');
+      expect(deletedNames).toContain('labcharts-blobs');
+    });
+
+    it('clearProfileStorage preserves hyphenated sibling keys discovered from encrypted profiles/blobs when state.profiles is stale', async () => {
+      localStorage.setItem('labcharts-encryption-enabled', 'true');
+      await _setTestSessionKey('SiblingPass1!');
+      await encryptedSetItem('labcharts-profiles', JSON.stringify([makeProfile('alpha'), makeProfile('alpha-2')]));
+      await setBlob('labcharts-alpha-2-imported', 'v1:sibling-blob');
+      localStorage.setItem('labcharts-alpha-units', 'SI');
+      localStorage.setItem('labcharts-alpha-2-units', 'US');
+      // Simulate a stale tab whose state.profiles predates alpha-2
+      state.profiles = [makeProfile('alpha')];
+
+      configureProfileStorageCleanupDeps({
+        encryptedGetItem,
+        deleteWearablesDB: async () => {},
+        deleteCycleDB: async () => {},
+        deleteNutritionDB: async () => {},
+        encryptedRemoveItem: async () => {},
+        getBlobKeys: async () => ['labcharts-alpha-2-imported'],
+        getDatabaseNames: async () => [],
+      });
+
+      await clearProfileStorage('alpha');
+
+      expect(localStorage.getItem('labcharts-alpha-units')).toBeNull();
+      expect(localStorage.getItem('labcharts-alpha-2-units')).toBe('US');
+    });
+
+    it('v2 unlock trusts authenticated key unwrap and legacy verifyStoredDataKey skips malformed candidates', async () => {
+      await preparePassphrasePresentation();
+      const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+      const v2Manifest = await wrapDataKey('ValidV2Pass1!', dek);
+      localStorage.setItem(ENCRYPTION_MANIFEST_KEY, v2Manifest);
+      localStorage.setItem('labcharts-encryption-enabled', 'true');
+      localStorage.setItem('labcharts-api-key', 'v1:aad:!!!corrupt-base64!!!:@@@');
+
+      const unlocked = vi.fn();
+      const { showPassphraseModal } = await import('../js/crypto-ui.js');
+      showPassphraseModal(unlocked);
+      const input = document.getElementById('passphrase-unlock-input') as HTMLInputElement;
+      input.value = 'ValidV2Pass1!';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('passphrase-unlock-btn')!.click();
+
+      await vi.waitFor(() => {
+        expect(unlocked).toHaveBeenCalledOnce();
+      });
+      expect(isUnlocked()).toBe(true);
+
+      // Legacy verifyStoredDataKey: skip malformed api-key and verify against valid venice-key
+      const salt = webcrypto.getRandomValues(new Uint8Array(16));
+      const goodKey = await deriveKey('LegacyPass1!', salt);
+      const badKey = await deriveKey('WrongLegacyPass1!', salt);
+      const { iv, ciphertext } = await encryptAesGcmString(goodKey, 'secret-venice', 'labcharts-venice-key');
+      localStorage.clear();
+      localStorage.setItem('labcharts-api-key', 'v1:aad:!!!corrupt!!!:@@@');
+      localStorage.setItem('labcharts-venice-key', formatEncryptedStringEnvelope(iv, ciphertext, true));
+
+      const deps = {
+        isSensitiveKey: (k: string) => k.endsWith('-key'),
+        getBlobKeys: async () => [],
+        getBlob: async () => null,
+      };
+      await expect(verifyStoredDataKey(goodKey, deps)).resolves.toBeUndefined();
+      await expect(verifyStoredDataKey(badKey, deps)).rejects.toThrow();
+    });
+
+    it('maybeShowBackupNudge detects encrypted/IDB-backed entries in inactive profiles when active profile is empty', async () => {
+      await preparePassphrasePresentation();
+      localStorage.setItem('labcharts-encryption-enabled', 'true');
+      await _setTestSessionKey('BackupNudgePass1!');
+      await encryptedSetItem('labcharts-profiles', JSON.stringify([makeProfile('empty-active'), makeProfile('other-client')]));
+      await encryptedSetItem('labcharts-other-client-imported', JSON.stringify({
+        ...createDefaultProfileData(),
+        entries: [{ date: '2026-06-01', markers: { 'biochemistry.glucose': 5.1 } }],
+      }));
+      state.currentProfile = 'empty-active';
+      state.profiles = [makeProfile('empty-active'), makeProfile('other-client')];
+      state.importedData = createDefaultProfileData();
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await maybeShowBackupNudge();
+      vi.advanceTimersByTime(600);
+
+      expect(document.getElementById('backup-nudge-download')).not.toBeNull();
+    });
   });
 });

@@ -630,7 +630,7 @@ async function unlockEncryption(passphrase: string) {
   const manifest = localStorage.getItem(ENCRYPTION_MANIFEST_KEY);
   if (!manifest) throw new Error('No encryption salt found');
   const key = await openDataKey(passphrase, manifest);
-  await verifyDataKey(key);
+  if (!manifest.startsWith('v2:')) await verifyDataKey(key);
   if (localStorage.getItem(ENCRYPTION_MANIFEST_KEY) !== manifest) throw new Error('Encryption settings changed in another tab.');
   _sessionKey = key;
   if (getEncryptionEnabled()) await purgePlaintextAutoBackups().catch(() => {});
@@ -700,7 +700,7 @@ async function changeEncryptionPassphrase(oldPassphrase: string, newPassphrase: 
     const previous = localStorage.getItem(ENCRYPTION_MANIFEST_KEY);
     if (!previous || !getEncryptionEnabled()) throw new Error('Encryption is disabled.');
     const dataKey = await openDataKey(oldPassphrase, previous, true);
-    await verifyDataKey(dataKey);
+    if (!previous.startsWith('v2:')) await verifyDataKey(dataKey);
     const manifest = await wrapDataKey(newPassphrase, dataKey);
     const session = await openDataKey(newPassphrase, manifest);
     if (localStorage.getItem(ENCRYPTION_MANIFEST_KEY) !== previous) throw new Error('Encryption settings changed in another tab.');
@@ -726,7 +726,7 @@ configureBackupRuntimeDeps({ encryptedGetItem, encryptedSetItem: encryptedSetCre
 configureCryptoUi({
   changeEncryptionPassphrase,
   clearEncryptionSession: () => { _sessionKey = null; clearKeyCache(); },
-  disableEncryptionStorage, getEncryptionEnabled, migrateEncryptionStorage, prepareEncryption, unlockEncryption,
+  disableEncryptionStorage, encryptedGetItem, getEncryptionEnabled, migrateEncryptionStorage, prepareEncryption, unlockEncryption,
 });
 
 // ═══════════════════════════════════════════════
