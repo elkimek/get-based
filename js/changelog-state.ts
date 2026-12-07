@@ -1,9 +1,11 @@
 import { getAppVersionRuntime } from './utils-runtime.js';
 
-const SEMVER_PATTERN = /^\d+\.\d+(?:\.\d+)?$/;
+const SEMVER_PATTERN = /^(\d+)\.(\d+)(?:\.(\d+))?(?:[-.+][0-9A-Za-z.-]+)?$/;
 
-function parseSemverPart(part: string | undefined): number {
-  return part !== undefined && /^\d+$/.test(part) ? Number(part) : 0;
+function parseSemverTuple(ver: unknown): [number, number, number] | null {
+  const match = SEMVER_PATTERN.exec(String(ver || '').trim());
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), match[3] ? Number(match[3]) : 0];
 }
 
 export function getMajorMinor(ver: unknown) {
@@ -14,7 +16,7 @@ export function getMajorMinor(ver: unknown) {
 export function getSeenVersion() {
   try {
     const raw = (localStorage.getItem('labcharts-changelog-seen') || '').trim();
-    return SEMVER_PATTERN.test(raw) ? raw : '';
+    return parseSemverTuple(raw) ? raw : '';
   } catch {
     return '';
   }
@@ -31,13 +33,11 @@ export function markChangelogSeen() {
 }
 
 export function _semverGt(a: unknown, b: unknown) {
-  const sa = String(a || '').trim();
-  const sb = String(b || '').trim();
-  if (!SEMVER_PATTERN.test(sa) || !SEMVER_PATTERN.test(sb)) return false;
-  const pa = sa.split('.').map(parseSemverPart);
-  const pb = sb.split('.').map(parseSemverPart);
+  const pa = parseSemverTuple(a);
+  const pb = parseSemverTuple(b);
+  if (!pa || !pb) return false;
   for (let i = 0; i < 3; i++) {
-    const ai = pa[i] || 0, bi = pb[i] || 0;
+    const ai = pa[i]!, bi = pb[i]!;
     if (ai > bi) return true;
     if (ai < bi) return false;
   }

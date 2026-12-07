@@ -465,6 +465,13 @@ describe('Changelog audit fixes', () => {
     localStorage.setItem('labcharts-changelog-seen', 'not-a-version');
     expect(getSeenVersion()).toBe('');
 
+    // Suffixed semver markers (e.g. prerelease/build tags) stay recognized and preserved
+    localStorage.setItem('labcharts-changelog-seen', '1.28.0.pwa-seen-probe');
+    expect(getSeenVersion()).toBe('1.28.0.pwa-seen-probe');
+    hoisted.appVersion = '1.28.0';
+    expect(maybeShowChangelog()).toBeUndefined();
+    expect(localStorage.getItem('labcharts-changelog-seen')).toBe('1.28.0.pwa-seen-probe');
+
     // Negative / malformed semver parts are rejected
     expect(_semverGt('1.10.0', '1.-5.0')).toBe(false);
     expect(_semverGt('1.10.0', 'corrupt')).toBe(false);
