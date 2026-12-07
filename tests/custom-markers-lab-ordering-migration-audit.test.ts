@@ -179,6 +179,8 @@ describe('Audit: Cross-Origin Migration & Recovery', () => {
     expect(isAllowedHandoffSourceOrigin('https://app.getbased.health?q=1', 'https://my-fork.vercel.app')).toBe(false);
     expect(isAllowedHandoffSourceOrigin('https://app.getbased.health#frag', 'https://my-fork.vercel.app')).toBe(false);
     expect(isAllowedHandoffSourceOrigin('https://user@app.getbased.health', 'https://my-fork.vercel.app')).toBe(false);
+    expect(isAllowedHandoffSourceOrigin('file://host', 'https://my-fork.vercel.app')).toBe(false);
+    expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('file://host')}`, 'https://my-fork.vercel.app')).toBeNull();
     expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('https://app.getbased.health/spoof')}`, 'https://my-fork.vercel.app')).toBeNull();
     expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('https://app.getbased.health.')}`, 'https://my-fork.vercel.app')).toEqual({
       nonce,

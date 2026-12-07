@@ -56,7 +56,9 @@ function parseAllowedHandoffSourceOrigin(
   let url: URL;
   try { url = new URL(origin); } catch { return null; }
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const serializedOrigin = url.origin;
+  if (!serializedOrigin || serializedOrigin === 'null') return null;
   const normalized = new URL(serializedOrigin);
   normalized.hostname = normalized.hostname.replace(/\.$/, '');
   if (OFFICIAL_HOSTED_ORIGINS.has(normalized.origin)) return serializedOrigin;
