@@ -324,7 +324,7 @@ console.log('=== Integration Tests — Batch 2 Fixes ===\n');
   console.log('14. Onboarding trim');
 
   const onboardingViewSrc = read('/js/onboarding-view.js');
-  assert('Sex extraction uses .trim()', onboardingViewSrc.includes('.textContent.trim().toLowerCase()'));
+  assert('Sex extraction uses .trim()', /\.textContent\??\.trim\(\)\.toLowerCase\(\)/.test(onboardingViewSrc));
 
   // ═══════════════════════════════════════
   // 15. Conversion factor spot checks
