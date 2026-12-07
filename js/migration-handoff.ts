@@ -56,13 +56,15 @@ function parseAllowedHandoffSourceOrigin(
   let url: URL;
   try { url = new URL(origin); } catch { return null; }
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
-  url.hostname = url.hostname.replace(/\.$/, '');
-  if (OFFICIAL_HOSTED_ORIGINS.has(url.origin)) return url.origin;
-  if ((url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname.toLowerCase())) {
+  const serializedOrigin = url.origin;
+  const normalized = new URL(serializedOrigin);
+  normalized.hostname = normalized.hostname.replace(/\.$/, '');
+  if (OFFICIAL_HOSTED_ORIGINS.has(normalized.origin)) return serializedOrigin;
+  if ((normalized.protocol === 'http:' || normalized.protocol === 'https:') && isLoopbackHost(normalized.hostname.toLowerCase())) {
     try {
       const dest = new URL(destinationOrigin);
       dest.hostname = dest.hostname.replace(/\.$/, '');
-      return isLoopbackHost(dest.hostname.toLowerCase()) ? url.origin : null;
+      return isLoopbackHost(dest.hostname.toLowerCase()) ? serializedOrigin : null;
     } catch {
       return null;
     }

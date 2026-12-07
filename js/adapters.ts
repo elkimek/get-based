@@ -64,7 +64,7 @@ function _detectFAProduct(fileName?: string | null, pdfText?: string | null) {
 const UNSAFE_ADAPTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function _sanitizeAdapterKeyPart(value: unknown): string {
-  const cleaned = typeof value === 'string' ? value.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  const cleaned = typeof value === 'string' ? value.replace(/[^a-zA-Z0-9_]/g, '') : '';
   return cleaned && !UNSAFE_ADAPTER_KEYS.has(cleaned) ? cleaned : '';
 }
 

@@ -172,7 +172,7 @@ describe('Audit: Cross-Origin Migration & Recovery', () => {
     await expect(inspectMigrationArchive(blob, password)).rejects.toThrow('Unsupported migration archive.');
   });
 
-  it('rejects non-origin source URLs in handoff validation and canonicalizes trailing dots', () => {
+  it('rejects non-origin source URLs in handoff validation and preserves trailing-dot serialized origins', () => {
     const nonce = 'a'.repeat(32);
     expect(isAllowedHandoffSourceOrigin('https://app.getbased.health/path', 'https://my-fork.vercel.app')).toBe(false);
     expect(isAllowedHandoffSourceOrigin('https://app.getbased.health/', 'https://my-fork.vercel.app')).toBe(false);
@@ -182,7 +182,11 @@ describe('Audit: Cross-Origin Migration & Recovery', () => {
     expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('https://app.getbased.health/spoof')}`, 'https://my-fork.vercel.app')).toBeNull();
     expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('https://app.getbased.health.')}`, 'https://my-fork.vercel.app')).toEqual({
       nonce,
-      sourceOrigin: 'https://app.getbased.health',
+      sourceOrigin: 'https://app.getbased.health.',
+    });
+    expect(parseHandoffFragment(`#handoff=${nonce}&source=${encodeURIComponent('http://localhost.:3000')}`, 'http://127.0.0.1:4173')).toEqual({
+      nonce,
+      sourceOrigin: 'http://localhost.:3000',
     });
   });
 
@@ -567,12 +571,14 @@ describe('Audit: Adapters, Portable Profile Import & Auto-Import Feed', () => {
       { rawName: undefined as unknown as string, suggestedKey: 'x.constructor' },
       { rawName: undefined as unknown as string },
       { rawName: 'Omega-3 Index!', suggestedKey: 'fattyAcids.omega 3!' },
+      { rawName: 'Omega-3 Index' },
     ];
     expect(() => normalizeWithAdapter(fa, faMarkers, 'zinzino.pdf', '', null)).not.toThrow();
     expect(faMarkers[0]!.suggestedKey).toBe('x.__proto__');
     expect(faMarkers[1]!.suggestedKey).toBe('x.constructor');
     expect(faMarkers[2]!.suggestedKey).toBeUndefined();
     expect(faMarkers[3]!.suggestedKey).toBe('zinzinoFA.omega3');
+    expect(faMarkers[4]!.suggestedKey).toBe('zinzinoFA.Omega3Index');
 
     const bs = getAdapterByTestType('biostarks');
     const bsMarkers: AdapterParsedMarker[] = [
