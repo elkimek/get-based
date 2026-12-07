@@ -640,7 +640,7 @@ describe('Area 4: Settings Shell, Records, Data, Tweaks & AI Action Dialogs audi
     flushShell();
   });
 
-  it('replaces an open AiActionDialog with the same overlayId without bouncing focus to the background opener', () => {
+  it('replaces an open AiActionDialog with the same overlayId without bouncing focus and preserves returnFocus after inner focus', () => {
     const opener = document.createElement('button');
     opener.textContent = 'Launch';
     document.body.appendChild(opener);
@@ -656,14 +656,20 @@ describe('Area 4: Settings Shell, Records, Data, Tweaks & AI Action Dialogs audi
       cancelId: 'cancel-1',
     };
     showAiActionDialog(base, vi.fn());
+    const firstCancel = document.getElementById('cancel-1') as HTMLButtonElement;
+    firstCancel.focus();
+    expect(document.activeElement).toBe(firstCancel);
     focusSpy.mockClear();
 
-    // Replacing the same overlayId should close(false) and NOT bounce focus back to opener.
+    // Replacing the same overlayId after focus moved inside the first dialog
+    // must not bounce focus to opener during swap AND must still return focus
+    // to opener (not document.body) when the replacement closes.
     showAiActionDialog({ ...base, title: 'Second' }, vi.fn());
     expect(focusSpy).not.toHaveBeenCalled();
 
     document.getElementById('cancel-1')!.click();
     expect(focusSpy).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(opener);
   });
 
   it('recognizes #settings-modal-overlay.show when Tweaks refreshes visual surfaces', async () => {
@@ -687,6 +693,85 @@ describe('Area 4: Settings Shell, Records, Data, Tweaks & AI Action Dialogs audi
     await Promise.all([removePromise, renamePromise]);
     // Must not open confirm dialog or prompt for profile-b after profile switch.
     expect(document.getElementById('confirm-dialog-overlay')).toBeNull();
+  });
+
+  it('aborts entry date rename without mutating the new profile when active profile switches while prompt is open', async () => {
+    const { state: liveState } = await import('../js/state.js');
+    const { renameImportedEntryDate } = await import('../js/pdf-import-persistence.js');
+    const profileAData = {
+      entries: [{ date: '2026-01-01', markers: { 'biochemistry.glucose': 5 } }],
+      manualValues: { 'biochemistry.glucose:2026-01-01': 5 },
+      tombstones: {},
+    };
+    const profileBData = {
+      entries: [{ date: '2026-02-02', markers: { 'biochemistry.glucose': 6 } }],
+      manualValues: { 'biochemistry.glucose:2026-01-01': 99 } as Record<string, number>,
+      tombstones: {},
+    };
+    liveState.currentProfile = 'profile-a';
+    liveState.importedData = profileAData as never;
+
+    const pending = renameImportedEntryDate('2026-01-01', 'profile-a');
+    const input = await vi.waitFor(() => {
+      const el = document.getElementById('prompt-dialog-input') as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    input.value = '2026-03-03';
+
+    // Switch active profile while date prompt is open
+    liveState.currentProfile = 'profile-b';
+    liveState.importedData = profileBData as never;
+
+    document.getElementById('prompt-ok')!.click();
+    const ok = await pending;
+    expect(ok).toBe(false);
+    expect(profileAData.entries[0]!.date).toBe('2026-01-01');
+    expect(profileBData.manualValues['biochemistry.glucose:2026-01-01']).toBe(99);
+    expect(profileBData.manualValues['biochemistry.glucose:2026-03-03']).toBeUndefined();
+    expect(profileBData.tombstones).toEqual({});
+  });
+
+  it('serializes local voice model install behind an in-flight verification check so late verification cannot kill the new download worker', async () => {
+    vi.resetModules();
+    const events: string[] = [];
+    let finishVerify!: (ready: boolean) => void;
+    vi.doMock('../js/voice-local-engine.js', () => ({
+      getLocalVoiceModelStatus: () => ({ version: 1, model: 'm-old', backend: 'wasm' }),
+      isLocalVoiceModelReady: (kind: string) => kind === 'stt',
+      verifyLocalVoiceModelReady: vi.fn(() => new Promise<boolean>(resolve => {
+        events.push('verify-start');
+        finishVerify = ready => { events.push('verify-end'); resolve(ready); };
+      })),
+      installLocalVoiceModel: vi.fn(async () => {
+        events.push('install-start');
+        return { backend: 'wasm', model: 'm-new' };
+      }),
+      removeLocalVoiceModel: vi.fn(async () => {}),
+    }));
+    try {
+      const controller = await import('../js/settings-voice-model-controller.js');
+      const panel = document.createElement('div');
+      document.body.appendChild(panel);
+      const button = document.createElement('button');
+      button.dataset.voiceAction = 'install-model';
+      button.dataset.kind = 'stt';
+      panel.appendChild(button);
+
+      const verifying = controller.verifyRenderedLocalModels(panel);
+      await Promise.resolve();
+      expect(events).toEqual(['verify-start']);
+
+      const installing = controller.handleLocalModelAction(panel, button);
+      await Promise.resolve();
+      expect(events).toEqual(['verify-start']);
+
+      finishVerify(false);
+      await Promise.all([verifying, installing]);
+      expect(events).toEqual(['verify-start', 'verify-end', 'install-start']);
+    } finally {
+      vi.doUnmock('../js/voice-local-engine.js');
+    }
   });
 
   it('handles verifyRenderedLocalModels safely when panel has no cached models', async () => {

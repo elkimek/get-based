@@ -88,8 +88,8 @@ export async function renameImportedEntryDateFromSettings(date: unknown) {
   try {
     const { renameImportedEntryDate } = await loadPdfImport();
     if (state.currentProfile !== profileId) return;
-    const ok = await (renameImportedEntryDate as (date:unknown)=>ReturnType<typeof renameImportedEntryDate>)(date);
-    if (ok) refreshDataEntriesSection();
+    const ok = await (renameImportedEntryDate as (date: unknown, expectedProfileId?: string) => ReturnType<typeof renameImportedEntryDate>)(date, profileId);
+    if (ok && state.currentProfile === profileId) refreshDataEntriesSection();
   } catch (err) {
     if (isDebugMode()) console.error('Rename imported entry failed:', err);
     showNotification('Could not edit the import date. Reload and try again.', 'error');

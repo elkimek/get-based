@@ -77,8 +77,11 @@ export async function removeImportedEntry(date: string | null | undefined) {
   return true;
 }
 
-export async function renameImportedEntryDate(oldDate: string) {
-  const entries = state.importedData?.entries;
+export async function renameImportedEntryDate(oldDate: string, expectedProfileId?: string) {
+  const targetProfileId = expectedProfileId ?? state.currentProfile;
+  if (state.currentProfile !== targetProfileId) return false;
+  const targetData = state.importedData;
+  const entries = targetData?.entries;
   const entry = entries?.find(e => e.date === oldDate);
   if (!entry) return false;
   // Prevent renaming entries that contain snapshot-tagged markers — use Review & Edit on the snapshot instead
@@ -94,6 +97,7 @@ export async function renameImportedEntryDate(oldDate: string) {
     `Edit collection date (was ${oldDate})`,
     { defaultValue: oldDate, inputType: 'date', okLabel: 'Save' }
   );
+  if (state.currentProfile !== targetProfileId || state.importedData !== targetData) return false;
   if (!newDate || newDate === oldDate) return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
     showNotification('Date must be YYYY-MM-DD', 'error');
@@ -110,12 +114,12 @@ export async function renameImportedEntryDate(oldDate: string) {
     return false;
   }
   const rollback = snapshotImportedData();
-  recordTombstone(state.importedData, 'entries', oldDate);
-  clearTombstone(state.importedData, 'entries', newDate);
+  recordTombstone(targetData, 'entries', oldDate);
+  clearTombstone(targetData, 'entries', newDate);
   entry.date = newDate;
   entry.updatedAt = Date.now();
   // manualValues are keyed markerKey:date; remap to preserve provenance.
-  const manualValues = state.importedData.manualValues;
+  const manualValues = targetData.manualValues;
   if (manualValues) {
     const suffixOld = ':' + oldDate;
     const suffixNew = ':' + newDate;
@@ -128,10 +132,14 @@ export async function renameImportedEntryDate(oldDate: string) {
   }
   const saved = await saveImportedData({ immediate: true });
   if (!saved) {
-    restoreImportedDataSnapshot(rollback);
+    if (state.currentProfile === targetProfileId && state.importedData === targetData) {
+      restoreImportedDataSnapshot(rollback);
+    }
     return false;
   }
-  refreshImportedDataViews();
+  if (state.currentProfile === targetProfileId) {
+    refreshImportedDataViews();
+  }
   showNotification(`Date changed from ${oldDate} to ${newDate}`, 'success');
   return true;
 }
