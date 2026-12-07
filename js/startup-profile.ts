@@ -52,10 +52,14 @@ function safeStorageGet(key: string): string | null {
   }
 }
 
-function safeStorageSet(key: string, value: string): void {
+function safeStorageSet(key: string, value: string): boolean {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
-  } catch {}
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function safeStorageRemove(key: string): void {
@@ -107,8 +111,7 @@ async function migrateLegacyProfileStorage() {
   }
 
   const oldUnits = safeStorageGet('labcharts-units');
-  if (oldUnits) {
-    safeStorageSet(profileStorageKey('default', 'units'), oldUnits);
+  if (oldUnits && safeStorageSet(profileStorageKey('default', 'units'), oldUnits)) {
     safeStorageRemove('labcharts-units');
   }
 }

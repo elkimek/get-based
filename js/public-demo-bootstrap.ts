@@ -57,23 +57,37 @@ export function selectPublicDemoProfile(sex: 'female' | 'male'): Promise<void> {
   queuedDemoSex = sex;
   if (pendingDemoSelect) return pendingDemoSelect;
   const done = (async () => {
+    let lastError: unknown = null;
+    let hadError = false;
     while (queuedDemoSex !== null) {
       const targetSex = queuedDemoSex;
       queuedDemoSex = null;
-      const existing = findDemoProfile(targetSex);
-      if (existing) {
-        if (getActiveProfileId() !== existing.id) {
-          await switchProfile(existing.id);
+      hadError = false;
+      lastError = null;
+      try {
+        const existing = findDemoProfile(targetSex);
+        if (existing) {
+          if (getActiveProfileId() !== existing.id) {
+            await switchProfile(existing.id);
+          }
+        } else {
+          await loadDemoData(targetSex);
         }
-      } else {
-        await loadDemoData(targetSex);
+      } catch (error) {
+        hadError = true;
+        lastError = error;
+      } finally {
+        syncPublicDemoBannerState();
       }
-      syncPublicDemoBannerState();
     }
+    if (hadError) throw lastError;
   })().finally(() => {
+    const next = queuedDemoSex;
     if (pendingDemoSelect === done) {
       pendingDemoSelect = null;
-      queuedDemoSex = null;
+    }
+    if (next !== null) {
+      void selectPublicDemoProfile(next).catch(() => {});
     }
   });
   pendingDemoSelect = done;

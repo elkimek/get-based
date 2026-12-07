@@ -331,6 +331,51 @@ describe('startup, OAuth callbacks, analytics & public demo audit', () => {
     vi.doUnmock('../js/profile-data-writes.js');
   });
 
+  it('preserves legacy labcharts-units when copying it to the default profile throws QuotaExceededError', async () => {
+    vi.resetModules();
+    vi.doMock('../js/profile-load-safety.js', () => ({
+      readProfileForLoad: vi.fn(async () => null),
+    }));
+    vi.doMock('../js/profile.js', () => ({
+      saveProfiles: vi.fn(async () => {}),
+      getActiveProfileId: vi.fn(() => 'default'),
+      setActiveProfileId: vi.fn(),
+      getProfileSex: vi.fn(() => null),
+      getProfileDob: vi.fn(() => null),
+      profileStorageKey: (id: string, key: string) => `labcharts-${id}-${key}`,
+      migrateProfileData: vi.fn(),
+      initProfilesCache: vi.fn(async () => {}),
+    }));
+    vi.doMock('../js/crypto.js', () => ({
+      configureCryptoProfileDeps: vi.fn(),
+      encryptedGetItem: vi.fn(async () => null),
+      encryptedSetItem: vi.fn(async () => {}),
+    }));
+    vi.doMock('../js/correlation-workspace-store.js', () => ({
+      restoreCorrelationWorkspace: vi.fn(async () => {}),
+    }));
+    vi.doMock('../js/profile-data-writes.js', () => ({
+      rememberProfileData: vi.fn(),
+    }));
+
+    localStorage.setItem('labcharts-units', 'US');
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    try {
+      const startupProfile = await import('../js/startup-profile.js');
+      await expect(startupProfile.initializeProfileData()).resolves.toBeUndefined();
+      expect(localStorage.getItem('labcharts-units')).toBe('US');
+    } finally {
+      setSpy.mockRestore();
+      vi.doUnmock('../js/profile-load-safety.js');
+      vi.doUnmock('../js/profile.js');
+      vi.doUnmock('../js/crypto.js');
+      vi.doUnmock('../js/correlation-workspace-store.js');
+      vi.doUnmock('../js/profile-data-writes.js');
+    }
+  });
+
   it('fails closed in analytics-bootstrap when localStorage throws SecurityError', () => {
     const src = fs.readFileSync(path.resolve('js/analytics-bootstrap.js'), 'utf8');
     const appended: unknown[] = [];
@@ -381,6 +426,31 @@ describe('startup, OAuth callbacks, analytics & public demo audit', () => {
     await Promise.all([p1, p2]);
     expect(switches).toEqual(['demo-female', 'demo-male']);
     expect(activeId).toBe('demo-male');
+
+    // A failing earlier switch must still process a queued newer selection.
+    vi.resetModules();
+    let rejectSarah!: (err: Error) => void;
+    const sarahFailPending = new Promise<void>((_resolve, reject) => { rejectSarah = reject; });
+    const switchesAfterError: string[] = [];
+    let activeAfterError = 'demo-initial';
+    vi.doMock('../js/public-demo-mode.js', () => ({ isPublicDemoMode: () => true }));
+    vi.doMock('../js/profile.js', () => ({
+      getActiveProfileId: () => activeAfterError,
+      getProfiles: () => profiles,
+      switchProfile: vi.fn(async (id: string) => {
+        switchesAfterError.push(id);
+        if (id === 'demo-female') await sarahFailPending;
+        activeAfterError = id;
+      }),
+    }));
+    vi.doMock('../js/export-loader.js', () => ({ loadDemoData: vi.fn(async () => {}) }));
+    const demoRetry = await import('../js/public-demo-bootstrap.js');
+    const q1 = demoRetry.selectPublicDemoProfile('female');
+    const q2 = demoRetry.selectPublicDemoProfile('male');
+    rejectSarah(new Error('transient load error'));
+    await expect(Promise.all([q1, q2])).resolves.toBeDefined();
+    expect(switchesAfterError).toEqual(['demo-female', 'demo-male']);
+    expect(activeAfterError).toBe('demo-male');
 
     demo.mountPublicDemoBanner();
     document.getElementById('public-demo-banner')?.remove();
