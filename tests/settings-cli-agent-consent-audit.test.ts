@@ -317,6 +317,11 @@ describe('Area 2: API Provider Storage & Secret Hygiene audit fixes', () => {
       // Even if raw cache contains an opaque-origin URL, getOllamaConfig scrubs its key and setOllamaPIIUrl rejects unsafe schemes.
       updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'file:///a', model: 'llama3.2', mode: 'ollama', apiKey: 'MAIN-SECRET' }));
       expect(() => setOllamaPIIUrl('file:///b')).toThrow();
+      expect(() => setOllamaPIIUrl('//attacker.example')).toThrow();
+      expect(() => setOllamaPIIUrl('/relative/path')).toThrow();
+      await saveOllamaConfig({ url: '//attacker.example', model: 'llama3.2', mode: 'ollama', apiKey: 'SECRET-LEAK' });
+      expect(getOllamaConfig().url).toBe('http://localhost:11434');
+      expect(getOllamaConfig().apiKey).toBe('');
       expect(getOllamaPIIApiKey()).toBe('');
 
       await saveOllamaConfig({ url: 'https://user:pass@lan.example:11434', model: 'llama3.2', mode: 'ollama', apiKey: '' });

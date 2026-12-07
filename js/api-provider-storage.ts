@@ -83,7 +83,7 @@ function cleanLocalAiServerUrl(value: unknown) {
     parsed.pathname = parsed.pathname.replace(/\/(?:v1(?:\/(?:models|chat\/completions))?|api\/v1\/models)\/?$/i, '') || '/';
     return parsed.href.replace(/\/+$/, '');
   } catch {
-    return raw.replace(/\/+$/, '');
+    return '';
   }
 }
 
@@ -130,7 +130,10 @@ export function saveOllamaConfig(config: Record<string, unknown> & { url: unknow
         }
       });
     }
-    const json = JSON.stringify({ ...config, url: nextUrl });
+    const rawInputUrl = String(config.url || '').trim();
+    const json = JSON.stringify(rawInputUrl && !nextUrl
+      ? { ...config, url: '', apiKey: '' }
+      : { ...config, url: nextUrl });
     await encryptedSetProviderItemRuntime('labcharts-ollama', json);
     updateKeyCache('labcharts-ollama', json);
     markAISettingsLocal();
