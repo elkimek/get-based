@@ -16,6 +16,9 @@ async function prepare(context: BrowserContext, page: Page) {
     if (!['http:', 'https:'].includes(location.protocol)) return;
     for (const key of ['emptyTour', 'tour']) localStorage.setItem(`labcharts-default-${key}`, 'completed');
     localStorage.setItem('labcharts-analytics-consent-seen', '1');
+    if (!localStorage.getItem('labcharts-last-manual-backup') && !localStorage.getItem('labcharts-backup-nudge-snoozed-until')) {
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
+    }
     localStorage.setItem('labcharts-legal-acceptance', JSON.stringify({ accepted: true, termsVersion: '2026-08-22',
       privacyVersion: '2026-08-22', policyScope: 'self-hosted-notice', acceptedAt: '2026-10-05T00:00:00.000Z',
       appVersion: 'kit-test', location: 'local-test' }));

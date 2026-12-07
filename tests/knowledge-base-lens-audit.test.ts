@@ -849,8 +849,9 @@ describe('P3 #13 & #14: Cache hygiene, rewrite isolation, no redundant fallback 
     await lens.queryLensMulti('tell me about vitamin D');
     expect(rewriteSpy).toHaveBeenCalledTimes(2);
 
-    // App erasure clears both query cache and rewrite cache.
+    // App erasure clears both query cache and rewrite cache (and crypto key cache).
     await releaseAppStorageForErasure();
+    updateKeyCache('labcharts-lens-key', 'key-1');
     await lens.queryLensMulti('tell me about vitamin D');
     expect(rewriteSpy).toHaveBeenCalledTimes(3);
 

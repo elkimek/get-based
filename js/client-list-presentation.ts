@@ -23,8 +23,11 @@ export interface ClientListMenuButtonView {
 export function clientListText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
 }
+const SAFE_CLIENT_AVATAR_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const MAX_CLIENT_AVATAR_CHARS = 512_000;
+
 function safeAvatarSource(value: unknown): boolean {
-  return typeof value === 'string' && value.startsWith('data:image/');
+  return typeof value === 'string' && value.length <= MAX_CLIENT_AVATAR_CHARS && SAFE_CLIENT_AVATAR_RE.test(value);
 }
 function actionValue(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);

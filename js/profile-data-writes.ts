@@ -153,7 +153,8 @@ export function mergeProfileMutation<T>(base: unknown, next: T, latest: unknown,
   for (const key of new Set([...Object.keys(base as object), ...Object.keys(next)])) {
     if (['__proto__', 'constructor', 'prototype'].includes(key) || equal((base as Record<string, unknown>)[key], next[key])) continue;
     if (!Object.hasOwn(next, key)) {
-      if (!path && key === 'geneticsSnpTombstones') merged[key] = mergeGeneticsSnpStates((base as Record<string, unknown>)[key], merged[key]);
+      if (!path && key === 'labPanelTombstones') merged[key] = mergeLabPanelTombstones((base as Record<string, unknown>)[key], merged[key]);
+      else if (!path && key === 'geneticsSnpTombstones') merged[key] = mergeGeneticsSnpStates((base as Record<string, unknown>)[key], merged[key]);
       else if (!path && key === 'geneticsLifecycle') merged[key] = mergeGeneticsLifecycle((base as Record<string, unknown>)[key], merged[key]);
       else if (!path && key === 'customMarkerLifecycle') merged[key] = mergeCustomMarkerLifecycle((base as Record<string, unknown>)[key], merged[key]);
       else if (!path && key === 'labOrdering') merged[key] = mergeLabOrdering((base as Record<string, unknown>)[key], merged[key]);

@@ -1,9 +1,12 @@
 // data-wipe.ts — destructive local storage cleanup helpers
 import { releaseAppStorageForErasure } from './app-erasure-hooks.js';
+import { getBlobKeys } from './blob-storage.js';
+import { state } from './state.js';
 
 const APP_SESSION_KEY_RE = /^(?:labcharts|chat-onboard-|or_|welcome-details-open$|(?:oura|withings|ultrahuman|polar|whoop|fitbit|google_health)-oauth-pending$)/;
 const SHARE_MANAGEMENT_KEY = 'getbased-profile-shares-v1';
 const EVOLU_OPFS_NAME = /^\.(?:getbased4|getbased8g[1-9]\d*)(?:-[A-Za-z0-9_-]+)?$/;
+const PROFILE_STORAGE_KEY_ID_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
 
 function failure(label: string, error: unknown) {
   const message = error instanceof Error ? error.message : String(error || 'unknown error');
@@ -29,11 +32,22 @@ async function deleteIndexedDBDatabase(name: string) {
   });
 }
 
-function collectKnownProfileIds(errors: Error[]) {
+async function collectKnownProfileIds(errors: Error[], localKeys: readonly string[] = []) {
   const ids = new Set(['default']);
+  const addId = (candidate: unknown) => {
+    if (typeof candidate === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(candidate)) ids.add(candidate);
+  };
+  for (const key of localKeys) {
+    const match = key.match(PROFILE_STORAGE_KEY_ID_RE);
+    if (match?.[1]) addId(match[1]);
+  }
+  addId(state.currentProfile);
+  if (Array.isArray(state.profiles)) {
+    for (const profile of state.profiles) addId((profile as { id?: unknown } | null)?.id);
+  }
   try {
-    const active = localStorage.getItem('labcharts-active-profile');
-    if (active) ids.add(active);
+    addId(localStorage.getItem('labcharts-active-profile'));
+    addId(localStorage.getItem('labcharts-agent-access-migrated-profile'));
   } catch (error) {
     errors.push(failure('Could not read the active profile id', error));
   }
@@ -42,13 +56,23 @@ function collectKnownProfileIds(errors: Error[]) {
     if (raw && !raw.startsWith('v1:')) {
       const profiles = JSON.parse(raw);
       if (Array.isArray(profiles)) {
-        for (const profile of profiles) {
-          if (profile?.id && typeof profile.id === 'string') ids.add(profile.id);
-        }
+        for (const profile of profiles) addId((profile as { id?: unknown } | null)?.id);
       }
     }
   } catch (error) {
     errors.push(failure('Could not read the stored profile list', error));
+  }
+  // Discover profiles stored in IndexedDB `labcharts-blobs` before closing the
+  // blob connection for deletion. Blob keys remain plaintext (`labcharts-<id>-imported`)
+  // even when values are encrypted, so this finds inactive profiles on browsers
+  // without `indexedDB.databases()`.
+  if (typeof indexedDB !== 'undefined' && typeof indexedDB.open === 'function') {
+    try {
+      for (const blobKey of await getBlobKeys()) {
+        const match = blobKey.match(PROFILE_STORAGE_KEY_ID_RE);
+        if (match?.[1]) addId(match[1]);
+      }
+    } catch {}
   }
   return [...ids];
 }
@@ -141,7 +165,6 @@ async function eraseAppFiles(errors: Error[]) {
 
 export async function eraseAllLocalAppData() {
   const errors: Error[] = [];
-  const profileIds = collectKnownProfileIds(errors);
   const localKeys = collectStorageKeys(
     globalThis.localStorage,
     key => key.startsWith('labcharts')
@@ -149,10 +172,13 @@ export async function eraseAllLocalAppData() {
       || key.startsWith(SHARE_MANAGEMENT_KEY + ':')
       || key.startsWith('meteo:')
       || key.startsWith('meteo-cache-')
-      || key === 'cashu-fee-proofs',
+      || key === 'cashu-fee-proofs'
+      || key === 'wearables-mock-off'
+      || key === 'wearables-strip-collapsed',
     'local storage',
     errors,
   );
+  const profileIds = await collectKnownProfileIds(errors, localKeys);
   const sessionKeys = collectStorageKeys(
     globalThis.sessionStorage,
     key => APP_SESSION_KEY_RE.test(key),

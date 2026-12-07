@@ -75,11 +75,16 @@ export async function decryptAesGcmString(key: CryptoKey, iv: Uint8Array<ArrayBu
 export function parseEncryptedStringEnvelope(val: string) {
   const parts = val.split(':');
   if (parts[0] !== 'v1') return null;
-  if (parts[1] === 'aad' && parts.length >= 4) {
-    return { iv: fromBase64(parts[2]!), ciphertext: fromBase64(parts.slice(3).join(':')), aadBound: true };
+  try {
+    if (parts[1] === 'aad' && parts.length >= 4) {
+      if (!parts[2]) return null;
+      return { iv: fromBase64(parts[2]), ciphertext: fromBase64(parts.slice(3).join(':')), aadBound: true };
+    }
+    if (parts.length < 3 || !parts[1]) return null;
+    return { iv: fromBase64(parts[1]), ciphertext: fromBase64(parts.slice(2).join(':')), aadBound: false };
+  } catch {
+    return null;
   }
-  if (parts.length < 3) return null;
-  return { iv: fromBase64(parts[1]!), ciphertext: fromBase64(parts.slice(2).join(':')), aadBound: false };
 }
 
 export function formatEncryptedStringEnvelope(iv: Uint8Array, ciphertext: Uint8Array, aadBound = false) {
@@ -108,4 +113,47 @@ export async function decryptObjectWithKey<Value = Record<string, unknown>>(enve
 export function isEncryptedObject(o: unknown): EncryptedEnvelopeCheck {
   return (o && typeof o === 'object' && (o as Partial<ObjectEncryptionEnvelope>)._enc === 'v1' &&
          (o as Partial<ObjectEncryptionEnvelope>).iv instanceof Uint8Array && (o as Partial<ObjectEncryptionEnvelope>).ct instanceof Uint8Array) as EncryptedEnvelopeCheck;
+}
+
+export async function verifyStoredDataKey(
+  key: CryptoKey,
+  deps: { isSensitiveKey: (storageKey: string) => boolean; getBlobKeys: () => Promise<string[]>; getBlob: (storageKey: string) => Promise<string | null> },
+): Promise<void> {
+  let authFailure: unknown = null;
+  const tryVerifyCandidate = async (storageKey: string, raw: string): Promise<boolean> => {
+    const parsed = parseEncryptedStringEnvelope(raw);
+    if (!parsed) return false;
+    try {
+      await decryptAesGcmString(key, parsed.iv, parsed.ciphertext, parsed.aadBound ? storageKey : undefined);
+      return true;
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'OperationError') {
+        authFailure = authFailure ?? error;
+      }
+      return false;
+    }
+  };
+  const profilesRaw = localStorage.getItem('labcharts-profiles');
+  if (typeof profilesRaw === 'string' && profilesRaw.startsWith('v1:')) {
+    if (await tryVerifyCandidate('labcharts-profiles', profilesRaw)) return;
+  }
+  for (let i = 0; i < localStorage.length; i++) {
+    const lsKey = localStorage.key(i);
+    if (!lsKey || lsKey === 'labcharts-profiles' || !deps.isSensitiveKey(lsKey)) continue;
+    const raw = localStorage.getItem(lsKey);
+    if (typeof raw === 'string' && raw.startsWith('v1:')) {
+      if (await tryVerifyCandidate(lsKey, raw)) return;
+    }
+  }
+  try {
+    for (const blobKey of await deps.getBlobKeys()) {
+      if (!deps.isSensitiveKey(blobKey)) continue;
+      const raw = await deps.getBlob(blobKey);
+      if (typeof raw === 'string' && raw.startsWith('v1:')) {
+        if (await tryVerifyCandidate(blobKey, raw)) return;
+      }
+    }
+  } catch {}
+  if (authFailure) throw authFailure;
+  throw new Error('Could not verify passphrase against encrypted storage.');
 }

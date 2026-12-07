@@ -126,6 +126,7 @@ export function mergeLabEntry(existing: OptionalLabEntry, incoming: OptionalLabE
   let homaIRInputChanged = false;
   let homaIRInputDeleted = false;
   for (const key of markerKeys) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const hasExisting = Object.prototype.hasOwnProperty.call(existingMarkers, key);
     const hasIncoming = Object.prototype.hasOwnProperty.call(incomingMarkers, key);
     const existingValueTs = hasExisting ? getLabEntryMarkerValueTimestamp(existing, key) : 0;

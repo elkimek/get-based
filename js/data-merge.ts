@@ -140,7 +140,11 @@ function mergePlainMap(localMap: unknown, remoteMap: unknown): SyncRecord | unde
   const hasLocal = localMap && typeof localMap === 'object' && !Array.isArray(localMap);
   const hasRemote = remoteMap && typeof remoteMap === 'object' && !Array.isArray(remoteMap);
   if (!hasLocal && !hasRemote) return undefined;
-  return { ...(hasRemote ? remoteMap : {}), ...(hasLocal ? localMap : {}) };
+  const merged: SyncRecord = {};
+  for (const src of [hasRemote ? remoteMap as SyncRecord : null, hasLocal ? localMap as SyncRecord : null]) {
+    if (src) for (const [k, v] of Object.entries(src)) if (_isSafePathSegment(k)) _defineDataProperty(merged, k, v);
+  }
+  return merged;
 }
 
 function preserveLocalGeneticsSnps(local: MergeData, remote: MergeData, out: MergeData) {
@@ -161,7 +165,7 @@ function preserveLocalGeneticsSnps(local: MergeData, remote: MergeData, out: Mer
 // `lightEnvironment.rooms`) without re-implementing the walk.
 const _hasOwn = (obj: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(obj, key);
 
-function _isSafePathSegment(segment: unknown) {
+function _isSafePathSegment(segment: unknown): segment is string {
   return (
     typeof segment === 'string'
     && segment !== ''
@@ -214,17 +218,20 @@ export function getAt<Data, Path>(obj: Data, path: Path): PathValue<Data, Path> 
 // Reject any path segment that would walk Object.prototype. setAt currently
 // receives allowlisted importedData paths, but future caller mistakes should
 // fail closed instead of creating attacker-controlled prototype properties.
-export function setAt(obj: unknown, path: unknown, value: unknown) {
+export function setAt(obj: unknown, path: unknown, value: unknown, cloneParents = false) {
   const parts = _splitSafePath(path);
   if (!parts || !obj || typeof obj !== 'object') return false;
   let cur: unknown = obj;
   for (let i = 0; i < parts.length - 1; i++) {
-    const p = parts[i];
-    const existing = _hasOwn(cur as object, p!) ? (cur as SyncRecord)[p!] : undefined;
-    if (existing == null || typeof existing !== 'object') {
+    const p = parts[i]!;
+    const existing = _hasOwn(cur as object, p) ? (cur as SyncRecord)[p] : undefined;
+    if (cloneParents) {
+      const nextParent = existing != null && typeof existing === 'object' && !Array.isArray(existing) ? { ...(existing as SyncRecord) } : {};
+      if (!_defineDataProperty(cur as object, p, nextParent)) return false;
+    } else if (existing == null || typeof existing !== 'object') {
       if (!_defineDataProperty(cur as object, p, {})) return false;
     }
-    cur = (cur as SyncRecord)[p!];
+    cur = (cur as SyncRecord)[p];
   }
   return _defineDataProperty(cur as object, parts[parts.length - 1], value);
 }
@@ -384,7 +391,8 @@ export function unionById(localArr: unknown, remoteArr: unknown, tombstones: Tom
 // every device's localStorage / pull cost.
 const TOMBSTONE_CAP_PER_PATH = 5000;
 function readMetaAt(importedData: OptionalMergeData, metaKey: MetaKey, path: string, id: string): number {
-  const n = importedData?.[metaKey]?.[path]?.[id];
+  const pathMeta = importedData?.[metaKey]?.[path];
+  const n = pathMeta && typeof pathMeta === 'object' && _hasOwn(pathMeta, id) ? pathMeta[id] : 0;
   return Number.isFinite(n) ? n as number : 0;
 }
 
@@ -507,9 +515,10 @@ export function mergeImportedData<Data extends MergeData>(local: Data | null | u
   for (const field of LOCAL_WINS_MAP_FIELDS) {
     const mergedMap = mergePlainMap(local[field], remote[field]);
     if (mergedMap && field === 'manualBodyReadings') {
+      const remoteField = remote[field] && typeof remote[field] === 'object' && !Array.isArray(remote[field]) ? remote[field] as SyncRecord : null;
       for (const key of Object.keys(mergedMap)) {
-        const remoteValue = (remote[field] as SyncRecord | undefined)?.[key];
-        if (pickTimestamp(remoteValue) > pickTimestamp(mergedMap[key])) mergedMap[key] = remoteValue;
+        if (!_isSafePathSegment(key) || !remoteField || !_hasOwn(remoteField, key)) continue;
+        if (pickTimestamp(remoteField[key]) > pickTimestamp(mergedMap[key])) _defineDataProperty(mergedMap, key, remoteField[key]);
       }
     }
     if (mergedMap) out[field] = mergedMap;
@@ -551,28 +560,15 @@ export function mergeImportedData<Data extends MergeData>(local: Data | null | u
     const tomb = new Set(mergedDel[path] || []);
     const merged = unionById(localArr, remoteArr, tomb);
 
-    // Only set if at least one side had the array — avoids creating empty
-    // arrays where neither side has one.
-    if (Array.isArray(localArr) || Array.isArray(remoteArr)) {
-      // Need to ensure the parent object exists when setting a nested path.
-      // setAt handles that. But for `lightEnvironment.rooms`, we want to
-      // preserve other lightEnvironment fields from remote (LWW for scalars).
-      setAt(out, path, merged);
-    }
+    if (Array.isArray(localArr) || Array.isArray(remoteArr)) setAt(out, path, merged, true);
   }
 
-  // Natural-keyed per-row arrays (supplements, goals, notes, chat summaries)
-  // lack `.id` but do have stable itemIdFn definitions in the delta registry.
-  // Merge them before the itemRow overlay so a stale remote blob cannot wipe a
-  // fresher local edit before the row-level freshness guard sees it.
   for (const path of NATURAL_KEYED_ARRAYS) {
     const localArr  = getAt(local,  path);
     const remoteArr = getAt(remote, path);
     if (!Array.isArray(localArr) && !Array.isArray(remoteArr)) continue;
-
-    const tomb = new Set(mergedDel[path] || []);
-    const merged = unionByItemId(localArr, remoteArr, tomb, item => naturalItemId(path, item));
-    setAt(out, path, merged);
+    const merged = unionByItemId(localArr, remoteArr, new Set(mergedDel[path] || []), item => naturalItemId(path, item));
+    setAt(out, path, merged, true);
   }
 
   // Composite-keyed arrays (changeHistory etc.) — dedup by composite key,
@@ -619,7 +615,7 @@ export function mergeImportedData<Data extends MergeData>(local: Data | null | u
       merged.sort((a, b) => pickTimestamp(b) - pickTimestamp(a));
       merged = merged.slice(0, cap);
     }
-    setAt(out, path, merged);
+    setAt(out, path, merged, true);
   }
 
   return mergeCustomMarkerRemovalState(local, remote, out) as Data;
@@ -759,26 +755,17 @@ export function localHasRowsRemoteLacks(local: OptionalMergeData, remote: Option
 // should run this BEFORE the array.filter() that removes the row, so the
 // tombstone survives even if the row is gone before the next sync push.
 export function recordTombstone(importedData: OptionalMergeData, arrayPath: string, id: unknown) {
-  if (!importedData || typeof importedData !== 'object') return;
-  if (typeof id !== 'string' || !id) return;
-  if (!importedData._deleted || typeof importedData._deleted !== 'object') {
-    importedData._deleted = {};
-  }
+  if (!importedData || typeof importedData !== 'object' || !isSafeArrayPath(arrayPath) || !_isSafePathSegment(id)) return;
+  if (!importedData._deleted || typeof importedData._deleted !== 'object') importedData._deleted = {};
   const list = importedData._deleted[arrayPath];
-  if (Array.isArray(list)) {
-    if (!list.includes(id)) list.push(id);
-  } else {
-    importedData._deleted[arrayPath] = [id];
-  }
-  // Preserve local intent order if the clock has not advanced since a restore.
+  if (Array.isArray(list)) { if (!list.includes(id)) list.push(id); } else importedData._deleted[arrayPath] = [id];
   const deletedAt = Math.max(Date.now(), readMetaAt(importedData, TOMBSTONE_CLEAR_META_KEY, arrayPath, id) + 1, readMetaAt(importedData, TOMBSTONE_META_KEY, arrayPath, id));
   ensurePathMeta(importedData, TOMBSTONE_META_KEY, arrayPath)[id] = deletedAt;
   deletePathMeta(importedData, TOMBSTONE_CLEAR_META_KEY, arrayPath, id);
 }
 
 export function clearTombstone(importedData: OptionalMergeData, arrayPath: string, id: unknown) {
-  if (!importedData || typeof importedData !== 'object') return;
-  if (typeof id !== 'string' || !id) return;
+  if (!importedData || typeof importedData !== 'object' || !isSafeArrayPath(arrayPath) || !_isSafePathSegment(id)) return;
   // An explicit restore must beat its observed deletion even within one clock tick.
   const restoredAt = Math.max(Date.now(), readMetaAt(importedData, TOMBSTONE_META_KEY, arrayPath, id) + 1, readMetaAt(importedData, TOMBSTONE_CLEAR_META_KEY, arrayPath, id));
   ensurePathMeta(importedData, TOMBSTONE_CLEAR_META_KEY, arrayPath)[id] = restoredAt;

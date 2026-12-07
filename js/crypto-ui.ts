@@ -27,6 +27,7 @@ import {
 
 interface CryptoUiDeps extends PassphraseServices {
   disableEncryptionStorage: (() => Promise<void>) | null;
+  encryptedGetItem: ((key: string) => Promise<string | null>) | null;
   getEncryptionEnabled(): boolean;
 }
 const cryptoUiDeps: CryptoUiDeps = {
@@ -35,6 +36,7 @@ const cryptoUiDeps: CryptoUiDeps = {
   changeEncryptionPassphrase: null,
   clearEncryptionSession: null,
   disableEncryptionStorage: null,
+  encryptedGetItem: null,
   getEncryptionEnabled: () => false,
   migrateEncryptionStorage: null,
   prepareEncryption: null,
@@ -42,6 +44,8 @@ const cryptoUiDeps: CryptoUiDeps = {
 };
 
 export function configureCryptoUi(deps: Partial<CryptoUiDeps> | Record<string, unknown> | null = {}) {
+  clearBackupNudgeWaitObserver();
+  clearPendingBackupNudgeTimer();
   const previous = { ...cryptoUiDeps };
   for (const [key, value] of Object.entries(deps || {})) {
     if (Object.hasOwn(cryptoUiDeps, key) && (typeof value === 'function' || (value === null && key !== 'getEncryptionEnabled' && key !== 'reloadApp'))) {
@@ -173,57 +177,173 @@ export function maybeShowEncryptionNudge() {
   },800);
 }
 
-export function maybeShowBackupNudge() {
-  if (document.getElementById('tour-overlay')) return;
+const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+const FOREGROUND_MODAL_SELECTOR = '.modal-overlay.show,.confirm-overlay.show,.tweaks-overlay.show,dialog[open],[data-modal-focus-trap]';
+let backupNudgeWaitObserver: MutationObserver | null = null;
+let backupNudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const profiles = localStorage.getItem('labcharts-profiles');
-  if (!profiles) return;
-  let profileList;
-  try {
-    profileList = JSON.parse(profiles);
-    if (profileList.length === 0) return;
-  } catch {
-    return;
+function clearBackupNudgeWaitObserver() {
+  backupNudgeWaitObserver?.disconnect();
+  backupNudgeWaitObserver = null;
+}
+
+function clearPendingBackupNudgeTimer() {
+  if (backupNudgeTimer !== null) {
+    clearTimeout(backupNudgeTimer);
+    backupNudgeTimer = null;
   }
-  const hasAnyData = profileList.some((profile: { id?: unknown }) => {
-    try {
-      const data = JSON.parse(localStorage.getItem(`labcharts-${profile.id}-imported`) || '{}');
-      return data.entries && data.entries.length > 0;
-    } catch {
-      return false;
-    }
-  });
-  if (!hasAnyData) return;
+}
 
+function hasForegroundModalOpen() {
+  return Boolean(document.querySelector(FOREGROUND_MODAL_SELECTOR));
+}
+
+function isBackupNudgeUiBusy() {
+  if (document.getElementById('tour-overlay')) return true;
+  if (isPassphraseDialogVisible()) return true;
+  const overlay = document.getElementById('passphrase-overlay');
+  if (overlay && overlay.style.display === 'flex') return true;
+  if (hasForegroundModalOpen()) return true;
+  return false;
+}
+
+function backupNudgeSuppressedByPolicy() {
   const folderBackupState = getFolderBackupState();
-  if (folderBackupState?.folderName && !folderBackupState?.permissionLost) return;
+  if (folderBackupState?.folderName && !folderBackupState?.permissionLost) return true;
   const snoozedUntil = localStorage.getItem('labcharts-backup-nudge-snoozed-until');
-  if (snoozedUntil && Date.now() < Number(snoozedUntil)) return;
+  if (snoozedUntil && Date.now() < Number(snoozedUntil)) return true;
 
-  const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
   const lastManual = localStorage.getItem('labcharts-last-manual-backup');
   const lastFolder = localStorage.getItem('labcharts-folder-backup-last');
   const mostRecent = Math.max(
     lastManual ? new Date(lastManual).getTime() : 0,
     lastFolder ? new Date(lastFolder).getTime() : 0,
   );
-  if (mostRecent > 0 && (Date.now() - mostRecent) < THIRTY_DAYS) return;
+  if (mostRecent > 0 && (Date.now() - mostRecent) < THIRTY_DAYS) return true;
+  return false;
+}
 
-  const overlay = document.getElementById('passphrase-overlay');
-  if (overlay && overlay.style.display === 'flex') return;
+function deferBackupNudgeUntilUiClear() {
+  clearBackupNudgeWaitObserver();
+  if (typeof MutationObserver === 'undefined' || !document.body) return;
+  const observer = new MutationObserver(() => {
+    if (isBackupNudgeUiBusy()) return;
+    clearBackupNudgeWaitObserver();
+    void maybeShowBackupNudge();
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'open', 'data-modal-focus-trap', 'style'],
+  });
+  backupNudgeWaitObserver = observer;
+}
+
+function scheduleBackupNudgeDialog(): void {
+  if (backupNudgeSuppressedByPolicy()) {
+    clearBackupNudgeWaitObserver();
+    clearPendingBackupNudgeTimer();
+    return;
+  }
+  if (isBackupNudgeUiBusy()) {
+    clearPendingBackupNudgeTimer();
+    deferBackupNudgeUntilUiClear();
+    return;
+  }
   if (needsDataProtectionStylesheet()) {
-    void runWithDataProtectionStylesheet(() => maybeShowBackupNudge());
+    void runWithDataProtectionStylesheet(() => scheduleBackupNudgeDialog());
     return;
   }
 
-  setTimeout(() => {
-    if (isPassphraseDialogVisible()) return;
+  clearPendingBackupNudgeTimer();
+  backupNudgeTimer = setTimeout(() => {
+    backupNudgeTimer = null;
+    if (backupNudgeSuppressedByPolicy()) {
+      clearBackupNudgeWaitObserver();
+      return;
+    }
+    if (isBackupNudgeUiBusy()) {
+      deferBackupNudgeUntilUiClear();
+      return;
+    }
     let owner: PassphraseOwner;
     owner = openPassphraseDialog('backup-nudge', {
       submit:()=>{owner.close();exportEncryptedBackup();},
       secondary:()=>{localStorage.setItem('labcharts-backup-nudge-snoozed-until',String(Date.now()+THIRTY_DAYS));owner.close();}, forgot:()=>{},
     });
   },500);
+}
+
+function hasSyncSavedEntries() {
+  if (Array.isArray(state.importedData?.entries) && state.importedData.entries.length > 0) return true;
+  const profiles = localStorage.getItem('labcharts-profiles');
+  if (!profiles || profiles.startsWith('v1:')) return false;
+  let profileList: unknown;
+  try {
+    profileList = JSON.parse(profiles);
+    if (!Array.isArray(profileList) || profileList.length === 0) return false;
+  } catch {
+    return false;
+  }
+  return profileList.some((profile: { id?: unknown }) => {
+    try {
+      const raw = localStorage.getItem(`labcharts-${profile.id}-imported`);
+      if (!raw || raw.startsWith('v1:')) return false;
+      const data = JSON.parse(raw);
+      return Array.isArray(data?.entries) && data.entries.length > 0;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function hasAsyncSavedEntries() {
+  const reader = cryptoUiDeps.encryptedGetItem;
+  if (!reader) return false;
+  const ids = new Set<string>();
+  if (Array.isArray(state.profiles)) {
+    for (const profile of state.profiles) {
+      if (typeof profile?.id === 'string' && profile.id) ids.add(profile.id);
+    }
+  }
+  try {
+    const rawProfiles = await reader('labcharts-profiles');
+    if (rawProfiles) {
+      const parsed: unknown = JSON.parse(rawProfiles);
+      if (Array.isArray(parsed)) {
+        for (const profile of parsed) {
+          const id = (profile as { id?: unknown } | null)?.id;
+          if (typeof id === 'string' && id) ids.add(id);
+        }
+      }
+    }
+  } catch {}
+  for (const id of ids) {
+    try {
+      const raw = await reader(`labcharts-${id}-imported`);
+      if (!raw) continue;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data?.entries) && data.entries.length > 0) return true;
+    } catch {}
+  }
+  return false;
+}
+
+export function maybeShowBackupNudge(): void | Promise<void> {
+  if (backupNudgeSuppressedByPolicy()) {
+    clearBackupNudgeWaitObserver();
+    clearPendingBackupNudgeTimer();
+    return;
+  }
+  if (hasSyncSavedEntries()) {
+    scheduleBackupNudgeDialog();
+    return;
+  }
+  if (!cryptoUiDeps.encryptedGetItem) return;
+  return hasAsyncSavedEntries().then(hasAnyData => {
+    if (hasAnyData) scheduleBackupNudgeDialog();
+  }).catch(() => {});
 }
 
 export async function disableEncryption() {

@@ -192,7 +192,7 @@ export function createDataCore(ports: DataCorePorts) {
           if (options.notifyOnStaleSnapshot === false) return false;
           throw new ports.ProfileWriteConflict('Stale import');
         }
-        const stored = previous != null && (base || options.expectedContextNotes !== undefined || expectedFields.length > 0 || expectedRecords.length > 0 || expectedMapEntries.length > 0 || expectedLabDates.length > 0 || expectedCustomMarkers.length > 0) ? JSON.parse(previous) : {};
+        const stored = previous != null && (base || options.expectedContextNotes !== undefined || expectedFields.length > 0 || expectedRecords.length > 0 || expectedMapEntries.length > 0 || expectedLabDates.length > 0 || expectedLabPanels.length > 0 || expectedCustomMarkers.length > 0) ? JSON.parse(previous) : {};
         for (const expected of expectedCustomMarkers) if (!ports.profileDataValuesEqual(customMarkerState(stored, expected.markerKey), expected.value)) {
           try { options.onContextFieldConflict?.(); } catch { /* The write still fails closed. */ }
           throw new ports.ProfileWriteConflict('The reviewed custom marker changed');
