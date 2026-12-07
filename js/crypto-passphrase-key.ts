@@ -155,4 +155,5 @@ export async function verifyStoredDataKey(
     }
   } catch {}
   if (authFailure) throw authFailure;
+  throw new Error('Could not verify passphrase against encrypted storage.');
 }

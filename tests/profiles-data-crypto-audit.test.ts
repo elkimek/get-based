@@ -891,6 +891,12 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
       };
       await expect(verifyStoredDataKey(goodKey, deps)).resolves.toBeUndefined();
       await expect(verifyStoredDataKey(badKey, deps)).rejects.toThrow();
+
+      // Fail closed when only malformed v1: envelopes or plaintext remain (no verifiable ciphertext)
+      localStorage.removeItem('labcharts-venice-key');
+      await expect(verifyStoredDataKey(goodKey, deps)).rejects.toThrow('Could not verify passphrase');
+      localStorage.removeItem('labcharts-api-key');
+      await expect(verifyStoredDataKey(goodKey, deps)).rejects.toThrow('Could not verify passphrase');
     });
 
     it('maybeShowBackupNudge detects encrypted/IDB-backed entries in inactive profiles when active profile is empty', async () => {
