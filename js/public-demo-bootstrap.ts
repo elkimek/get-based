@@ -7,6 +7,8 @@ import {VERCEL_DEPLOY_URL, CLOUDFLARE_DEPLOY_URL} from './migration-handoff.js';
 const PUBLIC_DEMO_STATE_VERSION_KEY = 'getbased-public-demo-v';
 const PUBLIC_DEMO_STATE_VERSION = '2';
 let pendingDemoSelect: Promise<void> | null = null;
+let queuedDemoSex: 'female' | 'male' | null = null;
+let profileSwitchListenerBound = false;
 
 function isDemoProfile(profile: {tags?: unknown}): boolean {
   return Array.isArray(profile.tags) && profile.tags.includes('demo');
@@ -52,19 +54,27 @@ function syncPublicDemoBannerState(): void {
 
 export function selectPublicDemoProfile(sex: 'female' | 'male'): Promise<void> {
   if (!isPublicDemoMode()) return Promise.resolve();
+  queuedDemoSex = sex;
   if (pendingDemoSelect) return pendingDemoSelect;
   const done = (async () => {
-    const existing = findDemoProfile(sex);
-    if (existing) {
-      if (getActiveProfileId() !== existing.id) {
-        await switchProfile(existing.id);
+    while (queuedDemoSex !== null) {
+      const targetSex = queuedDemoSex;
+      queuedDemoSex = null;
+      const existing = findDemoProfile(targetSex);
+      if (existing) {
+        if (getActiveProfileId() !== existing.id) {
+          await switchProfile(existing.id);
+        }
+      } else {
+        await loadDemoData(targetSex);
       }
-    } else {
-      await loadDemoData(sex);
+      syncPublicDemoBannerState();
     }
-    syncPublicDemoBannerState();
   })().finally(() => {
-    if (pendingDemoSelect === done) pendingDemoSelect = null;
+    if (pendingDemoSelect === done) {
+      pendingDemoSelect = null;
+      queuedDemoSex = null;
+    }
   });
   pendingDemoSelect = done;
   return done;
@@ -105,7 +115,7 @@ export function mountPublicDemoBanner(): void {
     button.dataset.publicDemoSwitch = sex;
     button.textContent = label;
     button.addEventListener('click', () => {
-      void selectPublicDemoProfile(sex);
+      selectPublicDemoProfile(sex).catch(() => {});
     });
     return button;
   };
@@ -131,6 +141,9 @@ export function mountPublicDemoBanner(): void {
     makeLink('/app/migration.html', 'Move hosted data', true),
   );
   document.body.prepend(banner);
-  globalThis.addEventListener('profile-switched', syncPublicDemoBannerState);
+  if (!profileSwitchListenerBound) {
+    profileSwitchListenerBound = true;
+    globalThis.addEventListener('profile-switched', syncPublicDemoBannerState);
+  }
   syncPublicDemoBannerState();
 }

@@ -77,7 +77,13 @@ function activateInPlaceHostedDemo(): void {
 }
 
 const transition = getHostedTransition(location.origin);
-const migrationPending = !!localStorage.getItem('labcharts-migration-pending');
+const migrationPending = (() => {
+  try {
+    return typeof localStorage !== 'undefined' && !!localStorage.getItem('labcharts-migration-pending');
+  } catch {
+    return false;
+  }
+})();
 if (migrationPending) location.replace('/app/migration.html');
 
 export const initialization: Promise<unknown> = migrationPending

@@ -44,8 +44,28 @@ export function configureStartupProfileDeps(deps: StartupProfileDependencyUpdate
 
 configureCryptoProfileDeps({ migrateProfileData });
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  } catch {}
+}
+
+function safeStorageRemove(key: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  } catch {}
+}
+
 async function migrateLegacyProfileStorage() {
-  if (localStorage.getItem('labcharts-profiles')) return;
+  if (safeStorageGet('labcharts-profiles')) return;
 
   const now = Date.now();
   const profiles = [{
@@ -67,7 +87,7 @@ async function migrateLegacyProfileStorage() {
   await saveProfiles(profiles);
   setActiveProfileId('default');
 
-  const oldImported = localStorage.getItem('labcharts-imported');
+  const oldImported = safeStorageGet('labcharts-imported');
   if (oldImported) {
     // Route through encryptedSetItem so the destination key
     // (`labcharts-default-imported`) lands in IndexedDB rather than
@@ -83,13 +103,13 @@ async function migrateLegacyProfileStorage() {
       // preserve a recoverable corrupt copy rather than destructively fixing.
     }
     await encryptedSetItem(profileStorageKey('default', 'imported'), migratedImported);
-    localStorage.removeItem('labcharts-imported');
+    safeStorageRemove('labcharts-imported');
   }
 
-  const oldUnits = localStorage.getItem('labcharts-units');
+  const oldUnits = safeStorageGet('labcharts-units');
   if (oldUnits) {
-    localStorage.setItem(profileStorageKey('default', 'units'), oldUnits);
-    localStorage.removeItem('labcharts-units');
+    safeStorageSet(profileStorageKey('default', 'units'), oldUnits);
+    safeStorageRemove('labcharts-units');
   }
 }
 
@@ -108,9 +128,12 @@ export async function initializeProfileData() {
     showNotification);
   if (savedImported) {
     try {
-      (state as ImportedProfileState).importedData = JSON.parse(savedImported) as unknown;
-      ensureImportedArray((state as ImportedProfileState).importedData, 'notes');
-      (migrateProfileData as ProfileMigrationReader)((state as ImportedProfileState).importedData);
+      const parsed: unknown = JSON.parse(savedImported);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        (state as ImportedProfileState).importedData = parsed;
+        ensureImportedArray((state as ImportedProfileState).importedData, 'notes');
+        (migrateProfileData as ProfileMigrationReader)((state as ImportedProfileState).importedData);
+      }
     } catch (e) {}
   }
   // Empty profiles also need a baseline before the first unsaved edit.
@@ -126,11 +149,11 @@ export async function initializeProfileData() {
 }
 
 export function applyProfileDisplayState() {
-  const savedUnits = localStorage.getItem(profileStorageKey(state.currentProfile, 'units'));
+  const savedUnits = safeStorageGet(profileStorageKey(state.currentProfile, 'units'));
   state.unitSystem = normalizeUnitProfile(savedUnits);
-  state.showAltUnits = localStorage.getItem(profileStorageKey(state.currentProfile, 'showAltUnits')) === 'on';
+  state.showAltUnits = safeStorageGet(profileStorageKey(state.currentProfile, 'showAltUnits')) === 'on';
 
-  const savedRange = localStorage.getItem(profileStorageKey(state.currentProfile, 'rangeMode'));
+  const savedRange = safeStorageGet(profileStorageKey(state.currentProfile, 'rangeMode'));
   state.rangeMode = savedRange === 'reference' ? 'reference' : savedRange === 'both' ? 'both' : 'optimal';
   state.profileSex = getProfileSex(state.currentProfile);
   state.profileDob = getProfileDob(state.currentProfile);

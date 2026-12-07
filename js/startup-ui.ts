@@ -111,18 +111,22 @@ function isPublicDemoStartup(): boolean {
 }
 
 function scheduleDeferredSyncAndCatalogWarmup() {
-  requestAnimationFrame(() => setTimeout(() => {
+  const runWarmup = () => setTimeout(() => {
     if (!isPublicDemoStartup() && isSyncConfigured()) void import('./sync.js')
       .then(module => module.initSync())
       .then(() => renderSyncIndicator())
       .catch(e => console.warn('[sync] deferred init failed:', e));
-    void ensureDnaTablesForPersistedState();
-  }, 0));
+    Promise.resolve(ensureDnaTablesForPersistedState()).catch(() => {});
+  }, 0);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runWarmup);
+  else runWarmup();
 }
 
 function scheduleStartupNudges() {
   if (isPublicDemoStartup()) {
-    void import('./public-demo-bootstrap.js').then(({ mountPublicDemoBanner }) => mountPublicDemoBanner());
+    void import('./public-demo-bootstrap.js')
+      .then(({ mountPublicDemoBanner }) => mountPublicDemoBanner())
+      .catch(() => {});
     return false;
   }
   // Legal acceptance is a gate: first-time users and users with stale

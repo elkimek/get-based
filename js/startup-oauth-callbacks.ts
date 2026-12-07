@@ -73,10 +73,18 @@ export function hasPendingWearableOAuthCallback(search: unknown = currentSearch(
   return false;
 }
 
+function safePathname() {
+  const raw = String(currentPathname() || '/');
+  if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+  return '/' + raw.replace(/^\/+/, '');
+}
+
 function replaceCurrentUrl() {
   const historyApi = startupRuntime().history;
   if (historyApi && typeof historyApi.replaceState === 'function') {
-    (historyApi.replaceState as (data: null, unused: string, url: unknown) => unknown)(null, '', currentPathname());
+    try {
+      (historyApi.replaceState as (data: null, unused: string, url: unknown) => unknown)(null, '', safePathname());
+    } catch {}
   }
 }
 
@@ -111,7 +119,7 @@ async function handleOpenRouterOAuthCallback(oauthCode: unknown, oauthState: unk
     markOpenRouterOAuthSettingsLocal();
     setAIProvider('openrouter');
     clearOpenRouterOAuthSession();
-    fetchOpenRouterModels(key);
+    Promise.resolve(fetchOpenRouterModels(key)).catch(() => {});
     openChatAfterInit();
     showNotification('Connected to OpenRouter successfully!', 'success');
 
@@ -156,14 +164,20 @@ export async function handleStartupOAuthCallbacks() {
     // Scrub ?code=&state= synchronously before dynamic imports, runtime config
     // fetches, or scheduler init so authorization codes never leak in Referer.
     replaceCurrentUrl();
-    const wearables = await loadWearablesConnectModule();
-    // The old eager startup path had already installed the scheduler by the
-    // time a callback completed. Preserve that behavior on callback loads.
-    // Confidential self-host integrations need the server capability before
-    // their callback can save credentials and start the initial backfill.
-    await wearables.loadWearableRuntimeConfig({ waitForFetch: true });
-    wearables.initWearableScheduler();
-    wearableHandled = await wearables.handleOAuthCallbackOnLoad(urlParams);
+    try {
+      const wearables = await loadWearablesConnectModule();
+      // The old eager startup path had already installed the scheduler by the
+      // time a callback completed. Preserve that behavior on callback loads.
+      // Confidential self-host integrations need the server capability before
+      // their callback can save credentials and start the initial backfill.
+      await wearables.loadWearableRuntimeConfig({ waitForFetch: true });
+      wearables.initWearableScheduler();
+      wearableHandled = await wearables.handleOAuthCallbackOnLoad(urlParams);
+    } catch (e) {
+      // Matched wearable OAuth state must not abort app boot or fall through to OpenRouter.
+      wearableHandled = true;
+      showNotification('Wearable connection failed: ' + getErrorMessage(e), 'error', 6000);
+    }
   }
 
   const oauthCode = urlParams.get('code');

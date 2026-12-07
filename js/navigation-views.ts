@@ -267,6 +267,7 @@ type ProductionDashboard = ReturnType<typeof createProductionDashboardShell>;
 let productionDashboard: ProductionDashboard | null = null;
 let productionConfiguration = 0;
 let productionRequest = 0;
+let navigationGeneration = 0;
 
 /** The old injected configure path remains synchronous and owns its own faults. */
 export function retireProductionDashboard(): void {
@@ -286,14 +287,15 @@ export function configureProductionDashboard(): void {
 }
 
 function captureProductionRoute(route: string) {
-  const shell = productionDashboard, configuration = productionConfiguration;
+  const shell = productionDashboard, configuration = productionConfiguration, generation = navigationGeneration;
   const profile = state.currentProfile, data = state.importedData, revision = routeRevision();
   const main = typeof document === 'undefined' ? null : document.getElementById('main-content');
   const mobile = isMobileDashboardViewport(), originalRoute = state.currentView;
   let synchronous = true;
   queueMicrotask(() => { synchronous = false; });
-  return () => !shell || shell === productionDashboard && configuration === productionConfiguration
-    && profile === state.currentProfile && data === state.importedData && revision === routeRevision()
+  return () => (!shell || shell === productionDashboard) && configuration === productionConfiguration
+    && generation === navigationGeneration && profile === state.currentProfile && data === state.importedData
+    && revision === routeRevision()
     && (state.currentView === route || synchronous && state.currentView === originalRoute)
     && (route !== 'dashboard' || isMobileDashboardViewport() === mobile)
     && (typeof document === 'undefined' ? null : document.getElementById('main-content')) === main;
@@ -701,6 +703,7 @@ const _navigate = createNavigate({
 
 const navigationCompletion = createNavigationCompletionTracker();
 export function navigate(category: Parameters<ReturnType<typeof createNavigate>>[0], data?: Parameters<ReturnType<typeof createNavigate>>[1]) {
+  navigationGeneration++;
   return productionDashboard && navigationCompletion.isActive()
     ? navigationCompletion.run(() => _navigate(category, data))
     : _navigate(category, data);

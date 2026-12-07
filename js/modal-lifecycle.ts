@@ -72,7 +72,7 @@ export function wireBackdropClose(overlay: Element, closeFn?: (() => void) | nul
   const close = typeof closeFn === 'function' ? closeFn : () => overlay.remove();
   let mouseDownInside = false;
   overlay.addEventListener('mousedown', (e) => {
-    mouseDownInside = !!(e.target as Element).closest('.modal');
+    mouseDownInside = e.target instanceof Element && !!e.target.closest('.modal');
   });
   overlay.addEventListener('click', (e) => {
     if (mouseDownInside) { mouseDownInside = false; return; }
@@ -181,7 +181,11 @@ function _isRestorableFocusTarget(target: unknown): target is HTMLElement {
 function _resolveFocusTarget(target: string | HTMLElement | undefined, overlay: Element): (Element & { focus?: () => void }) | null {
   if (!target) return null;
   if (typeof target === 'string') {
-    return overlay.querySelector(target) || document.querySelector(target);
+    try {
+      return overlay.querySelector(target) || document.querySelector(target);
+    } catch (_) {
+      return null;
+    }
   }
   return target;
 }
@@ -312,22 +316,49 @@ function _pruneDetachedModalScrollLocks() {
   }
 }
 
+let _modalScrollLockObserver: MutationObserver | null = null;
+
+function _syncModalScrollLockObserver() {
+  if (typeof document === 'undefined' || !document.body || typeof MutationObserver === 'undefined') return;
+  if (_modalScrollLocks.size > 0) {
+    if (!_modalScrollLockObserver) {
+      _modalScrollLockObserver = new MutationObserver((records) => {
+        if (records.some(record => record.removedNodes.length > 0)) {
+          _restoreModalScrollLock();
+        }
+      });
+      _modalScrollLockObserver.observe(document.body, { childList: true, subtree: true });
+    }
+  } else if (_modalScrollLockObserver) {
+    _modalScrollLockObserver.disconnect();
+    _modalScrollLockObserver = null;
+  }
+}
+
 function _restoreModalScrollLock() {
   _pruneDetachedModalScrollLocks();
-  if (_modalScrollLocks.size === 0) {
-    document.body.style.overflow = _modalScrollState.priorOverflow;
-  } else {
-    document.body.style.overflow = 'hidden';
+  if (typeof document !== 'undefined' && document.body) {
+    if (_modalScrollLocks.size === 0) {
+      document.body.style.overflow = _modalScrollState.priorOverflow;
+    } else {
+      document.body.style.overflow = 'hidden';
+    }
   }
+  _syncModalScrollLockObserver();
 }
 
 function _acquireModalScrollLock(lock: ScrollLock): void {
   _pruneDetachedModalScrollLocks();
-  if (_modalScrollLocks.size === 0) {
-    _modalScrollState.priorOverflow = document.body.style.overflow;
+  if (typeof document !== 'undefined' && document.body) {
+    if (_modalScrollLocks.size === 0) {
+      _modalScrollState.priorOverflow = document.body.style.overflow;
+    }
+    _modalScrollLocks.add(lock);
+    document.body.style.overflow = 'hidden';
+  } else {
+    _modalScrollLocks.add(lock);
   }
-  _modalScrollLocks.add(lock);
-  document.body.style.overflow = 'hidden';
+  _syncModalScrollLockObserver();
 }
 
 function _releaseModalScrollLock(lock: ScrollLock): void {
@@ -362,7 +393,7 @@ export function trapModalFocus(overlay: Element, options: ModalFocusTrapOptions 
   if (options.autoFocus !== false) {
     setTimeout(() => {
       if (teardown || _overlayFocusRequests.get(overlay) !== focusRequest
-        || !_isNodeConnected(overlay)
+        || !_canApplyDelayedInitialFocus(overlay, previouslyFocused)
         || (typeof overlay.contains === 'function' && overlay.contains(document.activeElement))
         || typeof overlay.querySelectorAll !== 'function') return;
       const focusables = getModalFocusables(overlay);
@@ -378,7 +409,10 @@ export function trapModalFocus(overlay: Element, options: ModalFocusTrapOptions 
         || overlay.querySelector?.('.confirm-dialog')
         || overlay;
       const focusables = getModalFocusables(modal);
-      if (focusables.length === 0) return;
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
       const first = (focusables[0] as HTMLElement);
       const last = (focusables[focusables.length - 1] as HTMLElement);
       if (!modal.contains(document.activeElement)) {
@@ -407,7 +441,7 @@ export function trapModalFocus(overlay: Element, options: ModalFocusTrapOptions 
     document.removeEventListener('keydown', onKeydown);
     overlay.removeAttribute?.('data-modal-focus-trap');
     _releaseModalScrollLock(overlay);
-    const previousFocusTarget = (previouslyFocused instanceof HTMLElement ? previouslyFocused : null as HTMLElement | null);
+    const previousFocusTarget = (_isRestorableFocusTarget(previouslyFocused) ? previouslyFocused : null);
     if (restoreFocus && previousFocusTarget && _isNodeConnected(previousFocusTarget)) {
       try { previousFocusTarget.focus(); } catch (e) {}
     }

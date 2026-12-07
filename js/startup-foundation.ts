@@ -3,18 +3,26 @@
 import { initEncryption, initBroadcastChannel, initFolderBackup } from './crypto.js';
 import { initMeteoConfigCache } from './sun-uvdata-config.js';
 
+function safeGetStorageItem(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function initializeStartupFoundation() {
-  if (localStorage.getItem('labcharts-backup-restore-pending') !== null) {
+  if (safeGetStorageItem('labcharts-backup-restore-pending') !== null) {
     const { recoverPendingBackupRestore } = await import('./backup.js');
     await recoverPendingBackupRestore();
   }
   // Initialize encryption (shows passphrase modal if enabled, blocks until unlocked).
   await initEncryption();
-  if (localStorage.getItem('labcharts-pending-orphan-cleanup') !== null) {
+  if (safeGetStorageItem('labcharts-pending-orphan-cleanup') !== null) {
     const { recoverPendingBackupRestore } = await import('./backup.js');
     try { await recoverPendingBackupRestore(); } catch { /* Retry again on next reload if databases remain busy. */ }
   }
-  if (localStorage.getItem('getbased-profile-shares-v1') !== null) {
+  if (safeGetStorageItem('getbased-profile-shares-v1') !== null) {
     const { hydrateShareHistory } = await import('./profile-share-history.js');
     try { await hydrateShareHistory(); } catch { /* Preserve original credentials for migration retry in Sharing. */ }
   }

@@ -47,8 +47,8 @@ export function isKnownRoute(route: unknown, preData: unknown = null) {
   route = String(route || '');
   if (CORE_ROUTES.has(route as string)) return true;
   if (!safeMarkerId(route)) return false;
-  const data = _routeData(preData);
-  return !!(data as RouteDataOperations | null | undefined)?.categories?.[route as string];
+  const categories = (_routeData(preData) as RouteDataOperations | null | undefined)?.categories;
+  return !!categories && Object.prototype.hasOwnProperty.call(categories, route as string) && !!categories[route as string];
 }
 
 function _persistCurrentView(route: string) {
@@ -111,7 +111,8 @@ export function createNavigate({ routeHandlers, syncMobileBottomNav, destroyAllC
         if (_activeAnchor && _activeAnchor.selector === data!.scrollAnchor) {
           anchor = _activeAnchor;
         } else {
-          const el = document.querySelector(data!.scrollAnchor!);
+          let el: Element | null = null;
+          try { el = document.querySelector(data!.scrollAnchor!); } catch (_) {}
           if (el) {
             const rect = el.getBoundingClientRect();
             anchor = { selector: data!.scrollAnchor!, viewportTop: rect.top };
@@ -154,6 +155,8 @@ export function createNavigate({ routeHandlers, syncMobileBottomNav, destroyAllC
     _syncSidebarActive(routeCategory);
 
     if (preservedScroll) {
+      ++_navAnchorToken;
+      _activeAnchor = null;
       _restorePixelScroll(preservedScroll);
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => _restorePixelScroll(preservedScroll));
@@ -179,23 +182,30 @@ export function createNavigate({ routeHandlers, syncMobileBottomNav, destroyAllC
       // (wheel/touch/keydown) also cancels so we never fight a manual
       // scroll. The 'scroll' event itself isn't a cancellation signal
       // because OUR scrollBy calls also fire it.
-      _activeAnchor = anchor;
       const myToken = ++_navAnchorToken;
-      const start = Date.now();
-      let cancelled = false;
-      const cancel = () => { cancelled = true; };
-      const removeCancelListeners = addViewportInputCancelListeners(cancel);
-      const cleanup = () => {
-        removeCancelListeners();
-        if (myToken === _navAnchorToken) _activeAnchor = null;
-      };
-      const reapply = () => {
-        if (cancelled || myToken !== _navAnchorToken) { cleanup(); return; }
-        if (Date.now() - start > 1200) { cleanup(); return; }
-        _restoreScrollAnchor(anchor);
+      if (typeof requestAnimationFrame === 'function') {
+        _activeAnchor = anchor;
+        const start = Date.now();
+        let cancelled = false;
+        const cancel = () => { cancelled = true; };
+        const removeCancelListeners = addViewportInputCancelListeners(cancel);
+        const cleanup = () => {
+          removeCancelListeners();
+          if (myToken === _navAnchorToken) _activeAnchor = null;
+        };
+        const reapply = () => {
+          if (cancelled || myToken !== _navAnchorToken) { cleanup(); return; }
+          if (Date.now() - start > 1200) { cleanup(); return; }
+          _restoreScrollAnchor(anchor);
+          requestAnimationFrame(reapply);
+        };
         requestAnimationFrame(reapply);
-      };
-      requestAnimationFrame(reapply);
+      } else {
+        _activeAnchor = null;
+      }
+    } else {
+      ++_navAnchorToken;
+      _activeAnchor = null;
     }
     return routeResult;
   }) as (category: unknown, data?: unknown) => unknown;
@@ -288,11 +298,16 @@ function _captureScrollAnchor() {
   return containingBest || centerBest;
 }
 
+function _escapeCssValue(value: string) {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
+  return value.replace(/["\\]/g, '\\$&');
+}
+
 function _stableSelectorFor(el: Element | null) {
   if (!el || !(el as HTMLElement).dataset) return null;
-  if ((el as HTMLElement).dataset.id) return `[data-id="${CSS.escape((el as HTMLElement).dataset.id!)}"]`;
-  if ((el as HTMLElement).dataset.screenId) return `[data-screen-id="${CSS.escape((el as HTMLElement).dataset.screenId!)}"]`;
-  if ((el as HTMLElement).dataset.roomId) return `[data-room-id="${CSS.escape((el as HTMLElement).dataset.roomId!)}"]`;
+  if ((el as HTMLElement).dataset.id) return `[data-id="${_escapeCssValue((el as HTMLElement).dataset.id!)}"]`;
+  if ((el as HTMLElement).dataset.screenId) return `[data-screen-id="${_escapeCssValue((el as HTMLElement).dataset.screenId!)}"]`;
+  if ((el as HTMLElement).dataset.roomId) return `[data-room-id="${_escapeCssValue((el as HTMLElement).dataset.roomId!)}"]`;
   return null;
 }
 

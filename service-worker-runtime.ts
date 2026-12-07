@@ -203,10 +203,10 @@ function installServiceWorkerRuntime({
     for (let attempt = 1; attempt <= PRECACHE_ATTEMPTS; attempt += 1) {
       try {
         const response = await fetch(url, { cache: 'reload' });
-        if (!response.ok) {
+        if (!response.ok || isUnsafeCachedResponse(response)) {
           // Release the failed transfer before retrying alongside other shell downloads.
           void response.body?.cancel().catch(() => {});
-          throw new Error(`HTTP ${response.status}`);
+          throw new Error(!response.ok ? `HTTP ${response.status}` : 'Cross-origin or opaque precache response');
         }
         await cache.put(url, await networkCacheResponse(url, response));
         return;
@@ -248,8 +248,21 @@ function installServiceWorkerRuntime({
     }
   }
 
+  function isUnsafeCachedResponse(response: Response): boolean {
+    if (response.type === 'opaque' || response.type === 'opaqueredirect' || response.type === 'error') return true;
+    if (response.url) {
+      try {
+        if (new URL(response.url, scope.location.origin).origin !== scope.location.origin) return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function cacheResponse(request: RequestInfo | URL, response: Response) {
     if (response.status === 206 || !response.ok) return Promise.resolve();
+    if (isUnsafeCachedResponse(response)) return Promise.resolve();
     const reqHeaders = typeof request === 'object' && request !== null && 'headers' in request ? (request as Request).headers : null;
     if (reqHeaders && typeof reqHeaders.has === 'function' && reqHeaders.has('authorization')) return Promise.resolve();
     const cacheControl = response.headers?.get?.('cache-control') || '';
@@ -398,9 +411,10 @@ function installServiceWorkerRuntime({
     const pending = pendingClientBuilds.get(clientId);
     if (pending) return pending.promise;
     let client: Client | undefined;
-    try { client = await scope.clients.get(clientId); }
-    catch { return undefined; }
-    if (!client || new URL(client.url).origin !== scope.location.origin) return undefined;
+    try {
+      client = await scope.clients.get(clientId);
+      if (!client || new URL(client.url).origin !== scope.location.origin) return undefined;
+    } catch { return undefined; }
     const concurrent = pendingClientBuilds.get(clientId);
     if (concurrent) return concurrent.promise;
     const recent = knownClientBuild(clientId);
@@ -482,7 +496,10 @@ function installServiceWorkerRuntime({
             clearNavigationProof(client.id);
             keep.add(`labcharts-vbuild-${id}`);
           }
-          else { unknown = true; client.postMessage({ type: 'REQUEST_CLIENT_BUILD_ID' }); }
+          else {
+            unknown = true;
+            try { client.postMessage({ type: 'REQUEST_CLIENT_BUILD_ID' }); } catch {}
+          }
         }
         if (unknown) return;
       }
@@ -651,6 +668,9 @@ function installServiceWorkerRuntime({
     // Live same-origin endpoints must never enter the versioned app cache.
     if (sameOrigin && url.pathname.startsWith('/api/')) return;
 
+    // Cache API only supports GET, and the app cache owns same-origin files only.
+    if (event.request.method !== 'GET' || !sameOrigin) return;
+
     // The lightweight update probe is always fresh. Preview/local builds also
     // fetch version.js afresh because they can change without version bumps.
     if (
@@ -669,9 +689,6 @@ function installServiceWorkerRuntime({
       );
       return;
     }
-
-    // Cache API only supports GET, and the app cache owns same-origin files only.
-    if (event.request.method !== 'GET' || !sameOrigin) return;
 
     const previousEvoluHash = !url.search && !url.hash ? previousEvoluAssets.get(url.pathname) : undefined;
     if (buildId && isProduction && previousEvoluHash) {
@@ -701,7 +718,8 @@ function installServiceWorkerRuntime({
       if (!isProduction) {
         event.respondWith(
           fetchAndCache(event.request, event).catch(async () => (migrationDocument
-            ? await matchCurrentCache('/app/migration.html').catch(() => undefined) : undefined) || ownedNavigationShell()) as Promise<Response>
+            ? await matchCurrentCache('/app/migration.html').catch(() => undefined) : undefined)
+            || (await ownedNavigationShell()) || unavailableOwnedResponse())
         );
         return;
       }
@@ -726,8 +744,8 @@ function installServiceWorkerRuntime({
           // and claim a false build. A missing atomic app shell fails closed.
           return buildId ? unavailableOwnedResponse() : fetchNavigation();
         }
-        return fetchNavigation().catch(() => ownedNavigationShell()) as Promise<Response>;
-      })() as Promise<Response>);
+        return fetchNavigation().catch(async () => (await ownedNavigationShell()) || unavailableOwnedResponse());
+      })());
       return;
     }
 
@@ -735,7 +753,7 @@ function installServiceWorkerRuntime({
     // caches; production uses the atomic versioned cache first.
     if (!isProduction) {
       event.respondWith(
-        fetchAndCache(event.request, event).catch(() => matchCurrentCache(event.request)) as Promise<Response>
+        fetchAndCache(event.request, event).catch(async () => (await matchCurrentCache(event.request).catch(() => undefined)) || unavailableOwnedResponse())
       );
       return;
     }

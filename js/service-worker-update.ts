@@ -124,6 +124,8 @@ export function isDevServiceWorkerHost(hostname: string | null | undefined) {
   if (!hostname) return false;
   return hostname === 'localhost'
     || hostname === '127.0.0.1'
+    || hostname === '::1'
+    || hostname === '[::1]'
     || hostname.endsWith('.local');
 }
 
@@ -148,6 +150,7 @@ function canPromptForUpdate(registration: UpdateRegistrationView | null | undefi
 }
 
 function removeBanner() {
+  if (typeof document === 'undefined') return;
   document.getElementById(UPDATE_BANNER_ID)?.remove();
   document.body?.classList.remove('version-update-visible');
 }
@@ -172,6 +175,7 @@ export function hideVersionUpdateBanner() {
 }
 
 export function showVersionUpdateBanner(registration?: UpdateRegistrationView | null) {
+  if (typeof document === 'undefined' || !document.body) return false;
   const waitingWorker = getServiceWorker(registration);
   const waitingUpdate = !!waitingWorker && waitingWorker !== dismissedWaitingWorker;
   if (!reloadAvailable && !waitingUpdate && !requestedWorker && !pendingUpdateCheck && !activationError) return false;
@@ -402,7 +406,7 @@ export async function checkForAppVersionUpdate(
   if (!fetchVersion) return false;
   const now = Date.now();
   const sharedLastCheckAt = Math.max(lastUpdateCheckAt, getStoredLastCheckAt(win));
-  if (!force && now - sharedLastCheckAt < UPDATE_CHECK_INTERVAL_MS) return false;
+  if (!force && sharedLastCheckAt <= now && now - sharedLastCheckAt < UPDATE_CHECK_INTERVAL_MS) return false;
   storeLastCheckAt(win, now);
 
   try {
