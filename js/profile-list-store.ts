@@ -168,12 +168,12 @@ export async function initProfilesCache() {
   await migrateProfiles(profiles);
 }
 
-async function migrateProfiles(profiles: StoredProfileRecord[]) {
-  const migrated = cloneProfiles(profiles);
+function applyProfileDefaults(rawProfiles: StoredProfileRecord[]): { changed: boolean; migrated: StoredProfileRecord[] } {
+  const migrated = cloneProfiles(rawProfiles);
   let changed = false;
   const now = Date.now();
   for (let i = 0; i < migrated.length; i++) {
-    const rawProfile = profiles[i];
+    const rawProfile = rawProfiles[i];
     const profile = migrated[i]!;
     if (!Array.isArray(rawProfile?.tags)) { profile.tags = []; changed = true; }
     if (typeof profile.notes !== 'string') { profile.notes = ''; changed = true; }
@@ -184,7 +184,19 @@ async function migrateProfiles(profiles: StoredProfileRecord[]) {
     if (profile.height === undefined) { profile.height = null; changed = true; }
     if (profile.heightUnit === undefined) { profile.heightUnit = 'cm'; changed = true; }
   }
-  if (changed) await saveProfiles(migrated);
+  return { changed, migrated };
+}
+
+async function migrateProfiles(initialProfiles: StoredProfileRecord[]) {
+  if (!applyProfileDefaults(initialProfiles).changed) return;
+  await enqueueProfileWrite(async () => {
+    const raw = await profileListStoreDeps.encryptedGetItem('labcharts-profiles', { throwOnDecryptError: true });
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.some(profile => !profile || typeof profile !== 'object' || Array.isArray(profile) || typeof profile.id !== 'string' || !profile.id)
+      || new Set(parsed.map(profile => profile.id)).size !== parsed.length) return;
+    const { changed, migrated } = applyProfileDefaults(parsed as StoredProfileRecord[]);
+    if (changed) await persistProfiles(migrated);
+  });
 }
 
 let profileWriteTail = Promise.resolve();
@@ -229,10 +241,15 @@ async function persistProfiles(profiles: StoredProfileRecord[]) {
 
 export async function saveProfiles(profiles: StoredProfileRecord[]) {
   const trackedBase = getProfileSnapshotOrigin(profiles);
+  const fallbackBase = trackedBase || getProfiles();
   const desired = cloneProfiles(profiles);
   await enqueueProfileWrite(async () => {
     const current = await readDurableProfiles();
-    const next = trackedBase ? rebaseProfiles(trackedBase, desired, current) : desired;
+    // When a caller passes an untracked literal list while durable storage is
+    // empty (e.g. initial setup or after a wipe), do not treat stale in-memory
+    // state.profiles as a baseline that drops the caller's list.
+    const base = trackedBase || (current.length === 0 ? [] : fallbackBase);
+    const next = rebaseProfiles(base, desired, current);
     await persistProfiles(next);
   });
 }

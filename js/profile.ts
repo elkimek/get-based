@@ -459,7 +459,10 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
   const initialProfiles = getProfiles();
   if (initialProfiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
   if (await profileDeps.showConfirmDialog('Delete this profile and all its data? This cannot be undone.')) {
-    const outcome = await withProfileListLock(async ({ read, persist: saveProfiles }) => {
+    // Acquire the profile data queue BEFORE the profile-list lock to match the
+    // global lock order used by persistProfileSnapshot (data queue -> list lock)
+    // and prevent AB-BA deadlocks with concurrent saves touching timestamps.
+    const outcome = await queueProfileDataWrite(profileId, () => withProfileListLock(async ({ read, persist: saveProfiles }) => {
       const currentProfiles = await read().catch(() => getProfiles());
       if (!currentProfiles.some(p => p.id === profileId)) return { status: 'already-deleted' as const, updated: currentProfiles };
       if (currentProfiles.length <= 1) return { status: 'last-profile' as const, updated: currentProfiles };
@@ -468,23 +471,21 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
       // an old live row and recreating the deleted profile.
       markLocalProfileDeleteIntent(profileId, isDemoProfileId(profileId, currentProfiles) ? 'local-demo' : 'local');
       try {
-        await queueProfileDataWrite(profileId, async () => {
-          const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
-          let agentAccess: { token?: unknown } | null = null;
-          if (raw) {
-            try {
-              const parsed: unknown = JSON.parse(raw);
-              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                agentAccess = (parsed as { agentAccess?: { token?: unknown } | null }).agentAccess ?? null;
-              }
-            } catch { /* Corrupt JSON must not make a broken profile undeletable. */ }
-          }
-          if (typeof agentAccess?.token === 'string' && agentAccess.token) {
-            const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
-            await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
-          }
-          await clearProfileStorage(profileId);
-        });
+        const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
+        let agentAccess: { token?: unknown } | null = null;
+        if (raw) {
+          try {
+            const parsed: unknown = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              agentAccess = (parsed as { agentAccess?: { token?: unknown } | null }).agentAccess ?? null;
+            }
+          } catch { /* Corrupt JSON must not make a broken profile undeletable. */ }
+        }
+        if (typeof agentAccess?.token === 'string' && agentAccess.token) {
+          const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
+          await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
+        }
+        await clearProfileStorage(profileId);
       } catch (error) {
         clearLocalProfileDeleteIntent(profileId);
         return { status: 'cleanup-failed' as const, error, updated: currentProfiles };
@@ -492,7 +493,7 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
       const updated = currentProfiles.filter(p => p.id !== profileId) as ProfileRecord[];
       await saveProfiles(updated);
       return { status: 'deleted' as const, updated };
-    });
+    }));
     if (outcome.status === 'already-deleted') { if (onComplete) onComplete(); return; }
     if (outcome.status === 'last-profile') { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
     if (outcome.status === 'cleanup-failed') {

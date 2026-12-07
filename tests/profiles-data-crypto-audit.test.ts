@@ -912,5 +912,62 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
 
       expect(document.getElementById('backup-nudge-download')).not.toBeNull();
     });
+
+    it('deleteProfile and concurrent saveImportedDataForProfile share data->list lock order without deadlocking', async () => {
+      let durable = [makeProfile('a'), makeProfile('b')];
+      configureProfileDeps({
+        showConfirmDialog: async () => true,
+        showNotification: () => {},
+        deleteProfileFromRelay: () => {},
+        encryptedGetItem: async () => JSON.stringify(durable),
+        encryptedSetItem: async (_key, value) => { durable = JSON.parse(value); },
+      });
+      configureProfileStorageCleanupDeps({
+        deleteWearablesDB: async () => {},
+        deleteCycleDB: async () => {},
+        deleteNutritionDB: async () => {},
+        encryptedRemoveItem: async () => {},
+        getBlobKeys: async () => [],
+        getDatabaseNames: async () => [],
+      });
+      state.profiles = structuredClone(durable);
+      state.currentProfile = 'b';
+      const dataA = createDefaultProfileData();
+      await encryptedSetItem('labcharts-a-imported', JSON.stringify(dataA));
+
+      // Run save (holds data queue -> touches profile list) and delete (acquires
+      // data queue -> profile list) concurrently; both must settle cleanly.
+      const savePromise = saveImportedDataForProfile('a', { ...dataA, contextNotes: 'in-flight' });
+      const deletePromise = deleteProfile('a');
+      await Promise.all([savePromise, deletePromise]);
+
+      expect(durable.map(p => p.id)).toEqual(['b']);
+    });
+
+    it('initProfilesCache migration preserves profiles added concurrently before migration writes', async () => {
+      let readCount = 0;
+      let durable: Record<string, unknown>[] = [{ id: 'legacy', name: 'Legacy' }];
+      configureProfileDeps({
+        encryptedGetItem: async () => {
+          readCount++;
+          if (readCount === 2) {
+            // Simulate another tab adding a profile after initial read, before migration lock
+            durable = [
+              { id: 'legacy', name: 'Legacy' },
+              makeProfile('concurrent-tab', { name: 'Added In Other Tab' }),
+            ];
+          }
+          return JSON.stringify(durable);
+        },
+        encryptedSetItem: async (_key, value) => {
+          durable = JSON.parse(value);
+        },
+      });
+
+      await initProfilesCache();
+
+      expect(durable.map(p => p.id)).toEqual(['legacy', 'concurrent-tab']);
+      expect(Array.isArray(durable[0]?.tags)).toBe(true);
+    });
   });
 });
