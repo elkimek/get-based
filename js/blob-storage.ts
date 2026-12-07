@@ -16,6 +16,7 @@
 // API and small payload sizes are a better fit.
 
 import { getErrorMessage } from './caught-error.js';
+import { registerAppErasureHook } from './app-erasure-hooks.js';
 
 const DB_NAME = 'labcharts-blobs';
 const STORE_NAME = 'kv';
@@ -31,7 +32,7 @@ let _dbPromise: Promise<IDBDatabase> | null = null;
 function _openDB(): Promise<IDBDatabase> {
   if (!_idbAvailable) return Promise.reject(new Error('IndexedDB not available'));
   if (_dbPromise) return _dbPromise;
-  _dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -39,15 +40,39 @@ function _openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME);
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (_dbPromise !== pending) {
+        db.close();
+        reject(new Error('Blob storage connection was closed.'));
+        return;
+      }
+      db.onversionchange = () => {
+        db.close();
+        if (_dbPromise === pending) _dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('IndexedDB open blocked'));
   });
+  _dbPromise = pending;
   // Reset on failure so the next caller can retry instead of forever
   // returning the same rejected promise.
-  _dbPromise.catch(() => { _dbPromise = null; });
-  return _dbPromise;
+  pending.catch(() => { if (_dbPromise === pending) _dbPromise = null; });
+  return pending;
 }
+
+export async function closeBlobDB(): Promise<void> {
+  const pending = _dbPromise;
+  _dbPromise = null;
+  if (!pending) return;
+  try {
+    (await pending).close();
+  } catch { /* connection may already have failed to open */ }
+}
+
+registerAppErasureHook(closeBlobDB);
 
 export async function getBlob<T = string>(key: string): Promise<T | null> {
   if (!_idbAvailable) return null;

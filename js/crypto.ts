@@ -9,6 +9,7 @@ import {
   isEncryptedObject,
   openDataKey,
   parseEncryptedStringEnvelope as parseEncryptedValue,
+  verifyStoredDataKey,
   wrapDataKey,
 } from './crypto-passphrase-key.js';
 export type { ObjectEncryptionEnvelope } from './crypto-passphrase-key.js';
@@ -31,6 +32,8 @@ interface CryptoProfileDeps {
 }
 
 import { getErrorMessage } from './caught-error.js';
+import { registerAppErasureHook } from './app-erasure-hooks.js';
+import { isProfileDataTransitionActive } from './profile-load-safety.js';
 import { isAppExtensionSyncEncryptedStorageKey } from './app-extension-runtime.js';
 import { state } from './state.js';
 import { queueProfileDataWrite, profileDataBaseline, rebaseLiveProfileData, adoptProfileData, rememberProfileData } from './profile-data-writes.js';
@@ -58,40 +61,19 @@ import {
 } from './wearables-store.js';
 import { isDataProtectionStylesheetLoaded, loadDataProtectionStylesheetForAction } from './modal-lifecycle.js';
 import {
-  changePassphrase,
-  configureCryptoUi,
-  disableEncryption,
-  installCryptoActionDelegates,
-  loadBackupSnapshots,
-  maybeShowBackupNudge,
-  maybeShowEncryptionNudge,
-  renderBackupSection,
-  renderEncryptionSection,
-  prepareBackupSection,
-  prepareEncryptionSection,
-  hydrateProtectionSettings,
-  disposeSettingsProtection,
-  showEnableEncryptionModal,
-  showPassphraseModal,
-  toggleBackupSnapshots,
+  changePassphrase, configureCryptoUi, disableEncryption, installCryptoActionDelegates,
+  loadBackupSnapshots, maybeShowBackupNudge, maybeShowEncryptionNudge,
+  renderBackupSection, renderEncryptionSection, prepareBackupSection, prepareEncryptionSection,
+  hydrateProtectionSettings, disposeSettingsProtection, showEnableEncryptionModal,
+  showPassphraseModal, toggleBackupSnapshots,
 } from './crypto-ui.js';
 
 export { getCachedKey, updateKeyCache } from './crypto-key-cache.js';
 export {
-  changePassphrase,
-  disableEncryption,
-  installCryptoActionDelegates,
-  loadBackupSnapshots,
-  maybeShowBackupNudge,
-  maybeShowEncryptionNudge,
-  renderBackupSection,
-  renderEncryptionSection,
-  prepareBackupSection,
-  prepareEncryptionSection,
-  hydrateProtectionSettings,
-  disposeSettingsProtection,
-  showEnableEncryptionModal,
-  toggleBackupSnapshots,
+  changePassphrase, disableEncryption, installCryptoActionDelegates,
+  loadBackupSnapshots, maybeShowBackupNudge, maybeShowEncryptionNudge,
+  renderBackupSection, renderEncryptionSection, prepareBackupSection, prepareEncryptionSection,
+  hydrateProtectionSettings, disposeSettingsProtection, showEnableEncryptionModal, toggleBackupSnapshots,
 };
 
 const appWindow = (typeof window !== 'undefined' ? window : {}) as Window & typeof globalThis & { __WEARABLES_TEST?: boolean };
@@ -641,12 +623,7 @@ async function migrateLocalIDB(mode: StorageMode) {
 }
 
 async function verifyDataKey(key: CryptoKey) {
-  const profilesRaw = localStorage.getItem('labcharts-profiles');
-  if (profilesRaw && isEncryptedValue(profilesRaw)) {
-    const parsed = parseEncryptedValue(profilesRaw);
-    if (!parsed) throw new Error('Invalid encrypted profile list.');
-    await decrypt(key, parsed.iv, parsed.ciphertext, parsed.aadBound ? 'labcharts-profiles' : undefined);
-  }
+  await verifyStoredDataKey(key, { isSensitiveKey, getBlobKeys, getBlob });
 }
 
 async function unlockEncryption(passphrase: string) {
@@ -660,11 +637,16 @@ async function unlockEncryption(passphrase: string) {
 }
 
 async function prepareEncryption(passphrase: string) {
-  const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-  const manifest = await wrapDataKey(passphrase, dek);
-  _sessionKey = await openDataKey(passphrase, manifest);
-  localStorage.setItem(ENCRYPTION_MANIFEST_KEY, manifest);
-  localStorage.setItem('labcharts-encryption-enabled', 'true');
+  const prepare = async () => {
+    if (getEncryptionEnabled() || localStorage.getItem(ENCRYPTION_MANIFEST_KEY)) throw new Error('Encryption is already enabled. Reload to unlock with your existing passphrase.');
+    const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    const manifest = await wrapDataKey(passphrase, dek);
+    _sessionKey = await openDataKey(passphrase, manifest);
+    localStorage.setItem(ENCRYPTION_MANIFEST_KEY, manifest);
+    localStorage.setItem('labcharts-encryption-enabled', 'true');
+  };
+  if (globalThis.navigator?.locks) await navigator.locks.request(ENCRYPTION_MANIFEST_KEY, prepare);
+  else await prepare();
 }
 
 async function migrateEncryptionStorage() {
@@ -751,34 +733,38 @@ configureCryptoUi({
 // CROSS-TAB SYNC (BroadcastChannel)
 // ═══════════════════════════════════════════════
 let _bc: BroadcastChannel | null = null;
+registerAppErasureHook(() => { _sessionKey = null; clearKeyCache(); try { _bc?.close(); } catch {} _bc = null; });
 
 export function initBroadcastChannel() {
   if (typeof BroadcastChannel === 'undefined') return;
+  try { _bc?.close(); } catch {}
   _bc = new BroadcastChannel('labcharts-sync');
   _bc.onmessage = async (event) => {
     const { type, profileId } = (event.data || {}) as { type?: unknown; profileId?: string };
-    if (type === 'data-changed' && profileId === state.currentProfile) {
-      // Serialize reads with saves so an older broadcast cannot roll back a
-      // newer commit. Retain unsaved edits and their conflict baseline.
-      await queueProfileDataWrite(profileId, async () => {
-        const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'));
-        if (!raw || profileId !== state.currentProfile) return;
-        const persisted = JSON.parse(raw) as ProfileData;
-        ensureImportedArray(persisted, 'notes');
-        ensureImportedArray(persisted, 'supplements');
-        cryptoProfileDeps.migrateProfileData?.(persisted);
-        const live = state.importedData;
-        const baseline = profileDataBaseline(live);
-        if (!baseline) return; // Unknown snapshot: do not discard local edits.
-        const result = rebaseLiveProfileData(baseline, live, persisted);
-        state.importedData = adoptProfileData(live, result.data);
-        rememberProfileData(state.importedData, result.baseline);
-        cryptoProfileDeps.invalidateData?.();
-        if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('labcharts-sync-applied', { detail: { profileId, source: 'broadcast' } }));
-        buildCryptoSidebar();
-        navigateCryptoView(state.currentView || 'dashboard');
-      }).catch(() => { /* retain current data if the remote snapshot cannot be read */ });
-    }
+    if (type !== 'data-changed' || profileId !== state.currentProfile || isProfileDataTransitionActive()) return;
+    // Serialize reads with saves so an older broadcast cannot roll back a
+    // newer commit. Retain unsaved edits and their conflict baseline.
+    await queueProfileDataWrite(profileId, async () => {
+      if (profileId !== state.currentProfile || isProfileDataTransitionActive()) return;
+      const live = state.importedData;
+      const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
+      if (!raw || profileId !== state.currentProfile || isProfileDataTransitionActive() || state.importedData !== live) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      const persisted = parsed as ProfileData;
+      ensureImportedArray(persisted, 'notes');
+      ensureImportedArray(persisted, 'supplements');
+      cryptoProfileDeps.migrateProfileData?.(persisted);
+      const baseline = profileDataBaseline(live);
+      if (!baseline) return; // Unknown snapshot: do not discard local edits.
+      const result = rebaseLiveProfileData(baseline, live, persisted);
+      state.importedData = adoptProfileData(live, result.data);
+      rememberProfileData(state.importedData, result.baseline);
+      cryptoProfileDeps.invalidateData?.();
+      if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('labcharts-sync-applied', { detail: { profileId, source: 'broadcast' } }));
+      buildCryptoSidebar();
+      navigateCryptoView(state.currentView || 'dashboard');
+    }).catch(() => { /* retain current data if the remote snapshot cannot be read */ });
   };
 }
 

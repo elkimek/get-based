@@ -44,10 +44,23 @@ export function configureClientListFormRuntime(runtime: unknown = {}): ClientLis
 let editingId: string | null = null;
 let pendingAvatar: string | null | undefined;
 let latitudeTimer: ReturnType<typeof setTimeout> | null = null;
+let formSession = 0;
+let savingForm = false;
+
+export function isClientFormOpen(): boolean {
+  const modal = typeof document !== 'undefined' ? document.getElementById('client-list-modal') : null;
+  return Boolean(modal?.querySelector('.cl-form'));
+}
 
 export function resetClientListFormState() {
+  if (latitudeTimer) {
+    clearTimeout(latitudeTimer);
+    latitudeTimer = null;
+  }
+  formSession++;
   editingId = null;
   pendingAvatar = undefined;
+  savingForm = false;
 }
 
 function _clInput(id: string) {
@@ -74,8 +87,11 @@ function _clTagText(pill: Element) {
 
 function _resizeAvatar(file: File) {
   return new Promise<string>((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const revoke = () => { try { URL.revokeObjectURL(objectUrl); } catch {} };
     const img = new Image();
     img.onload = () => {
+      revoke();
       const size = 80;
       const canvas = document.createElement('canvas');
       canvas.width = size;
@@ -91,22 +107,47 @@ function _resizeAvatar(file: File) {
       ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
       resolve(canvas.toDataURL('image/jpeg', 0.8));
     };
-    img.onerror = reject;
-    img.src = URL.createObjectURL(file);
+    img.onerror = error => {
+      revoke();
+      reject(error);
+    };
+    img.src = objectUrl;
   });
 }
 
+const SAFE_FORM_AVATAR_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const MAX_FORM_AVATAR_CHARS = 512_000;
+
 function _isSafeAvatarSrc(src: unknown) {
-  return typeof src === 'string' && src.startsWith('data:image/');
+  return typeof src === 'string' && src.length <= MAX_FORM_AVATAR_CHARS && SAFE_FORM_AVATAR_RE.test(src);
+}
+
+function _isValidClientDob(dob: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return false;
+  const [yearStr, monthStr, dayStr] = dob.split('-');
+  const year = Number(yearStr), month = Number(monthStr), day = Number(dayStr);
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return false;
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return parsed.getTime() <= todayUtc;
 }
 
 export function openClientForm(profileId?: string) {
+  if (latitudeTimer) {
+    clearTimeout(latitudeTimer);
+    latitudeTimer = null;
+  }
+  const session = ++formSession;
   editingId = profileId || null;
   pendingAvatar = undefined;
+  savingForm = false;
   const modal = document.getElementById('client-list-modal');
   if (!modal) return;
   const profiles = getProfiles();
   const profile = profileId ? profiles.find(candidate => candidate.id === profileId) : null;
+  const isActiveProfile = Boolean(profile && profile.id === state.currentProfile);
 
   const name = profile ? profile.name : '';
   const sex = profile ? (profile.sex || '') : '';
@@ -118,23 +159,24 @@ export function openClientForm(profileId?: string) {
   const status = profile ? (profile.status || 'active') : 'active';
   const avatar = profile ? (profile.avatar || '') : '';
   const heightData = profile ? getProfileHeight(profile.id) : { height: null, unit: 'cm' };
-  const heightUnit = heightData.unit || 'cm';
+  const heightUnit = heightData.unit === 'in' ? 'in' : 'cm';
   const heightValue = heightData.height == null || heightData.height === '' ? null : Number(heightData.height);
-  const heightDisplay = heightValue ? _clFormatHeightInput(heightValue, heightUnit) : '';
+  const heightDisplay = heightValue != null && Number.isFinite(heightValue) && heightValue > 0 ? _clFormatHeightInput(heightValue, heightUnit) : '';
 
   const avatarColor = getAvatarColor(profile ? profile.id : 'new');
   const avatarInitial = (name || '?')[0]!.toUpperCase();
   const avatarPreview = projectClientFormAvatar(avatar, !!(avatar && _isSafeAvatarSrc(avatar)), avatarColor, avatarInitial);
 
   modal.innerHTML = renderClientListForm(projectClientListForm({
-    editing:!!profile, avatar:avatarPreview, removeAvatar:!!avatar,
+    editing:!!profile, avatar:avatarPreview, removeAvatar:!!(avatar && _isSafeAvatarSrc(avatar)),
     readCount:()=>profile ? profile.name || 'Profile' : 'Create a local profile',
     name, sex, dob, country, zip, tags, notes, status, heightUnit, heightDisplay,
     officialHost:isOfficialGetbasedHost, readHaplogroups:getClientHaplogroupList,
-    readSelectedHaplogroup:()=>state.importedData?.genetics?.mtdna?.haplogroup,
-    readCouplingLabel:()=>state.importedData?.genetics?.mtdna?.coupling?.shortLabel,
+    readSelectedHaplogroup:()=>isActiveProfile ? state.importedData?.genetics?.mtdna?.haplogroup : undefined,
+    readCouplingLabel:()=>isActiveProfile ? state.importedData?.genetics?.mtdna?.coupling?.shortLabel : undefined,
   }));
   requestAnimationFrame(() => {
+    if (session !== formSession) return;
     _clUpdateLat();
     _clUpdateBMI();
   });
@@ -151,16 +193,24 @@ function _clGoToHealthMetrics(event: Event) {
 
 async function _clSaveForm(event: Event) {
   event.preventDefault();
+  if (savingForm) return;
   const name = (_clInput('cl-name')?.value || '').trim();
   if (!name) return;
   const sexButton = document.querySelector('#cl-sex-toggle .sex-toggle-btn.active');
-  const sex = sexButton instanceof HTMLElement ? sexButton.dataset.sex || null : null;
-  const dob = _clInput('cl-dob')?.value || null;
+  const rawSex = sexButton instanceof HTMLElement ? sexButton.dataset.sex || null : null;
+  const sex = rawSex === 'male' || rawSex === 'female' ? rawSex : null;
+  const dobRaw = (_clInput('cl-dob')?.value || '').trim();
+  if (dobRaw && !_isValidClientDob(dobRaw)) {
+    showClientListNotification('Enter a valid date of birth that is not in the future.', 'error');
+    return;
+  }
+  const dob = dobRaw || null;
   const country = (_clInput('cl-country')?.value || '').trim();
   const zip = (_clInput('cl-zip')?.value || '').trim();
   const notes = (_clTextarea('cl-notes')?.value || '').trim();
   const statusRadio = document.querySelector('input[name="cl-status"]:checked');
-  const status = statusRadio instanceof HTMLInputElement ? statusRadio.value : 'active';
+  const rawStatus = statusRadio instanceof HTMLInputElement ? statusRadio.value : 'active';
+  const status = rawStatus === 'flagged' || rawStatus === 'archived' ? rawStatus : 'active';
 
   const tags: string[] = [];
   document.querySelectorAll('#cl-tags-wrap .cl-tag-pill').forEach(pill => {
@@ -168,18 +218,33 @@ async function _clSaveForm(event: Event) {
     if (text && !tags.includes(text)) tags.push(text);
   });
 
-  const heightRaw = parseFloat(_clInput('cl-height')?.value || '');
-  const heightUnit = _clInput('cl-height-unit')?.value || 'cm';
-  const height = heightRaw ? (heightUnit === 'in' ? Math.round(heightRaw * 2.54 * 10) / 10 : Math.round(heightRaw)) : null;
+  const heightText = (_clInput('cl-height')?.value || '').trim();
+  const heightRaw = parseFloat(heightText);
+  const heightUnit = _clInput('cl-height-unit')?.value === 'in' ? 'in' : 'cm';
+  let height: number | null = null;
+  if (heightText) {
+    if (!Number.isFinite(heightRaw) || heightRaw <= 0) {
+      showClientListNotification('Enter a valid positive height.', 'error');
+      return;
+    }
+    height = heightRaw ? (heightUnit === 'in' ? Math.round(heightRaw * 2.54 * 10) / 10 : Math.round(heightRaw)) : null;
+    if (height == null || height < 30 || height > 300) {
+      showClientListNotification('Height must be between 30 cm and 300 cm.', 'error');
+      return;
+    }
+  }
 
   const avatarUpdate: { avatar?: string | null } = {};
   if (pendingAvatar !== undefined) avatarUpdate.avatar = pendingAvatar;
 
+  const targetId = editingId;
+  const session = formSession;
+  savingForm = true;
   try {
-    if (editingId) {
-      const updated = await updateProfileMeta(editingId, { name, sex, dob, location: { country, zip }, tags, notes, status, height, heightUnit, ...avatarUpdate });
+    if (targetId) {
+      const updated = await updateProfileMeta(targetId, { name, sex, dob, location: { country, zip }, tags, notes, status, height, heightUnit, ...avatarUpdate });
       if (!updated) return;
-      if (editingId === state.currentProfile) {
+      if (targetId === state.currentProfile) {
         if (sex !== undefined) state.profileSex = sex;
         if (dob !== undefined) state.profileDob = dob;
       }
@@ -191,11 +256,15 @@ async function _clSaveForm(event: Event) {
       await refreshClientProfileButton();
       showClientListNotification(`"${name}" created`, 'success');
     }
-    editingId = null;
-    clientListFormRuntime.renderClientList();
+    if (session === formSession) {
+      resetClientListFormState();
+      clientListFormRuntime.renderClientList();
+    }
   } catch {
     // The profile persistence boundary reports the actionable storage error.
     // Keep the populated form open so the user can retry without data loss.
+  } finally {
+    if (session === formSession) savingForm = false;
   }
 }
 
@@ -208,7 +277,16 @@ async function _clHaplogroupChanged() {
     if (label) label.textContent = '';
     return;
   }
+  if (!editingId || editingId !== state.currentProfile) {
+    select.value = '';
+    if (label) label.textContent = '';
+    showClientListNotification('Switch to this profile first to set its mtDNA haplogroup.', 'info');
+    return;
+  }
+  const session = formSession;
+  const targetId = editingId;
   await setClientManualHaplogroup(haplogroup);
+  if (session !== formSession || state.currentProfile !== targetId) return;
   const mitochondrial = state.importedData?.genetics?.mtdna;
   if (label) label.textContent = mitochondrial?.coupling?.shortLabel || '';
 }
@@ -216,8 +294,10 @@ async function _clHaplogroupChanged() {
 async function _clAvatarChanged(input: HTMLInputElement) {
   const file = input.files?.[0];
   if (!file) return;
+  const session = formSession;
   try {
     const dataUrl = await _resizeAvatar(file);
+    if (session !== formSession) return;
     pendingAvatar = dataUrl;
     const container = document.querySelector('.cl-avatar-picker');
     if (container) {
@@ -235,7 +315,7 @@ async function _clAvatarChanged(input: HTMLInputElement) {
       }
     }
   } catch {
-    showClientListNotification('Could not load image', 'error');
+    if (session === formSession) showClientListNotification('Could not load image', 'error');
   }
   input.value = '';
 }
@@ -322,9 +402,14 @@ function _clUpdateLat() {
   }
 
   if (latitudeTimer) clearTimeout(latitudeTimer);
+  const session = formSession;
   latitudeTimer = setTimeout(() => {
     if (!zip) return;
     detectLatitudeWithAI(country, zip).then(() => {
+      if (session !== formSession) return;
+      const currentCountry = (_clInput('cl-country')?.value || '').trim();
+      const currentZip = (_clInput('cl-zip')?.value || '').trim();
+      if (currentCountry.toLowerCase() !== country.toLowerCase() || currentZip.toLowerCase() !== zip.toLowerCase()) return;
       const freshCache = getLocationCache();
       const updated = _clCachedLatitude(freshCache[(country + '|' + zip).toLowerCase()]);
       if (updated === null) return;
@@ -363,7 +448,7 @@ function _clRemoveTag(button: Element) {
 }
 
 function _clBackToList() {
-  editingId = null;
+  resetClientListFormState();
   clientListFormRuntime.renderClientList();
 }
 
@@ -371,11 +456,13 @@ function _clUpdateBMI() {
   const element = document.getElementById('cl-bmi-display');
   if (!element) return;
   const heightRaw = parseFloat(_clInput('cl-height')?.value || '');
-  const heightUnit = _clInput('cl-height-unit')?.value || 'cm';
-  const heightCm = heightRaw ? (heightUnit === 'in' ? heightRaw * 2.54 : heightRaw) : null;
-  const weightKg = state.importedData?.wearableSummary?.metrics?.weight?.latest ?? null;
+  const heightUnit = _clInput('cl-height-unit')?.value === 'in' ? 'in' : 'cm';
+  const heightCm = Number.isFinite(heightRaw) && heightRaw > 0 ? (heightUnit === 'in' ? heightRaw * 2.54 : heightRaw) : null;
+  const weightKg = editingId && editingId === state.currentProfile
+    ? (state.importedData?.wearableSummary?.metrics?.weight?.latest ?? null)
+    : null;
 
-  if (heightCm && weightKg) {
+  if (heightCm && weightKg && Number.isFinite(weightKg) && weightKg > 0) {
     const heightMeters = heightCm / 100;
     const bmi = weightKg / (heightMeters * heightMeters);
     let category = '> 30';
@@ -402,7 +489,7 @@ function _clHeightUnitChanged() {
   const current = hidden.value;
   const next = current === 'cm' ? 'in' : 'cm';
   const value = parseFloat(input.value);
-  if (value) {
+  if (Number.isFinite(value) && value > 0) {
     const heightCm = current === 'in' ? value * 2.54 : value;
     input.value = _clFormatHeightInput(heightCm, next);
   }

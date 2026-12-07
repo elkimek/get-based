@@ -88,6 +88,7 @@ function rebaseProfileRecord(base: StoredProfileRecord, desired: StoredProfileRe
   const rebased = cloneProfileRecord(current);
   const keys = new Set([...Object.keys(base), ...Object.keys(desired)]);
   for (const key of keys) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     if (profileValuesEqual(base[key], desired[key])) continue;
     if (Object.hasOwn(desired, key)) {
       rebased[key] = desired[key];
@@ -113,12 +114,17 @@ function rebaseProfiles(base: StoredProfileRecord[], desired: StoredProfileRecor
   for (const desiredProfile of desired) {
     const baseProfile = baseById.get(desiredProfile.id);
     const currentProfile = currentById.get(desiredProfile.id);
-    if (!baseProfile || !currentProfile) {
-      const unchangedSinceRead = baseProfile
-        && profileValuesEqual(baseProfile, desiredProfile);
-      if (!unchangedSinceRead) rebased.push(cloneProfileRecord(desiredProfile));
+    if (!baseProfile) {
+      // Newly added by this caller; if an earlier write also added the same ID,
+      // rebase against empty base so existing fields aren't silently lost.
+      rebased.push(currentProfile
+        ? rebaseProfileRecord({ id: desiredProfile.id }, desiredProfile, currentProfile)
+        : cloneProfileRecord(desiredProfile));
       continue;
     }
+    // A concurrently deleted profile stays deleted; stale edits cannot revive a
+    // profile whose storage was already wiped.
+    if (!currentProfile) continue;
     rebased.push(rebaseProfileRecord(baseProfile, desiredProfile, currentProfile));
   }
 
@@ -152,7 +158,7 @@ export function getProfiles(): StoredProfileRecord[] {
 }
 
 export async function initProfilesCache() {
-  const raw = await encryptedGetItem('labcharts-profiles', { throwOnDecryptError: true });
+  const raw = await profileListStoreDeps.encryptedGetItem('labcharts-profiles', { throwOnDecryptError: true });
   let profiles: StoredProfileRecord[] = [];
   try {
     const parsed = raw ? JSON.parse(raw) : [];
@@ -166,8 +172,10 @@ async function migrateProfiles(profiles: StoredProfileRecord[]) {
   const migrated = cloneProfiles(profiles);
   let changed = false;
   const now = Date.now();
-  for (const profile of migrated) {
-    if (!Array.isArray(profile.tags)) { profile.tags = []; changed = true; }
+  for (let i = 0; i < migrated.length; i++) {
+    const rawProfile = profiles[i];
+    const profile = migrated[i]!;
+    if (!Array.isArray(rawProfile?.tags)) { profile.tags = []; changed = true; }
     if (typeof profile.notes !== 'string') { profile.notes = ''; changed = true; }
     if (!profile.status) { profile.status = 'active'; changed = true; }
     if (!profile.createdAt) { profile.createdAt = now; changed = true; }
@@ -191,7 +199,7 @@ function enqueueProfileWrite<T>(operation: () => Promise<T>): Promise<T> {
 async function readDurableProfiles(): Promise<StoredProfileRecord[]> {
   const raw = await profileListStoreDeps.encryptedGetItem('labcharts-profiles', { throwOnDecryptError: true });
   const profiles: unknown = raw === null ? [] : JSON.parse(raw);
-  if (!Array.isArray(profiles) || profiles.some(profile => !profile || typeof profile !== 'object' || typeof profile.id !== 'string')
+  if (!Array.isArray(profiles) || profiles.some(profile => !profile || typeof profile !== 'object' || Array.isArray(profile) || typeof profile.id !== 'string' || !profile.id)
     || new Set(profiles.map(profile => profile.id)).size !== profiles.length) throw new Error('The saved profile list needs review before editing.');
   return cloneProfiles(profiles);
 }
@@ -206,9 +214,10 @@ export function readCurrentProfiles() {
 
 async function persistProfiles(profiles: StoredProfileRecord[]) {
   try {
-    const value = JSON.stringify(profiles);
+    const snapshot = cloneProfiles(profiles);
+    const value = JSON.stringify(snapshot);
     await profileListStoreDeps.encryptedSetItem('labcharts-profiles', value);
-    state.profiles = profiles;
+    state.profiles = snapshot;
   } catch (error) {
     profileListStoreDeps.showNotification(
       'Storage limit reached — could not save profile changes.',

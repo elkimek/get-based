@@ -176,23 +176,27 @@ export function maybeShowEncryptionNudge() {
 export function maybeShowBackupNudge() {
   if (document.getElementById('tour-overlay')) return;
 
-  const profiles = localStorage.getItem('labcharts-profiles');
-  if (!profiles) return;
-  let profileList;
-  try {
-    profileList = JSON.parse(profiles);
-    if (profileList.length === 0) return;
-  } catch {
-    return;
-  }
-  const hasAnyData = profileList.some((profile: { id?: unknown }) => {
+  const hasInMemoryData = Array.isArray(state.importedData?.entries) && state.importedData.entries.length > 0;
+  let hasAnyData = hasInMemoryData;
+  if (!hasAnyData) {
+    const profiles = localStorage.getItem('labcharts-profiles');
+    if (!profiles) return;
+    let profileList;
     try {
-      const data = JSON.parse(localStorage.getItem(`labcharts-${profile.id}-imported`) || '{}');
-      return data.entries && data.entries.length > 0;
+      profileList = JSON.parse(profiles);
+      if (!Array.isArray(profileList) || profileList.length === 0) return;
     } catch {
-      return false;
+      return;
     }
-  });
+    hasAnyData = profileList.some((profile: { id?: unknown }) => {
+      try {
+        const data = JSON.parse(localStorage.getItem(`labcharts-${profile.id}-imported`) || '{}');
+        return data.entries && data.entries.length > 0;
+      } catch {
+        return false;
+      }
+    });
+  }
   if (!hasAnyData) return;
 
   const folderBackupState = getFolderBackupState();

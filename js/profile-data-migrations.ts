@@ -35,6 +35,9 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
     }
   }
   if (data.genetics || data.geneticsSnpTombstones != null || data.geneticsLifecycle != null) reconcileGeneticsSnpState(data);
+  if (Array.isArray(data.entries)) {
+    data.entries = data.entries.filter(entry => entry && typeof entry === 'object') as typeof data.entries;
+  }
   migrateLabPanelIdentities(data);
   if (Array.isArray(data.entries) && data.labPanelTombstones != null) data.entries = filterRemovedLabPanels(data.entries, data.labPanelTombstones) as typeof data.entries;
   // Migrate sleepCircadian → sleepRest (sleep fields go to sleepRest, circadian items to lightCircadian)
@@ -43,8 +46,9 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
     if (typeof sc === 'string') {
       data.sleepRest = sc.trim() ? { duration: null, quality: null, schedule: null, issues: [], note: sc.trim() } : null;
     } else if (typeof sc === 'object') {
-      const sleepIssues = (sc.issues || []).filter(i => !['blue light blockers', 'morning sunlight'].includes(i));
-      const circadianPractices = (sc.issues || []).filter(i => ['blue light blockers', 'morning sunlight'].includes(i));
+      const issues = Array.isArray(sc.issues) ? sc.issues : [];
+      const sleepIssues = issues.filter(i => !['blue light blockers', 'morning sunlight'].includes(i));
+      const circadianPractices = issues.filter(i => ['blue light blockers', 'morning sunlight'].includes(i));
       data.sleepRest = { duration: sc.duration || null, quality: sc.quality || null, schedule: sc.schedule || null, issues: sleepIssues, note: sc.note || '' };
       if (circadianPractices.length && !data.lightCircadian) {
         data.lightCircadian = { practices: circadianPractices, timing: null, mealTiming: [], note: '' };
@@ -54,14 +58,14 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
   delete data.sleepCircadian;
   // Merge old circadian + sleep strings → sleepRest (very old legacy)
   if (!data.sleepRest) {
-    const parts = [data.circadian, data.sleep].filter(s => s && s.trim());
+    const parts = [data.circadian, data.sleep].filter((s): s is string => typeof s === 'string' && Boolean(s.trim()));
     if (parts.length) data.sleepRest = { duration: null, quality: null, schedule: null, issues: [], note: parts.join('\n\n') };
   }
   delete data.circadian;
   delete data.sleep;
   // Merge fieldExperts + fieldLens → interpretiveLens
   if (!data.interpretiveLens) {
-    const parts = [data.fieldExperts, data.fieldLens].filter(s => s && s.trim());
+    const parts = [data.fieldExperts, data.fieldLens].filter((s): s is string => typeof s === 'string' && Boolean(s.trim()));
     if (parts.length) data.interpretiveLens = parts.join('\n\n');
   }
   delete data.fieldExperts;
@@ -101,15 +105,16 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
     data.lightCircadian = newLc;
   }
   // Remove singlePoint from fatty acid custom markers (FA now supports trends)
-  if (data.customMarkers) {
+  if (data.customMarkers && typeof data.customMarkers === 'object') {
     for (const def of Object.values(data.customMarkers)) {
-      if (def.singlePoint && def.group === 'Fatty Acids') delete def.singlePoint;
+      if (def && typeof def === 'object' && def.singlePoint && def.group === 'Fatty Acids') delete def.singlePoint;
     }
   }
   // Migrate hardcoded specialty markers to customMarkers
-  if (data.entries?.length) {
+  if (Array.isArray(data.entries) && data.entries.length) {
     const usedSpecialtyKeys = new Set<string>();
     for (const entry of data.entries) {
+      if (!entry || typeof entry !== 'object') continue;
       for (const key of Object.keys(entry.markers || {})) {
         if (SPECIALTY_MARKER_DEFS[key]) usedSpecialtyKeys.add(key);
       }
@@ -128,16 +133,16 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
     }
   }
   // Backfill group for existing customMarkers missing it
-  if (data.customMarkers) {
+  if (data.customMarkers && typeof data.customMarkers === 'object') {
     for (const [key, customMarker] of Object.entries(data.customMarkers)) {
-      if (customMarker.group === undefined && SPECIALTY_MARKER_DEFS[key]) {
+      if (customMarker && typeof customMarker === 'object' && customMarker.group === undefined && SPECIALTY_MARKER_DEFS[key]) {
         customMarker.group = SPECIALTY_MARKER_DEFS[key]!.group || null;
       }
     }
   }
   repairProfileMarkerData(data);
   // Fix corrupted FA-prefixed standard markers.
-  if (data.customMarkers && data.entries?.length) {
+  if (data.customMarkers && Array.isArray(data.entries) && data.entries.length) {
     const standardLookup: Record<string, string> = {};
     for (const [categoryKey, category] of Object.entries(MARKER_SCHEMA)) {
       for (const markerKey of Object.keys(category.markers)) {
@@ -149,7 +154,8 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
       const [categoryKey, markerKey] = fullKey.split('.') as [string, string?];
       if (!markerKey || MARKER_SCHEMA[categoryKey]) continue;
       if (!(categoryKey.endsWith('FA') || categoryKey === 'fattyAcidsTest')) continue;
-      const custom = data.customMarkers[fullKey]!;
+      const custom = data.customMarkers[fullKey];
+      if (!custom || typeof custom !== 'object') continue;
       const target = standardLookup[markerKey];
       const standard = target ? MARKER_SCHEMA[target.split('.')[0]!]?.markers?.[markerKey] : null;
       if (!standard || custom.unit !== standard.unit || /urine|creatinine/i.test(`${custom.name || ''} ${custom.categoryLabel || ''}`)) continue;
@@ -189,28 +195,29 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
     }
   }
   // Coalesce historical insulin locations into diabetes.insulin.
-  if (data.entries) {
+  if (Array.isArray(data.entries)) {
     for (const entry of data.entries) {
-      syncLabEntryInsulinMirror(entry, { stamp: false });
+      if (entry && typeof entry === 'object') syncLabEntryInsulinMirror(entry, { stamp: false });
     }
   }
   // Migrate trombocrit/plateletcrit custom markers → hematology.pct.
-  if (data.entries && data.customMarkers) {
+  if (Array.isArray(data.entries) && data.customMarkers) {
     const pctAliases = Object.keys(data.customMarkers).filter(key =>
       /tromb|plateletcrit|thrombocrit/i.test(key) && key !== 'hematology.pct'
     );
     for (const oldKey of pctAliases) {
       for (const entry of data.entries) {
-        renameLabEntryMarker(entry, oldKey, 'hematology.pct', { stamp: false });
+        if (entry && typeof entry === 'object') renameLabEntryMarker(entry, oldKey, 'hematology.pct', { stamp: false });
       }
       delete data.customMarkers[oldKey];
     }
   }
   // Migrate hematocrit from fraction (0.45) to percentage (45%).
-  if (data.entries) {
+  if (Array.isArray(data.entries)) {
     for (const entry of data.entries) {
+      if (!entry || typeof entry !== 'object') continue;
       const hematocrit = entry.markers?.['hematology.hematocrit'];
-      if (hematocrit != null && hematocrit < 1) {
+      if (typeof hematocrit === 'number' && Number.isFinite(hematocrit) && hematocrit > 0 && hematocrit < 1) {
         setLabEntryMarker(
           entry,
           'hematology.hematocrit',
@@ -222,10 +229,10 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
   }
   if (data.refOverrides?.['hematology.hematocrit']) {
     const override = data.refOverrides['hematology.hematocrit'];
-    if (override.refMin != null && override.refMin < 1) override.refMin = parseFloat((override.refMin * 100).toFixed(1));
-    if (override.refMax != null && override.refMax < 1) override.refMax = parseFloat((override.refMax * 100).toFixed(1));
-    if (override.optimalMin != null && override.optimalMin < 1) override.optimalMin = parseFloat((override.optimalMin * 100).toFixed(1));
-    if (override.optimalMax != null && override.optimalMax < 1) override.optimalMax = parseFloat((override.optimalMax * 100).toFixed(1));
+    if (typeof override.refMin === 'number' && Number.isFinite(override.refMin) && override.refMin > 0 && override.refMin < 1) override.refMin = parseFloat((override.refMin * 100).toFixed(1));
+    if (typeof override.refMax === 'number' && Number.isFinite(override.refMax) && override.refMax > 0 && override.refMax < 1) override.refMax = parseFloat((override.refMax * 100).toFixed(1));
+    if (typeof override.optimalMin === 'number' && Number.isFinite(override.optimalMin) && override.optimalMin > 0 && override.optimalMin < 1) override.optimalMin = parseFloat((override.optimalMin * 100).toFixed(1));
+    if (typeof override.optimalMax === 'number' && Number.isFinite(override.optimalMax) && override.optimalMax > 0 && override.optimalMax < 1) override.optimalMax = parseFloat((override.optimalMax * 100).toFixed(1));
   }
   // Initialize fields added after the original profile schema.
   if (data.healthGoals === undefined) data.healthGoals = [];

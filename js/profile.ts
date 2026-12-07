@@ -5,7 +5,7 @@ import { rememberProfileData, profileDataValuesEqual, queueProfileDataWrite } fr
 import { configureProfileSelectionOwner } from './profile-selection-runtime.js';
 import { renderChatMessagesRuntime } from './chat-runtime.js';
 import { beginProfileChatTransition, completeProfileChatTransition, isProfileChatReady } from './profile-chat-state.js';
-import { readProfileForLoad } from './profile-load-safety.js';
+import { readProfileForLoad, setProfileDataTransitionActive } from './profile-load-safety.js';
 import { state, resetCorrelationSelection } from './state.js';
 import { restoreCorrelationWorkspace } from './correlation-workspace-store.js';
 import { COUNTRY_LATITUDES, LATITUDE_BANDS } from './constants.js';
@@ -226,6 +226,7 @@ export async function loadProfile(profileId: string, options: ProfileLoadOptions
     if (options.beforePublish && !await options.beforePublish(savedImported)) return false;
     if (!isCurrent()) return;
     profileDataTransition = generation;
+    setProfileDataTransitionActive(true);
     state.currentProfile = profileId;
     // Retire source conversation/marker ownership before any target-side await.
     // A failed context or workspace rebuild must not let a later Send publish
@@ -242,10 +243,14 @@ export async function loadProfile(profileId: string, options: ProfileLoadOptions
     const defaultData = createDefaultProfileData();
     state.importedData = defaultData;
     profileDataTransition = null;
+    setProfileDataTransitionActive(false);
     rememberProfileData(defaultData);
     if (savedImported) {
       try {
         const d = JSON.parse(savedImported);
+        if (!d || typeof d !== 'object' || Array.isArray(d)) {
+          throw new Error('Invalid profile data format.');
+        }
         if (!d.notes) d.notes = [];
         if (!d.supplements) d.supplements = [];
         state.importedData = migrateProfileData(d);
@@ -386,6 +391,9 @@ export async function renameProfile(profileId: string, newName: string) {
   const changed = await mutateProfiles(profileEdit(profileId, profile => {
     profile.name = newName;
   }));
+  if (changed && profileId === state.currentProfile) {
+    await invalidateProfileContextCache();
+  }
   if (changed) queueProfileSync(profileId);
   return changed;
 }
@@ -404,11 +412,14 @@ export async function updateProfileMeta(profileId: string, updates: ProfileMetaU
     }
     return profileEdit(profileId, profile => {
       for (const [key, val] of Object.entries(updates)) {
-        if (key === 'id' || key === 'createdAt') continue;
+        if (key === 'id' || key === 'createdAt' || key === '_syncMetadataAt' || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         profile[key] = key === 'avatar' ? sanitizeProfileAvatar(val) : val;
       }
     })(profiles);
   });
+  if (changed && profileId === state.currentProfile) {
+    await invalidateProfileContextCache();
+  }
   if (changed) queueProfileSync(profileId);
   return changed;
 }
@@ -444,33 +455,46 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
     notifyPublicDemoBlocked('Deleting profiles');
     return;
   }
-  const profiles = getProfiles();
-  if (profiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
+  const initialProfiles = getProfiles();
+  if (initialProfiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
   if (await profileDeps.showConfirmDialog('Delete this profile and all its data? This cannot be undone.')) {
-    const updated = profiles.filter(p => p.id !== profileId);
+    const currentProfiles = await readCurrentProfiles().catch(() => getProfiles());
+    if (!currentProfiles.some(p => p.id === profileId)) {
+      if (onComplete) onComplete();
+      return;
+    }
+    if (currentProfiles.length <= 1) { profileDeps.showNotification("Cannot delete the last profile", "error"); return; }
     // Persist the user's decision before any async cleanup. If the relay is
     // unavailable, the next pull will retry the tombstone instead of accepting
     // an old live row and recreating the deleted profile.
-    markLocalProfileDeleteIntent(profileId, isDemoProfileId(profileId, profiles) ? 'local-demo' : 'local');
+    markLocalProfileDeleteIntent(profileId, isDemoProfileId(profileId, currentProfiles) ? 'local-demo' : 'local');
     try {
-      const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
-      const agentAccess = raw ? JSON.parse(raw)?.agentAccess : null;
-      if (typeof agentAccess?.token === 'string' && agentAccess.token) {
-        const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
-        await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
-      }
-      await clearProfileStorage(profileId);
+      await queueProfileDataWrite(profileId, async () => {
+        const raw = await encryptedGetItem(profileStorageKey(profileId, 'imported'), { throwOnDecryptError: true });
+        let agentAccess: { token?: unknown } | null = null;
+        if (raw) {
+          try {
+            const parsed: unknown = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              agentAccess = (parsed as { agentAccess?: { token?: unknown } | null }).agentAccess ?? null;
+            }
+          } catch {
+            // Corrupt JSON must not make a broken profile undeletable.
+          }
+        }
+        if (typeof agentAccess?.token === 'string' && agentAccess.token) {
+          const { captureAgentAccessOperationScope, queueMessengerRevocation } = await import('./sync-messenger.js');
+          await queueMessengerRevocation(agentAccess.token, captureAgentAccessOperationScope(profileId));
+        }
+        await clearProfileStorage(profileId);
+      });
     } catch (error) {
       clearLocalProfileDeleteIntent(profileId);
       console.warn('[profile] Profile cleanup failed:', error);
       profileDeps.showNotification('Could not delete all profile data. Close other Get Based tabs and try again.', 'error', 8000);
       return;
     }
-    if (typeof globalThis.CustomEvent === 'function') {
-      try {
-        globalThis.dispatchEvent(new CustomEvent('labcharts-profile-deleted', { detail: { profileId } }));
-      } catch {}
-    }
+    const updated = currentProfiles.filter(p => p.id !== profileId) as ProfileRecord[];
     await saveProfiles(updated);
     // Propagate the delete to the relay so other devices stop seeing this
     // profile. Without this, a paired device pulling later would resurrect
@@ -483,7 +507,9 @@ export async function deleteProfile(profileId: string, onComplete?: () => void) 
       if (!done) profileDeps.showNotification('Agent Access relay removal is pending.', 'info');
     });
     if (state.currentProfile === profileId) {
-      await loadProfile(updated[0]!.id);
+      const nextProfileId = getProfiles()[0]?.id || updated[0]?.id || 'default';
+      await loadProfile(nextProfileId);
+      if (state.currentProfile === nextProfileId) dispatchProfileSwitched(nextProfileId);
     } else {
       await refreshProfileButton();
     }
@@ -547,6 +573,9 @@ export async function setProfileSex(profileId: string, sex: string | null) {
   const changed = await mutateProfiles(profileEdit(profileId, profile => {
     profile.sex = sex;
   }));
+  if (changed && profileId === state.currentProfile) {
+    await invalidateProfileContextCache();
+  }
   if (changed) queueProfileSync(profileId);
   return changed;
 }
@@ -561,6 +590,9 @@ export async function setProfileDob(profileId: string, dob: string | null | unde
   const changed = await mutateProfiles(profileEdit(profileId, profile => {
     profile.dob = dob || null;
   }));
+  if (changed && profileId === state.currentProfile) {
+    await invalidateProfileContextCache();
+  }
   if (changed) queueProfileSync(profileId);
   return changed;
 }
@@ -661,11 +693,17 @@ export async function detectLatitudeWithAI(country: string, zip: string) {
         source: 'postal-area',
         resolvedAt: Number.isFinite(Number(resolved?.resolvedAt)) ? Number(resolved.resolvedAt) : Date.now(),
       });
-      var el = document.getElementById('loc-lat-display');
+      var el = typeof document !== 'undefined' ? document.getElementById('loc-lat-display') : null;
       if (el) {
-        var band = latitudeToBand(lat);
-        el.style.color = tsStateStyles.successColor;
-        el.textContent = '\u2713 ' + Math.abs(Math.round(lat)) + '\u00b0' + (lat >= 0 ? 'N' : 'S') + ' \u2014 ' + LATITUDE_BANDS[band]!;
+        const locCountry = (document.getElementById('loc-country') as HTMLInputElement | null)?.value?.trim();
+        const locZip = (document.getElementById('loc-zip') as HTMLInputElement | null)?.value?.trim();
+        const matchesDom = (locCountry === undefined || locCountry.toLowerCase() === String(country).trim().toLowerCase())
+          && (locZip === undefined || locZip.toLowerCase() === String(zip).trim().toLowerCase());
+        if (matchesDom) {
+          var band = latitudeToBand(lat);
+          el.style.color = tsStateStyles.successColor;
+          el.textContent = '\u2713 ' + Math.abs(Math.round(lat)) + '\u00b0' + (lat >= 0 ? 'N' : 'S') + ' \u2014 ' + LATITUDE_BANDS[band]!;
+        }
       }
     }
   } catch(e) {

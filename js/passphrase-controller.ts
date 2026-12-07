@@ -139,7 +139,7 @@ export function openEnableDialog(services: PassphraseServices, onEncryptionChang
     };
     owner = openPassphraseDialog('enable', {
         submit: values => { void enable(values); },
-        secondary: () => { if (!busy)
+        secondary: () => { if (!busy && !migrationStarted)
             owner.close(); },
         forgot: () => { },
     });

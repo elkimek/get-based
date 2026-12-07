@@ -1,9 +1,33 @@
+import { registerAppErasureHook } from './app-erasure-hooks.js';
+
 const failedReads = new Set<string>();
 const pendingReads = new Map<string, object>();
+let profileDataTransitionActive = false;
 
 export function isProfileReadBlocked(profileId: string): boolean {
   return failedReads.has(profileId);
 }
+
+export function clearProfileReadBlock(profileId: string): void {
+  failedReads.delete(profileId);
+  pendingReads.delete(profileId);
+}
+
+export function resetProfileReadBlocks(): void {
+  failedReads.clear();
+  pendingReads.clear();
+  profileDataTransitionActive = false;
+}
+
+export function setProfileDataTransitionActive(active: boolean): void {
+  profileDataTransitionActive = active;
+}
+
+export function isProfileDataTransitionActive(): boolean {
+  return profileDataTransitionActive;
+}
+
+registerAppErasureHook(resetProfileReadBlocks);
 
 export async function readProfileForLoad<T>(profileId: string, read: () => T | Promise<T>,
   notify: (message: string, severity: string, duration: number) => unknown): Promise<T> {

@@ -13,6 +13,8 @@ interface ProfileCleanupDeps {
 import { encryptedRemoveItem } from './crypto.js';
 import { getBlobKeys } from './blob-storage.js';
 import { profileStorageKey } from './profile-storage-key.js';
+import { clearProfileReadBlock } from './profile-load-safety.js';
+import { state } from './state.js';
 import { AGENT_ACCESS_MIGRATION_PROFILE_KEY, MESSENGER_ENABLED_KEY, retireAgentAccessLegacySource } from './agent-access-legacy-source.js';
 import { deleteCycleDB } from './cycle-store.js';
 import { deleteWearablesDB } from './wearables-store.js';
@@ -95,12 +97,46 @@ export async function listStoredProfileIds(seedIds: readonly unknown[] = []) {
   return [...ids];
 }
 
+function siblingProfilePrefixes(profileId: string, storage: Storage | null | undefined): string[] {
+  const siblings = new Set<string>();
+  const prefix = `${profileId}-`;
+  const consider = (candidate: unknown) => {
+    if (typeof candidate === 'string' && candidate.startsWith(prefix) && PROFILE_ID_RE.test(candidate)) {
+      siblings.add(`labcharts-${candidate}-`);
+    }
+  };
+  if (Array.isArray(state.profiles)) {
+    for (const profile of state.profiles) consider((profile as { id?: unknown } | null)?.id);
+  }
+  if (storage) {
+    try {
+      const rawProfiles = storage.getItem('labcharts-profiles');
+      if (rawProfiles && !rawProfiles.startsWith('v1:')) {
+        const parsed: unknown = JSON.parse(rawProfiles);
+        if (Array.isArray(parsed)) {
+          for (const profile of parsed) consider((profile as { id?: unknown } | null)?.id);
+        }
+      }
+    } catch {}
+    for (const key of storageKeys(storage)) {
+      const match = key.match(PROFILE_BLOB_KEY_RE);
+      if (match) consider(match[1]);
+    }
+  }
+  return [...siblings];
+}
+
 function clearProfileLocalKeys(profileId: string) {
   const storage = globalThis.localStorage;
   const standardPrefix = `labcharts-${profileId}-`;
   const alternateKeys = new Set(ALTERNATE_LOCAL_PREFIXES.map(prefix => `${prefix}${profileId}`));
+  const protectedPrefixes = siblingProfilePrefixes(profileId, storage);
   for (const key of storageKeys(storage)) {
-    if (key.startsWith(standardPrefix) || alternateKeys.has(key)) {
+    if (alternateKeys.has(key)) {
+      storage.removeItem(key);
+      continue;
+    }
+    if (key.startsWith(standardPrefix) && !protectedPrefixes.some(otherPrefix => key.startsWith(otherPrefix))) {
       storage.removeItem(key);
     }
   }
@@ -147,6 +183,7 @@ export async function clearProfileStorage(profileId: string) {
   // index cannot be parsed, plus new profile-scoped keys added in the future.
   clearProfileLocalKeys(profileId);
   clearProfileSessionKeys(profileId);
+  clearProfileReadBlock(profileId);
   if (globalThis.localStorage?.getItem(AGENT_ACCESS_MIGRATION_PROFILE_KEY) === profileId
       && retireAgentAccessLegacySource(profileId)) localStorage.removeItem(MESSENGER_ENABLED_KEY);
   if (typeof globalThis.CustomEvent === 'function') {

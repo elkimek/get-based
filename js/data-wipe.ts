@@ -4,6 +4,7 @@ import { releaseAppStorageForErasure } from './app-erasure-hooks.js';
 const APP_SESSION_KEY_RE = /^(?:labcharts|chat-onboard-|or_|welcome-details-open$|(?:oura|withings|ultrahuman|polar|whoop|fitbit|google_health)-oauth-pending$)/;
 const SHARE_MANAGEMENT_KEY = 'getbased-profile-shares-v1';
 const EVOLU_OPFS_NAME = /^\.(?:getbased4|getbased8g[1-9]\d*)(?:-[A-Za-z0-9_-]+)?$/;
+const PROFILE_STORAGE_KEY_ID_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
 
 function failure(label: string, error: unknown) {
   const message = error instanceof Error ? error.message : String(error || 'unknown error');
@@ -29,8 +30,12 @@ async function deleteIndexedDBDatabase(name: string) {
   });
 }
 
-function collectKnownProfileIds(errors: Error[]) {
+function collectKnownProfileIds(errors: Error[], localKeys: readonly string[] = []) {
   const ids = new Set(['default']);
+  for (const key of localKeys) {
+    const match = key.match(PROFILE_STORAGE_KEY_ID_RE);
+    if (match?.[1]) ids.add(match[1]);
+  }
   try {
     const active = localStorage.getItem('labcharts-active-profile');
     if (active) ids.add(active);
@@ -141,7 +146,6 @@ async function eraseAppFiles(errors: Error[]) {
 
 export async function eraseAllLocalAppData() {
   const errors: Error[] = [];
-  const profileIds = collectKnownProfileIds(errors);
   const localKeys = collectStorageKeys(
     globalThis.localStorage,
     key => key.startsWith('labcharts')
@@ -149,10 +153,13 @@ export async function eraseAllLocalAppData() {
       || key.startsWith(SHARE_MANAGEMENT_KEY + ':')
       || key.startsWith('meteo:')
       || key.startsWith('meteo-cache-')
-      || key === 'cashu-fee-proofs',
+      || key === 'cashu-fee-proofs'
+      || key === 'wearables-mock-off'
+      || key === 'wearables-strip-collapsed',
     'local storage',
     errors,
   );
+  const profileIds = collectKnownProfileIds(errors, localKeys);
   const sessionKeys = collectStorageKeys(
     globalThis.sessionStorage,
     key => APP_SESSION_KEY_RE.test(key),

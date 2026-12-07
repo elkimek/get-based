@@ -20,6 +20,7 @@ import {
   handleClientFormInput,
   handleClientFormKeydown,
   handleClientFormSubmit,
+  isClientFormOpen,
   openClientForm,
   resetClientListFormState,
 } from './client-list-form.js';
@@ -158,6 +159,7 @@ function renderClientList(focusedSearch?: HTMLInputElement) {
   const profiles = getProfiles();
   const activeId = getActiveProfileId();
   const allTags = getAllTags();
+  if (_tagFilter && !allTags.includes(_tagFilter)) _tagFilter = '';
 
   // Filter
   let filtered = profiles.filter(p => {
@@ -255,7 +257,8 @@ function _timeAgo(ts: number | null | undefined) {
 // LIST ACTIONS
 // ═══════════════════════════════════════════════
 function _clSelect(id: string) {
-  switchProfile(id);
+  if (!id) return;
+  void Promise.resolve(switchProfile(id)).catch(() => {});
   refreshClientProfileButton();
   closeClientList();
 }
@@ -349,7 +352,7 @@ function _clEdit(id: string) { _closeMenus(); openClientForm(id); }
 function _clUpdateProfile(id: string, updates: Parameters<typeof updateProfileMeta>[1], refreshProfileButton = false) {
   void updateProfileMeta(id, updates).then(changed => {
     if (!changed) return;
-    renderClientList();
+    if (!isClientFormOpen()) renderClientList();
     if (refreshProfileButton) refreshClientProfileButton();
   }).catch(() => {
     // saveProfiles already surfaced the storage failure; retain current UI.
@@ -374,7 +377,7 @@ function _clShare(id: string) {
   closeClientList();
   setTimeout(() => clientListRuntime.openProfileShareModal(id), 120);
 }
-function _clDelete(id: string) { _closeMenus(); deleteProfile(id, () => renderClientList()); }
+function _clDelete(id: string) { _closeMenus(); void deleteProfile(id, () => { if (!isClientFormOpen()) renderClientList(); }); }
 
 function _closestClientEl(event: Event, selector: string) {
   const target = event.target;
