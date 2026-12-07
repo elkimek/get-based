@@ -6,9 +6,13 @@ import { loadSettingsStylesheet } from './settings-styles.js';
 
 // Each named dialog owns its listeners, focus trap and style-load replies.
 // Keep the overlay identity stable for the published synchronous entry points.
-const current = new Map<string, { close(restoreFocus?: boolean): void }>();
+const current = new Map<string, { close(restoreFocus?: boolean): void; returnFocus: HTMLElement | null }>();
 export function showAiActionDialog(content: AiDialogContent, choose: (id: string) => unknown): void {
-  current.get(content.overlayId)?.close();
+  const previous = current.get(content.overlayId);
+  const returnFocus = previous
+    ? previous.returnFocus
+    : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  previous?.close(false);
   let overlay = document.getElementById(content.overlayId);
   if (!overlay) {
     overlay = document.createElement('div');
@@ -33,8 +37,9 @@ export function showAiActionDialog(content: AiDialogContent, choose: (id: string
     if (focusTimer !== undefined) clearTimeout(focusTimer);
     host.removeEventListener('mousedown', onMouseDown);
     host.removeEventListener('click', onBackdrop);
+    const hadFocusTrap = !!releaseFocus;
     releaseFocus?.(restoreFocus);
-    closeModalOverlay(host, { restoreFocus });
+    closeModalOverlay(host, { restoreFocus: hadFocusTrap ? false : restoreFocus });
     void unmount(component); flushSync();
     if (current.get(content.overlayId) === owner) current.delete(content.overlayId);
   };
@@ -54,7 +59,7 @@ export function showAiActionDialog(content: AiDialogContent, choose: (id: string
   } } });
   flushSync();
   const root = host.querySelector<HTMLElement>('[data-ai-action-dialog-view]')!;
-  const owner = { close };
+  const owner = { close, returnFocus };
   const onMouseDown = (event: MouseEvent) => { pressedInside = event.target instanceof Node && root.contains(event.target); };
   const onBackdrop = (event: MouseEvent) => {
     const startedInside = pressedInside; pressedInside = false;
@@ -65,7 +70,7 @@ export function showAiActionDialog(content: AiDialogContent, choose: (id: string
   host.addEventListener('mousedown', onMouseDown);
   host.addEventListener('click', onBackdrop);
   openModalOverlay(host, { autoFocus: false });
-  releaseFocus = trapModalFocus(host, { autoFocus: false, onEscape: () => close() });
+  releaseFocus = trapModalFocus(host, { autoFocus: false, returnFocus: returnFocus ?? undefined, onEscape: () => close() });
   focusTimer = setTimeout(() => { if (isCurrent() && !root.contains(document.activeElement)) root.querySelector<HTMLButtonElement>('button')?.focus(); }, 50);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   styles();

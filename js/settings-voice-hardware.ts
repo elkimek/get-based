@@ -17,6 +17,7 @@ import {
   resolveLocalBackend,
 } from './voice-local-engine.js';
 
+const WEBGPU_PROBE_TIMEOUT_MS = 5000;
 let webGpuCapabilityPromise: Promise<WebGpuCapability> | undefined;
 
 async function detectWebGpu() {
@@ -24,8 +25,14 @@ async function detectWebGpu() {
     ? null
     : (navigator as Navigator & VoiceGpuNavigator).gpu;
   if (!gpu?.requestAdapter) return { available: false, name: '' };
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+    const adapter = await Promise.race([
+      gpu.requestAdapter({ powerPreference: 'high-performance' }),
+      new Promise<null>(resolve => {
+        timer = setTimeout(() => resolve(null), WEBGPU_PROBE_TIMEOUT_MS);
+      }),
+    ]);
     const info: { description?: unknown; architecture?: unknown; vendor?: unknown } = adapter?.info || {};
     return {
       available: !!adapter,
@@ -33,6 +40,8 @@ async function detectWebGpu() {
     };
   } catch {
     return { available: false, name: '' };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 }
 

@@ -8,6 +8,14 @@ import { AssistantSelectionConflict } from './assistant-selection.js';
 import { isChatModelRow } from './chat-model-control-state.js';
 
 const maximumBytes = 8_000_000;
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!ipv4) return false;
+  const octets = ipv4.slice(1, 5);
+  return octets.every(o => !(o.length > 1 && o[0] === '0') && +o <= 255) && Number(octets[0]) === 127;
+}
 /** Metadata reachability does not promise that a future paid inference succeeds. */
 export interface AssistantConnectionReadiness { checkedAt: number; modelListed: true; inferenceTested: false; authentication: 'not-rejected' | 'not-tested' }
 function fail(message: string): never { throw new AssistantSelectionConflict(`${message} The working connection was not changed. Open native AI settings to check it.`); }
@@ -34,7 +42,8 @@ async function readMetadata(url: string, key: unknown, signal: AbortSignal): Pro
 export async function checkDirectAssistantConnection(selection: AssistantSelection, options: { signal?: AbortSignal; isCurrent: () => boolean; timeoutMs?: number }): Promise<AssistantConnectionReadiness> {
   if (selection.backend !== 'direct') fail('Use the paired Companion to check this CLI connection.');
   if (isAppExtensionAICredentialOwned(selection.provider) || isAppExtensionAIProviderActive(selection.provider)) fail('This edition manages that connection’s credentials. Use its native connection controls.');
-  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), Math.min(8000, Math.max(1, options.timeoutMs ?? 8000)));
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.min(8000, Math.max(1, options.timeoutMs!)) : 8000;
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), timeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const ownerTimer = setInterval(() => { if (!options.isCurrent()) controller.abort(); }, 50);
   let url = '', key: unknown = '', ollama = false;
@@ -51,6 +60,7 @@ export async function checkDirectAssistantConnection(selection: AssistantSelecti
     } else fail('That connection does not have a native metadata check.');
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.hash) fail('Check the saved native connection URL.');
+    if (selection.provider === 'custom' && parsed.protocol === 'http:' && !isLoopbackHostname(parsed.hostname)) fail('Check the saved native connection URL.');
     let result = await readMetadata(url, key, signal);
     if (selection.provider === 'custom' && result.response.status === 404) {
       // Match the native Custom API model-list fallback, on the same origin.

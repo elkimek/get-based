@@ -53,12 +53,15 @@ export function previewAssistantSelection(leaseId: string, patch: AssistantSelec
 }
 
 export async function commitAssistantSelection(leaseId: string, patch: AssistantSelectionPatch, options: { canCommit?: () => boolean; requireLocks?: boolean; expectedProposed?: AssistantSelection } = {}) {
-  const before = leases.get(leaseId)?.selection;
+  const initialLease = leases.get(leaseId);
+  const before = initialLease?.selection;
   if (!before) throw new AssistantSelectionConflict('Read the assistant connection again for a fresh review.');
   // Load presentation adapters before the final lock/check; they cannot change
   // the recipient while a command is waiting for an import or another tab.
   const controls = before.backend === 'direct' && ['venice', 'openrouter', 'routstr'].includes(before.provider) ? await import('./provider-model-controls.js') : null;
-  const binding = leases.get(leaseId)!.managed;
+  const liveLease = leases.get(leaseId);
+  if (!liveLease) throw new AssistantSelectionConflict('The assistant connection review expired or changed. Read it again for a fresh review.');
+  const binding = liveLease.managed;
   const proposed = previewAssistantSelection(leaseId, patch);
   const checked = binding ? await binding.check(proposed.model, { isCurrent: () => isAssistantSelectionLeaseCurrent(leaseId) && options.canCommit?.() !== false }) : null;
   const write = async () => {

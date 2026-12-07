@@ -71,8 +71,10 @@ export async function clearAutoImportHistoryFromSettings(): Promise<void> {
 }
 
 export async function removeImportedEntryFromSettings(date: unknown) {
+  const profileId = state.currentProfile;
   try {
     const { removeImportedEntry } = await loadPdfImport();
+    if (state.currentProfile !== profileId) return;
     const ok = await (removeImportedEntry as (date:unknown)=>ReturnType<typeof removeImportedEntry>)(date);
     if (ok) refreshDataEntriesSection();
   } catch (err) {
@@ -82,10 +84,12 @@ export async function removeImportedEntryFromSettings(date: unknown) {
 }
 
 export async function renameImportedEntryDateFromSettings(date: unknown) {
+  const profileId = state.currentProfile;
   try {
     const { renameImportedEntryDate } = await loadPdfImport();
-    const ok = await (renameImportedEntryDate as (date:unknown)=>ReturnType<typeof renameImportedEntryDate>)(date);
-    if (ok) refreshDataEntriesSection();
+    if (state.currentProfile !== profileId) return;
+    const ok = await (renameImportedEntryDate as (date: unknown, expectedProfileId?: string) => ReturnType<typeof renameImportedEntryDate>)(date, profileId);
+    if (ok && state.currentProfile === profileId) refreshDataEntriesSection();
   } catch (err) {
     if (isDebugMode()) console.error('Rename imported entry failed:', err);
     showNotification('Could not edit the import date. Reload and try again.', 'error');
@@ -124,24 +128,32 @@ export function resetCurrentProfileUsage(): void {
 // Disable confirmation for the PII review toggle. On->off shows a one-time
 // warning so users do not silently lose visibility into what is leaving their
 // device. Re-enabling and the initial setup are silent.
-export async function confirmDisablePIIReview(checkbox:{checked:unknown}) {
+let piiReviewConfirmPending = false;
+export async function confirmDisablePIIReview(checkbox:{checked:unknown; isConnected?: boolean}) {
   if (checkbox.checked) {
     setPIIReviewEnabled(true);
     return;
   }
-  const acknowledged = localStorage.getItem('labcharts-pii-review-disable-ack') === '1';
+  let acknowledged = false;
+  try { acknowledged = localStorage.getItem('labcharts-pii-review-disable-ack') === '1'; } catch {}
   if (acknowledged) {
     setPIIReviewEnabled(false);
     return;
   }
   // Restore the toggle while the dialog is open; commit only on confirm.
   checkbox.checked = true;
-  if (await showConfirmDialog(
-    "Turn off the obfuscation review?\n\nWith this off, getbased's PII detector runs but you won't see the result before it's sent to the AI provider. Recommended only after you've verified the obfuscation works on your data."
-  )) {
-    localStorage.setItem('labcharts-pii-review-disable-ack', '1');
-    setPIIReviewEnabled(false);
-    checkbox.checked = false;
+  if (piiReviewConfirmPending) return;
+  piiReviewConfirmPending = true;
+  try {
+    if (await showConfirmDialog(
+      "Turn off the obfuscation review?\n\nWith this off, getbased's PII detector runs but you won't see the result before it's sent to the AI provider. Recommended only after you've verified the obfuscation works on your data."
+    )) {
+      try { localStorage.setItem('labcharts-pii-review-disable-ack', '1'); } catch {}
+      setPIIReviewEnabled(false);
+      if (checkbox.isConnected !== false) checkbox.checked = false;
+    }
+  } finally {
+    piiReviewConfirmPending = false;
   }
 }
 

@@ -112,22 +112,31 @@ const LS_KEY = 'labcharts-hw-vram-override';
 export function getHardwareOverride() {
   try {
     const v = parseFloat(localStorage.getItem(LS_KEY) || '');
-    return isNaN(v) || v <= 0 ? null : v;
+    return !Number.isFinite(v) || v <= 0 ? null : v;
   } catch { return null; }
 }
 
 export function saveHardwareOverride(vram: unknown) {
-  if (vram === null || vram === undefined) {
-    localStorage.removeItem(LS_KEY);
-  } else {
-    localStorage.setItem(LS_KEY, String(vram));
-  }
+  try {
+    if (vram === null || vram === undefined) {
+      localStorage.removeItem(LS_KEY);
+      return;
+    }
+    const parsed = Number(vram);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      localStorage.removeItem(LS_KEY);
+      return;
+    }
+    localStorage.setItem(LS_KEY, String(parsed));
+  } catch {}
 }
 
 function detectGPU(): GPUDescription {
+  let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
   try {
+    if (typeof document === 'undefined') return { name: null, vram: null, unified: false, renderer: null, source: 'unavailable' };
     const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
     if (!gl) return { name: null, vram: null, unified: false, renderer: null, source: 'unavailable' };
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     if (!ext) return { name: null, vram: null, unified: false, renderer: null, source: 'blocked' };
@@ -142,6 +151,8 @@ function detectGPU(): GPUDescription {
     return { name: renderer, vram: null, unified: false, renderer, source: 'webgl-unmatched' };
   } catch {
     return { name: null, vram: null, unified: false, renderer: null, source: 'error' };
+  } finally {
+    try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
   }
 }
 
@@ -152,11 +163,11 @@ export async function detectHardware() {
     gpu.vram = override;
     gpu.source = 'manual';
   }
-  const nav = (navigator as Navigator & { deviceMemory?: number });
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : null;
   return {
     gpu,
-    ram: { gb: nav.deviceMemory || null, source: nav.deviceMemory ? 'deviceMemory' : 'unknown' },
-    cpuThreads: navigator.hardwareConcurrency || null,
+    ram: { gb: nav?.deviceMemory || null, source: nav?.deviceMemory ? 'deviceMemory' : 'unknown' },
+    cpuThreads: nav?.hardwareConcurrency || null,
   };
 }
 
@@ -167,14 +178,20 @@ export function assessModel(modelObj: HardwareModel, hardware: HardwareFit) {
   }
   // Prefer observed runtime allocation. Otherwise include model weights plus a
   // conservative context/KV-cache allowance; disk size alone understates fit.
-  const observedVram = Number(modelObj.vramAllocated) / 1e9;
-  const contextTokens = Number(modelObj.contextLength) || 0;
+  const observedVramRaw = Number(modelObj.vramAllocated) / 1e9;
+  const observedVram = Number.isFinite(observedVramRaw) && observedVramRaw > 0 ? observedVramRaw : 0;
+  const sizeBytes = Number(modelObj.size);
+  const hasSize = Number.isFinite(sizeBytes) && sizeBytes > 0;
+  const contextTokensRaw = Number(modelObj.contextLength);
+  const contextTokens = Number.isFinite(contextTokensRaw) && contextTokensRaw > 0 ? contextTokensRaw : 0;
   const contextOverhead = contextTokens > 0 ? Math.min(8, (contextTokens / 8192) * 0.5) : 0.75;
   const vramNeeded = observedVram > 0
     ? observedVram
-    : (Number(modelObj.size) / 1e9) * 1.1 + contextOverhead;
+    : hasSize
+      ? (sizeBytes / 1e9) * 1.1 + contextOverhead
+      : 0;
   const available = hardware.gpu.vram;
-  if (!available || !modelObj.size) {
+  if (!available || !Number.isFinite(available) || available <= 0 || !(observedVram > 0 || hasSize)) {
     return { tier: 'unknown', badge: '?', vramNeeded, label: 'Unknown' };
   }
   // Apple Silicon unified memory — Ollama can use ~75% of total

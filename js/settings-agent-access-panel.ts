@@ -32,9 +32,7 @@ import { disposeAgentAccessSection, getAgentAccessView, mountAgentAccessSection 
 
 export { disposeAgentAccessSection };
 
-let _tokenClipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
-let _contextKeyClipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
-let _setupCommandClipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+let _secretClipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
 
 function normalizeAgentAccessClient(client: unknown) {
   const id = String(client || 'hermes').trim();
@@ -49,7 +47,7 @@ function agentAccessClientMeta(client: unknown) {
 function syncRelayHttpUrl() {
   let relay = 'https://sync.getbased.health';
   try { relay = getSyncRelay?.() || relay; } catch {}
-  return String(relay).replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://');
+  return String(relay).replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
 }
 
 export function buildAgentAccessSetupCommand(client: unknown = 'hermes') {
@@ -75,9 +73,12 @@ async function writePrivateClipboard(text: string, onSuccess?: () => void) {
   onSuccess?.();
 }
 
-function clearClipboardLater(timer: ReturnType<typeof setTimeout> | null, delay = 60000) {
-  clearTimeout(timer!);
-  return setTimeout(() => { navigator.clipboard.writeText('').catch(() => {}); }, delay);
+function clearClipboardLater(delay = 60000) {
+  if (_secretClipboardClearTimer !== null) clearTimeout(_secretClipboardClearTimer);
+  _secretClipboardClearTimer = setTimeout(() => {
+    _secretClipboardClearTimer = null;
+    navigator.clipboard.writeText('').catch(() => {});
+  }, delay);
 }
 
 async function persistMigratedAgentAccessIfNeeded() {
@@ -202,8 +203,7 @@ export function copyMessengerToken() {
   if (!token) return;
   navigator.clipboard.writeText(token).then(() => {
     showNotification('Token copied — clipboard will clear in 60s', 'success');
-    clearTimeout(_tokenClipboardClearTimer!);
-    _tokenClipboardClearTimer = setTimeout(() => { navigator.clipboard.writeText('').catch(() => {}); }, 60000);
+    clearClipboardLater();
   }).catch(() => { showNotification('Could not access clipboard', 'error'); });
 }
 
@@ -212,7 +212,7 @@ export function copyMessengerContextKey() {
   if (!contextKey) return;
   navigator.clipboard.writeText(contextKey).then(() => {
     showNotification('Context encryption key copied — clipboard will clear in 60s', 'success');
-    _contextKeyClipboardClearTimer = clearClipboardLater(_contextKeyClipboardClearTimer);
+    clearClipboardLater();
   }).catch(() => { showNotification('Could not access clipboard', 'error'); });
 }
 
@@ -231,7 +231,7 @@ export function copyAgentAccessSetupCommand() {
   }
   writePrivateClipboard(command, () => {
     showNotification(`${meta.label} setup command copied — paste it into the terminal where ${meta.terminal} runs`, 'success');
-    _setupCommandClipboardClearTimer = clearClipboardLater(_setupCommandClipboardClearTimer);
+    clearClipboardLater();
   }).catch(() => { showNotification('Could not access clipboard', 'error'); });
 }
 

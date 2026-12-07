@@ -52,7 +52,8 @@ export function configureSettingsTweaksRuntime(runtime: unknown = {}) {
 }
 
 function refreshVisualSurfaces() {
-  const settingsVisible = document.getElementById('settings-modal')?.classList.contains('show') === true;
+  const settingsVisible = document.getElementById('settings-modal-overlay')?.classList.contains('show') === true
+    || document.getElementById('settings-modal')?.classList.contains('show') === true;
   refreshSettingsRuntimeSurfaces({
     settingsVisible,
     updateSettingsUI: settingsTweaksRuntime.updateSettingsUI,

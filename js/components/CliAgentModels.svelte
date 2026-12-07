@@ -22,6 +22,7 @@
   function navigate(event: KeyboardEvent): void {
     const button = event.currentTarget as HTMLButtonElement;
     const options = [...button.parentElement!.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    if (!options.length) return;
     const index = options.indexOf(button);
     const next = event.key === 'ArrowDown' ? (index + 1) % options.length : event.key === 'ArrowUp' ? (index + options.length - 1) % options.length
       : event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : -1;
@@ -47,7 +48,7 @@
             <div class="gb:cli-model:sticky gb:cli-model:top-0 gb:cli-model:z-1 gb:cli-model:grid gb:cli-model:grid-cols-[minmax(0,1fr)_auto] gb:cli-model:items-center gb:cli-model:gap-2 gb:cli-model:bg-select-popup gb:cli-model:p-1">
               <input type="search" data-cli-agent-model-search aria-label="Search models" placeholder={`Search ${picker.options.length} models`} bind:value={queries[picker.id]}
                 oninput={event => event.stopPropagation()}
-                onkeydown={event => { if (event.key === 'Escape') { opened[picker.id] = false; document.getElementById(`${picker.id}-summary`)?.focus(); } }}
+                onkeydowncapture={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); opened[picker.id] = false; document.getElementById(`${picker.id}-summary`)?.focus(); } }}
                 class="gb:cli-model:min-h-11 gb:cli-model:w-full gb:cli-model:min-w-0 gb:cli-model:rounded-md gb:cli-model:border gb:cli-model:border-line gb:cli-model:bg-secondary-surface gb:cli-model:px-2 gb:cli-model:py-2 gb:cli-model:text-xs gb:cli-model:text-ink gb:cli-model:focus-visible:outline-2 gb:cli-model:focus-visible:outline-accent gb:cli-model:focus-visible:outline-offset-2">
               <span id="cli-agent-model-result-count" role="status" class="gb:cli-model:text-[10px] gb:cli-model:text-secondary">{visibleOptions(picker).length} {visibleOptions(picker).length === 1 ? 'model' : 'models'}</span>
             </div>

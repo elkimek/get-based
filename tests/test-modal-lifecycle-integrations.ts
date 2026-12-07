@@ -191,8 +191,8 @@ assert('OpenRouter balance dialog uses owned presentation and shared overlay lif
     providerPanelsSrc.includes("overlayId: 'or-no-balance-overlay'") &&
     aiDialogSrc.includes("from './modal-lifecycle.js'") &&
     aiDialogSrc.includes('openModalOverlay(host, { autoFocus: false })') &&
-    aiDialogSrc.includes('trapModalFocus(host, { autoFocus: false, onEscape: () => close() })') &&
-    aiDialogSrc.includes('closeModalOverlay(host, { restoreFocus })') &&
+    aiDialogSrc.includes('trapModalFocus(host, { autoFocus: false, returnFocus: returnFocus ?? undefined, onEscape: () => close() })') &&
+    aiDialogSrc.includes('closeModalOverlay(host, { restoreFocus: hadFocusTrap ? false : restoreFocus })') &&
     /if \(focusTimer !== undefined\)\s+clearTimeout\(focusTimer\)/.test(aiDialogSrc) &&
     !providerPanelsSrc.includes("overlay.classList.add('show')") &&
     !providerPanelsSrc.includes("overlay.classList.remove('show')"));
@@ -431,12 +431,12 @@ assert('PDF import dialogs and review modal use shared overlay lifecycle helpers
     pdfImportSrc.includes("overlayId: 'ai-needed-overlay'") &&
     aiDialogLifecycleSrc.includes("from './modal-lifecycle.js'") &&
     aiDialogLifecycleSrc.includes('openModalOverlay(host, { autoFocus: false })') &&
-    aiDialogLifecycleSrc.includes('trapModalFocus(host, { autoFocus: false, onEscape: () => close() })') &&
+    aiDialogLifecycleSrc.includes('trapModalFocus(host, { autoFocus: false, returnFocus: returnFocus ?? undefined, onEscape: () => close() })') &&
     /focusTimer = setTimeout\(\(\) => \{\s*if \(isCurrent\(\) && !root\.contains\(document\.activeElement\)\)\s+root\.querySelector<HTMLButtonElement>\('button'\)\?\.focus\(\);\s*\}, 50\)/.test(aiDialogLifecycleSrc) &&
     /if \(focusTimer !== undefined\)\s+clearTimeout\(focusTimer\)/.test(aiDialogLifecycleSrc) &&
     pdfImportFileHandlersSrc.includes("openModalOverlay(overlay, { initialFocus: 'button', focusDelay: 50 })") &&
     aiDialogLifecycleSrc.includes('releaseFocus?.(restoreFocus)') &&
-    aiDialogLifecycleSrc.includes('closeModalOverlay(host, { restoreFocus })') &&
+    aiDialogLifecycleSrc.includes('closeModalOverlay(host, { restoreFocus: hadFocusTrap ? false : restoreFocus })') &&
     pdfImportFileHandlersSrc.includes('closeModalOverlay(overlay)') &&
     /function hideImportOverlay\(\) \{\s*closeModalOverlay\('import-modal-overlay'\);\s*\}/.test(pdfImportReviewSrc) &&
     pdfImportReviewSrc.includes('export function showImportPreview(parseResult: PendingImport) {') &&

@@ -111,10 +111,24 @@ function notifyMeteoSaveUnavailable() {
   showNotification('Sun data-source settings could not be saved securely. Try again in a moment.', 'warning');
 }
 
+function isSafeMeteoSelfhostUrl(raw: string): boolean {
+  if (!raw) return true;
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 async function saveMeteoSelfhost() {
   const cfg = (getSettingsMeteoConfig() as MeteoConfigOperations);
   const url = (document.getElementById('meteo-selfhost-url') as HTMLInputElement | null)?.value?.trim() || '';
   const bearer = (document.getElementById('meteo-selfhost-bearer') as HTMLInputElement | null)?.value?.trim() || '';
+  if (!isSafeMeteoSelfhostUrl(url)) {
+    showNotification('Enter a valid http:// or https:// self-hosted server URL without embedded credentials.', 'error');
+    return;
+  }
   cfg.selfhostUrl = url;
   cfg.selfhostBearer = bearer;
   if (!await saveSettingsMeteoConfig(cfg)) {

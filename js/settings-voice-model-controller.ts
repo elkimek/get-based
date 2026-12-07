@@ -12,6 +12,7 @@ import { getVoiceSettings } from './voice-settings-storage.js';
 type ModelOperation = { id: number; model: string; backend: string; action: 'install-model' | 'remove-model' };
 type ModelFeedback = { model: string; backend: string; view: Partial<VoiceModelView> };
 const activeModelOperations: Record<VoiceKind, ModelOperation | null> = { stt: null, tts: null };
+const pendingVerifications: Record<VoiceKind, Promise<void> | null> = { stt: null, tts: null };
 const modelFeedback: Record<VoiceKind, ModelFeedback | null> = { stt: null, tts: null };
 let nextOperationId = 1;
 function currentModel(kind: VoiceKind): string { const settings = getVoiceSettings(); return kind === 'tts' ? settings.localTtsModel : settings.localSttModel; }
@@ -70,6 +71,9 @@ async function installModel(_panel: HTMLElement, button: HTMLButtonElement): Pro
   const operation = beginModelOperation(kind, model, backend, 'install-model'); if (!operation) return;
   publishModel(kind, { status: 'Preparing download…', state: 'working', progress: true, progressPhase: 'preparing', progressLabel: 'Preparing download…', detail: undefined });
   try {
+    // Wait for any in-flight cache check to finish so a late verification
+    // cannot terminate the shared worker after this download begins.
+    await pendingVerifications[kind]?.catch(() => {});
     const result = await installLocalVoiceModel(kind, model, undefined, backend);
     if (isSelectedModelOperation(kind, operation)) publishModel(kind, { status: localModelStatusText(result, kind), state: 'ready', progressPhase: 'complete', progressLabel: 'Download complete · model is ready', ready: true });
     const execution = result.backend === 'webgpu' ? 'GPU' : result.backend === 'wasm' ? 'CPU' : 'local runtime';
@@ -86,6 +90,7 @@ async function removeModel(_panel: HTMLElement, button: HTMLButtonElement): Prom
   const operation = beginModelOperation(kind, model, backend, 'remove-model'); if (!operation) return;
   currentVoiceSettingsView()?.setModel(kind, readVoiceModelView(kind));
   try {
+    await pendingVerifications[kind]?.catch(() => {});
     await removeLocalVoiceModel(kind, model);
     if (isSelectedModelOperation(kind, operation)) publishModel(kind, { status: 'Not downloaded yet', state: 'missing', progress: false, ready: false });
     showNotification('Local model cache removed.', 'info');
@@ -106,10 +111,24 @@ export function handleLocalModelProgress(event: Event, _panel: HTMLElement): voi
 }
 export async function verifyRenderedLocalModels(panel: HTMLElement): Promise<void> {
   for (const kind of (['stt', 'tts'] as VoiceKind[])) {
+    if (activeModelOperations[kind] || pendingVerifications[kind]) continue;
     const model = currentModel(kind); const backend = selectedBackend(kind);
     if (!isLocalVoiceModelReady(kind, model, backend)) continue;
-    const ready = await verifyLocalVoiceModelReady(kind, model, backend);
-    if (ready || !getVoiceSettingsView(panel) || model !== currentModel(kind) || backend !== selectedBackend(kind)) continue;
+    let ready = true;
+    const verification = (async () => {
+      try {
+        ready = await verifyLocalVoiceModelReady(kind, model, backend);
+      } catch {
+        ready = true;
+      }
+    })();
+    pendingVerifications[kind] = verification;
+    try {
+      await verification;
+    } finally {
+      if (pendingVerifications[kind] === verification) pendingVerifications[kind] = null;
+    }
+    if (ready || activeModelOperations[kind] || !getVoiceSettingsView(panel) || model !== currentModel(kind) || backend !== selectedBackend(kind)) continue;
     publishModel(kind, { status: 'Download needed because cached model files are missing.', state: 'missing', ready: false, progress: false });
   }
 }
