@@ -33,6 +33,7 @@ const threadSearchCallbacks: ThreadSearchCallbacks = {
 
 let _threadSearchTimer: ReturnType<typeof setTimeout> | null = null;
 let _threadContentCache: { profileId: string | null; threads: Map<string, SearchMessage[]> } | null = null; // { profileId, threads: Map<threadId, messages[]> }
+const threadCacheRevisions = new Map<string, number>();
 let searchRevision = 0;
 // Saving the departing thread invalidates reads, but must not cancel its jump.
 let jumpRevision = 0;
@@ -202,10 +203,11 @@ async function getThreadMessages(threadId: string) {
   }
   if (_threadContentCache.threads.has(threadId)) return _threadContentCache.threads.get(threadId) || [];
   const cache = _threadContentCache;
+  const threadRevision = threadCacheRevisions.get(threadId) || 0;
   try {
     const key = threadSearchCallbacks.getChatThreadKey(threadId);
     const raw = getEncryptionEnabled() ? await encryptedGetItem(key) : localStorage.getItem(key);
-    if (cache !== _threadContentCache || cache.profileId !== state.currentProfile) return [];
+    if (cache !== _threadContentCache || cache.profileId !== state.currentProfile || (threadCacheRevisions.get(threadId) || 0) !== threadRevision) return [];
     const messages: unknown = raw ? JSON.parse(raw) : [];
     const valid = Array.isArray(messages) ? messages.filter((message: unknown) => message && typeof (message as { content?: unknown }).content === 'string') as SearchMessage[] : [];
     cache.threads.set(threadId, valid);
@@ -231,9 +233,11 @@ export async function readStoredThreadSearchMessages(threadId: string, maxCharac
 // Invalidate cache when messages change (targeted by threadId when provided).
 export function invalidateThreadContentCache(threadId?: string) {
   if (threadId && _threadContentCache) {
+    threadCacheRevisions.set(threadId, (threadCacheRevisions.get(threadId) || 0) + 1);
     _threadContentCache.threads.delete(threadId);
   } else {
     _threadContentCache = null;
+    threadCacheRevisions.clear();
   }
   searchRevision += 1;
   // An invalidated read cannot finish its progress or keep obsolete snippets.

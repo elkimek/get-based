@@ -50,9 +50,8 @@
     <span class="chat-model-menu-label gb:model-picker:min-w-0 gb:model-picker:truncate" id="chat-model-menu-label">{viewState.label}</span>
     <svg class={ICON+' gb:model-picker:shrink-0 gb:model-picker:[details[open]_&]:rotate-180'} viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
   </summary>
-  <div class={MODEL_POPOVER} id="chat-model-menu-popover">
+  <div class={MODEL_POPOVER} id="chat-model-menu-popover" aria-live="polite">
     <div class={MODEL_HEAD}><span>{viewState.provider}</span><strong>{viewState.selectedName}</strong></div>
-    <span class="sr-only" role="status" aria-live="polite">{viewState.refreshing ? 'Refreshing models…' : ''}</span>
     {#if viewState.efforts.length}
       <div class={MODEL_EFFORT}>
         <div class={MODEL_EFFORT_HEAD}><span>Reasoning</span><strong id="chat-model-effort-value">{selected?.label}</strong></div>
@@ -73,8 +72,7 @@
             </button>
           {/each}
         </section>
-      {:else}<div class={MODEL_EMPTY}>No model catalog is available yet.</div>{/each}
-      {#if viewState.groups.length && !hasMatchingOption}<div class={MODEL_EMPTY} role="status">No matching models.</div>{/if}
+      {:else}<div class={MODEL_EMPTY}>No model catalog is available yet.</div>{/each}{#if viewState.groups.length && !hasMatchingOption}<div class={MODEL_EMPTY} role="status">No matching models.</div>{/if}
     </div>
     <button type="button" class={MODEL_REFRESH} data-chat-model-refresh disabled={viewState.refreshing} onclick={() => chatModelPickerActions(menu)?.refresh()}>
       <svg class={ICON} viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>{viewState.refreshing?'Refreshing…':'Refresh models'}

@@ -33,7 +33,6 @@ export function applyInlineMarkdown(text: unknown) {
   const formatEmphasis = (value: string) => value
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/~~(.+?)~~/g, '<del>$1</del>')
     .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
 
   let html = formatEmphasis(escapeHTML(normalizeComparisonEntities(String(text ?? ''))
@@ -127,7 +126,7 @@ function renderMarkdownBlocks(text: string, blockquoteDepth: number): string {
     const headingMatch = line.match(/^(#{1,6})\s+(.+)/);
     if (headingMatch) {
       const level = Math.min(3, headingMatch[1]!.length);
-      blocks.push(`<div class="chat-h${level}" role="heading" aria-level="${Math.min(6, headingMatch[1]!.length + 2)}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
+      blocks.push(`<div class="chat-h${level}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
       i++;
       continue;
     }

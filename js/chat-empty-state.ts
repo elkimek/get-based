@@ -153,9 +153,6 @@ function handleChatEmptyChange(event: Event) {
   if (action === 'save-profile') {
     clearPendingLocationSave();
     void saveChatProfile(false, actionEl);
-  } else if (action === 'save-location') {
-    clearPendingLocationSave();
-    void saveChatLocation(actionEl);
   } else if (action === 'height-unit-changed') {
     onboardHeightUnitChanged(actionEl);
   } else if (action === 'import-mtdna-file' && actionEl instanceof HTMLInputElement) {

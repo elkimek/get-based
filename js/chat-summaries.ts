@@ -275,34 +275,52 @@ if (typeof globalThis.addEventListener === 'function') {
 
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
+  const profile = state.currentProfile;
+  const root = state.importedData;
   const target = _getSavedSummaries().find(s => s.id === id);
-  const threadId = target?.threadId;
+  if (!target) return;
+  const threadId = target.threadId;
+  const thread = threadId ? state.chatThreads.find(t => t.id === threadId) : null;
+  if (thread) {
+    const summaryFields = ['summary', 'summaryDate', 'summaryModel', 'summaryCost', 'summaryAttribution'] as const;
+    const previous = Object.fromEntries(summaryFields.map(field => [field, thread[field]]));
+    const remaining = _getSavedSummaries()
+      .filter(s => s.threadId === threadId && s.id !== id)
+      .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+    if (remaining && typeof remaining.content === 'string') {
+      thread.summary = remaining.content;
+      if (typeof remaining.createdAt === 'string') thread.summaryDate = remaining.createdAt;
+      else delete thread.summaryDate;
+      if (typeof remaining.model === 'string') thread.summaryModel = remaining.model;
+      else delete thread.summaryModel;
+      thread.summaryAttribution = remaining.attribution === 'Written with Grok' ? remaining.attribution : 'AI-generated';
+      if (remaining.cost) thread.summaryCost = remaining.cost as NonNullable<typeof thread.summaryCost>;
+      else delete thread.summaryCost;
+    } else {
+      delete thread.summary;
+      delete thread.summaryDate;
+      delete thread.summaryModel;
+      delete thread.summaryCost;
+      delete thread.summaryAttribution;
+    }
+    const indexSaved = await saveChatThreadIndex();
+    if (!indexSaved) {
+      for (const field of summaryFields) {
+        if (previous[field] === undefined) delete thread[field];
+        else (thread as Record<string, unknown>)[field] = previous[field];
+      }
+      if (state.currentProfile === profile && state.importedData === root) {
+        updateSummaryButton();
+        renderThreadList();
+        showNotification('Could not delete summary. Reload conversations and try again.', 'error');
+      }
+      return;
+    }
+    if (state.currentProfile !== profile || state.importedData !== root) return;
+    renderThreadList();
+  }
   deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
   await saveImportedData();
-  if (threadId) {
-    const thread = state.chatThreads.find(t => t.id === threadId);
-    if (thread) {
-      const remaining = _getLatestSavedSummary(threadId);
-      if (remaining && typeof remaining.content === 'string') {
-        thread.summary = remaining.content;
-        if (typeof remaining.createdAt === 'string') thread.summaryDate = remaining.createdAt;
-        else delete thread.summaryDate;
-        if (typeof remaining.model === 'string') thread.summaryModel = remaining.model;
-        else delete thread.summaryModel;
-        thread.summaryAttribution = remaining.attribution === 'Written with Grok' ? remaining.attribution : 'AI-generated';
-        if (remaining.cost) thread.summaryCost = remaining.cost as NonNullable<typeof thread.summaryCost>;
-        else delete thread.summaryCost;
-      } else {
-        delete thread.summary;
-        delete thread.summaryDate;
-        delete thread.summaryModel;
-        delete thread.summaryCost;
-        delete thread.summaryAttribution;
-      }
-      await saveChatThreadIndex();
-      renderThreadList();
-    }
-  }
   updateSummaryButton();
   renderSavedSummaries();
   _closeSummaryModal();
@@ -420,7 +438,8 @@ export function copySummary() {
 export function downloadSummary() {
   if (!_activeSummary?.content) return;
   const name = _activeSummary.name || 'summary';
-  const safeBase = String(name).replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'summary';
+  const slug = String(name).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeBase = slug.replace(/_+/g, '') ? slug : 'summary';
   const filename = safeBase + '_summary.md';
   const parsedDate = _activeSummary.date ? new Date(_activeSummary.date as ConstructorParameters<typeof Date>[0]) : null;
   const validDate = parsedDate && Number.isFinite(parsedDate.getTime())

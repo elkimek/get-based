@@ -14,6 +14,9 @@ import { handleChatKeydown, setChatAbortController, isChatStreaming } from '../j
 import { renderMarkdown } from '../js/markdown.js';
 import { runChatToolLoop } from '../js/chat-tool-loop.js';
 import { initChatScrollControls, notifyChatContentAdded } from '../js/chat-scroll.js';
+import '../js/chat-actions.js';
+import { configureChatRuntimeCallbacks } from '../js/chat-runtime.js';
+import { deleteSavedSummary } from '../js/chat-summaries.js';
 
 const originalState = {
   currentProfile: state.currentProfile,
@@ -211,13 +214,11 @@ describe('Phase 1 chat reliability fixes', () => {
 });
 
 describe('Phase 2 & 3 chat performance and UX upgrades', () => {
-  it('supports h4-h6 semantic headings, bold-italic, strikethrough, and caches rendered markdown', () => {
-    const html = renderMarkdown('#### Deep Section\n\n***critical*** and ~~old~~');
-    expect(html).toContain('role="heading"');
-    expect(html).toContain('Deep Section');
+  it('supports h4-h6 headings, bold-italic, and caches rendered markdown within the tag allowlist', () => {
+    const html = renderMarkdown('#### Deep Section\n\n***critical***');
+    expect(html).toContain('<div class="chat-h3">Deep Section</div>');
     expect(html).toContain('<strong><em>critical</em></strong>');
-    expect(html).toContain('<del>old</del>');
-    expect(renderMarkdown('#### Deep Section\n\n***critical*** and ~~old~~')).toBe(html);
+    expect(renderMarkdown('#### Deep Section\n\n***critical***')).toBe(html);
   });
 
   it('renders a 1-click Continue button on truncated assistant replies', () => {
@@ -292,5 +293,109 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     handleChatKeydown({ key: 'Enter', shiftKey: false, isComposing: false, keyCode: 13, preventDefault } as unknown as KeyboardEvent);
     expect(preventDefault).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('shows Continue only on the latest truncated reply, ignores clicks while streaming, and preserves composer drafts', () => {
+    state.chatHistory = [
+      { role: 'assistant', content: 'Older truncated answer', truncated: true },
+      { role: 'user', content: 'Follow up' },
+      { role: 'assistant', content: 'Latest truncated answer', truncated: true },
+    ];
+    document.body.innerHTML = '<div id="chat-messages"></div><textarea id="chat-input"></textarea>';
+    const host = document.getElementById('chat-messages')!;
+    const input = document.getElementById('chat-input') as HTMLTextAreaElement;
+    input.value = 'Unsent draft message';
+    renderChatTranscript(host, projectChatTranscript(0));
+
+    expect(host.querySelectorAll('[data-chat-message-action="continue-truncated"]')).toHaveLength(1);
+    expect(host.querySelector('#chat-msg-0 [data-chat-message-action="continue-truncated"]')).toBeNull();
+    const btn = host.querySelector<HTMLButtonElement>('#chat-msg-2 [data-chat-message-action="continue-truncated"]')!;
+    expect(btn).not.toBeNull();
+
+    const sendChatMessage = vi.fn();
+    const prevRuntime = configureChatRuntimeCallbacks({
+      renderChatMessages: vi.fn(),
+      sendChatMessage,
+      isChatStreaming: () => true,
+    });
+    try {
+      btn.click();
+      expect(sendChatMessage).not.toHaveBeenCalled();
+
+      configureChatRuntimeCallbacks({ isChatStreaming: () => false });
+      btn.click();
+      expect(sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(sendChatMessage).toHaveBeenCalledWith({ retry: { content: 'Continue', attachments: [] } });
+      expect(input.value).toBe('Unsent draft message');
+    } finally {
+      configureChatRuntimeCallbacks(prevRuntime);
+    }
+  });
+
+  it('keeps saved summary and restores thread metadata when saving the thread index fails during deleteSavedSummary', async () => {
+    const profile = state.currentProfile;
+    const key = chatThreadIndexStorageKey(profile);
+    // Unloaded thread index over existing localStorage forces saveChatThreadIndex() to fail safely.
+    localStorage.setItem(key, JSON.stringify([{ id: 't_1', name: 'Existing', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 1 }]));
+    state.chatThreads = [{
+      id: 't_1',
+      name: 'Existing',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+      messageCount: 1,
+      summary: 'Saved clinical summary',
+      summaryDate: '2026-05-01T12:00:00.000Z',
+      summaryModel: 'TestModel',
+    }];
+    const prevSummaries = state.importedData.chatSummaries;
+    state.importedData.chatSummaries = [{
+      id: 'sum_1',
+      threadId: 't_1',
+      threadName: 'Existing',
+      content: 'Saved clinical summary',
+      createdAt: '2026-05-01T12:00:00.000Z',
+      model: 'TestModel',
+    }];
+    try {
+      await deleteSavedSummary('sum_1');
+      expect(state.importedData.chatSummaries).toHaveLength(1);
+      expect(state.importedData.chatSummaries[0]?.id).toBe('sum_1');
+      expect(state.chatThreads[0]?.summary).toBe('Saved clinical summary');
+      expect(state.chatThreads[0]?.summaryModel).toBe('TestModel');
+    } finally {
+      if (prevSummaries === undefined) delete state.importedData.chatSummaries;
+      else state.importedData.chatSummaries = prevSummaries;
+    }
+  });
+
+  it('clears pendingCaptureLoad when voice module loading fails so subsequent clicks retry', async () => {
+    let attempts = 0;
+    const toggleRecording = vi.fn(() => true);
+    vi.resetModules();
+    vi.doMock('../js/retrying-module-loader.js', () => ({
+      createRetryingModuleLoader: () => {
+        let mod: { toggleVoiceRecording: typeof toggleRecording } | null = null;
+        return {
+          get module() { return mod; },
+          load: async () => {
+            attempts += 1;
+            if (attempts === 1) throw new Error('network failed');
+            mod = { toggleVoiceRecording: toggleRecording };
+            return mod;
+          },
+        };
+      },
+    }));
+    try {
+      document.body.innerHTML = '<div id="chat-panel" class="open"><textarea id="chat-input"></textarea></div>';
+      const { toggleVoiceRecording } = await import('../js/voice-loader.js');
+      await expect(toggleVoiceRecording()).rejects.toThrow('network failed');
+      await expect(toggleVoiceRecording()).resolves.toBe(true);
+      expect(attempts).toBe(2);
+      expect(toggleRecording).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock('../js/retrying-module-loader.js');
+      vi.resetModules();
+    }
   });
 });

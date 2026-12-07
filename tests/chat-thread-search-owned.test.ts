@@ -109,3 +109,19 @@ it('retires an exact source between scheduling its native highlight and renderin
   await jumpToSearchResult('a', 0, content.slice(0, 50), content); expect(frames).toHaveLength(1);
   state.chatHistory[0]!.content = 'Newer edited source'; frames[0]!(0); expect(document.querySelector('.chat-msg-highlight')).toBeNull();
 });
+
+it('rejects an in-flight encrypted read when targeted thread invalidation fires mid-read', async () => {
+  let resolveFirst!: (raw: string) => void;
+  vi.mocked(encryptedGetItem)
+    .mockReturnValueOnce(new Promise<string>(done => { resolveFirst = done; }))
+    .mockResolvedValueOnce(JSON.stringify([{ role: 'user', content: 'Needle updated message' }]));
+  filterThreadList('needle'); await vi.advanceTimersByTimeAsync(250);
+  expect(encryptedGetItem).toHaveBeenCalledTimes(1);
+  invalidateThreadContentCache('a');
+  resolveFirst(JSON.stringify([{ role: 'user', content: 'Needle stale message' }]));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(document.querySelector('.chat-search-result')).toBeNull();
+  filterThreadList('needle'); await vi.advanceTimersByTimeAsync(250);
+  expect(encryptedGetItem).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('.chat-search-result')?.textContent).toContain('updated message');
+});

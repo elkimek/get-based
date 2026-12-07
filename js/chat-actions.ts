@@ -365,11 +365,10 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
   } else if (action === 'regenerate-last-message') {
     regenerateLastMessage();
   } else if (action === 'continue-truncated') {
-    const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
-    if (input && !input.disabled) {
-      input.value = 'Continue';
-      void (chatMessageActionDeps.sendChatMessage as () => unknown)();
-    }
+    if (isChatRuntimeStreaming()) return false;
+    const callbacks = getChatRegenerateCallbacks();
+    if (!callbacks) return false;
+    void callbacks.sendChatMessage({ retry: { content: 'Continue', attachments: [] } });
   } else if (action === 'copy-message') {
     const index = readMessageIndex(actionEl);
     if (index == null) return false;

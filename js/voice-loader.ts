@@ -69,8 +69,9 @@ export function toggleVoiceRecording() {
     return module.toggleVoiceRecording();
   });
   if (!voiceModuleLoader.module) {
-    pendingCaptureLoad = task.finally(() => { if (pendingCaptureLoad === task) pendingCaptureLoad = null; });
-    return pendingCaptureLoad;
+    const pending = task.finally(() => { if (pendingCaptureLoad === pending) pendingCaptureLoad = null; });
+    pendingCaptureLoad = pending;
+    return pending;
   }
   return task;
 }

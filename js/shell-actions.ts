@@ -281,7 +281,6 @@ export function installShellActionDelegates() {
 configureChatHeaderActions({
   act(action) {
     if (action === 'rail') return shellChatThreadDeps.toggleThreadRail();
-    if (action === 'new') return shellChatThreadDeps.createNewThread();
     if (action === 'summary') return shellChatActionDeps.summarizeThread();
     if (action === 'clear') return shellChatActionDeps.clearChatHistory();
     if (action === 'fullscreen') return shellChatActionDeps.toggleChatFullscreen();

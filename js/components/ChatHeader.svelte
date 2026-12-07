@@ -41,11 +41,6 @@
       </span>
     </label>
     <span class="sr-only" aria-live="polite" id="chat-context-live-status">{view.context.announcement}</span>
-    <button type="button" class="chat-header-new-btn {HEADER_BUTTON}" data-chat-action="create-thread" title="New conversation" aria-label="New conversation" onclick={()=>chatHeaderActions(root)?.act('new')}>
-      <svg class={HEADER_ICON} viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5v14M5 12h14"/>
-      </svg>
-    </button>
     <button type="button" class="chat-summary-btn {HEADER_BUTTON} gb:header:border gb:header:border-line {view.hasSummary?'has-summary gb:header:text-accent gb:header:border-accent':''}" disabled={!view.canSummarize} data-chat-action="summarize-thread" title={view.summaryLabel} aria-label={view.summaryLabel} onclick={()=>chatHeaderActions(root)?.act('summary')}>
       <svg class={HEADER_ICON} viewBox="0 0 24 24" aria-hidden="true">
         <path d="M4 4h16M4 9h10M4 14h16M4 19h10"/>
@@ -56,7 +51,6 @@
         <span aria-hidden="true">•••</span>
       </summary>
       <div class="chat-more-menu-popover gb:header:absolute gb:header:top-[calc(100%+6px)] gb:header:right-0 gb:header:z-20 gb:header:min-w-[170px] gb:header:p-1.5 gb:header:border gb:header:border-line gb:header:rounded-lg gb:header:bg-select-popup gb:header:shadow-dialog">
-        <button type="button" class="gb:header:w-full gb:header:rounded-control gb:header:border-0 gb:header:bg-transparent gb:header:text-left gb:header:px-2.5 gb:header:py-[9px] gb:header:font-body gb:header:text-xs gb:header:text-ink gb:header:cursor-pointer gb:header:hover:bg-hover gb:header:focus-visible:outline-2 gb:header:focus-visible:outline-accent gb:header:pointer-coarse:min-h-11" data-chat-action="open-chat-context" onclick={()=>{closeMenu(true);chatHeaderActions(root)?.act('context');}}>Manage AI context</button>
         <button type="button" class="chat-clear-btn gb:header:w-full gb:header:rounded-control gb:header:border-0 gb:header:bg-transparent gb:header:text-left gb:header:px-2.5 gb:header:py-[9px] gb:header:font-body gb:header:text-xs gb:header:text-danger-ink gb:header:cursor-pointer gb:header:hover:bg-hover gb:header:focus-visible:outline-2 gb:header:focus-visible:outline-accent gb:header:pointer-coarse:min-h-11" data-chat-action="clear-history" onclick={()=>{closeMenu(true);chatHeaderActions(root)?.act('clear');}}>Clear conversation</button>
       </div>
     </details>
