@@ -14,6 +14,7 @@ import {
 } from '../js/modal-lifecycle.js';
 import { rememberModalTrigger, restoreModalTrigger } from '../js/modal-trigger-memory.js';
 import {
+  dismissAnalyticsConsentAndDisable,
   getRangePosition,
   getTrend,
   hasCardContent,
@@ -22,6 +23,7 @@ import {
   isPIIReviewEnabled,
   linearRegression,
   loadScriptOnce,
+  setAnalyticsEnabled,
   showNotification,
   showPromptDialog,
 } from '../js/utils.js';
@@ -778,10 +780,30 @@ describe('modals, focus traps, prompt dialog & core utils audit', () => {
     await expect(p2).resolves.toBe(secondScript);
 
     // Storage read helpers survive blocked localStorage
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Blocked', 'SecurityError'); });
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Blocked', 'SecurityError'); });
     expect(isDebugMode()).toBe(false);
     expect(isPIIReviewEnabled()).toBe(true);
     expect(isAnalyticsEnabled()).toBe(false);
+    getSpy.mockRestore();
+
+    // Analytics opt-out writes survive QuotaExceededError, disable for the session, remove the banner, and warn the user
+    const banner = document.createElement('div');
+    banner.id = 'analytics-consent-banner';
+    document.body.appendChild(banner);
+    document.body.classList.add('analytics-consent-visible');
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    try {
+      expect(() => dismissAnalyticsConsentAndDisable()).not.toThrow();
+      expect(document.getElementById('analytics-consent-banner')).toBeNull();
+      expect(document.body.classList.contains('analytics-consent-visible')).toBe(false);
+      expect(isAnalyticsEnabled()).toBe(false);
+      expect(container.querySelector('.notification-toast.error')?.textContent).toContain('Could not save analytics opt-out');
+    } finally {
+      setSpy.mockRestore();
+      setAnalyticsEnabled(true);
+    }
   });
 });
 

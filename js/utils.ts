@@ -350,8 +350,12 @@ export function linearRegression(points: readonly number[]): { slope: number; in
 function safeStorageGet(key: string): string | null | undefined {
   try { return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : undefined; } catch { return undefined; }
 }
-function safeStorageSet(key: string, value: string): void {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem(key, value); } catch {}
+function safeStorageSet(key: string, value: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(key, value);
+    return true;
+  } catch { return false; }
 }
 
 export function isDebugMode() { return safeStorageGet('labcharts-debug') === 'true'; }
@@ -364,16 +368,32 @@ export function setPIIReviewEnabled(on: boolean): void { safeStorageSet('labchar
 const ANALYTICS_CONSENT_ACTION_ATTR = 'data-analytics-consent-action';
 let analyticsConsentRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
+let analyticsSessionDisabled: boolean | null = null;
+let analyticsConsentSessionSeen = false;
+
 export function isAnalyticsEnabled() {
+  if (analyticsSessionDisabled !== null) return !analyticsSessionDisabled;
   const value = safeStorageGet('labcharts-analytics-disabled');
   return value !== undefined && value !== 'true';
 }
-export function setAnalyticsEnabled(on: boolean): void { localStorage.setItem('labcharts-analytics-disabled', on ? 'false' : 'true'); }
+export function setAnalyticsEnabled(on: boolean): boolean {
+  const saved = safeStorageSet('labcharts-analytics-disabled', on ? 'false' : 'true');
+  analyticsSessionDisabled = saved ? null : !on;
+  if (!saved && !on) {
+    showNotification('Could not save analytics opt-out to browser storage. Free storage or retry in Settings → Privacy so it persists on reload.', 'error', 6000);
+  }
+  return saved;
+}
 function hasSeenAnalyticsConsent() {
+  if (analyticsConsentSessionSeen) return true;
   const value = safeStorageGet('labcharts-analytics-consent-seen');
   return value === undefined || value === '1';
 }
-function markAnalyticsConsentSeen() { localStorage.setItem('labcharts-analytics-consent-seen', '1'); }
+function markAnalyticsConsentSeen() {
+  if (!safeStorageSet('labcharts-analytics-consent-seen', '1')) {
+    analyticsConsentSessionSeen = true;
+  }
+}
 
 function isVisibleBlockingElement(el: Element): boolean {
   const style = getUtilsElementStyleRuntime(el);
@@ -463,11 +483,13 @@ export function dismissAnalyticsConsent() {
 
 export function dismissAnalyticsConsentAndDisable() {
   clearAnalyticsConsentRetry();
-  setAnalyticsEnabled(false);
+  const saved = setAnalyticsEnabled(false);
   markAnalyticsConsentSeen();
   document.getElementById('analytics-consent-banner')?.remove();
   document.body.classList.remove('analytics-consent-visible');
-  showNotification('Cookieless usage stats turned off. You can change this anytime in Settings → Privacy.', 'info', 4000);
+  if (saved) {
+    showNotification('Cookieless usage stats turned off. You can change this anytime in Settings → Privacy.', 'info', 4000);
+  }
 }
 
 export function showNotification(message: unknown, type?: string, duration?: number): void {
