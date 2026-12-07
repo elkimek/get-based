@@ -333,7 +333,7 @@
     },
     "js/legal-consent.js": {
       "count": 1,
-      "digest": "e1a33d351f8bbc45e249c5b0bcf27f8623eff4d3c49d4152aaf8b037594a51ea",
+      "digest": "1ef924510b7d1ff66dbfd0e9c2fcff240eedcb78df615c8e131e4f903a960947",
       "kinds": {
         "innerHTML": 1
       }
@@ -532,7 +532,7 @@
     },
     "js/notes.js": {
       "count": 1,
-      "digest": "7409bbb55bf33978b82dcb2737e63cf8b7b6c2b136f853cea72060ed68f9816e",
+      "digest": "7cb57013ba495e8253769d5d7c243924cb2174aa552a6ffec9abfdf67ccf122c",
       "kinds": {
         "innerHTML": 1
       }

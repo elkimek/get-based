@@ -372,7 +372,7 @@ describe('Area 2: API Provider Storage & Secret Hygiene audit fixes', () => {
     const cmd = buildAgentAccessSetupCommand('hermes')!;
     const encoded = cmd.match(/gbsetup_v1_([^']+)/)![1]!;
     const decoded = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))) as { gateway: string };
-    expect(decoded.gateway).toBe('https://RELAY.EXAMPLE.COM');
+    expect(decoded.gateway).toBe('https://relay.example.com');
 
     copyMessengerToken();
     await Promise.resolve();
