@@ -913,7 +913,7 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
       expect(document.getElementById('backup-nudge-download')).not.toBeNull();
     });
 
-    it('maybeShowBackupNudge defers when a foreground modal is already open', async () => {
+    it('maybeShowBackupNudge defers behind an open foreground modal and retries once it closes', async () => {
       await preparePassphrasePresentation();
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       state.importedData = { ...createDefaultProfileData(), entries: [{ date: '2026-06-01', markers: { 'biochemistry.glucose': 5.1 } }] };
@@ -924,7 +924,31 @@ describe('Wave 1A audit regressions: profiles, data persistence, crypto, wipe & 
 
       maybeShowBackupNudge();
       vi.advanceTimersByTime(600);
+      expect(document.getElementById('backup-nudge-download')).toBeNull();
 
+      openModal.classList.remove('show');
+      await Promise.resolve();
+      vi.advanceTimersByTime(600);
+      expect(document.getElementById('backup-nudge-download')).not.toBeNull();
+    });
+
+    it('maybeShowBackupNudge re-checks backup dates when a deferred foreground modal closes', async () => {
+      await preparePassphrasePresentation();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      state.importedData = { ...createDefaultProfileData(), entries: [{ date: '2026-06-01', markers: { 'biochemistry.glucose': 5.1 } }] };
+      const openModal = document.createElement('div');
+      openModal.id = 'modal-overlay';
+      openModal.className = 'modal-overlay show';
+      document.body.appendChild(openModal);
+
+      maybeShowBackupNudge();
+      vi.advanceTimersByTime(600);
+      expect(document.getElementById('backup-nudge-download')).toBeNull();
+
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
+      openModal.classList.remove('show');
+      await Promise.resolve();
+      vi.advanceTimersByTime(600);
       expect(document.getElementById('backup-nudge-download')).toBeNull();
     });
 

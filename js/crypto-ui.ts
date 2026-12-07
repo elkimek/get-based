@@ -44,6 +44,8 @@ const cryptoUiDeps: CryptoUiDeps = {
 };
 
 export function configureCryptoUi(deps: Partial<CryptoUiDeps> | Record<string, unknown> | null = {}) {
+  clearBackupNudgeWaitObserver();
+  clearPendingBackupNudgeTimer();
   const previous = { ...cryptoUiDeps };
   for (const [key, value] of Object.entries(deps || {})) {
     if (Object.hasOwn(cryptoUiDeps, key) && (typeof value === 'function' || (value === null && key !== 'getEncryptionEnabled' && key !== 'reloadApp'))) {
@@ -176,14 +178,36 @@ export function maybeShowEncryptionNudge() {
 }
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+const FOREGROUND_MODAL_SELECTOR = '.modal-overlay.show,.confirm-overlay.show,.tweaks-overlay.show,dialog[open],[data-modal-focus-trap]';
+let backupNudgeWaitObserver: MutationObserver | null = null;
+let backupNudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
-function hasForegroundModalOpen() {
-  return Boolean(document.querySelector('[data-modal-focus-trap].show, #modal-overlay.show, #settings-modal.show, .modal-overlay.show'));
+function clearBackupNudgeWaitObserver() {
+  backupNudgeWaitObserver?.disconnect();
+  backupNudgeWaitObserver = null;
 }
 
-function backupNudgeBlockedByTimingOrUi() {
+function clearPendingBackupNudgeTimer() {
+  if (backupNudgeTimer !== null) {
+    clearTimeout(backupNudgeTimer);
+    backupNudgeTimer = null;
+  }
+}
+
+function hasForegroundModalOpen() {
+  return Boolean(document.querySelector(FOREGROUND_MODAL_SELECTOR));
+}
+
+function isBackupNudgeUiBusy() {
   if (document.getElementById('tour-overlay')) return true;
+  if (isPassphraseDialogVisible()) return true;
+  const overlay = document.getElementById('passphrase-overlay');
+  if (overlay && overlay.style.display === 'flex') return true;
   if (hasForegroundModalOpen()) return true;
+  return false;
+}
+
+function backupNudgeSuppressedByPolicy() {
   const folderBackupState = getFolderBackupState();
   if (folderBackupState?.folderName && !folderBackupState?.permissionLost) return true;
   const snoozedUntil = localStorage.getItem('labcharts-backup-nudge-snoozed-until');
@@ -196,21 +220,53 @@ function backupNudgeBlockedByTimingOrUi() {
     lastFolder ? new Date(lastFolder).getTime() : 0,
   );
   if (mostRecent > 0 && (Date.now() - mostRecent) < THIRTY_DAYS) return true;
-
-  const overlay = document.getElementById('passphrase-overlay');
-  if (overlay && overlay.style.display === 'flex') return true;
   return false;
 }
 
+function deferBackupNudgeUntilUiClear() {
+  clearBackupNudgeWaitObserver();
+  if (typeof MutationObserver === 'undefined' || !document.body) return;
+  const observer = new MutationObserver(() => {
+    if (isBackupNudgeUiBusy()) return;
+    clearBackupNudgeWaitObserver();
+    void maybeShowBackupNudge();
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'open', 'data-modal-focus-trap', 'style'],
+  });
+  backupNudgeWaitObserver = observer;
+}
+
 function scheduleBackupNudgeDialog(): void {
-  if (backupNudgeBlockedByTimingOrUi()) return;
+  if (backupNudgeSuppressedByPolicy()) {
+    clearBackupNudgeWaitObserver();
+    clearPendingBackupNudgeTimer();
+    return;
+  }
+  if (isBackupNudgeUiBusy()) {
+    clearPendingBackupNudgeTimer();
+    deferBackupNudgeUntilUiClear();
+    return;
+  }
   if (needsDataProtectionStylesheet()) {
     void runWithDataProtectionStylesheet(() => scheduleBackupNudgeDialog());
     return;
   }
 
-  setTimeout(() => {
-    if (isPassphraseDialogVisible() || hasForegroundModalOpen()) return;
+  clearPendingBackupNudgeTimer();
+  backupNudgeTimer = setTimeout(() => {
+    backupNudgeTimer = null;
+    if (backupNudgeSuppressedByPolicy()) {
+      clearBackupNudgeWaitObserver();
+      return;
+    }
+    if (isBackupNudgeUiBusy()) {
+      deferBackupNudgeUntilUiClear();
+      return;
+    }
     let owner: PassphraseOwner;
     owner = openPassphraseDialog('backup-nudge', {
       submit:()=>{owner.close();exportEncryptedBackup();},
@@ -275,7 +331,11 @@ async function hasAsyncSavedEntries() {
 }
 
 export function maybeShowBackupNudge(): void | Promise<void> {
-  if (backupNudgeBlockedByTimingOrUi()) return;
+  if (backupNudgeSuppressedByPolicy()) {
+    clearBackupNudgeWaitObserver();
+    clearPendingBackupNudgeTimer();
+    return;
+  }
   if (hasSyncSavedEntries()) {
     scheduleBackupNudgeDialog();
     return;
