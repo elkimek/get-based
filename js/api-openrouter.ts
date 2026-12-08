@@ -66,6 +66,9 @@ export async function callOpenRouterAPI(opts: ProviderRequestOptions) {
     else delete requestOpts.reasoningEffort;
   }
   const enableWebSearch = requestOpts.webSearch === true && !requestOpts.jsonMode;
+  if (requestOpts.webSearch !== enableWebSearch && (requestOpts.webSearch !== undefined || enableWebSearch)) {
+    requestOpts = { ...requestOpts, webSearch: enableWebSearch };
+  }
   if (isAppExtensionAICredentialOwned('openrouter')) {
     const authorized = await authorizeAppExtensionAIRequest({
       provider: 'openrouter',

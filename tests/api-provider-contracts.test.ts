@@ -2292,4 +2292,35 @@ describe('AI provider request contracts', () => {
     });
     expect(retryBodies[1]).not.toHaveProperty('venice_parameters');
   });
+
+  it('passes normalized webSearch: false to both edition authorization and callProvider in jsonMode', async () => {
+    const authorizeRequest = vi.fn(async () => true);
+    const callProvider = vi.fn(async () => ({
+      text: '{"ok":true}',
+      usage: { inputTokens: 3, outputTokens: 2 },
+      finishReason: 'stop',
+      truncated: false,
+    }));
+    configureAppExtension({
+      id: 'json-mode-websearch-sync-test',
+      ai: {
+        isCredentialOwned: provider => provider === 'openrouter',
+        requestProcessingApproval: async () => true,
+        authorizeRequest,
+        isProviderCallOwned: ({ provider }) => provider === 'openrouter',
+        callProvider,
+      },
+    });
+    setAIProvider('openrouter');
+    setOpenRouterModel('reviewed/model');
+
+    await expect(callClaudeAPI(baseChatOptions({ jsonMode: true, webSearch: true }))).resolves.toMatchObject({ text: '{"ok":true}' });
+    expect(authorizeRequest).toHaveBeenCalledWith(expect.objectContaining({
+      webSearch: false,
+      request: expect.objectContaining({ webSearch: false }),
+    }));
+    expect(callProvider).toHaveBeenCalledWith(expect.objectContaining({
+      request: expect.objectContaining({ webSearch: false }),
+    }));
+  });
 });
