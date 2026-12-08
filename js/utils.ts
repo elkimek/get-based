@@ -263,8 +263,8 @@ export function getStatus(value: number | null | undefined, refMin?: number | nu
 }
 
 export function getRangePosition(value: number | null | undefined, refMin?: number | null, refMax?: number | null): number | null {
-  if (value === null || value === undefined) return null;
-  if (refMin == null || refMax == null || refMax === refMin) return 50;
+  if (value === null || value === undefined || typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (refMin == null || refMax == null || !Number.isFinite(refMin) || !Number.isFinite(refMax) || refMax === refMin) return 50;
   return ((value - refMin) / (refMax - refMin)) * 100;
 }
 
@@ -332,8 +332,10 @@ export function linearRegression(points: readonly number[]): { slope: number; in
   const n = points.length;
   let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
   for (let i = 0; i < n; i++) {
-    sumX += i; sumY += points[i]!;
-    sumXY += i * points[i]!; sumX2 += i * i; sumY2 += points[i]! * points[i]!;
+    const y = points[i]!;
+    if (typeof y !== 'number' || !Number.isFinite(y)) return { slope: 0, intercept: 0, r2: 0 };
+    sumX += i; sumY += y;
+    sumXY += i * y; sumX2 += i * i; sumY2 += y * y;
   }
   const denom = n * sumX2 - sumX * sumX;
   if (denom === 0) return { slope: 0, intercept: points[0] || 0, r2: 0 };
@@ -345,20 +347,51 @@ export function linearRegression(points: readonly number[]): { slope: number; in
   return { slope, intercept, r2 };
 }
 
-export function isDebugMode() { return localStorage.getItem('labcharts-debug') === 'true'; }
-export function setDebugMode(on: boolean): void { localStorage.setItem('labcharts-debug', on ? 'true' : 'false'); }
-export function isPIIReviewEnabled() { return localStorage.getItem('labcharts-pii-review') !== 'false'; }
-export function setPIIReviewEnabled(on: boolean): void { localStorage.setItem('labcharts-pii-review', on ? 'true' : 'false'); }
+function safeStorageGet(key: string): string | null | undefined {
+  try { return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : undefined; } catch { return undefined; }
+}
+function safeStorageSet(key: string, value: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(key, value);
+    return true;
+  } catch { return false; }
+}
+
+export function isDebugMode() { return safeStorageGet('labcharts-debug') === 'true'; }
+export function setDebugMode(on: boolean): void { safeStorageSet('labcharts-debug', on ? 'true' : 'false'); }
+export function isPIIReviewEnabled() { return safeStorageGet('labcharts-pii-review') !== 'false'; }
+export function setPIIReviewEnabled(on: boolean): void { safeStorageSet('labcharts-pii-review', on ? 'true' : 'false'); }
 // Analytics is cookieless and enabled by default. The historical storage key
 // remains an explicit opt-out: `analytics-disabled=true` suppresses Umami on
 // the next page load.
 const ANALYTICS_CONSENT_ACTION_ATTR = 'data-analytics-consent-action';
 let analyticsConsentRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function isAnalyticsEnabled() { return localStorage.getItem('labcharts-analytics-disabled') !== 'true'; }
-export function setAnalyticsEnabled(on: boolean): void { localStorage.setItem('labcharts-analytics-disabled', on ? 'false' : 'true'); }
-function hasSeenAnalyticsConsent() { return localStorage.getItem('labcharts-analytics-consent-seen') === '1'; }
-function markAnalyticsConsentSeen() { localStorage.setItem('labcharts-analytics-consent-seen', '1'); }
+let analyticsSessionDisabled: boolean | null = null;
+let analyticsConsentSessionSeen = false;
+
+export function isAnalyticsEnabled() {
+  if (analyticsSessionDisabled !== null) return !analyticsSessionDisabled;
+  const value = safeStorageGet('labcharts-analytics-disabled');
+  return value !== undefined && value !== 'true';
+}
+export function setAnalyticsEnabled(on: boolean): boolean {
+  const saved = safeStorageSet('labcharts-analytics-disabled', on ? 'false' : 'true');
+  analyticsSessionDisabled = saved ? null : !on;
+  if (!saved && !on) {
+    showNotification('Could not save analytics opt-out to browser storage. Free storage or retry in Settings → Privacy so it persists on reload.', 'error', 6000);
+  }
+  return saved;
+}
+function hasSeenAnalyticsConsent() {
+  if (analyticsConsentSessionSeen) return true;
+  const value = safeStorageGet('labcharts-analytics-consent-seen');
+  return value === undefined || value === '1';
+}
+function markAnalyticsConsentSeen() {
+  analyticsConsentSessionSeen = !safeStorageSet('labcharts-analytics-consent-seen', '1');
+}
 
 function isVisibleBlockingElement(el: Element): boolean {
   const style = getUtilsElementStyleRuntime(el);
@@ -448,30 +481,35 @@ export function dismissAnalyticsConsent() {
 
 export function dismissAnalyticsConsentAndDisable() {
   clearAnalyticsConsentRetry();
-  setAnalyticsEnabled(false);
-  markAnalyticsConsentSeen();
+  const saved = setAnalyticsEnabled(false);
+  if (saved) markAnalyticsConsentSeen();
+  else analyticsConsentSessionSeen = true;
   document.getElementById('analytics-consent-banner')?.remove();
   document.body.classList.remove('analytics-consent-visible');
-  showNotification('Cookieless usage stats turned off. You can change this anytime in Settings → Privacy.', 'info', 4000);
+  if (saved) {
+    showNotification('Cookieless usage stats turned off. You can change this anytime in Settings → Privacy.', 'info', 4000);
+  }
 }
 
 export function showNotification(message: unknown, type?: string, duration?: number): void {
-  type = type || "info";
+  if (typeof document === 'undefined') return;
+  const rawType = typeof type === 'string' && /^[a-z0-9_-]+$/i.test(type) ? type : 'info';
   const container = document.getElementById("notification-container");
   if (!container) return;
   const toast = document.createElement("div");
-  toast.className = `notification-toast ${type}`;
-  if (type === 'error') toast.setAttribute('role', 'alert');
+  toast.className = `notification-toast ${rawType}`;
+  if (rawType === 'error') toast.setAttribute('role', 'alert');
   const icons: Record<string, string> = { success: "\u2713", error: "\u2717", info: "\u2139" };
   const iconSpan = document.createElement('span');
-  iconSpan.textContent = icons[type] || "\u2139";
+  iconSpan.textContent = Object.prototype.hasOwnProperty.call(icons, rawType) ? icons[rawType]! : "\u2139";
   toast.appendChild(iconSpan);
   toast.appendChild(document.createTextNode(' ' + message));
   container.appendChild(toast);
+  const timeoutMs = typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : 3000;
   setTimeout(() => {
     toast.style.opacity = tsStateStyles.fadeOpacity; toast.style.transform = tsStateStyles.toastTransform; toast.style.transition = tsStateStyles.toastTransition;
     setTimeout(() => toast.remove(), 300);
-  }, duration || 3000);
+  }, timeoutMs);
 }
 
 const confirmationQueue: (() => void)[] = [];
@@ -577,7 +615,35 @@ function showConfirmDialogNow(message: string, options: ConfirmDialogOptions): P
 /// confirm-dialog CSS so both dialogs look consistent; resolves to the
 /// trimmed string on OK, or null on Cancel / Esc / backdrop-click. Callers
 /// that need to distinguish empty OK from cancel can pass allowEmpty.
-export function showPromptDialog(message: string, { defaultValue = '', okLabel = 'OK', cancelLabel = 'Cancel', placeholder = '', inputType = 'text', allowEmpty = false }: PromptDialogOptions = {}): Promise<string | null> {
+const promptQueue: (() => void)[] = [];
+let promptRunning = false;
+let promptWaiter: MutationObserver | null = null;
+function drainPrompts() {
+  if (promptRunning || promptWaiter || !promptQueue.length) return;
+  if (document.getElementById('prompt-dialog-overlay')?.classList.contains('show') && typeof MutationObserver === 'function') {
+    promptWaiter = new MutationObserver(() => {
+      if (document.getElementById('prompt-dialog-overlay')?.classList.contains('show')) return;
+      promptWaiter?.disconnect(); promptWaiter = null;
+      drainPrompts();
+    });
+    promptWaiter.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    return;
+  }
+  promptQueue.shift()!();
+}
+
+export function showPromptDialog(message: string, options: PromptDialogOptions = {}): Promise<string | null> {
+  return new Promise<string | null>((resolve, reject) => {
+    promptQueue.push(() => {
+      promptRunning = true;
+      const next = () => { promptRunning = false; drainPrompts(); };
+      showPromptDialogNow(message, options).then(value => { resolve(value); next(); }, error => { reject(error); next(); });
+    });
+    drainPrompts();
+  });
+}
+
+function showPromptDialogNow(message: string, { defaultValue = '', okLabel = 'OK', cancelLabel = 'Cancel', placeholder = '', inputType = 'text', allowEmpty = false }: PromptDialogOptions): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
     let overlay = document.getElementById('prompt-dialog-overlay');
     if (!overlay) {
@@ -596,14 +662,22 @@ export function showPromptDialog(message: string, { defaultValue = '', okLabel =
       return;
     }
     let settled = false;
+    let mouseDownInside = false;
     const previousOnclick = overlay.onclick;
+    overlay.dataset.escapeOwner = 'utils-prompt';
 
-    const close = (value: string | null) => {
+    const cleanup = () => {
+      document.removeEventListener('keydown', onKey);
+      overlay.removeEventListener('mousedown', onMouseDown);
+      observer?.disconnect();
+      if (overlay.onclick === onBackdrop) overlay.onclick = previousOnclick;
+      if (overlay.contains(input) && overlay.dataset.escapeOwner === 'utils-prompt') delete overlay.dataset.escapeOwner;
+    };
+    const close = (value: string | null, hide = true) => {
       if (settled) return;
       settled = true;
-      closeModalOverlay(overlay);
-      document.removeEventListener('keydown', onKey);
-      overlay.onclick = previousOnclick;
+      if (hide && overlay.contains(input)) closeModalOverlay(overlay);
+      cleanup();
       resolve(value);
     };
     const readValue = () => {
@@ -611,30 +685,51 @@ export function showPromptDialog(message: string, { defaultValue = '', okLabel =
       return allowEmpty ? trimmed : (trimmed || null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(null); }
-      else if (e.key === 'Enter') { e.preventDefault(); close(readValue()); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(null); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        close(e.target === cancel ? null : readValue());
+      }
     };
+    const onMouseDown = (e: MouseEvent) => {
+      mouseDownInside = e.target instanceof Element && !!e.target.closest('.confirm-dialog');
+    };
+    const onBackdrop = (e: MouseEvent) => {
+      if (mouseDownInside) { mouseDownInside = false; return; }
+      if (e.target === overlay) close(null);
+    };
+
+    const observer = typeof MutationObserver === 'function'
+      ? new MutationObserver(() => {
+        if (!overlay.isConnected || !overlay.contains(input) || !overlay.classList.contains('show')) close(null, false);
+      })
+      : null;
+    observer?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 
     ok.onclick = () => close(readValue());
     cancel.onclick = () => close(null);
-    overlay.onclick = (e) => { if (e.target === overlay) close(null); };
+    overlay.addEventListener('mousedown', onMouseDown);
+    overlay.onclick = onBackdrop;
     document.addEventListener('keydown', onKey);
+    if (overlay !== document.body.lastElementChild) document.body.appendChild(overlay);
     openModalOverlay(overlay, { initialFocus: input, focusDelay: 0 });
     // Select default text so the user can just type.
-    setTimeout(() => { if (overlay.classList.contains('show')) input.select(); }, 0);
+    setTimeout(() => { if (!settled && overlay.contains(input) && overlay.classList.contains('show')) input.select(); }, 0);
   });
 }
 
-function hasCardValueContent(val: unknown): boolean {
+function hasCardValueContent(val: unknown, seen = new WeakSet<object>()): boolean {
   if (val == null || val === false) return false;
   if (typeof val === 'string') return val.trim().length > 0;
   if (typeof val === 'number') return Number.isFinite(val);
   if (typeof val === 'boolean') return val === true;
-  if (Array.isArray(val)) return val.some(item => hasCardValueContent(item));
   if (typeof val === 'object') {
+    if (seen.has(val)) return false;
+    seen.add(val);
+    if (Array.isArray(val)) return val.some(item => hasCardValueContent(item, seen));
     const proto = Object.getPrototypeOf(val);
     if (proto !== Object.prototype && proto !== null) return true;
-    return Object.values(val as Record<string, unknown>).some(item => hasCardValueContent(item));
+    return Object.values(val as Record<string, unknown>).some(item => hasCardValueContent(item, seen));
   }
   return false;
 }
@@ -655,6 +750,7 @@ const _scriptLoadPromises = new Map<string, Promise<HTMLScriptElement>>();
 
 export function loadScriptOnce(src?: string | null): Promise<HTMLScriptElement> {
   if (!src) return Promise.reject(new Error('Missing script src'));
+  if (typeof document === 'undefined' || !document.head) return Promise.reject(new Error('Document unavailable'));
   const existing = Array.from(document.scripts || []).find(s => s.getAttribute('src') === src);
   if (existing?.dataset.loaded === 'true') return Promise.resolve(existing);
   if (_scriptLoadPromises.has(src)) return _scriptLoadPromises.get(src)!;
@@ -668,6 +764,7 @@ export function loadScriptOnce(src?: string | null): Promise<HTMLScriptElement> 
     };
     script.onerror = () => {
       _scriptLoadPromises.delete(src);
+      if (!existing) script.remove();
       reject(new Error(`Failed to load ${src}`));
     };
     if (!existing) document.head.appendChild(script);

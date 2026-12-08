@@ -26,8 +26,10 @@
   } catch {}
   if (theme === 'dark') delete document.documentElement.dataset.theme;
   document.documentElement.style.colorScheme = !sunsetMode && theme === 'light' ? 'light' : 'dark';
-  const themeColor = sunsetMode ? '#120504' : (themeColors[theme] || themeColors.dark);
+  const themeColor = sunsetMode ? '#120504' : (Object.prototype.hasOwnProperty.call(themeColors, theme) ? themeColors[theme]! : themeColors.dark);
   document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
-    if (meta instanceof HTMLMetaElement) meta.content = themeColor;
+    if (typeof HTMLMetaElement !== 'undefined' ? meta instanceof HTMLMetaElement : 'content' in meta) {
+      (meta as HTMLMetaElement).content = themeColor;
+    }
   });
 })();

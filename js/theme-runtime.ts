@@ -31,6 +31,6 @@ export function refreshThemeDependentsFromRuntime(options: ThemeRefreshOptions =
   getSettingsModuleFunction('updateSettingsUI')?.();
   getSettingsModuleFunction('updateTweaksUI')?.();
   if (typeof runtime.scheduleChartThemeRefresh === 'function') runtime.scheduleChartThemeRefresh();
-  else runtime.refreshChartThemeColors?.({ batchSize: 4 });
-  if (options.settingsModalOpen) runtime.refreshSettingsWearables?.();
+  else if (typeof runtime.refreshChartThemeColors === 'function') runtime.refreshChartThemeColors({ batchSize: 4 });
+  if (options.settingsModalOpen && typeof runtime.refreshSettingsWearables === 'function') runtime.refreshSettingsWearables();
 }

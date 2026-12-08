@@ -33,7 +33,9 @@ function scheduleAutoImportFeedCheck() {
   let stored = '';
   try { stored = localStorage.getItem(profileStorageKey(state.currentProfile, 'autoImportFeedV1')) || ''; } catch (_) { return; }
   if (!stored.includes('"url":"http')) return;
+  const profileId = state.currentProfile;
   setTimeout(() => {
+    if (state.currentProfile !== profileId) return;
     import('./auto-import-feed-runtime.js')
       .then(({ startAutoImportFeed }) => startAutoImportFeed())
       .catch(() => {});
@@ -42,7 +44,7 @@ function scheduleAutoImportFeedCheck() {
 
 function preloadTrackedSupplementWarnings() {
   if ((state.importedData as {supplements?:{length?:unknown}|null}|null|undefined)?.supplements?.length) {
-    void preloadMitoCompoundData();
+    Promise.resolve(preloadMitoCompoundData()).catch(() => {});
   }
 }
 
@@ -70,7 +72,10 @@ function scheduleSunSessionRehydrate() {
   // serialized inside rehydrateStaleSessions. No-op when everything is
   // already stamped at the current version.
   if ((state.importedData as {sunSessions?:{length?:unknown}|null}|null|undefined)?.sunSessions?.length && hasSunSessionRehydrateRuntime()) {
+    const profileId = state.currentProfile;
+    const data = state.importedData;
     setTimeout(() => {
+      if (state.currentProfile !== profileId || state.importedData !== data) return;
       (rehydrateStaleSunSessionsRuntime() as SunRehydrationOperation).then(r => {
         if (r?.rehydrated) {
           // Surface in debug console only - not worth a user-facing

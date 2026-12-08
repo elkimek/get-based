@@ -10,9 +10,13 @@
   const canUseUmami = location.protocol === 'https:' && officialHost;
   let scriptAdded = false;
   function loadUmami() {
-    if (!canUseUmami
-        || scriptAdded
-        || localStorage.getItem('labcharts-analytics-disabled') === 'true') return;
+    if (!canUseUmami || scriptAdded) return;
+    try {
+      if (localStorage.getItem('labcharts-analytics-disabled') === 'true') return;
+    } catch {
+      // Fail closed if opt-out preference cannot be read.
+      return;
+    }
     const script = document.createElement('script');
     script.defer = true;
     script.src = 'https://umami-iota-olive.vercel.app/script.js';

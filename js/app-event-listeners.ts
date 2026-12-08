@@ -105,14 +105,16 @@ function runAppEventListener(label: string, action: () => unknown) {
 }
 
 function handleModalWheel(e: WheelEvent) {
-  const overlay = (e.target as Element).closest(".modal-overlay.show, .chat-backdrop.open");
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target) return;
+  const overlay = target.closest(".modal-overlay.show, .chat-backdrop.open");
   if (!overlay) return;
   if (!e.deltaY) return;
   // Let the nearest eligible surface that can move in this direction consume
   // the wheel. A non-scrolling child (or a child at its edge) must not trap the
   // wheel before a scrollable modal ancestor gets it.
   const selector = ".chat-personality-custom-textarea, .light-setup-focus-body, .settings-content, .import-benchmarks-body, .dashboard-marker-widget-grid, .dashboard-biometric-widget-grid, .report-builder-scroll, .report-ai-summary-text, .nutrition-comparison-models, .legal-consent-modal, .modal, .chat-messages, .chat-thread-list, .cl-list, .cl-form-body, .cl-form, .pii-diff-left, .pii-diff-right, .dna-preview-body";
-  let scrollable = (e.target as Element).closest(selector);
+  let scrollable = target.closest(selector);
   while (scrollable && overlay.contains(scrollable)) {
     const hasOverflow = scrollable.scrollHeight > scrollable.clientHeight + 1;
     const canScrollUp = hasOverflow && e.deltaY < 0 && scrollable.scrollTop > 0;
@@ -125,7 +127,8 @@ function handleModalWheel(e: WheelEvent) {
 }
 
 function handleMouseDown(e: MouseEvent) {
-  mouseDownInsideModal = !!((e.target as Element).closest('.modal, .confirm-dialog, #chat-panel, .emf-interp-modal'));
+  mouseDownInsideModal = e.target instanceof Element
+    && !!e.target.closest('.modal, .confirm-dialog, #chat-panel, .emf-interp-modal');
 }
 
 function handleDocumentClick(e: MouseEvent) {
@@ -177,6 +180,7 @@ function handleDocumentClick(e: MouseEvent) {
 
 function handleRoleButtonKeydown(e: KeyboardEvent) {
   if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.defaultPrevented) return;
   const t = e.target;
   if (!(t instanceof HTMLElement)) return;
   if (t.getAttribute('role') !== 'button') return;
@@ -185,7 +189,7 @@ function handleRoleButtonKeydown(e: KeyboardEvent) {
   const tag = t.tagName;
   if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   // Don't fire twice if the element already has its own keydown wiring.
-  if (t.hasAttribute('onkeydown') || t.hasAttribute('data-chat-key-action') || t.hasAttribute('data-chat-message-action') || t.hasAttribute('data-cl-key-action') || t.hasAttribute('data-dna-action')) return;
+  if (t.hasAttribute('onkeydown') || t.hasAttribute('data-category-page-action') || t.hasAttribute('data-chat-key-action') || t.hasAttribute('data-chat-message-action') || t.hasAttribute('data-cl-key-action') || t.hasAttribute('data-dna-action')) return;
   e.preventDefault();
   t.click();
 }
@@ -235,6 +239,12 @@ function handleAppKeydown(e: KeyboardEvent) {
     }
     const emfInterpOverlay = document.getElementById('emf-interp-overlay');
     if (emfInterpOverlay && emfInterpOverlay.classList.contains("show")) { appEventListenerDeps.closeEMFInterpretation(); return; }
+    const promptOverlay = document.getElementById("prompt-dialog-overlay");
+    if (promptOverlay && promptOverlay.classList.contains("show")) {
+      if (promptOverlay.dataset.escapeOwner) return;
+      promptOverlay.classList.remove("show");
+      return;
+    }
     const confirmOverlay = document.getElementById("confirm-dialog-overlay");
     if (confirmOverlay && confirmOverlay.classList.contains("show")) {
       if (confirmOverlay.dataset.escapeOwner) return;
@@ -272,7 +282,10 @@ function handleAppKeydown(e: KeyboardEvent) {
     if (ov) {
         const modal = ov.querySelector('[role="dialog"]') || ov.querySelector('.modal') || ov.querySelector('.confirm-dialog') || ov;
         const focusable = getModalFocusables(modal);
-        if (focusable.length === 0) return;
+        if (focusable.length === 0) {
+          e.preventDefault();
+          return;
+        }
         const first = (focusable[0] as HTMLElement);
         const last = (focusable[focusable.length - 1] as HTMLElement);
         if (!modal.contains(document.activeElement)) {
@@ -283,11 +296,16 @@ function handleAppKeydown(e: KeyboardEvent) {
         return;
     }
   }
-  // Skip shortcuts when typing in an input/textarea or when modifier keys are held.
+  // Skip shortcuts when typing in an input/textarea, when modifier keys are
+  // held, or while a modal/blocking overlay owns keyboard interaction.
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const active = document.activeElement;
   const tag = active?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (active instanceof HTMLElement && active.isContentEditable)) return;
+  if (topmostModalOverlay()) return;
+  const blockingPassphrase = document.getElementById("passphrase-overlay");
+  if (blockingPassphrase && blockingPassphrase.style.display === 'flex') return;
+  if (document.getElementById("legal-consent-overlay") || document.getElementById("tour-overlay")) return;
   const openChatPanel = document.getElementById('chat-panel')?.classList.contains('open') ? document.getElementById('chat-panel') : null;
   if (e.key === "c" || e.key === "C") {
     if (openChatPanel && active instanceof Node && openChatPanel.contains(active)) return;

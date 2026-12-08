@@ -56,8 +56,16 @@ function handleStartupSequenceError(error: unknown) {
 }
 
 
+function hasPendingMigration() {
+  try {
+    return typeof localStorage !== 'undefined' && !!localStorage.getItem('labcharts-migration-pending');
+  } catch {
+    return false;
+  }
+}
+
 export function startApp() {
-  if (localStorage.getItem('labcharts-migration-pending')) { location.replace('/app/migration.html'); return; }
+  if (hasPendingMigration()) { location.replace('/app/migration.html'); return; }
   if (appStarted) return;
   appStarted = true;
 

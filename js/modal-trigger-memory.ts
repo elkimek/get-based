@@ -8,7 +8,7 @@ export function rememberModalTrigger(trigger?: unknown) {
     return;
   }
   const el = trigger instanceof Element && document.contains(trigger) ? trigger : document.activeElement;
-  if (!(el instanceof Element) || el === document.body) {
+  if (!(el instanceof Element) || el === document.body || el === document.documentElement) {
     modalLastTrigger = null;
     return;
   }
