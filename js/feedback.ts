@@ -19,6 +19,27 @@ const FEEDBACK_TYPES = [
 
 const appWindow = (typeof window !== 'undefined' ? window : {}) as Window & typeof globalThis & { __feedbackActionDelegatesBound?: boolean };
 const bugPrompt = 'What happened? What did you expect? Include steps to reproduce it.';
+const FEEDBACK_MAX_TITLE_LENGTH = 160;
+const FEEDBACK_MAX_DESC_LENGTH = 10000;
+const FEEDBACK_DOUBLE_SUBMIT_WINDOW_MS = 500;
+const VALID_RANGE_MODES = new Set(['reference', 'optimal', 'both']);
+const PROVIDER_LABELS: Record<string, string> = {
+  none: 'none',
+  openrouter: 'OpenRouter',
+  routstr: 'Routstr',
+  ppq: 'PPQ',
+  venice: 'Venice',
+  ollama: 'Local AI',
+  custom: 'Custom API',
+};
+let lastSubmitSignature = '';
+let lastSubmitAt = 0;
+
+function resetFeedbackSubmitDebounce() {
+  lastSubmitSignature = '';
+  lastSubmitAt = 0;
+}
+
 type FeedbackElements = {
   type: HTMLSelectElement; title: HTMLInputElement; desc: HTMLTextAreaElement;
   draft: HTMLTextAreaElement; status: HTMLSpanElement; result: HTMLDivElement;
@@ -28,13 +49,13 @@ const feedbackType = () => FEEDBACK_TYPES.find(t => t.value === feedbackInput('t
 
 async function copyFeedbackDraft() {
   const draft = feedbackInput('draft');
-  if (!draft) return;
+  if (!draft || !draft.value) return;
   try {
     await navigator.clipboard.writeText(draft.value);
-    if (!draft.isConnected) return;
+    if (!draft.isConnected || feedbackInput('result')?.hidden) return;
     showNotification('Report copied. Paste it into GitHub.', 'success');
   } catch {
-    if (!draft.isConnected) return;
+    if (!draft.isConnected || feedbackInput('result')?.hidden) return;
     draft.focus(); draft.select();
     showNotification('Copy the selected report, then paste it into GitHub.', 'info');
   }
@@ -48,8 +69,14 @@ function handleFeedbackEvent(event: Event) {
   else if (event.type === 'submit' && action === 'submit') submitFeedback();
   else if (['input', 'change'].includes(event.type) && target?.closest('.feedback-form') && target.id !== 'feedback-draft') {
     if (target.id === 'feedback-type') updatePlaceholders();
+    resetFeedbackSubmitDebounce();
     const result = feedbackInput('result');
-    if (result) result.hidden = true;
+    if (result) {
+      result.hidden = true;
+      result.querySelector('a')?.removeAttribute('href');
+    }
+    const draft = feedbackInput('draft');
+    if (draft) draft.value = '';
     return;
   } else return;
   event.preventDefault();
@@ -62,10 +89,13 @@ export function installFeedbackActionDelegates(root: EventTarget | null = typeof
   for (const event of ['click', 'submit', 'change', 'input']) {
     root.addEventListener(event, handleFeedbackEvent, event === 'submit');
   }
-  appWindow.addEventListener('labcharts-profile-switched', () => {
-    closeFeedbackModal();
-    document.getElementById('feedback-modal')?.replaceChildren();
-  });
+  if (typeof appWindow.addEventListener === 'function') {
+    appWindow.addEventListener('labcharts-profile-switched', () => {
+      resetFeedbackSubmitDebounce();
+      closeFeedbackModal();
+      document.getElementById('feedback-modal')?.replaceChildren();
+    });
+  }
 }
 
 if (typeof window !== 'undefined') installFeedbackActionDelegates();
@@ -74,6 +104,7 @@ export function openFeedbackModal() {
   const modal = document.getElementById('feedback-modal');
   const overlay = document.getElementById('feedback-modal-overlay');
   if (!modal || !overlay) return;
+  resetFeedbackSubmitDebounce();
   // Keep a draft when dismissed or when a new tab is blocked. It lives only in
   // this page until a profile switch, never in profile storage, backups, or sync.
   if (!modal.querySelector('.feedback-form')) {
@@ -90,27 +121,40 @@ export function closeFeedbackModal() {
 
 export function submitFeedback() {
   const titleInput = feedbackInput('title'), descInput = feedbackInput('desc');
-  const title = (titleInput?.value || '').trim(), desc = (descInput?.value || '').trim();
+  const title = (titleInput?.value || '').trim().slice(0, FEEDBACK_MAX_TITLE_LENGTH);
+  const desc = (descInput?.value || '').trim().slice(0, FEEDBACK_MAX_DESC_LENGTH);
   if (!title || !desc) {
     showNotification(!title ? 'Please enter a title' : 'Describe the problem or suggestion before opening GitHub.', 'error');
     (!title ? titleInput : descInput)?.focus();
     return;
   }
   const typeDef = feedbackType();
+  const submitSignature = `${typeDef.value}\u0000${title}\u0000${desc}`;
+  const now = Date.now();
+  if (submitSignature === lastSubmitSignature && now - lastSubmitAt < FEEDBACK_DOUBLE_SUBMIT_WINDOW_MS) {
+    return;
+  }
+  lastSubmitSignature = submitSignature;
+  lastSubmitAt = now;
+
   const issueTitle = `${typeDef.prefix} ${title}`.trim();
 
-  // Collect system info
-  const ua = navigator.userAgent;
+  // Collect system info safely without crashing on blocked storage or leaking arbitrary values.
+  const ua = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' ? navigator.userAgent : 'unknown';
   const browserSnippet = ua.length > 120 ? ua.slice(0, 120) + '...' : ua;
-  const screenSize = `${appWindow.innerWidth}x${appWindow.innerHeight}`;
-  const theme = getTheme();
-  const providerKey = getAIProvider() || 'none';
-  const providerLabels: Record<string, string> = { openrouter: 'OpenRouter', routstr: 'Routstr', ppq: 'PPQ', venice: 'Venice', ollama: 'Local AI', custom: 'Custom API' };
-  const provider = providerLabels[providerKey] || providerKey;
+  const screenSize = Number.isFinite(appWindow.innerWidth) && Number.isFinite(appWindow.innerHeight)
+    ? `${appWindow.innerWidth}x${appWindow.innerHeight}`
+    : 'unknown';
+  let theme = 'unknown';
+  try { theme = getTheme() || 'unknown'; } catch { theme = 'unknown'; }
+  let providerKey = 'none';
+  try { providerKey = String(getAIProvider() || 'none'); } catch { providerKey = 'none'; }
+  const provider = Object.hasOwn(PROVIDER_LABELS, providerKey) ? PROVIDER_LABELS[providerKey]! : 'other';
+  const rangeMode = VALID_RANGE_MODES.has(String(state.rangeMode)) ? state.rangeMode : 'unknown';
 
   // Build issue body
   let body = `## Description\n${desc}\n`;
-  body += `\n## System Info\n- App version: ${getAppVersionRuntime('unknown')}\n- Units: ${getUnitProfileLabel(state.unitSystem)}\n- Ranges: ${state.rangeMode}\n- Browser: ${browserSnippet}\n- Viewport: ${screenSize}\n- Theme: ${theme}\n- AI Provider: ${provider}\n`;
+  body += `\n## System Info\n- App version: ${getAppVersionRuntime('unknown')}\n- Units: ${getUnitProfileLabel(state.unitSystem)}\n- Ranges: ${rangeMode}\n- Browser: ${browserSnippet}\n- Viewport: ${screenSize}\n- Theme: ${theme}\n- AI Provider: ${provider}\n`;
 
   const issue = new URL('https://github.com/elkimek/get-based/issues/new');
   issue.searchParams.set('title', issueTitle);

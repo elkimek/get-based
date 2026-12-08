@@ -12,7 +12,9 @@
   const termsVersion = overlay.dataset.termsVersion || '';
   const privacyVersion = overlay.dataset.privacyVersion || '';
   const hostname = String(location.hostname || '').toLowerCase().replace(/\.$/, '');
-  const publicDemoHost = hostname === 'getbased-demo.vercel.app' || hostname === 'demo.getbased.health';
+  const publicDemoHost = document.documentElement?.dataset?.publicDemo === 'true'
+    || hostname === 'getbased-demo.vercel.app'
+    || hostname === 'demo.getbased.health';
   if (publicDemoHost) {
     overlay.remove();
     return;
@@ -32,10 +34,13 @@
       return '';
     }
   };
+  const runtimeOperator = (globalThis as typeof globalThis & {
+    GETBASED_DEPLOYMENT_CONFIG?: { operator?: { name?: unknown; privacyUrl?: unknown; termsUrl?: unknown } };
+  }).GETBASED_DEPLOYMENT_CONFIG?.operator || {};
   const configured = {
-    name: meta('getbased-operator-name'),
-    privacyUrl: cleanUrl(meta('getbased-operator-privacy-url')),
-    termsUrl: cleanUrl(meta('getbased-operator-terms-url')),
+    name: String(runtimeOperator.name || meta('getbased-operator-name') || '').trim(),
+    privacyUrl: cleanUrl(runtimeOperator.privacyUrl || meta('getbased-operator-privacy-url')),
+    termsUrl: cleanUrl(runtimeOperator.termsUrl || meta('getbased-operator-terms-url')),
   };
   const operator = configured.name || configured.privacyUrl || configured.termsUrl
     ? configured
@@ -52,18 +57,22 @@
     : 'self-hosted-notice';
   overlay.dataset.policyScope = policyScope;
 
-  let previous: unknown = null;
+  let previous: PreviousAcceptance = null;
   try {
     const raw = localStorage.getItem(acceptanceKey);
-    previous = raw ? JSON.parse(raw) : null;
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    previous = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as PreviousAcceptance
+      : null;
   } catch {
     previous = null;
   }
 
-  const acceptedCurrent = (previous as PreviousAcceptance)?.accepted === true
-    && (previous as PreviousAcceptance)?.termsVersion === termsVersion
-    && (previous as PreviousAcceptance)?.privacyVersion === privacyVersion
-    && (previous as PreviousAcceptance)?.policyScope === policyScope;
+  const hasPreviousAcceptance = previous?.accepted === true;
+  const acceptedCurrent = hasPreviousAcceptance
+    && previous?.termsVersion === termsVersion
+    && previous?.privacyVersion === privacyVersion
+    && previous?.policyScope === policyScope;
   if (acceptedCurrent) {
     overlay.remove();
     return;
@@ -78,11 +87,11 @@
 
   if (!officialHost) summary?.remove();
   if (kicker) kicker.textContent = hasPolicies ? `${operator.name || 'Deployment'} legal` : 'Self-hosted getbased';
-  if (title) title.textContent = previous
+  if (title) title.textContent = hasPreviousAcceptance
     ? (hasPolicies ? 'Review updated Terms & Privacy' : 'Review updated app notice')
     : (hasPolicies ? 'Accept Terms & Privacy' : 'Review self-hosted app notice');
   if (description) {
-    description.textContent = previous
+    description.textContent = hasPreviousAcceptance
       ? (hasPolicies
         ? 'The deployment policy identity or links changed since this browser last accepted them. Please review the current documents before continuing.'
         : 'The self-hosted app notice changed since this browser last acknowledged it. Please review it before continuing.')
@@ -113,27 +122,71 @@
   }
   if (acceptButton) acceptButton.textContent = hasPolicies ? 'Accept & continue' : 'Acknowledge & continue';
 
-  const checkbox = (document.getElementById('legal-consent-checkbox') as HTMLInputElement | null);
+  const checkbox = (overlay.querySelector('#legal-consent-checkbox') as HTMLInputElement | null);
   if (!checkbox || !acceptButton) return;
+
+  let accepted = false;
+  let focusTimer: ReturnType<typeof setTimeout> | null = null;
+  const onKeydown = (event: KeyboardEvent) => {
+    if (!overlay.isConnected) {
+      document.removeEventListener('keydown', onKeydown, true);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const focusables = Array.from(
+        overlay.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      );
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (!overlay.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  };
 
   const syncAcceptButton = () => {
     acceptButton.disabled = !checkbox.checked;
   };
   const accept = () => {
-    if (!checkbox.checked) return;
+    if (accepted || !overlay.isConnected || !checkbox.checked) return;
+    accepted = true;
+    if (focusTimer !== null) {
+      clearTimeout(focusTimer);
+      focusTimer = null;
+    }
+    document.removeEventListener('keydown', onKeydown, true);
+    const payload = {
+      accepted: true,
+      termsVersion,
+      privacyVersion,
+      policyScope,
+      acceptedAt: new Date().toISOString(),
+      appVersion: (globalThis as typeof globalThis & { APP_VERSION?: unknown }).APP_VERSION || null,
+      location: location.origin + location.pathname,
+    };
     let persisted = true;
     try {
-      localStorage.setItem(acceptanceKey, JSON.stringify({
-        accepted: true,
-        termsVersion,
-        privacyVersion,
-        policyScope,
-        acceptedAt: new Date().toISOString(),
-        appVersion: (globalThis as typeof globalThis & { APP_VERSION?: unknown }).APP_VERSION || null,
-        location: location.origin + location.pathname,
-      }));
+      localStorage.setItem(acceptanceKey, JSON.stringify(payload));
+      delete document.documentElement.dataset.legalConsentSessionAcceptance;
     } catch (error) {
       persisted = false;
+      document.documentElement.dataset.legalConsentSessionAcceptance = JSON.stringify(payload);
       console.warn('[legal-consent] Failed to persist acceptance:', error);
     }
     document.documentElement.dataset.legalConsentBootstrapResult = persisted ? 'persisted' : 'session';
@@ -142,10 +195,16 @@
     globalThis.dispatchEvent(new Event('legal-consent-accepted'));
   };
 
+  overlay.setAttribute('data-modal-dismiss-protected', '');
+  document.addEventListener('keydown', onKeydown, true);
   checkbox.addEventListener('change', syncAcceptButton);
   acceptButton.addEventListener('click', accept);
   overlay.dataset.legalConsentBootstrapBound = 'true';
   document.body.classList.add('legal-consent-visible');
   syncAcceptButton();
-  setTimeout(() => checkbox.focus(), 30);
+  focusTimer = setTimeout(() => {
+    focusTimer = null;
+    if (!overlay.isConnected || overlay.contains(document.activeElement)) return;
+    checkbox.focus();
+  }, 30);
 })();
