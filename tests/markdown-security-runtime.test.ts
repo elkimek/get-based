@@ -311,4 +311,13 @@ describe('private native conversation source links', () => {
     expect(wrapped.querySelector('del > a')?.getAttribute('href')).toBe('https://example.com/old');
     expect(wrapped.querySelector('strong > a')?.getAttribute('href')).toBe('https://example.com/bold');
   });
+
+  it('stays linear-time on large messages with thousands of delimiter-terminated bare URLs', () => {
+    const payload = 'https://a.example/* '.repeat(5000);
+    const start = performance.now();
+    const html = renderMarkdown(payload);
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs).toBeLessThan(500);
+    expect(html.includes('href="https://a.example/*"')).toBe(true);
+  });
 });

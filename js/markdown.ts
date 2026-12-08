@@ -37,12 +37,35 @@ export function applyInlineMarkdown(text: unknown) {
     .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
 
   const countToken = (value: string, pattern: RegExp) => (value.match(pattern) || []).length;
-  const bareUrlDelims: readonly { delim: string; pattern: RegExp }[] = [
+  const bareUrlDelims = [
     { delim: '***', pattern: /\*\*\*/g },
     { delim: '**', pattern: /(?<!\*)\*\*(?!\*)/g },
     { delim: '~~', pattern: /~~/g },
     { delim: '*', pattern: /(?<!\*)\*(?!\*)/g },
-  ];
+  ] as const;
+  type BareUrlDelim = (typeof bareUrlDelims)[number]['delim'];
+  const openCounts: Record<BareUrlDelim, number> = { '***': 0, '**': 0, '~~': 0, '*': 0 };
+  let scannedTo = 0;
+  const advanceDelimiterCounts = (source: string, to: number) => {
+    let idx = scannedTo;
+    while (idx < to) {
+      const ch = source[idx];
+      if (ch === '*') {
+        let run = 1;
+        while (idx + run < to && source[idx + run] === '*') run++;
+        if (run === 1) openCounts['*']++;
+        else if (run === 2) openCounts['**']++;
+        else openCounts['***'] += Math.floor(run / 3);
+        idx += run;
+      } else if (ch === '~' && idx + 1 < to && source[idx + 1] === '~') {
+        openCounts['~~']++;
+        idx += 2;
+      } else {
+        idx++;
+      }
+    }
+    scannedTo = to;
+  };
 
   let html = formatEmphasis(escapeHTML(normalizeComparisonEntities(String(text ?? ''))
     // NUL is reserved for internal placeholders and has no useful display form.
@@ -61,28 +84,32 @@ export function applyInlineMarkdown(text: unknown) {
     })
     // Protect bare URLs before emphasis so '*' or '~~' inside URLs (e.g.
     // https://example.com/~~draft~~) is never rewritten into inline tags.
-    // Trim a trailing emphasis delimiter only when it closes an open delimiter
-    // started before the URL (e.g. ~~https://example.com~~ or **see https://example.com**).
+    // Maintain running O(n) delimiter counts across the single pass and trim a
+    // trailing emphasis delimiter only when it closes an open delimiter started
+    // before the URL (e.g. ~~https://example.com~~ or **see https://example.com**).
     // NUL also delimits protected Markdown that immediately follows a URL.
     .replace(/(?<!")(https?:\/\/[^\s\u0000<>")\]]+)/g, (url, _group, offset: number, source: string) => {
+      advanceDelimiterCounts(source, offset);
       let dest = url;
       let trailing = '';
-      const prefix = source.slice(0, offset);
       let trimmed = true;
       while (trimmed) {
         trimmed = false;
         for (const { delim, pattern } of bareUrlDelims) {
           if (!dest.endsWith(delim)) continue;
+          if (openCounts[delim] % 2 !== 1) continue;
           const candidate = dest.slice(0, -delim.length);
           if (candidate.length <= 'https://'.length) continue;
-          if (countToken(prefix, pattern) % 2 === 1 && countToken(candidate, pattern) % 2 === 0) {
+          if (countToken(candidate, pattern) % 2 === 0) {
             dest = candidate;
             trailing = delim + trailing;
+            openCounts[delim]++;
             trimmed = true;
             break;
           }
         }
       }
+      scannedTo = offset + url.length;
       return protect(`<a href="${safeMarkdownHref(dest)}" target="_blank" rel="noopener noreferrer">${dest}</a>`) + trailing;
     }));
 
