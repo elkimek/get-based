@@ -490,6 +490,7 @@ for (const kind of ['context', 'data'] as const) for (const retirement of ['none
     await page.addInitScript(() => {
       localStorage.setItem('labcharts-ai-paused', 'true'); localStorage.setItem('labcharts-analytics-disabled', 'true');
       localStorage.setItem('labcharts-analytics-consent-seen', '1'); localStorage.setItem('labcharts-default-lastViewV1', 'labs');
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
       for (const suffix of ['tour', 'emptyTour']) localStorage.setItem('labcharts-default-' + suffix, 'completed');
     });
     await page.goto('/app'); await page.locator('html[data-app-ready]').waitFor();

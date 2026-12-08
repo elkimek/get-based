@@ -248,6 +248,7 @@ export function createDashboardPageView(deps: unknown) {
         const releaseReservation = () => { if (ownsReservation()) document.body.classList.remove('chat-autostart-reserved'); };
         const hasForegroundOverlay = () => !!document.querySelector('.modal-overlay.show,.confirm-overlay.show,#sync-popover,#legal-consent-overlay');
         const canOpen = () => ownsReservation() && document.body.classList.contains('chat-autostart-reserved')
+          && document.body.classList.contains('empty-dashboard-active') && state.chatHistory.length === 0
           && (getDashboardPageRuntimeValue('innerWidth') as number) > 768 && !hasForegroundOverlay();
         const scheduleDesktopChatAutostart = () => {
           if (isSyncFallbackProfile()) return;
