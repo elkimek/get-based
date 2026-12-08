@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7323 |
+| Internal import edges | 7324 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -972,7 +972,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-speech-view.ts`](js/chat-speech-view.ts) → [`js/state.ts`](js/state.ts)
 - [`js/chat-storage-safety.ts`](js/chat-storage-safety.ts) → [`shared/agent-control-contract.ts`](shared/agent-control-contract.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts), [`shared/agent-tool-contract.ts`](shared/agent-tool-contract.ts), [`shared/chat-tool-activity.ts`](shared/chat-tool-activity.ts), [`shared/chat-turn-outcome.ts`](shared/chat-turn-outcome.ts)
 - [`js/chat-stream-status.ts`](js/chat-stream-status.ts) → no in-scope imports
-- [`js/chat-summaries.ts`](js/chat-summaries.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/chat-summary-presentation.ts`](js/chat-summary-presentation.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/cli-agent-brand-assets.ts`](js/cli-agent-brand-assets.ts), [`js/components/ChatSummaryPresentation.svelte`](js/components/ChatSummaryPresentation.svelte), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/markdown.ts`](js/markdown.ts), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/unique-id.ts`](js/unique-id.ts), [`js/utils-runtime.ts`](js/utils-runtime.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-summaries.ts`](js/chat-summaries.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts), [`js/chat-summary-presentation.ts`](js/chat-summary-presentation.ts), [`js/chat-threads.ts`](js/chat-threads.ts), [`js/cli-agent-brand-assets.ts`](js/cli-agent-brand-assets.ts), [`js/components/ChatSummaryPresentation.svelte`](js/components/ChatSummaryPresentation.svelte), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/markdown.ts`](js/markdown.ts), [`js/modal-lifecycle.ts`](js/modal-lifecycle.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`js/unique-id.ts`](js/unique-id.ts), [`js/utils-runtime.ts`](js/utils-runtime.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-summary-presentation.ts`](js/chat-summary-presentation.ts) → no in-scope imports
 - [`js/chat-system-prompt.ts`](js/chat-system-prompt.ts) → no in-scope imports
 - [`js/chat-thinking-status.ts`](js/chat-thinking-status.ts) → [`js/chat-message-avatars.ts`](js/chat-message-avatars.ts), [`js/components/ChatThinkingStatus.svelte`](js/components/ChatThinkingStatus.svelte), [`js/state.ts`](js/state.ts)

@@ -22,14 +22,20 @@ function decode(html:string){return html.replace(/class="@(\d+)"/g,(_,index:stri
 function host(html:string){const node=document.createElement('div');node.innerHTML=html;return node;}
 interface Structure {tag:string;text:string[];attributes:Record<string,string>;children:Structure[]}
 function structure(node:Element):Structure{return {tag:node.tagName,text:[...node.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent!.replace(/\s+/g,' ').trim()).filter(Boolean),attributes:Object.fromEntries([...node.attributes].filter(a=>!['class','style','data-biology-overview-view'].includes(a.name)).map(a=>[a.name,a.value])),children:[...node.children].map(structure)};}
-// Native buttons deliberately replace the baseline role/button divs. All
-// labels, delegate attributes and neutral rows retain their frozen contracts.
+// Native buttons deliberately replace the baseline role/button divs, and
+// Markdown headings now expose accessible heading semantics. All labels,
+// delegate attributes and neutral rows retain their frozen contracts.
 function acceptedOriginal(html:string){
  const node=host(decode(html));
  for(const old of node.querySelectorAll('div.bc-micro-domain[data-biology-score-action]')){
   const button=document.createElement('button');button.type='button';
   for(const attr of [...old.attributes])if(!['role','tabindex'].includes(attr.name))button.setAttribute(attr.name,attr.value);
   button.replaceChildren(...old.childNodes);old.replaceWith(button);
+ }
+ for(const heading of node.querySelectorAll('div.chat-h1, div.chat-h2, div.chat-h3')){
+  const level=heading.classList.contains('chat-h1')?3:heading.classList.contains('chat-h2')?4:5;
+  heading.setAttribute('role','heading');
+  heading.setAttribute('aria-level',String(level));
  }
  return node;
 }

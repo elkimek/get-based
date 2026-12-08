@@ -16,7 +16,10 @@ import { runChatToolLoop } from '../js/chat-tool-loop.js';
 import { initChatScrollControls, notifyChatContentAdded } from '../js/chat-scroll.js';
 import '../js/chat-actions.js';
 import { configureChatRuntimeCallbacks } from '../js/chat-runtime.js';
-import { deleteSavedSummary } from '../js/chat-summaries.js';
+import { deleteSavedSummary, summarizeThread } from '../js/chat-summaries.js';
+import { renderHTML as renderChatShellHTML } from '../js/components/ChatShell.svelte.html.js';
+import { ensureChatShell } from '../js/chat-shell-component.js';
+import { updateSummaryButton } from '../js/chat-header-presentation.js';
 
 const originalState = {
   currentProfile: state.currentProfile,
@@ -214,11 +217,12 @@ describe('Phase 1 chat reliability fixes', () => {
 });
 
 describe('Phase 2 & 3 chat performance and UX upgrades', () => {
-  it('supports h4-h6 headings, bold-italic, and caches rendered markdown within the tag allowlist', () => {
-    const html = renderMarkdown('#### Deep Section\n\n***critical***');
-    expect(html).toContain('<div class="chat-h3">Deep Section</div>');
+  it('supports h4-h6 headings with ARIA levels, bold-italic, strikethrough, and caches rendered markdown within the tag allowlist', () => {
+    const html = renderMarkdown('#### Deep Section\n\n***critical*** and ~~deprecated~~');
+    expect(html).toContain('<div class="chat-h3" role="heading" aria-level="6">Deep Section</div>');
     expect(html).toContain('<strong><em>critical</em></strong>');
-    expect(renderMarkdown('#### Deep Section\n\n***critical***')).toBe(html);
+    expect(html).toContain('<del>deprecated</del>');
+    expect(renderMarkdown('#### Deep Section\n\n***critical*** and ~~deprecated~~')).toBe(html);
   });
 
   it('renders a 1-click Continue button on truncated assistant replies', () => {
@@ -332,10 +336,12 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     }
   });
 
-  it('deletes saved summary entries without mutating persisted thread index metadata', async () => {
+  it('keeps saved summary and restores thread metadata when saving the thread index fails during deleteSavedSummary', async () => {
     const profile = state.currentProfile;
     const key = chatThreadIndexStorageKey(profile);
-    const existingThreads = [{
+    // Unloaded thread index over existing localStorage forces saveChatThreadIndex() to fail safely.
+    localStorage.setItem(key, JSON.stringify([{ id: 't_1', name: 'Existing', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 1 }]));
+    state.chatThreads = [{
       id: 't_1',
       name: 'Existing',
       createdAt: '2026-01-01',
@@ -345,8 +351,6 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
       summaryDate: '2026-05-01T12:00:00.000Z',
       summaryModel: 'TestModel',
     }];
-    localStorage.setItem(key, JSON.stringify(existingThreads));
-    state.chatThreads = structuredClone(existingThreads);
     const prevSummaries = state.importedData.chatSummaries;
     state.importedData.chatSummaries = [{
       id: 'sum_1',
@@ -358,8 +362,77 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     }];
     try {
       await deleteSavedSummary('sum_1');
+      expect(state.importedData.chatSummaries).toHaveLength(1);
+      expect(state.importedData.chatSummaries[0]?.id).toBe('sum_1');
+      expect(state.chatThreads[0]?.summary).toBe('Saved clinical summary');
+      expect(state.chatThreads[0]?.summaryModel).toBe('TestModel');
+    } finally {
+      if (prevSummaries === undefined) delete state.importedData.chatSummaries;
+      else state.importedData.chatSummaries = prevSummaries;
+    }
+  });
+
+  it('exposes Delete when viewing a saved summary from the header and clears orphaned thread.summary metadata on deletion', async () => {
+    const profile = state.currentProfile;
+    const key = chatThreadIndexStorageKey(profile);
+    const existingThreads = [{
+      id: 't_1',
+      name: 'Existing',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+      messageCount: 4,
+      summary: 'Saved clinical summary',
+      summaryDate: '2026-05-01T12:00:00.000Z',
+      summaryModel: 'TestModel',
+      summaryAttribution: 'AI-generated' as const,
+    }];
+    const raw = JSON.stringify(existingThreads);
+    localStorage.setItem(key, raw);
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ai-paused', 'false');
+    state.chatThreads = structuredClone(existingThreads);
+    markNativeChatThreadIndexLoaded(profile, state.chatThreads, raw);
+    state.chatHistory = [
+      { role: 'user', content: 'q1' },
+      { role: 'assistant', content: 'a1' },
+      { role: 'user', content: 'q2' },
+      { role: 'assistant', content: 'a2' },
+    ];
+    const host = document.createElement('div');
+    host.id = 'chat-shell-host';
+    host.innerHTML = renderChatShellHTML();
+    document.body.append(host);
+    ensureChatShell();
+    updateSummaryButton();
+    const prevSummaries = state.importedData.chatSummaries;
+    state.importedData.chatSummaries = [{
+      id: 'sum_1',
+      threadId: 't_1',
+      threadName: 'Existing',
+      content: 'Saved clinical summary',
+      createdAt: '2026-05-01T12:00:00.000Z',
+      model: 'TestModel',
+      attribution: 'AI-generated',
+    }];
+    try {
+      expect(document.querySelector('.chat-summary-btn')?.getAttribute('aria-label')).toBe('View summary');
+      expect(document.querySelector('.chat-summary-btn')?.classList.contains('has-summary')).toBe(true);
+
+      await summarizeThread();
+      const deleteBtn = document.querySelector<HTMLButtonElement>('#summary-modal-overlay [data-chat-message-action="delete-summary"]');
+      expect(deleteBtn).not.toBeNull();
+      expect(deleteBtn?.getAttribute('data-chat-message-summary-id')).toBe('sum_1');
+
+      await deleteSavedSummary('sum_1');
       expect(state.importedData.chatSummaries).toHaveLength(0);
-      expect(JSON.parse(localStorage.getItem(key)!)).toEqual(existingThreads);
+      expect(state.chatThreads[0]?.summary).toBeUndefined();
+      expect(state.chatThreads[0]?.summaryDate).toBeUndefined();
+      expect(state.chatThreads[0]?.summaryModel).toBeUndefined();
+      expect(state.chatThreads[0]?.summaryAttribution).toBeUndefined();
+      const persisted = JSON.parse(localStorage.getItem(key)!) as Record<string, unknown>[];
+      expect(persisted[0]?.summary).toBeUndefined();
+      expect(document.querySelector('.chat-summary-btn')?.getAttribute('aria-label')).toBe('Summarize this conversation');
+      expect(document.querySelector('.chat-summary-btn')?.classList.contains('has-summary')).toBe(false);
     } finally {
       if (prevSummaries === undefined) delete state.importedData.chatSummaries;
       else state.importedData.chatSummaries = prevSummaries;

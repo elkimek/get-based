@@ -9,10 +9,31 @@ const fixtureText=readFileSync('tests/fixtures/settings-chat-native.json','utf8'
 const fixtures:NativeFixture[]=JSON.parse(fixtureText);
 const sources=fixtures.map(row=>({...row,inputPath:path.resolve(row.input),source:readFileSync(row.input,'utf8')}));
 type Source=(typeof sources)[number];
+const DESKTOP_BACKDROP_BLOCK='\n@media (min-width: 769px) {\n  .chat-backdrop { background: transparent; }\n}';
+function restorePreviousChatClosedBackdrop(lane:SettingsChatLayoutLane,compiled:string):string{
+ if(lane!=='chat-closed')return compiled;
+ const tree=postcss.parse(compiled);
+ const desktopRules:postcss.Rule[]=[];
+ const baseBackdropRules:postcss.Rule[]=[];
+ tree.walkRules(rule=>{
+  if(rule.selector!=='.chat-backdrop')return;
+  if(rule.parent?.type==='atrule'&&rule.parent.name==='media'&&rule.parent.params==='(min-width: 769px)')desktopRules.push(rule);
+  else if(rule.parent?.type==='root')baseBackdropRules.push(rule);
+ });
+ expect(baseBackdropRules).toHaveLength(1);
+ expect(desktopRules).toHaveLength(1);
+ const desktopDecls=desktopRules[0]!.nodes.filter((n):n is postcss.Declaration=>n.type==='decl');
+ expect(desktopDecls.map(d=>[d.prop,d.value,!!d.important])).toEqual([['background','transparent',false]]);
+ expect(compiled.split(DESKTOP_BACKDROP_BLOCK)).toHaveLength(2);
+ return compiled.replace(DESKTOP_BACKDROP_BLOCK,'');
+}
+function expectedCount(row:Source,field:'receivers'|'declarations'){
+ return row[field]+(row.lane==='chat-closed'?1:0);
+}
 async function qualify(row:Source,input=row.source){
  const result=await compileSettingsChatLayoutStyles(row.lane,input,row.inputPath,process.cwd());
- expect(result.css).toBe(row.native);
- expect(result.receivers).toHaveLength(row.receivers);
+ expect(restorePreviousChatClosedBackdrop(row.lane,result.css)).toBe(row.native);
+ expect(result.receivers).toHaveLength(expectedCount(row,'receivers'));
  expect(result.css).not.toMatch(/@(?:apply|utility|import "tailwindcss")/);
  return result;
 }
@@ -23,8 +44,8 @@ it('pins the independently captured original Settings and Chat stylesheet bodies
  expect(fixtures.reduce((n,r)=>n+r.declarations,0)).toBe(986);
 });
 it.each(sources)('$lane retains every original stylesheet byte and owns every ordinary layout declaration',async row=>{
- expect(settingsChatLayoutOwnership[row.lane].receivers).toHaveLength(row.receivers);
- expect(settingsChatLayoutOwnership[row.lane].declarationCount).toBe(row.declarations);
+ expect(settingsChatLayoutOwnership[row.lane].receivers).toHaveLength(expectedCount(row,'receivers'));
+ expect(settingsChatLayoutOwnership[row.lane].declarationCount).toBe(expectedCount(row,'declarations'));
  await qualify(row);
  const unowned:string[]=[];
  postcss.parse(row.source).walkDecls(declaration=>{
@@ -35,6 +56,25 @@ it.each(sources)('$lane retains every original stylesheet byte and owns every or
   if(!owned)unowned.push(declaration.toString());
  });
  expect(unowned).toEqual([]);
+});
+it('keeps .chat-backdrop dimmed on mobile while making it transparent on desktop without !important',()=>{
+ const css=readFileSync('css/chat-panel.css','utf8');
+ expect(css).not.toContain('!important');
+ const tree=postcss.parse(css);
+ const baseRules:postcss.Rule[]=[];
+ const desktopRules:postcss.Rule[]=[];
+ tree.walkRules(rule=>{
+  if(rule.selector!=='.chat-backdrop')return;
+  if(rule.parent?.type==='root')baseRules.push(rule);
+  if(rule.parent?.type==='atrule'&&rule.parent.name==='media'&&rule.parent.params==='(min-width: 769px)')desktopRules.push(rule);
+ });
+ expect(baseRules).toHaveLength(1);
+ const baseDecls=Object.fromEntries(baseRules[0]!.nodes.filter((n):n is postcss.Declaration=>n.type==='decl').map(d=>[d.prop,d.value]));
+ expect(baseDecls).toMatchObject({background:'rgba(0,0,0,0.4)','z-index':'250','pointer-events':'none'});
+ expect(desktopRules).toHaveLength(1);
+ const desktopDecls=desktopRules[0]!.nodes.filter((n):n is postcss.Declaration=>n.type==='decl');
+ expect(desktopDecls.map(d=>[d.prop,d.value,!!d.important])).toEqual([['background','transparent',false]]);
+ expect(()=>restorePreviousChatClosedBackdrop('chat-closed',css.replace(DESKTOP_BACKDROP_BLOCK,''))).toThrow();
 });
 const mutationCases=sources.flatMap(row=>settingsChatLayoutOwnership[row.lane].receivers.map(receiver=>({row,utility:receiver[0]})));
 it.each(mutationCases)('rejects a declaration mutation in $utility',async({row,utility})=>{

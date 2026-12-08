@@ -295,10 +295,11 @@ export const settingsChatLayoutOwnership={
       ["chat-closed-layout-fab-badge",".chat-fab-badge",null,{"preserveFormatting":true}],
       ["chat-closed-layout-fab-nudge",".chat-fab-nudge",null,{"preserveFormatting":true}],
       ["chat-closed-layout-backdrop",".chat-backdrop",null,{"preserveFormatting":true}],
+      ["chat-closed-layout-backdrop-desktop",".chat-backdrop","(min-width: 769px)",{"preserveFormatting":true}],
       ["chat-closed-layout-panel",".chat-panel",null,{"preserveFormatting":true}],
       ["chat-closed-layout-rail-back",".chat-rail-back",null,{"preserveFormatting":true}],
     ],
-    declarationCount:69, compactMetadataPrefix:true, isolateRecipes:true,
+    declarationCount:70, compactMetadataPrefix:true, isolateRecipes:true,
   },
   "chat-redesign": {
     receivers:[

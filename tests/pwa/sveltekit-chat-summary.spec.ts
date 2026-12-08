@@ -113,7 +113,14 @@ test('static summary generation, download and deletion preserve unrelated profil
       _deleted: { ...before._deleted, chatSummaries: [tombstoneId] },
       _deletedAt: { ...before._deletedAt, chatSummaries: { [tombstoneId]: timestamp } },
     });
-    expect(await cold.evaluate(() => JSON.parse(localStorage.getItem('labcharts-default-chat-threads') || '[]'))).toEqual(threads);
+    const expectedThreadsAfterDelete = threads.map(row => {
+      if (row.id !== 'summary-thread') return row;
+      const { summary: _s, summaryDate: _d, summaryModel: _m, summaryCost: _c, summaryAttribution: _a, ...rest } = row;
+      return rest;
+    });
+    expect(await cold.evaluate(() => JSON.parse(localStorage.getItem('labcharts-default-chat-threads') || '[]'))).toEqual(expectedThreadsAfterDelete);
+    await expect(cold.locator('.chat-summary-btn')).toHaveAttribute('aria-label', 'Summarize this conversation');
+    await expect(cold.locator('.chat-summary-btn')).not.toHaveClass(/\bhas-summary\b/);
     await cold.close();
 
     cold = await context.newPage(); await ready(cold, server.origin); await rail(cold);

@@ -71,3 +71,33 @@ it('disposes the shared tooltip when its host is removed and adopts a replacemen
   expect(document.getElementById('e2ee-attestation-tooltip')?.textContent).toBe('<literal receipt>');
   document.querySelector('[data-chat-attestation-host]')!.remove(); await Promise.resolve();
 });
+
+it('exposes the header + New conversation button and Manage AI context menu action', async () => {
+  const { renderHTML } = await import('../js/components/ChatShell.svelte.html.js');
+  const { ensureChatShell } = await import('../js/chat-shell-component.js');
+  const host = document.createElement('div');
+  host.id = 'chat-shell-host';
+  host.innerHTML = renderHTML();
+  document.body.replaceChildren(host);
+  ensureChatShell();
+  const act = vi.fn();
+  configureChatHeaderActions({ act, webSearch: vi.fn() });
+
+  const newBtn = host.querySelector<HTMLButtonElement>('.chat-header-new-btn')!;
+  expect(newBtn).not.toBeNull();
+  expect(newBtn.dataset.chatAction).toBe('create-thread');
+  expect(newBtn.getAttribute('aria-label')).toBe('New conversation');
+  newBtn.click();
+  expect(act).toHaveBeenLastCalledWith('new');
+
+  const moreMenu = host.querySelector<HTMLDetailsElement>('.chat-more-menu')!;
+  const summary = moreMenu.querySelector<HTMLElement>('summary')!;
+  summary.click();
+  expect(moreMenu.open).toBe(true);
+  const contextItem = moreMenu.querySelector<HTMLButtonElement>('[data-chat-action="open-chat-context"]')!;
+  expect(contextItem).not.toBeNull();
+  expect(contextItem.textContent?.trim()).toBe('Manage AI context');
+  contextItem.click();
+  expect(act).toHaveBeenLastCalledWith('context');
+  expect(moreMenu.open).toBe(false);
+});

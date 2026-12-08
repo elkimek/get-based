@@ -183,6 +183,11 @@ it.each(['js/components/ChatShell.svelte','js/components/RoutstrSettings.svelte'
  const changed=file.endsWith('ChatShell.svelte')?source.replace('inert={!layout.open || !layout.railOpen}','inert={false}'):
   source.replace('actions.refreshWallet();','actions.mints();');
  expect(changed).not.toBe(source);expect(()=>restoreReviewedMigrationSource(file,changed)).toThrow();
+ if(file.endsWith('ChatShell.svelte')){
+  for(const mutation of [source.replace(' tabindex="0"',''),source.replace(' ondragend={clearDrop} onblur={clearDrop}','')] as const){
+   expect(mutation).not.toBe(source);expect(()=>restoreReviewedMigrationSource(file,mutation)).toThrow();
+  }
+ }
 });
 
 

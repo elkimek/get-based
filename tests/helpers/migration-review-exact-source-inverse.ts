@@ -870,6 +870,28 @@ export function restoreReviewedMigrationSource(file: string, source: string): st
     assert.equal(source.split(fixed).length - 1, 1, 'Exactly one owned reference-save registration');
     source = source.replace(fixed, '    editRefRange,\n    revertRefRange,');
   }
+  if (file === 'js/components/ChatShell.svelte') {
+    // Invert the reviewed keyboard-scrollable transcript tabindex and window drop-overlay cleanup before the earlier rail-inert record.
+    assert.equal(sha(source), '7afada2e5363ca2c17751ef03bdb520ad2ee924dedd9de3d33c9ff4904d235d9', 'Complete reviewed ChatShell source with keyboard scroll and drop cleanup');
+    const chatShellUxEdits = [
+      {
+        current: "  function clearDrop() { if (dropActive) flushSync(() => { dropActive = false; }); }\n  function dragOver(event: DragEvent) { if (Array.from(event.dataTransfer?.types || []).includes('Files')) { event.preventDefault(); event.stopPropagation(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; if (!dropActive) flushSync(() => { dropActive = true; }); } }\n  function drop(event: DragEvent) { if (event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); clearDrop(); if (event.dataTransfer) dropChatAttachments(event.currentTarget as HTMLElement, event.dataTransfer); }",
+        previous: "  function dragOver(event: DragEvent) { if (Array.from(event.dataTransfer?.types || []).includes('Files')) { event.preventDefault(); event.stopPropagation(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; flushSync(() => { dropActive = true; }); } }\n  function drop(event: DragEvent) { if (event.defaultPrevented) return; event.preventDefault(); event.stopPropagation(); flushSync(() => { dropActive = false; }); if (event.dataTransfer) dropChatAttachments(event.currentTarget as HTMLElement, event.dataTransfer); }",
+      },
+      {
+        current: '<svelte:window onresize={requestChatLayoutSync} ondragend={clearDrop} onblur={clearDrop} />',
+        previous: '<svelte:window onresize={requestChatLayoutSync} />',
+      },
+      {
+        current: '      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->\n      <div class="chat-messages" id="chat-messages" role="log" tabindex="0" aria-live="off" aria-busy="false" aria-label="Conversation"></div>',
+        previous: '      <div class="chat-messages" id="chat-messages" role="log" aria-live="off" aria-busy="false" aria-label="Conversation"></div>',
+      },
+    ] as const;
+    for (const edit of chatShellUxEdits) {
+      assert.equal(source.split(edit.current).length - 1, 1, 'Exactly one reviewed ChatShell UX replacement');
+      source = source.replace(edit.current, edit.previous);
+    }
+  }
   const record = records.find(row => row.file === file);
   if (!record) return source;
   assert.equal(sha(source), record.currentSHA256, 'All current source bytes qualified: ' + file);

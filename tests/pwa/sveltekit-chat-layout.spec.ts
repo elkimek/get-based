@@ -45,11 +45,11 @@ test('static Chat owns persisted splitter geometry through an unavailable-origin
       expect(await rail.evaluate(node=>node.contains(document.activeElement))).toBe(false);
     }
     await toggle.focus();await page.keyboard.press('Enter');await expect(rail).not.toHaveAttribute('inert');
-    const railControl=page.getByRole('button',{name:mobile?'Close conversations':'New conversation',exact:true});
+    const railControl=rail.getByRole('button',{name:mobile?'Close conversations':'New conversation',exact:true});
     if(mobile){
       // The explicit opener must transfer focus before its header is covered.
       await expect(railControl).toBeFocused();await expect(railControl).toBeInViewport();
-      await page.keyboard.press(nativeTabKey(page));await expect(page.getByRole('button',{name:'New conversation',exact:true})).toBeFocused();
+      await page.keyboard.press(nativeTabKey(page));await expect(rail.getByRole('button',{name:'New conversation',exact:true})).toBeFocused();
       await page.keyboard.press(nativeTabKey(page, true));await expect(railControl).toBeFocused();
     }else{
       // Desktop retains header focus; traverse into preceding live rail controls.
