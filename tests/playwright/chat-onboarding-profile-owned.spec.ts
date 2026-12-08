@@ -58,7 +58,12 @@ test('profile fields persist with unit conversion, same-day weight replacement a
   await expect(page.locator('#chat-onboard-name')).toHaveValue('Ada <literal>');
   await page.getByText('Optional body and location context', { exact: true }).click();
   await expect(page.locator('#chat-onboard-height')).toHaveValue('70.0');
+  await expect(page.locator('#chat-onboard-weight')).toHaveValue('150');
+  await expect(page.locator('#chat-onboard-weight-unit')).toHaveValue('lbs');
+  await expect(page.locator('#chat-onboard-weight')).toHaveAttribute('placeholder', 'lbs');
   await expect(page.locator('#chat-onboard-lat')).toContainText('52°N');
+  await page.locator('#chat-onboard-weight-unit').selectOption('kg');
+  await expect(page.locator('#chat-onboard-weight')).toHaveAttribute('placeholder', 'kg');
   await page.locator('#chat-onboard-weight').fill('68');
   await page.locator('#chat-onboard-next').click();
   await expect(page.locator(root)).toHaveCount(0);

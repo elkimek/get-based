@@ -98,6 +98,7 @@ test('authored empty Chat states preserve profile data and keep controls accessi
     const root = page.locator('[data-chat-empty-view]');
     await expect(root).toBeAttached();
     await expect(root.locator(':scope > .chat-msg, :scope > .chat-empty')).toBeVisible();
+    expect(await page.locator('#chat-messages').evaluate(element => element.scrollTop), `${kind} initial scrollTop`).toBe(0);
     await expect(root).toContainText(expected[kind]);
 
     for (const width of [320, 1100]) {

@@ -47,6 +47,10 @@ export function toggleCLIAgentOptions() {
 }
 const presentedCompanions = new WeakMap<CliAgentSettingsView, Pick<DiscoveredAgent,'id'|'endpoint'|'token'> | null>();
 let companionPlatformOverride: CompanionPlatform | '' = '';
+let cliOnboardingConnectedHandler: (() => unknown) | null = null;
+export function configureCliAgentOnboardingReturn(handler: (() => unknown) | null): void {
+  cliOnboardingConnectedHandler = typeof handler === 'function' ? handler : null;
+}
 export { detectCompanionPlatform,getCompanionCommand,getLinuxCompanionInstallCommand,getLinuxCompanionRunCommand } from './cli-companion-commands.js';
 export { getCLIAgentModelProvider } from './cli-agent-models-presentation.js';
 
@@ -320,6 +324,7 @@ const cliController = createCliAgentSettingsController({
   target:getAgentHostTarget,cacheModels:cacheAgentModelCatalog,
   setBackend:setChatBackend,notify:showNotification,confirm:showConfirmDialog,clipboard:text => navigator.clipboard.writeText(text),
   pair:code => pairLocalCompanion(code),
+  onConnected:() => cliOnboardingConnectedHandler?.(),
   refresh:refreshDetectedAgentList,resetModels:() => { ++selectionRequest; ++modelRequest; agentModels=[];agentTargets=[];agentModelsAgentId='';agentModelsTargetId='';hydratedAgentId='';agentProviderFilter=''; },
   busyChanged:busy => getCliAgentSettingsView()?.setBusy(busy),
 });

@@ -194,7 +194,7 @@ const ORPHAN_LOCAL_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-co
 const ORPHAN_BLOB_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
 const ORPHAN_DB_NAME_RE = /^(?:labcharts-(?:wearables|cycle)|getbased-nutrition)-([A-Za-z0-9_-]{1,128})$/;
 const ORPHAN_ALT_PREFIXES = [
-  'labcharts-onboard-provider-skipped-', 'labcharts-onboard-extras-done-',
+  'labcharts-onboard-provider-pending-', 'labcharts-onboard-provider-skipped-', 'labcharts-onboard-extras-done-',
   'labcharts-onboard-context-cards-skipped-', 'labcharts-onboard-context-cards-done-',
   'labcharts-chat-nudge-dismissed-', 'labcharts-wearable-stub-dismissed-',
 ];

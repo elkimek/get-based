@@ -12,14 +12,16 @@
   let { initial }: { initial: ChatProfileSetupView } = $props();
   // Repainting updates presentation, never the user's in-progress fields or native details/focus state.
   const fields = untrack(() => initial);
+  const isValidName = (value: string) => { const trimmed = value.trim(); return Boolean(trimmed && trimmed.toLowerCase() !== 'default'); };
   let presentation = $state.raw(untrack(() => initial));
   let sex = $state(fields.sex);
   let pending = $state(false);
   let error = $state('');
   let latitude = $state(fields.latitude);
-  let enabled = $state(Boolean(fields.name.trim() && fields.sex));
+  let enabled = $state(Boolean(isValidName(fields.name) && fields.sex));
   let height = $state(fields.height);
   let heightPlaceholder = $state(fields.heightUnit === 'in' ? 'inches' : 'cm');
+  let weightUnitValue = $state(fields.weightUnit === 'lbs' || fields.weightUnit === 'lb' ? 'lbs' : 'kg');
   let nameInput: HTMLInputElement;
   let dobInput: HTMLInputElement;
   let heightInput: HTMLInputElement;
@@ -27,6 +29,14 @@
   let weightInput: HTMLInputElement;
   let weightUnit: HTMLSelectElement;
   let countryInput: HTMLInputElement;
+  let nextButton: HTMLButtonElement;
+
+  function handleFormKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter') return;
+    if (!(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (enabled && !pending) nextButton?.click();
+  }
 
   export function setPresentation(next: ChatProfileSetupView): void { presentation = next; }
   export function readDraft(): ChatProfileDraft {
@@ -52,12 +62,13 @@
   <div class="chat-msg chat-ai {ONBOARDING_BUBBLE} {ONBOARDING_WIDE_BUBBLE}" data-chat-onboarding-message>
     <ChatOnboardingProgress progress={presentation.progress}/>
     <p>Hey! 👋 I'll be your AI health analyst — I help you understand blood work, track trends, and spot what matters. First, tell me a bit about yourself:</p>
-    <div class={PROFILE_FORM} aria-busy={pending}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class={PROFILE_FORM} aria-busy={pending} onkeydown={handleFormKeydown}>
       <div class={PROFILE_ROW}>
         <label class={PROFILE_LABEL} for="chat-onboard-name">Name</label>
         <input class={PROFILE_INPUT} id="chat-onboard-name" placeholder="your name" aria-required="true"
           value={fields.name} bind:this={nameInput} data-chat-empty-action="save-profile"
-          oninput={() => { enabled = Boolean(nameInput.value.trim() && sex); }}/>
+          oninput={() => { enabled = Boolean(isValidName(nameInput.value) && sex); }}/>
       </div>
       <div class={PROFILE_ROW}>
         <span class={PROFILE_LABEL} id="chat-onboard-sex-label">Sex</span>
@@ -77,6 +88,9 @@
         <input type="date" class={PROFILE_INPUT} id="chat-onboard-dob" value={fields.dob}
           min="1900-01-01" max={fields.today} bind:this={dobInput}/>
       </div>
+      <div class="chat-onboard-help gb:onboarding:text-muted gb:onboarding:text-[11px] gb:onboarding:leading-[1.35]">
+        Biological sex and date of birth pick accurate lab reference ranges.
+      </div>
       <details class={PROFILE_MORE}>
         <summary class="gb:onboarding:py-2.5 gb:onboarding:px-3 gb:onboarding:text-secondary gb:onboarding:cursor-pointer gb:onboarding:text-xs gb:onboarding:leading-[1.58] gb:onboarding:[@media(max-width:768px)]:min-h-11 gb:onboarding:box-border gb:onboarding:list-none gb:onboarding:[&::-webkit-details-marker]:hidden {ONBOARDING_FOCUS}">
           <svg aria-hidden="true" viewBox="0 0 8 8" class="gb:onboarding:inline-block gb:onboarding:size-2 gb:onboarding:mr-[7px] gb:onboarding:transition-transform gb:onboarding:duration-150 gb:onboarding:motion-reduce:transition-none">
@@ -88,7 +102,7 @@
             <label class={PROFILE_LABEL} for="chat-onboard-height">Height</label>
             <div class={PROFILE_UNIT_PAIR}>
               <input type="number" class={PROFILE_INPUT} id="chat-onboard-height"
-                placeholder={heightPlaceholder} step="0.1" value={height} bind:this={heightInput}/>
+                placeholder={heightPlaceholder} min="0" step="0.1" value={height} bind:this={heightInput}/>
               <select class="{PROFILE_INPUT} {PROFILE_UNIT}" id="chat-onboard-height-unit"
                 aria-label="Height unit" data-chat-empty-action="height-unit-changed"
                 value={fields.heightUnit} bind:this={heightUnit}>
@@ -101,9 +115,10 @@
             <label class={PROFILE_LABEL} for="chat-onboard-weight">Weight</label>
             <div class={PROFILE_UNIT_PAIR}>
               <input type="number" class={PROFILE_INPUT} id="chat-onboard-weight"
-                placeholder="kg" step="0.1" value={fields.weight} bind:this={weightInput}/>
+                placeholder={weightUnitValue} min="0" step="0.1" value={fields.weight} bind:this={weightInput}/>
               <select class="{PROFILE_INPUT} {PROFILE_UNIT}" id="chat-onboard-weight-unit"
-                aria-label="Weight unit" value={fields.weightUnit} bind:this={weightUnit}>
+                aria-label="Weight unit" value={weightUnitValue} bind:this={weightUnit}
+                onchange={() => { weightUnitValue = weightUnit.value === 'lbs' ? 'lbs' : 'kg'; }}>
                 <option value="kg">kg</option>
                 <option value="lbs">lbs</option>
               </select>
@@ -124,7 +139,7 @@
         <p role="alert" class="gb:onboarding:text-danger gb:onboarding:text-xs">{error}</p>
       {/if}
       <button type="button" class="{PROFILE_NEXT} {ONBOARDING_FOCUS}" id="chat-onboard-next"
-        data-chat-empty-action="save-profile-advance" disabled={!enabled || pending}>
+        bind:this={nextButton} data-chat-empty-action="save-profile-advance" disabled={!enabled || pending}>
         Continue →
       </button>
     </div>

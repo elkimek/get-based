@@ -29,6 +29,7 @@ export interface ChatProfileSavePorts {
   data(profile: string, data: ProfileData, baseline: ProfileData): Promise<boolean>;
   weight(profile: string, date: string, value: number, unit: string): Promise<boolean>;
   latitude(country: string): string;
+  currentDob?: () => string | null;
   publishDob(dob: string): void;
   publishSex(sex: string | null): void;
   saved(advance: boolean): void;

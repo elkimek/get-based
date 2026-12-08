@@ -168,8 +168,15 @@ export function createDashboardPageView(deps: unknown) {
   }
 
   let onboardingGeneration = 0;
+  let pendingLegalConsentListener: (() => void) | null = null;
+  function clearPendingLegalConsentListener() {
+    if (!pendingLegalConsentListener) return;
+    globalThis.removeEventListener('legal-consent-accepted', pendingLegalConsentListener);
+    pendingLegalConsentListener = null;
+  }
   function showDashboard(data?: unknown) {
     const generation = ++onboardingGeneration;
+    clearPendingLegalConsentListener();
     retireDashboardRenderRequests();
     const main = document.getElementById("main-content");
     if (!main) return;
@@ -228,53 +235,75 @@ export function createDashboardPageView(deps: unknown) {
       setupDropZone();
       // First visit starts the empty-state tour from the welcome screen.
       // Delay one tick so header/profile controls are rendered before targets
-      // are filtered. If the user already completed it, fall through to chat onboarding.
+      // are filtered. If the legal gate is still blocking first launch, wait
+      // for acceptance instead of letting the tour timer fail silently.
       const shouldAutoStartEmptyTour = !localStorage.getItem(profileStorageKey(state.currentProfile, 'emptyTour'));
+      const profile = state.currentProfile, onboardingData = state.importedData;
+      const ownsEmptyDashboard = () => generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
+        && main.isConnected && document.getElementById('main-content') === main
+        && document.body.classList.contains('empty-dashboard-active');
       if (shouldAutoStartEmptyTour) {
-        const profile = state.currentProfile, onboardingData = state.importedData;
-        setTimeout(() => {
-          if (generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
-            && main.isConnected && document.getElementById('main-content') === main
-            && document.body.classList.contains('empty-dashboard-active')) {
-            startEmptyTour(true);
-          }
-        }, 100);
+        const triggerEmptyTour = () => {
+          setTimeout(() => {
+            if (ownsEmptyDashboard()) startEmptyTour(true);
+          }, 100);
+        };
+        if (document.getElementById('legal-consent-overlay')) {
+          pendingLegalConsentListener = () => {
+            pendingLegalConsentListener = null;
+            if (ownsEmptyDashboard()) triggerEmptyTour();
+          };
+          globalThis.addEventListener('legal-consent-accepted', pendingLegalConsentListener, { once: true });
+        } else {
+          triggerEmptyTour();
+        }
       }
       // Returning desktop visitors get the guided chat setup beside the
       // welcome hero. Mobile keeps the welcome/import controls unobscured.
       const isDesktopChatOnboardingViewport = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
       if (!shouldAutoStartEmptyTour && state.chatHistory.length === 0) {
-        const profile = state.currentProfile, onboardingData = state.importedData;
         const ownsReservation = () => generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
           && main.isConnected && document.getElementById('main-content') === main;
         const releaseReservation = () => { if (ownsReservation()) document.body.classList.remove('chat-autostart-reserved'); };
-        const hasForegroundOverlay = () => !!document.querySelector('.modal-overlay.show,.confirm-overlay.show,#sync-popover');
+        const hasForegroundOverlay = () => !!document.querySelector('.modal-overlay.show,.confirm-overlay.show,#sync-popover,#legal-consent-overlay');
         const canOpen = () => ownsReservation() && document.body.classList.contains('chat-autostart-reserved')
           && (getDashboardPageRuntimeValue('innerWidth') as number) > 768 && !hasForegroundOverlay();
-        if (isDesktopChatOnboardingViewport && !hasForegroundOverlay() && !document.getElementById('chat-panel')?.classList.contains('open')) {
-          document.body.classList.add('chat-autostart-reserved');
-        }
-        setTimeout(() => {
-          if (!ownsReservation()) return;
-          if (!isDesktopChatOnboardingViewport || (getDashboardPageRuntimeValue('innerWidth') as number) <= 768) { releaseReservation(); return; }
-          // Rendering real data or an explicit chat close removes this
-          // reservation. Treat that as cancellation so a stale onboarding
-          // timer cannot reopen chat after the user has dismissed it.
-          if (!document.body.classList.contains('chat-autostart-reserved')) return;
-          const panel = document.getElementById('chat-panel');
-          if (state.chatHistory.length > 0 || panel?.classList.contains('open')) {
-            document.body.classList.remove('chat-autostart-reserved');
-            return;
+        const scheduleDesktopChatAutostart = () => {
+          const isDesktopNow = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
+          if (isDesktopNow && !hasForegroundOverlay() && !document.getElementById('chat-panel')?.classList.contains('open')) {
+            document.body.classList.add('chat-autostart-reserved');
           }
-          if (!canOpen()) { releaseReservation(); return; }
-          // This optional background load may fail if the origin disappears
-          // before the worker controls its in-flight imports. Keep Welcome
-          // usable and never let an old request clear a newer reservation.
-          try {
-            const opened = (dashboardPageRuntimeDeps.openChatPanel as ((message: undefined, options: {canOpen: () => boolean}) => unknown) | null)?.(undefined, {canOpen});
-            void Promise.resolve(opened).then(releaseReservation, releaseReservation);
-          } catch { releaseReservation(); }
-        }, 800);
+          setTimeout(() => {
+            if (!ownsReservation()) return;
+            if ((getDashboardPageRuntimeValue('innerWidth') as number) <= 768) { releaseReservation(); return; }
+            // Rendering real data or an explicit chat close removes this
+            // reservation. Treat that as cancellation so a stale onboarding
+            // timer cannot reopen chat after the user has dismissed it.
+            if (!document.body.classList.contains('chat-autostart-reserved')) return;
+            const panel = document.getElementById('chat-panel');
+            if (state.chatHistory.length > 0 || panel?.classList.contains('open')) {
+              document.body.classList.remove('chat-autostart-reserved');
+              return;
+            }
+            if (!canOpen()) { releaseReservation(); return; }
+            // This optional background load may fail if the origin disappears
+            // before the worker controls its in-flight imports. Keep Welcome
+            // usable and never let an old request clear a newer reservation.
+            try {
+              const opened = (dashboardPageRuntimeDeps.openChatPanel as ((message: undefined, options: {canOpen: () => boolean}) => unknown) | null)?.(undefined, {canOpen});
+              void Promise.resolve(opened).then(releaseReservation, releaseReservation);
+            } catch { releaseReservation(); }
+          }, 800);
+        };
+        if (document.getElementById('legal-consent-overlay')) {
+          pendingLegalConsentListener = () => {
+            pendingLegalConsentListener = null;
+            if (ownsEmptyDashboard() && state.chatHistory.length === 0) scheduleDesktopChatAutostart();
+          };
+          globalThis.addEventListener('legal-consent-accepted', pendingLegalConsentListener, { once: true });
+        } else if (isDesktopChatOnboardingViewport) {
+          scheduleDesktopChatAutostart();
+        }
       }
       return;
     }

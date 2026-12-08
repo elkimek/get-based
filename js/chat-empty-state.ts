@@ -277,7 +277,8 @@ function renderEmptyPresentationState(container: HTMLElement, kind: ChatEmptyKin
 }
 
 function shouldRenderProviderSetup() {
-  const providerRequested = sessionStorage.getItem(`chat-onboard-provider-requested-${state.currentProfile}`) === '1';
+  const providerRequested = sessionStorage.getItem(`chat-onboard-provider-requested-${state.currentProfile}`) === '1'
+    || localStorage.getItem(`labcharts-onboard-provider-pending-${state.currentProfile}`) === '1';
   return !hasChatResponseBackend() && providerRequested;
 }
 
@@ -290,11 +291,16 @@ function renderProfileOnboardingState(container: HTMLElement, panel: HTMLElement
   const _pH = getChatProfileHeight(state.currentProfile);
   const pHeight = _pH.height ? (_pH.unit === 'in' ? (Number(_pH.height) / 2.54).toFixed(1) : _pH.height) : '';
   const pHeightUnit = _pH.unit || 'cm';
+  const weightEntries = state.importedData?.biometrics?.weight;
+  const latestWeight = Array.isArray(weightEntries) && weightEntries.length > 0 ? weightEntries[weightEntries.length - 1] : null;
+  const pWeight = latestWeight && Number.isFinite(Number(latestWeight.value)) && Number(latestWeight.value) > 0
+    ? String(latestWeight.value) : '';
+  const pWeightUnit = latestWeight?.unit === 'lbs' || latestWeight?.unit === 'lb' ? 'lbs' : 'kg';
   renderChatProfileSetup(container, {
     personalityLabel: `${personality.icon} ${personality.name}`,
     progress: projectOnboardingProgress(1, hasChatResponseBackend()),
     name: pName, sex: pSex || null, dob: pDob,
-    height: String(pHeight || ''), heightUnit: pHeightUnit, weight: '', weightUnit: 'kg',
+    height: String(pHeight || ''), heightUnit: pHeightUnit, weight: pWeight, weightUnit: pWeightUnit,
     country: pLoc.country || '', latitude: projectChatProfileLatitude(pLoc.country || ''),
     today: new Date().toISOString().slice(0, 10),
   });

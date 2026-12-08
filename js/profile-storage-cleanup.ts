@@ -24,6 +24,7 @@ const PROFILE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const PROFILE_BLOB_KEY_RE = /^labcharts-([A-Za-z0-9_-]{1,128})-(?:imported(?:-corrupt)?|agent-draft-claims|persona-transaction)$/;
 const PROFILE_DATABASE_RE = /^(?:labcharts-(?:wearables|cycle)|getbased-nutrition)-([A-Za-z0-9_-]{1,128})$/;
 const ALTERNATE_LOCAL_PREFIXES = [
+  'labcharts-onboard-provider-pending-',
   'labcharts-onboard-provider-skipped-',
   'labcharts-onboard-extras-done-',
   'labcharts-onboard-context-cards-skipped-',

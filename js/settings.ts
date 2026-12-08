@@ -3,7 +3,8 @@ import {tsStaticStyles} from './ts-static-ui-inline-style-map.generated.js';
 import { isDebugMode, setDebugMode, setAnalyticsEnabled, showNotification, showConfirmDialog } from './utils.js';
 import { applyAccentOverride, setTimeFormat } from './theme.js';
 import { switchUnitSystem, toggleAltUnits, switchRangeMode } from './data.js';
-import { getAIProvider, hasAIProvider, setOllamaPIIModel } from './api.js';
+import { getAIProvider, setOllamaPIIModel } from './api.js';
+import { hasChatResponseBackend } from './chat-backend-selection.js';
 import { prepareEncryptionSection, prepareBackupSection, loadBackupSnapshots, hydrateProtectionSettings, disposeSettingsProtection } from './crypto.js';
 import { prepareSettingsSyncHost, hydrateSettingsSyncPanel, disposeMessengerSection } from './settings-sync-panel.js';
 import { getAiSettingsView } from './ai-settings-component.js';
@@ -452,7 +453,7 @@ async function selectAiProviderFromSettings(provider: AiProviderId, actionEl: HT
 export function openSettingsModal(tab?: unknown, isCurrent: () => boolean = () => true): void | false | Promise<void | false> {
   if (!isCurrent()) return false;
   const request = ++settingsActionRequest;
-  setSettingsProviderHadProvider(hasAIProvider());
+  setSettingsProviderHadProvider(hasChatResponseBackend());
   const overlay = document.getElementById('settings-modal-overlay');
   const modal = document.getElementById('settings-modal');
   if (!overlay || !modal) return;
@@ -656,6 +657,7 @@ export function updateSettingsUI() {
 
 export function closeSettingsModal() {
   ++settingsActionRequest;
+  try { sessionStorage.removeItem('chat-onboard-settings-return'); } catch {}
   disposeImportBenchmarksEntry();
   disposeSettingsProviderPanels();
   disposeNutritionAISettings();

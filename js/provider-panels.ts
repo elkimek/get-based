@@ -330,8 +330,17 @@ export function initSettingsModelFetch() {
 function _returnToChatIfOnboarding() {
   if ((providerPanelDeps as ProviderPanelOperations).hadProviderBeforeSettings()) return; // already had a provider — user is just reconfiguring
   if (!(providerPanelDeps as ProviderPanelOperations).hasAIProvider()) return;
+  try { sessionStorage.removeItem('chat-onboard-settings-return'); } catch {}
   (providerPanelDeps as ProviderPanelOperations).closeSettingsModal();
   setTimeout(() => (providerPanelDeps as ProviderPanelOperations).openChatPanel(), 300);
+}
+
+/** Custom API allows model selection inside Settings; only auto-return when launched directly from Chat onboarding. */
+function _returnToChatFromExplicitOnboarding() {
+  let explicitOnboarding = false;
+  try { explicitOnboarding = Boolean(sessionStorage.getItem('chat-onboard-settings-return')); } catch {}
+  if (!explicitOnboarding) return;
+  _returnToChatIfOnboarding();
 }
 
 function _setActionText(actionEl: unknown) {
@@ -553,6 +562,7 @@ const customServices = {
   persist: saveCustomApiConnection,
   load: (url: string, key: string, isCurrent: () => boolean) => fetchCustomApiModels(url, key, { isCurrent }),
   snapshot: buildCustomSettingsSnapshot, notify: showNotification,
+  connected: _returnToChatFromExplicitOnboarding,
 };
 export function handleSaveCustomApi(): Promise<void> { return customSettings.save(getCustomSettingsView(), customServices); }
 export function handleRemoveCustomApi(): Promise<void> { return customSettings.remove(getCustomSettingsView(), customServices); }
