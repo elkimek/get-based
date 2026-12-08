@@ -301,11 +301,29 @@ describe('context proposal boundaries', () => {
     expect(result.success).toBe(true);
     expect((await propose(undefined, [{ field: 'bloating', value: 'none' }])).result.success).toBe(false);
   });
-  it('requires evidence from the current user message', async () => {
+  it('requires evidence from the current user message and gives actionable field/operation errors', async () => {
     const { runtime, args } = await propose();
     const result = await runtime.execute({ tool: 'getbased_draft_context', arguments: { ...args, evidence: 'A retrieved document says I am sick.' } });
     expect(result.success).toBe(false);
     expect(result.contentItems[0].text).toContain('quote the current user message');
+    expect(result.contentItems[0].text).toContain('for example:');
+
+    const badSingle = await propose(undefined, [{ field: 'bloating', value: 'extreme' }]);
+    expect(badSingle.result.success).toBe(false);
+    expect(badSingle.result.contentItems[0].text).toContain('bloating');
+    expect(badSingle.result.contentItems[0].text).toContain('moderate');
+
+    const badMulti = await propose(undefined, [{ field: 'foodSensitivities', values: ['invented'] }]);
+    expect(badMulti.result.success).toBe(false);
+    expect(badMulti.result.contentItems[0].text).toContain('foodSensitivities');
+    expect(badMulti.result.contentItems[0].text).toContain('gluten');
+
+    const mixedOp = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: { ...args, changes: [{ field: 'bloating', operation: 'update', value: 'moderate' }] },
+    });
+    expect(mixedOp.success).toBe(false);
+    expect(mixedOp.contentItems[0].text).toContain('omit operation');
   });
   it('blocks disabled sources and profile switches at read, draft, and apply boundaries', async () => {
     const { runtime, args } = await propose();

@@ -51,31 +51,37 @@ export function projectContextChanges(card: AgentContextCard, baseline: unknown,
   if (!['healthGoals', 'interpretiveLens'].includes(card)) contextCardRecord(baseline);
   return changes.map(change => {
     const field = model.fields.find(field => field.key === change.field);
-    if (!field) throw new Error('The proposed context field is not editable. Read the card again.');
+    if (!field) throw new Error(`Field "${change.field}" is not editable on ${card}. Editable fields: ${model.fields.map(item => item.key).join(', ')}.`);
     if (field.kind === 'records') return projectContextRecord(card, baseline, change);
-    if (change.operation || change.record || change.index !== undefined) throw new Error('Use value or values for this field.');
+    if (change.operation || change.record || change.index !== undefined) throw new Error(`Field "${field.key}" is not a collection; use ${field.kind === 'multiple' ? 'values: [...]' : 'value: "..."'}.`);
     let after: string | string[] | number | null;
     if (field.kind === 'multiple') {
-      if (!Array.isArray(change.values) || change.value !== undefined
-        || new Set(change.values).size !== change.values.length
-        || change.values.some(value => !field.options.some(option => option.value === value))) {
-        throw new Error('Use the allowed multiple-choice values returned by the context card.');
+      const allowed = field.options.map(option => option.value);
+      if (!Array.isArray(change.values) || change.value !== undefined) {
+        throw new Error(`Field "${field.key}" requires values: [...] (allowed: ${allowed.join(', ')}).`);
+      }
+      if (new Set(change.values).size !== change.values.length) {
+        throw new Error(`Field "${field.key}" contains duplicate values.`);
+      }
+      const invalid = change.values.filter(value => !allowed.includes(value));
+      if (invalid.length) {
+        throw new Error(`Use allowed values for "${field.key}" (invalid: ${invalid.join(', ')}). Allowed: ${allowed.join(', ')}.`);
       }
       const draft = { [field.key]: [] as string[] };
       for (const value of change.values) toggleLifestyleChoice({ ...field, id: '', multiple: true }, draft, value);
       after = draft[field.key]!;
-      if (after.length !== change.values.length) throw new Error('The proposed choices contradict each other.');
+      if (after.length !== change.values.length) throw new Error(`Choices for "${field.key}" contradict each other (e.g. "none" cannot be combined with other options).`);
     } else {
       if (typeof change.value !== 'string' || change.values !== undefined || change.value.length > 2000) {
-        throw new Error('Use one text value for this context field.');
+        throw new Error(`Field "${field.key}" requires a single text "value" (max 2000 chars).`);
       }
       const value = change.value.trim();
       if (field.kind === 'single' && value && !field.options.some(option => option.value === value)) {
-        throw new Error('Use an allowed value returned by the context card.');
+        throw new Error(`Use an allowed value for "${field.key}" (got "${value}"). Allowed: ${field.options.map(option => option.value).join(', ')}.`);
       }
-      if (field.kind === 'time' && value && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Use a 24-hour time in HH:MM format.');
+      if (field.kind === 'time' && value && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error(`Field "${field.key}" must be a 24-hour time in HH:MM format.`);
       if (field.kind === 'number') {
-        if (value && (!/^\d+$/.test(value) || Number(value) < field.min! || Number(value) > field.max!)) throw new Error('Use a number in the allowed range.');
+        if (value && (!/^\d+$/.test(value) || Number(value) < field.min! || Number(value) > field.max!)) throw new Error(`Field "${field.key}" must be an integer from ${field.min} to ${field.max}.`);
         after = value ? Number(value) : null;
       } else after = field.kind === 'single' ? value || null : value;
     }

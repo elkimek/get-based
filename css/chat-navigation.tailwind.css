@@ -98,10 +98,12 @@
 
 /* Execution progress is a separate transcript row, outside response bubbles. */
 .chat-tool-activity { @apply gb:self-start gb:min-w-0 gb:max-w-[calc(100%-36px)] gb:ml-9 gb:my-1 gb:text-xs gb:text-secondary; }
+.chat-tool-activity[data-tool-live="true"] { @apply gb:rounded-lg gb:border gb:border-line gb:bg-secondary-surface gb:px-2.5 gb:py-1 gb:text-ink; }
 .chat-tool-activity summary { @apply gb:flex gb:items-center gb:gap-2 gb:list-none gb:min-h-8 gb:cursor-pointer gb:pointer-coarse:min-h-11 gb:focus-visible:outline-2 gb:focus-visible:outline-accent gb:focus-visible:outline-offset-2; }
 .chat-tool-activity summary::-webkit-details-marker { display: none; }
 .chat-tool-glyph { @apply gb:inline-flex gb:shrink-0 gb:items-center gb:justify-center gb:size-4; }
 .chat-tool-summary { @apply gb:min-w-0 gb:[overflow-wrap:anywhere]; }
+.chat-tool-live-badge { @apply gb:shrink-0 gb:rounded-full gb:bg-accent-fill gb:px-1.5 gb:py-0.5 gb:text-[10px] gb:font-semibold gb:text-accent gb:animate-pulse gb:motion-reduce:animate-none; }
 .chat-tool-chevron { @apply gb:text-base gb:leading-none; }
 .chat-tool-activity[open] .chat-tool-chevron { @apply gb:rotate-90; }
 .chat-tool-activity ol { @apply gb:mt-1 gb:ml-2 gb:list-none gb:border-l gb:border-line gb:pl-3; }

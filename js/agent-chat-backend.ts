@@ -71,7 +71,7 @@ export async function callCodexAgent(options: AgentChatOptions) {
   }));
   let imageUploadIds = await uploadImages();
   let toolCount = 0;
-  const toolRuntime = { execute: async (call: Parameters<typeof runtime.execute>[0]) => { assertCurrent(); if (++toolCount > 32) throw new Error('This chat exceeded its tool-call limit.'); const result = await runtime.execute(call); assertCurrent(); return result; } };
+  const toolRuntime = { execute: async (call: Parameters<typeof runtime.execute>[0]) => { assertCurrent(); if (++toolCount > 48) throw new Error('This chat exceeded its tool-call limit.'); const result = await runtime.execute(call); assertCurrent(); return result; } };
   const run = (threadId: string | undefined, repair = false) => { assertCurrent(); return streamAgentTurn({
     endpoint,
     token,
@@ -105,7 +105,7 @@ export async function callCodexAgent(options: AgentChatOptions) {
     assertCurrent();
     const reviewRequested = local && requestsChatProposal(options.prompt);
     if (needsChatReviewRepair(result.text, reviews(), reviewRequested)) {
-      if (local && authorization.current() && toolCount < 32) {
+      if (local && authorization.current() && toolCount < 48) {
         options.onStream?.('');
         // The Companion consumes upload IDs when a turn starts.
         imageUploadIds = await uploadImages();

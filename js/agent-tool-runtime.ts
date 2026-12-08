@@ -118,6 +118,12 @@ function matchesUserEvidence(evidence: string, userMessage: string | undefined, 
   return matchesMultiTurnSegment(normalizedSources[0]!, segments[0]!)
     && matchesMultiTurnSegment(normalizedSources[1]!, segments[1]!);
 }
+function evidenceMismatchError(userMessage: string | undefined): string {
+  const sample = typeof userMessage === 'string' ? userMessage.trim().replace(/\s+/g, ' ').slice(0, 120) : '';
+  return sample
+    ? `evidence must quote the current user message exactly (for example: ${JSON.stringify(sample)}).`
+    : 'evidence must quote the current user message exactly.';
+}
 interface ToolResult {success: boolean; contentItems: [{type: 'inputText'; text: string}]}
 
 function uniqueReceipts(receipts: AgentContextReceipt[], limit: number) {
@@ -475,12 +481,18 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           const reason = requiredString(args, 'reason', 500);
           const evidence = requiredString(args, 'evidence', 1000);
           if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) {
-            throw new Error('evidence must quote the current user message exactly.');
+            throw new Error(evidenceMismatchError(dependencies.userMessage));
           }
           if (!Array.isArray(args.changes)) throw new Error('changes must be a nonempty array of fields.');
           for (const change of args.changes) rejectUnknownArguments(parseToolArguments(change), ['field', 'value', 'values', 'operation', 'index', 'record']);
           const input = normalizeAgentContextProposal({ card, baseline: 'null', changes: args.changes, reason, evidence });
-          if (!input) throw new Error('changes must contain distinct fields with either value or values.');
+          if (!input) {
+            const mixedOp = (args.changes as Record<string, unknown>[]).some(item => item && typeof item === 'object' && item.operation !== undefined && (item.value !== undefined || item.values !== undefined));
+            if (mixedOp) {
+              throw new Error('changes must omit operation on ordinary fields (use only { field, value } or { field, values }); use operation with record only for collection fields.');
+            }
+            throw new Error('changes must contain distinct fields with either value or values.');
+          }
           const result = await runDependency('prepareContextChange', { card, snapshotId, changes: input.changes, reason, evidence }) as {
             available?: boolean; reason?: string; payload?: unknown; summary?: string;
           } | null;
@@ -517,7 +529,7 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           catch { throw new Error('patch must be valid JSON.'); }
           if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), parsedPatch)) return failure(CHAT_NATIVE_UI_NOTICE);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) throw new Error('evidence must quote the current user message exactly.');
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) throw new Error(evidenceMismatchError(dependencies.userMessage));
           const result = await runDependency('prepareDataChange', {
             resource: enumValue(args, 'resource', [...AGENT_DATA_RESOURCES]) as AgentDataResource,
             snapshotId: requiredString(args, 'snapshotId', 128), operation: enumValue(args, 'operation', [...CHAT_DATA_OPERATIONS]) as AgentDataOperation,
