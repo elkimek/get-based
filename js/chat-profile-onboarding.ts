@@ -5,7 +5,7 @@ import { saveImportedDataForProfile } from './data.js';
 import { getLatitudeFromLocation, getLocationCache, getProfileLocation, latitudeToBand, renameProfile, setProfileDob, setProfileLocation, setProfileSex } from './profile.js';
 import { logManualMetric, refreshManualSummary } from './wearables-manual.js';
 import { getChatProfileSetupOwner } from './chat-profile-setup-component.js';
-import { createChatProfileOnboardingController } from './chat-profile-onboarding-controller.js';
+import { createChatProfileOnboardingController, isValidOnboardingProfileName } from './chat-profile-onboarding-controller.js';
 import type { ChatProfileFormPort, ChatProfileOrigin } from './chat-profile-onboarding-contract.js';
 
 export function projectChatProfileLatitude(country: string): string {
@@ -33,6 +33,7 @@ export function createChatProfileOnboarding(callbacks: {
       return true;
     },
     latitude: projectChatProfileLatitude,
+    currentDob: () => state.profileDob || null,
     publishDob: value => { state.profileDob = value; },
     publishSex: value => { state.profileSex = value; },
     saved: callbacks.saved,
@@ -64,7 +65,7 @@ export function createChatProfileOnboarding(callbacks: {
     } };
   }
   return {
-    updateNext() { const origin = capture(); if (origin?.current()) origin.view.setContinueEnabled(Boolean(origin.view.readDraft().name.trim() && state.profileSex)); },
+    updateNext() { const origin = capture(); if (origin?.current()) origin.view.setContinueEnabled(Boolean(isValidOnboardingProfileName(origin.view.readDraft().name) && state.profileSex)); },
     setSex(sex: string | null, source?: Element) { const origin = capture(source); return origin ? controller.setSex(origin, sex) : Promise.resolve(false); },
     saveLocation(source?: Element) { const origin = capture(source); return origin ? controller.saveLocation(origin, origin.view.readDraft().country.trim()) : Promise.resolve(false); },
     saveProfile(advance = false, source?: Element) { const origin = capture(source); return origin ? controller.saveProfile(origin, origin.view.readDraft(), advance) : Promise.resolve(false); },

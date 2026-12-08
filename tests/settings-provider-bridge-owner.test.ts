@@ -7,7 +7,7 @@ vi.mock('../js/provider-panels.js', () => ({ configureProviderPanelDeps: vi.fn()
 vi.mock('../js/provider-wallet-panels.js', () => ({ clearRoutstrWalletTimers: state.clearWallet, startRoutstrFundingMonitor: state.monitor }));
 vi.mock('../js/focus-card.js', () => ({ loadFocusCard: state.focus }));
 vi.mock('../js/utils.js', () => ({ showNotification: state.notify }));
-vi.mock('../js/settings-cli-agent-panel.js', () => ({ renderCLIAgentProviderPanel: () => '<div>CLI controls</div>' }));
+vi.mock('../js/settings-cli-agent-panel.js', () => ({ configureCliAgentOnboardingReturn: vi.fn(), renderCLIAgentProviderPanel: () => '<div>CLI controls</div>' }));
 import { mountAiSettings, getAiSettingsView } from '../js/ai-settings-component.js';
 import { buildAiSettingsSnapshot } from '../js/ai-settings-presentation.js';
 import { configureSettingsProviderBridgeDeps, disposeSettingsProviderPanels, initSettingsProviderPanels, renderAIProviderPanelBridge, switchAIProviderBridge, showCLIAgentProviderBridge, toggleAIPauseBridge, toggleChatControlsBridge } from '../js/settings-provider-bridge.js';

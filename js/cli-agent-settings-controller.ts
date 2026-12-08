@@ -31,6 +31,7 @@ interface CliControllerPorts {
   clipboard(text: string): Promise<unknown>;
   refresh(options?: { refresh?: boolean }): Promise<unknown>;
   pair?(code: string): Promise<unknown>;
+  onConnected?: () => unknown;
   resetModels(): void;
   busyChanged(value: boolean): void;
 }
@@ -138,6 +139,7 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         ports.setBackend('codex');
         ports.notify('CLI agent selected for chat', 'success');
         await ports.refresh();
+        ports.onConnected?.();
       } catch (error) {
         if (!scope.current() || !(connected ? connectionMatches(connected) : scope.connectionCurrent())) return;
         ports.notify(error instanceof Error ? error.message : 'CLI agent could not connect.', 'error', 9000);

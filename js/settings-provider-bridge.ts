@@ -3,7 +3,8 @@ import { mountAiSettings,getAiSettingsView,disposeAiSettings,setAiSettingsSelect
 import { buildAiSettingsSnapshot } from './ai-settings-presentation.js';
 import { AI_PROVIDER_IDS,type AiProviderId } from './ai-settings-contract.js';
 import { setAiSettingsEnabled } from './ai-settings-actions.js';
-import { renderCLIAgentProviderPanel } from './settings-cli-agent-panel.js';
+import { configureCliAgentOnboardingReturn, renderCLIAgentProviderPanel } from './settings-cli-agent-panel.js';
+import { openChatPanel } from './chat-loader.js';
 import { isAIPaused } from './api.js';
 import { disposeCliAgentSettings } from './cli-agent-settings-component.js';
 import { disposeLocalAiSettings } from './local-ai-settings-component.js';
@@ -64,6 +65,16 @@ export function configureSettingsProviderBridgeDeps(deps: unknown = {}) {
 export function setSettingsProviderHadProvider(value: unknown) {
   settingsHadProvider = value === true;
 }
+
+configureCliAgentOnboardingReturn(() => {
+  if (settingsHadProvider) return;
+  let explicitOnboarding = false;
+  try { explicitOnboarding = Boolean(sessionStorage.getItem('chat-onboard-settings-return')); } catch {}
+  if (!explicitOnboarding) return;
+  try { sessionStorage.removeItem('chat-onboard-settings-return'); } catch {}
+  (settingsProviderBridgeDeps as BridgeOperations).closeSettingsModal();
+  setTimeout(() => { void openChatPanel(); }, 300);
+});
 
 function loadProviderPanels() {
   if (!_providerPanelsLoad) {

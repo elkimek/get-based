@@ -8,8 +8,12 @@ const expectAll = createExpectAll(expect, 'individual');
 
 test('chat empty-state delegated actions update scoped profile UI', async ({ page }) => {
   await page.goto('/app', { waitUntil: 'load' });
+  await page.waitForSelector('html[data-app-ready]', { state: 'attached' });
 
   const results = await page.evaluate(async () => {
+    // Cancel the delayed desktop autostart timer so it cannot load Chat and
+    // overwrite the isolated test stubs or retire this test's optional setup owner.
+    document.body.classList.remove('chat-autostart-reserved');
     const [chatEmptyState, { state }, { getProfileLocation }, contextCardsRuntime, settingsBridge] = await Promise.all([
       import('/js/chat-empty-state.js'),
       import('/js/state.js'),
@@ -419,8 +423,10 @@ test('chat onboarding walks connected and disconnected funnels coherently', asyn
 
 test('chat empty-state renders remaining prompt states and actions', async ({ page }) => {
   await page.goto('/app', { waitUntil: 'load' });
+  await page.waitForSelector('html[data-app-ready]', { state: 'attached' });
 
   const results = await page.evaluate(async () => {
+    document.body.classList.remove('chat-autostart-reserved');
     const [
       { configureChatEmptyStateDeps, renderEmptyChatState, _getNoDataPrompts },
       { state },
@@ -748,7 +754,22 @@ test('chat empty-state renders remaining prompt states and actions', async ({ pa
       const generalText = renderText();
       outcomes.generalPromptStateLeavesPanelInactive = !panel.classList.contains('chat-onboarding-active');
       outcomes.generalPromptStateUsesDefaultPromptCopy = generalText.includes('What are my most concerning results?');
-      outcomes.generalPromptStateRendersPromptButtons = container.querySelectorAll('.chat-prompt-btn').length >= 5;
+      outcomes.generalPromptStateRendersPromptButtons = container.querySelectorAll('.chat-prompt-btn').length >= 3
+        && generalText.includes('Give me an overview of my key biomarkers');
+      setFixture(baseImportedData({
+        entries: [
+          { date: '2026-01-01', markers: { 'biochemistry.glucose': 5.2, 'thyroid.tsh': 2.1 } },
+          { date: '2026-06-01', markers: { 'biochemistry.glucose': 9.8, 'thyroid.tsh': 8.5 } },
+        ],
+        diagnoses: { conditions: [{ name: 'baseline' }] },
+        diet: { style: 'high protein' },
+        exercise: { frequency: 'daily' },
+      }), { extrasDone: true });
+      const richLabText = renderText();
+      outcomes.generalPromptStateRendersDataAwarePromptsForRichLabs = container.querySelectorAll('.chat-prompt-btn').length >= 5
+        && richLabText.includes('How has my bloodwork changed over time?')
+        && richLabText.includes('Are there any patterns in my flagged markers?')
+        && richLabText.includes('Explain my thyroid panel');
     } finally {
       state.currentProfile = saved.currentProfile;
       (state as { profiles: unknown }).profiles = saved.profiles;

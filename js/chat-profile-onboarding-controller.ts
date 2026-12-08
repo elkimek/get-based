@@ -1,5 +1,10 @@
 import type { ChatProfileDraft, ChatProfileOrigin, ChatProfileSavePorts } from './chat-profile-onboarding-contract.js';
 const SAVE_ERROR = 'Could not save your profile. Your entries are still here. Try again.';
+class ProfileValidationError extends Error {}
+export function isValidOnboardingProfileName(name: string): boolean {
+  const trimmed = name.trim();
+  return Boolean(trimmed && trimmed.toLowerCase() !== 'default');
+}
 /** Serializes accepted form snapshots; an in-flight write may finish, but retirement stops later writes and publication. */
 export function createChatProfileOnboardingController(ports: ChatProfileSavePorts) {
   const queues = new Map<string, Promise<boolean>>();
@@ -15,8 +20,8 @@ export function createChatProfileOnboardingController(ports: ChatProfileSavePort
         const saved = await operation();
         if (!saved && origin.current()) view.setError(SAVE_ERROR);
         return saved;
-      } catch {
-        if (origin.current()) view.setError(SAVE_ERROR);
+      } catch (err) {
+        if (origin.current()) view.setError(err instanceof ProfileValidationError ? err.message : SAVE_ERROR);
         return false;
       }
     }).finally(() => {
@@ -42,7 +47,7 @@ export function createChatProfileOnboardingController(ports: ChatProfileSavePort
     return run(origin, async () => {
       if (!await write(origin, () => ports.sex(origin.profileId, sex))) return false;
       ports.publishSex(sex); origin.view.setSex(sex);
-      origin.view.setContinueEnabled(Boolean(origin.view.readDraft().name.trim() && sex));
+      origin.view.setContinueEnabled(Boolean(isValidOnboardingProfileName(origin.view.readDraft().name) && sex));
       return true;
     });
   }
@@ -51,36 +56,57 @@ export function createChatProfileOnboardingController(ports: ChatProfileSavePort
     const accepted = { ...draft, name: draft.name.trim(), country: draft.country.trim() };
     return run(origin, async () => {
       const { profileId, view } = origin;
-      if (accepted.name && !await write(origin, () => ports.rename(profileId, accepted.name))) return false;
+      const rawHeight = accepted.height.trim();
+      let heightCm: number | null = null;
+      if (rawHeight) {
+        const height = parseFloat(rawHeight);
+        const cm = accepted.heightUnit === 'in' ? Math.round(height * 2.54 * 10) / 10 : height;
+        if (!Number.isFinite(height) || cm <= 0 || cm > 300) {
+          throw new ProfileValidationError('Please enter a valid height.');
+        }
+        heightCm = cm;
+      }
+      const rawWeight = accepted.weight.trim();
+      const shouldSaveWeight = accepted.weightDirty !== false;
+      let validWeight: number | null = null;
+      if (rawWeight && shouldSaveWeight) {
+        const weight = parseFloat(rawWeight);
+        const kg = (accepted.weightUnit === 'lbs' || accepted.weightUnit === 'lb') ? weight * 0.453592 : weight;
+        if (!Number.isFinite(weight) || weight <= 0 || kg > 500) {
+          throw new ProfileValidationError('Please enter a valid weight.');
+        }
+        validWeight = weight;
+      }
+      if (isValidOnboardingProfileName(accepted.name) && !await write(origin, () => ports.rename(profileId, accepted.name))) return false;
       const year = parseInt(accepted.dob.slice(0, 4));
       if (accepted.dob && year >= 1900 && year <= Number(ports.today().slice(0, 4))) {
         if (!await write(origin, () => ports.dob(profileId, accepted.dob))) return false;
         ports.publishDob(accepted.dob);
+      } else if (!accepted.dob && ports.currentDob?.()) {
+        if (!await write(origin, () => ports.dob(profileId, ''))) return false;
+        ports.publishDob('');
       }
-      const height = parseFloat(accepted.height);
-      if (height) {
-        const cm = accepted.heightUnit === 'in' ? Math.round(height * 2.54 * 10) / 10 : height;
-        if (!await write(origin, () => ports.height(profileId, cm, accepted.heightUnit))) return false;
+      if (heightCm !== null) {
+        if (!await write(origin, () => ports.height(profileId, heightCm, accepted.heightUnit))) return false;
       }
-      const weight = parseFloat(accepted.weight);
-      if (weight) {
+      if (validWeight !== null) {
         if (!origin.current()) return false;
         const data = origin.data; const baseline = structuredClone(data);
         const previous = data.biometrics?.weight;
         const date = ports.today();
         const weights = (previous || []).filter(entry => entry.date !== date);
-        weights.push({ date, value: weight, unit: accepted.weightUnit, source: 'manual' });
+        weights.push({ date, value: validWeight, unit: accepted.weightUnit, source: 'manual' });
         weights.sort((a, b) => a.date.localeCompare(b.date));
         data.biometrics = { ...(data.biometrics || { bp: [], pulse: [] }), weight: weights };
         let saved = false;
         try { saved = await ports.data(profileId, data, baseline); }
         finally { if (!saved && data.biometrics?.weight === weights) data.biometrics.weight = previous || []; }
         if (!saved || !origin.current()) return false;
-        if (!await write(origin, () => ports.weight(profileId, date, weight, accepted.weightUnit))) return false;
+        if (!await write(origin, () => ports.weight(profileId, date, validWeight, accepted.weightUnit))) return false;
       }
       if (!await location(origin, accepted.country)) return false;
-      view.setContinueEnabled(Boolean(view.readDraft().name.trim() && view.readDraft().sex));
-      ports.saved(advance && Boolean(accepted.name && view.readDraft().sex));
+      view.setContinueEnabled(Boolean(isValidOnboardingProfileName(view.readDraft().name) && view.readDraft().sex));
+      ports.saved(advance && Boolean(isValidOnboardingProfileName(accepted.name) && view.readDraft().sex));
       return true;
     });
   }

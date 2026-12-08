@@ -119,6 +119,27 @@ export function notifyChatContentAdded(container: HTMLElement) {
 }
 
 /**
+ * Reset an empty/onboarding chat view to the top (or a preserved offset when
+ * updating the same tall onboarding surface in place) and clear transcript
+ * jump-to-latest state so onboarding steps never jump straight to the bottom.
+ */
+export function resetChatScrollToTop(container: HTMLElement, top = 0) {
+  const scrollState = getScrollState(container);
+  scrollState.followingLatest = true;
+  scrollState.userScrolledUp = false;
+  scrollState.hasNewContent = false;
+  scrollState.scrollingToLatest = false;
+  const targetTop = Math.max(0, top);
+  if (typeof container.scrollTo === 'function') {
+    container.scrollTo({ top: targetTop, behavior: 'auto' });
+  } else {
+    container.scrollTop = targetTop;
+  }
+  scrollState.lastScrollTop = container.scrollTop;
+  refreshLatestButton(container, true);
+}
+
+/**
  * Resume transcript following and move to the newest content.
  */
 export function followChatLatest(container: HTMLElement, { behavior = 'smooth' }: { behavior?: ScrollBehavior } = {}) {

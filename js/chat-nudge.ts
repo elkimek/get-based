@@ -4,6 +4,8 @@ import { state } from './state.js';
 import { getProfiles } from './profile.js';
 import { isAIPaused } from './api.js';
 import { hasChatResponseBackend } from './chat-backend-selection.js';
+import { healthGoalList } from './health-goals-utils.js';
+import { hasCardContent } from './utils.js';
 
 const NUDGE_LABELS: Record<string, string> = {
   profile: 'Ask AI — finish setting up your profile',
@@ -84,10 +86,18 @@ export function updateChatNudge() {
   } else {
     const contextCardsSkipped = localStorage.getItem(`labcharts-onboard-context-cards-skipped-${state.currentProfile}`) === '1';
     const contextCardsDone = localStorage.getItem(`labcharts-onboard-context-cards-done-${state.currentProfile}`) === '1';
+    const data = state.importedData as Record<string, unknown> | null | undefined;
     const filledCards = ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'healthGoals']
       .filter(k => {
-        const v = (state.importedData as Record<string, unknown> | null | undefined)?.[k];
-        return v && typeof v === 'object' && Object.values(v).some(f => f != null && f !== '' && !(Array.isArray(f) && f.length === 0));
+        if (!data) return false;
+        if (k === 'healthGoals') return healthGoalList(data.healthGoals).length > 0;
+        if (k === 'environment') {
+          const assessments = data.emfAssessments;
+          return hasCardContent(data.environment)
+            || (Array.isArray(assessments) && assessments.length > 0)
+            || hasCardContent(data.emfAssessment);
+        }
+        return hasCardContent(data[k]);
       }).length;
     if (!contextCardsSkipped && !contextCardsDone && filledCards < 3 && dismissed !== 'context') setChatNudge('context');
     else setChatNudge(null);

@@ -13,7 +13,7 @@ import { disposeChatProviderSetup } from './chat-provider-setup-component.js';
 import { renderEmptyChatState } from './chat-empty-state.js';
 import { renderChatCitations } from './chat-message-content.js';
 import {
-  captureChatScrollPosition, followChatLatest, initChatScrollControls, restoreChatScrollPosition,
+  captureChatScrollPosition, followChatLatest, initChatScrollControls, resetChatScrollToTop, restoreChatScrollPosition,
 } from './chat-scroll.js';
 import {
   expandChatRenderWindow,
@@ -59,7 +59,7 @@ export function renderChatMessages({ preserveScroll, attentionMessage, disposeLi
     resetChatRenderWindow(state.currentThreadId);
     renderEmptyChatState(container, panel);
     renderedConversations.set(container, current);
-    followChatLatest(container, { behavior: 'auto' });
+    resetChatScrollToTop(container, preserveScroll === true && position ? position.top : 0);
     updateDiscussButton();
     return;
   }

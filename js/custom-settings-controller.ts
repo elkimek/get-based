@@ -7,6 +7,7 @@ export interface CustomSettingsServices {
   persist(url: string, key: string): Promise<unknown>;
   load(url: string, key: string, isCurrent: () => boolean): Promise<unknown>;
   snapshot(): CustomSettingsSnapshot; notify(text: string, tone: 'success' | 'info'): void;
+  connected?: () => unknown;
 }
 export function createCustomSettingsController() {
   let pending = false;
@@ -44,6 +45,7 @@ export function createCustomSettingsController() {
       await services.load(url, key, current);
       if (!current()) return;
       view.refresh(services.snapshot()); text = '✓ Connected'; tone = 'success'; services.notify('Connected', 'success');
+      services.connected?.();
     } catch { text = 'Could not finish this connection update. Please retry.'; tone = 'danger'; }
     finally {
       pending = false; pendingView = null;

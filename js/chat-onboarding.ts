@@ -10,7 +10,8 @@ import { renderHTML as renderProgressHTML } from './components/ChatOnboardingPro
 import { renderHTML as renderProviderHTML } from './components/ChatProviderQuiz.svelte.html.js';
 import { isChatProviderSetupActionCurrent } from './chat-provider-setup-component.js';
 import { createChatProfileOnboarding } from './chat-profile-onboarding.js';
-import { showNotification } from './utils.js';
+import { hasCardContent, showNotification } from './utils.js';
+import { healthGoalList } from './health-goals-utils.js';
 import { actionAttributes } from './action-attributes.js';
 import { saveImportedData } from './data.js';
 import { appendImportedArrayItem, deleteImportedArrayItem } from './data-merge.js';
@@ -23,7 +24,7 @@ interface ChatOnboardingCallbacks {
   navigate(route: string, data?: unknown): void;
   openChatProviderQuiz: (() => void) | null;
   openSettingsModal(tab?: string): unknown; recordChange(field: string): void;
-  renderChatMessages(): void;
+  renderChatMessages(options?: { preserveScroll?: boolean }): void;
   renderMenstrualCycleSection: typeof import('./cycle.js').renderMenstrualCycleSection | null;
   renderProfileButton(): void; renderSupplementsSection: (() => string) | null;
   sendChatMessage(): void; setChatNudge(mode?: string): void;
@@ -63,6 +64,7 @@ function isChatOnboardingActionScope(actionEl: Element) {
 
 function openAiSettings(current: () => boolean) {
   clearForcedOnboardingStep();
+  try { sessionStorage.setItem('chat-onboard-settings-return', state.currentProfile); } catch {}
   closeChatPanel();
   setTimeout(() => {
     if (current()) openSettingsModal('ai');
@@ -71,6 +73,7 @@ function openAiSettings(current: () => boolean) {
 
 function openAiProviderSettings(provider: string, current: () => boolean) {
   clearForcedOnboardingStep();
+  try { sessionStorage.setItem('chat-onboard-settings-return', state.currentProfile); } catch {}
   closeChatPanel();
   setTimeout(async () => {
     if (!current()) return;
@@ -180,8 +183,8 @@ function recordChange(field: string) {
   onboardingCallbacks.recordChange?.(field);
 }
 
-function renderChatMessages() {
-  onboardingCallbacks.renderChatMessages?.();
+function renderChatMessages(options?: { preserveScroll?: boolean }) {
+  onboardingCallbacks.renderChatMessages?.(options);
 }
 
 function renderMenstrualCycleSection(data: ActiveData | ProfileData | null, opts?: { variant?: string; showHeader?: boolean }) {
@@ -283,13 +286,17 @@ export function startOnboardingFileImport() {
   input.click();
 }
 
+function hasOnboardingLabData(): boolean {
+  return (state.importedData?.entries?.length || 0) > 0;
+}
+
 const profileOnboarding = createChatProfileOnboarding({
   height: setProfileHeight,
   saved(advance) {
     renderProfileButton();
     _updateOnboardNextBtn();
     if (!advance) return;
-    if (!state.importedData?.entries?.length && !isAIPaused()) {
+    if (!hasOnboardingLabData() && !isAIPaused()) {
       goToOnboardingStep(hasChatResponseBackend() ? 3 : 2);
       return;
     }
@@ -465,6 +472,7 @@ export function backToProviderQuiz() {
 
 export function skipProviderSetup() {
   localStorage.setItem(`labcharts-onboard-provider-skipped-${state.currentProfile}`, '1');
+  localStorage.removeItem(`labcharts-onboard-provider-pending-${state.currentProfile}`);
   sessionStorage.removeItem(`chat-onboard-provider-requested-${state.currentProfile}`);
   sessionStorage.removeItem(`chat-onboard-provider-branch-${state.currentProfile}`);
   goToOnboardingStep(3);
@@ -472,6 +480,7 @@ export function skipProviderSetup() {
 
 export function skipOnboardingExtras() {
   localStorage.setItem(`labcharts-onboard-extras-done-${state.currentProfile}`, '1');
+  localStorage.removeItem(`labcharts-onboard-provider-pending-${state.currentProfile}`);
   // Ensure the lifestyle details section is open so cycle/supplements are visible
   sessionStorage.setItem('welcome-details-open', '1');
   // Re-render dashboard to reflect cycle + supplement changes from onboarding
@@ -487,6 +496,7 @@ export function skipOnboardingExtras() {
 function finishContextCards(completed: boolean) {
   clearForcedOnboardingStep();
   localStorage.setItem(`labcharts-onboard-extras-done-${state.currentProfile}`, '1');
+  localStorage.removeItem(`labcharts-onboard-provider-pending-${state.currentProfile}`);
   localStorage.setItem(`labcharts-onboard-context-cards-${completed ? 'done' : 'skipped'}-${state.currentProfile}`, '1');
   localStorage.removeItem(`labcharts-onboard-context-cards-${completed ? 'skipped' : 'done'}-${state.currentProfile}`);
   sessionStorage.removeItem(`chat-onboard-force-context-cards-${state.currentProfile}`);
@@ -514,13 +524,18 @@ export function goToOnboardingStep(step: number) {
     sessionStorage.setItem(forcedStepKey(), 'provider');
     sessionStorage.setItem(`chat-onboard-provider-requested-${profileId}`, '1');
     sessionStorage.removeItem(`chat-onboard-provider-branch-${profileId}`);
+    if (!hasChatResponseBackend()) {
+      localStorage.setItem(`labcharts-onboard-provider-pending-${profileId}`, '1');
+    }
   } else if (target === 3) {
     sessionStorage.setItem(forcedStepKey(), 'extras');
+    localStorage.removeItem(`labcharts-onboard-provider-pending-${profileId}`);
     sessionStorage.removeItem(`chat-onboard-provider-requested-${profileId}`);
     sessionStorage.removeItem(`chat-onboard-provider-branch-${profileId}`);
     sessionStorage.removeItem(`chat-onboard-force-context-cards-${profileId}`);
   } else {
     sessionStorage.setItem(forcedStepKey(), 'cards');
+    localStorage.removeItem(`labcharts-onboard-provider-pending-${profileId}`);
     sessionStorage.removeItem(`chat-onboard-provider-requested-${profileId}`);
     sessionStorage.removeItem(`chat-onboard-provider-branch-${profileId}`);
     sessionStorage.setItem(`chat-onboard-force-context-cards-${profileId}`, '1');
@@ -531,10 +546,18 @@ export function goToOnboardingStep(step: number) {
 
 /** Called by context-cards.js after saving a card. Nudges or advances the onboarding. */
 export function _countFilledCards() {
+  const data = state.importedData;
+  if (!data) return 0;
   return ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'healthGoals']
     .filter(k => {
-      const v = state.importedData?.[k];
-      return v && typeof v === 'object' && Object.values(v).some(f => f != null && f !== '' && !(Array.isArray(f) && f.length === 0));
+      if (k === 'healthGoals') return healthGoalList(data.healthGoals).length > 0;
+      if (k === 'environment') {
+        const assessments = (data as Record<string, unknown>).emfAssessments;
+        return hasCardContent(data.environment)
+          || (Array.isArray(assessments) && assessments.length > 0)
+          || hasCardContent(data.emfAssessment);
+      }
+      return hasCardContent(data[k]);
     }).length;
 }
 
@@ -542,14 +565,15 @@ export function onContextCardSaved() {
   localStorage.removeItem(`labcharts-onboard-context-cards-skipped-${state.currentProfile}`);
   localStorage.removeItem(`labcharts-onboard-context-cards-done-${state.currentProfile}`);
   const filled = _countFilledCards();
-  const hasData = state.importedData?.entries?.length! > 0;
+  const hasData = hasOnboardingLabData();
   if (!hasData) {
     setChatNudge(filled >= 9 ? 'ready' : 'context');
   }
-  // Re-render chat if open so progress bar / nudge updates
+  // Re-render chat if open so progress bar / nudge updates. Preserve scroll while
+  // staying on Step 4's card list; reset to top once all 9 cards complete.
   const panel = document.getElementById('chat-panel');
   if (panel?.classList.contains('open') && state.chatHistory.length === 0) {
-    renderChatMessages();
+    renderChatMessages({ preserveScroll: filled < 9 });
   }
 }
 
