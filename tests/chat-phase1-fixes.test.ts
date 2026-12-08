@@ -20,6 +20,7 @@ import { deleteSavedSummary, summarizeThread } from '../js/chat-summaries.js';
 import { renderHTML as renderChatShellHTML } from '../js/components/ChatShell.svelte.html.js';
 import { ensureChatShell } from '../js/chat-shell-component.js';
 import { updateSummaryButton } from '../js/chat-header-presentation.js';
+import { readProfileForLoad, clearProfileReadBlock } from '../js/profile-load-safety.js';
 
 const originalState = {
   currentProfile: state.currentProfile,
@@ -436,6 +437,79 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
     } finally {
       if (prevSummaries === undefined) delete state.importedData.chatSummaries;
       else state.importedData.chatSummaries = prevSummaries;
+    }
+  });
+
+  it('rolls back both saved summary and thread metadata when saveImportedData fails during deleteSavedSummary', async () => {
+    const profile = state.currentProfile;
+    const threadsKey = chatThreadIndexStorageKey(profile);
+    const existingThreads = [{
+      id: 't_1',
+      name: 'Existing',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+      messageCount: 4,
+      summary: 'Saved clinical summary',
+      summaryDate: '2026-05-01T12:00:00.000Z',
+      summaryModel: 'TestModel',
+      summaryAttribution: 'AI-generated' as const,
+    }];
+    const raw = JSON.stringify(existingThreads);
+    localStorage.setItem(threadsKey, raw);
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ai-paused', 'false');
+    state.chatThreads = structuredClone(existingThreads);
+    markNativeChatThreadIndexLoaded(profile, state.chatThreads, raw);
+    state.currentThreadId = 't_1';
+    state.chatHistory = [
+      { role: 'user', content: 'q1' },
+      { role: 'assistant', content: 'a1' },
+      { role: 'user', content: 'q2' },
+      { role: 'assistant', content: 'a2' },
+    ];
+
+    const host = document.createElement('div');
+    host.id = 'chat-shell-host';
+    host.innerHTML = renderChatShellHTML();
+    document.body.append(host);
+    ensureChatShell();
+    updateSummaryButton();
+
+    const prevSummaries = state.importedData.chatSummaries;
+    const prevDeleted = (state.importedData as Record<string, unknown>)._deleted;
+    state.importedData.chatSummaries = [{
+      id: 'sum_1',
+      threadId: 't_1',
+      threadName: 'Existing',
+      content: 'Saved clinical summary',
+      createdAt: '2026-05-01T12:00:00.000Z',
+      model: 'TestModel',
+      attribution: 'AI-generated',
+    }];
+
+    // Force saveImportedData() to return false while saveChatThreadIndex() succeeds.
+    await expect(readProfileForLoad(profile, () => Promise.reject(new Error('read failed')), () => {})).rejects.toThrow();
+    try {
+      await summarizeThread();
+      const overlay = document.getElementById('summary-modal-overlay');
+      expect(overlay?.classList.contains('show')).toBe(true);
+
+      await deleteSavedSummary('sum_1');
+      expect(state.importedData.chatSummaries).toHaveLength(1);
+      expect(state.importedData.chatSummaries[0]?.id).toBe('sum_1');
+      expect((state.importedData as Record<string, unknown>)._deleted).toEqual(prevDeleted);
+      expect(state.chatThreads[0]?.summary).toBe('Saved clinical summary');
+      expect(state.chatThreads[0]?.summaryModel).toBe('TestModel');
+      const persistedThreads = JSON.parse(localStorage.getItem(threadsKey)!) as Record<string, unknown>[];
+      expect(persistedThreads[0]?.summary).toBe('Saved clinical summary');
+      expect(overlay?.classList.contains('show')).toBe(true);
+      expect(document.querySelector('.chat-summary-btn')?.getAttribute('aria-label')).toBe('View summary');
+    } finally {
+      clearProfileReadBlock(profile);
+      if (prevSummaries === undefined) delete state.importedData.chatSummaries;
+      else state.importedData.chatSummaries = prevSummaries;
+      if (prevDeleted === undefined) delete (state.importedData as Record<string, unknown>)._deleted;
+      else (state.importedData as Record<string, unknown>)._deleted = prevDeleted;
     }
   });
 

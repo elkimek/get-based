@@ -295,4 +295,20 @@ describe('private native conversation source links', () => {
     expect(link.getAttribute('href')).toBe('https://example.com/a*b*c?x=**1**');
     expect(link.querySelector('strong')?.textContent).toBe('Lab');
   });
+
+  it('preserves paired tildes and asterisks inside bare URLs while still wrapping delimited URLs', () => {
+    const bare = renderIntoDom('See https://example.com/~~draft~~ and https://example.com/a*b*c');
+    expectAllowlistedDom(bare);
+    const bareLinks = Array.from(bare.querySelectorAll('a'));
+    expect(bareLinks.map(a => a.getAttribute('href'))).toEqual([
+      'https://example.com/~~draft~~',
+      'https://example.com/a*b*c',
+    ]);
+    expect(bare.querySelector('del, em')).toBeNull();
+
+    const wrapped = renderIntoDom('~~https://example.com/old~~ and **see https://example.com/bold**');
+    expectAllowlistedDom(wrapped);
+    expect(wrapped.querySelector('del > a')?.getAttribute('href')).toBe('https://example.com/old');
+    expect(wrapped.querySelector('strong > a')?.getAttribute('href')).toBe('https://example.com/bold');
+  });
 });

@@ -274,6 +274,10 @@ if (typeof globalThis.addEventListener === 'function') {
   });
 }
 
+function cloneOptionalRecord(value: unknown): unknown {
+  return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : undefined;
+}
+
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
   const profile = state.currentProfile;
@@ -282,9 +286,16 @@ export async function deleteSavedSummary(id: unknown) {
   if (!target) return;
   const threadId = target.threadId;
   const thread = threadId ? state.chatThreads.find(t => t.id === threadId) : null;
+  const summaryFields = ['summary', 'summaryDate', 'summaryModel', 'summaryCost', 'summaryAttribution'] as const;
+  const previousThreadFields = thread ? Object.fromEntries(summaryFields.map(field => [field, thread[field]])) : null;
+  const restoreThreadFields = () => {
+    if (!thread || !previousThreadFields) return;
+    for (const field of summaryFields) {
+      if (previousThreadFields[field] === undefined) delete thread[field];
+      else (thread as Record<string, unknown>)[field] = previousThreadFields[field];
+    }
+  };
   if (thread) {
-    const summaryFields = ['summary', 'summaryDate', 'summaryModel', 'summaryCost', 'summaryAttribution'] as const;
-    const previous = Object.fromEntries(summaryFields.map(field => [field, thread[field]]));
     const remaining = _getSavedSummaries()
       .filter(s => s.threadId === threadId && s.id !== id)
       .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
@@ -306,10 +317,7 @@ export async function deleteSavedSummary(id: unknown) {
     }
     const indexSaved = await saveChatThreadIndex();
     if (!indexSaved) {
-      for (const field of summaryFields) {
-        if (previous[field] === undefined) delete thread[field];
-        else (thread as Record<string, unknown>)[field] = previous[field];
-      }
+      restoreThreadFields();
       if (state.currentProfile === profile && state.importedData === root) {
         updateSummaryButton();
         renderThreadList();
@@ -318,10 +326,43 @@ export async function deleteSavedSummary(id: unknown) {
       return;
     }
     if (state.currentProfile !== profile || state.importedData !== root) return;
-    renderThreadList();
   }
-  deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
-  await saveImportedData();
+  const rootRecord = root as unknown as Record<string, unknown>;
+  const previousSummaries = Array.isArray(root.chatSummaries) ? root.chatSummaries.slice() : undefined;
+  const previousDeleted = cloneOptionalRecord(rootRecord._deleted);
+  const previousDeletedAt = cloneOptionalRecord(rootRecord._deletedAt);
+  const previousDeletedClearedAt = cloneOptionalRecord(rootRecord._deletedClearedAt);
+  const restoreSavedSummaries = () => {
+    if (previousSummaries === undefined) delete root.chatSummaries;
+    else root.chatSummaries = previousSummaries;
+    if (previousDeleted === undefined) delete rootRecord._deleted;
+    else rootRecord._deleted = previousDeleted;
+    if (previousDeletedAt === undefined) delete rootRecord._deletedAt;
+    else rootRecord._deletedAt = previousDeletedAt;
+    if (previousDeletedClearedAt === undefined) delete rootRecord._deletedClearedAt;
+    else rootRecord._deletedClearedAt = previousDeletedClearedAt;
+  };
+  deleteImportedArrayItems(root, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
+  let dataSaved: unknown;
+  try {
+    dataSaved = await saveImportedData();
+  } catch {
+    dataSaved = false;
+  }
+  if (dataSaved === false) {
+    restoreSavedSummaries();
+    restoreThreadFields();
+    if (state.currentProfile === profile && state.importedData === root) {
+      if (thread) await saveChatThreadIndex();
+      updateSummaryButton();
+      renderThreadList();
+      renderSavedSummaries();
+      showNotification('Could not delete summary. Try again.', 'error');
+    }
+    return;
+  }
+  if (state.currentProfile !== profile || state.importedData !== root) return;
+  if (thread) renderThreadList();
   updateSummaryButton();
   renderSavedSummaries();
   _closeSummaryModal();

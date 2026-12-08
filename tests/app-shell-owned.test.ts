@@ -30,9 +30,34 @@ it('preserves every native element, ordered attribute, text, control default and
  const rails=native.querySelectorAll('#chat-thread-rail');expect(rails).toHaveLength(1);
  const rail=rails[0]!;expect([...rail.attributes].map(attr=>[attr.name,attr.value])).toEqual([['class','chat-thread-rail'],['id','chat-thread-rail']]);
  rail.setAttribute('inert','');expect(current.querySelectorAll('#chat-thread-rail[inert]')).toHaveLength(1);
- const toggle=native.querySelector('#sidebar-toggle')!;expect(toggle.hasAttribute('aria-controls')).toBe(false);expect(toggle.hasAttribute('aria-expanded')).toBe(false);
- toggle.setAttribute('aria-controls','sidebar-nav');toggle.setAttribute('aria-expanded','false');
- // Components add inert compiler comments; constrain every candidate annotation
+  const toggle=native.querySelector('#sidebar-toggle')!;expect(toggle.hasAttribute('aria-controls')).toBe(false);expect(toggle.hasAttribute('aria-expanded')).toBe(false);
+  toggle.setAttribute('aria-controls','sidebar-nav');toggle.setAttribute('aria-expanded','false');
+  // Reviewed PR #1790 UX/a11y deltas: header "+ New conversation" button,
+  // "Manage AI context" menu item, and keyboard-scrollable #chat-messages.
+  const summaryBtn=native.querySelector('.chat-summary-btn')!;
+  expect(native.querySelector('.chat-header-new-btn')).toBeNull();
+  const newBtnHost=document.createElement('div');
+  newBtnHost.innerHTML=`<button type="button" class="chat-header-new-btn gb:header:inline-flex gb:header:items-center gb:header:justify-center gb:header:shrink-0 gb:header:size-[30px] gb:header:border-0 gb:header:rounded-control gb:header:theme-cyber:rounded-none gb:header:bg-transparent gb:header:p-0 gb:header:text-secondary gb:header:cursor-pointer gb:header:leading-none gb:header:hover:bg-hover gb:header:hover:text-ink gb:header:focus-visible:outline-2 gb:header:focus-visible:outline-accent gb:header:focus-visible:outline-offset-2 gb:header:disabled:opacity-50 gb:header:disabled:cursor-default gb:header:pointer-coarse:min-h-11 gb:header:pointer-coarse:min-w-11" data-chat-action="create-thread" title="New conversation" aria-label="New conversation"><svg class="gb:header:block gb:header:size-4 gb:header:fill-none gb:header:stroke-current gb:header:stroke-2 gb:header:[stroke-linecap:round] gb:header:[stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button> `;
+  summaryBtn.before(...newBtnHost.childNodes);
+  expect(current.querySelectorAll('.chat-header-new-btn')).toHaveLength(1);
+  const clearBtn=native.querySelector('.chat-clear-btn')!;
+  expect(native.querySelector('.chat-more-menu-popover [data-chat-action="open-chat-context"]')).toBeNull();
+  const contextBtnHost=document.createElement('div');
+  contextBtnHost.innerHTML=`<button type="button" class="gb:header:w-full gb:header:rounded-control gb:header:border-0 gb:header:bg-transparent gb:header:text-left gb:header:px-2.5 gb:header:py-[9px] gb:header:font-body gb:header:text-xs gb:header:text-ink gb:header:cursor-pointer gb:header:hover:bg-hover gb:header:focus-visible:outline-2 gb:header:focus-visible:outline-accent gb:header:pointer-coarse:min-h-11" data-chat-action="open-chat-context">Manage AI context</button> `;
+  clearBtn.before(...contextBtnHost.childNodes);
+  expect(current.querySelectorAll('.chat-more-menu-popover [data-chat-action="open-chat-context"]')).toHaveLength(1);
+  const messages=native.querySelector('#chat-messages')!;
+  expect([...messages.attributes].map(attr=>[attr.name,attr.value])).toEqual([
+   ['class','chat-messages'],['id','chat-messages'],['role','log'],
+   ['aria-live','off'],['aria-busy','false'],['aria-label','Conversation'],
+  ]);
+  for(const attr of [...messages.attributes])messages.removeAttribute(attr.name);
+  for(const [name,value] of [
+   ['class','chat-messages'],['id','chat-messages'],['role','log'],['tabindex','0'],
+   ['aria-live','off'],['aria-busy','false'],['aria-label','Conversation'],
+  ] as const)messages.setAttribute(name,value);
+  expect(current.querySelector('#chat-messages')?.getAttribute('tabindex')).toBe('0');
+  // Components add inert compiler comments; constrain every candidate annotation
  // while retaining complete native elements, ordered attributes and text.
  const comments=document.createTreeWalker(current,NodeFilter.SHOW_COMMENT);while(comments.nextNode())tree(comments.currentNode);
  expect([...current.children].map(tree)).toEqual([...native.children].flatMap(child=>child.id==='chat-shell-host'?[...child.children].map(tree):[tree(child)]));
