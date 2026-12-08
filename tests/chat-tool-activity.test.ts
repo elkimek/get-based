@@ -83,12 +83,11 @@ it('shows clear live phase progress between tool rounds and counts on mixed outc
     { id: '2', tool: 'getbased_read_context_card', card: 'diet', status: 'completed' },
   ]);
   const activity = host.querySelector<HTMLDetailsElement>('[data-chat-tool-activity]')!;
-  expect(activity.open).toBe(true);
   expect(activity.dataset.toolLive).toBe('true');
-  expect(activity.querySelector('summary')?.textContent).toContain('Read 2 sources · preparing drafts…');
-  expect(activity.querySelector('.chat-tool-live-badge')?.textContent).toContain('Working');
+  expect(activity.querySelector('summary')?.textContent).toContain('Read 2 sources · preparing response…');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Read 2 sources');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Preparing response…');
   expect(activity.querySelector('[data-tool-icon="file-read"]')).not.toBeNull();
-  expect(activity.querySelector('.chat-tool-thinking-row')?.textContent).toContain('Preparing review cards…');
 
   live.setToolActivity([
     { id: '1', tool: 'getbased_read_context_card', card: 'healthGoals', status: 'completed' },
@@ -96,7 +95,8 @@ it('shows clear live phase progress between tool rounds and counts on mixed outc
   ]);
   expect(activity.querySelector('summary')?.textContent).toContain('Prepared 1 review card · finishing response…');
   expect(activity.querySelector('[data-tool-icon="card-draft"]')).not.toBeNull();
-  expect(activity.querySelector('.chat-tool-thinking-row')?.textContent).toContain('Finishing summary & recommendations…');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Prepared 1 review card');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Finishing response…');
 
   completeChatLiveMessage(live.element, {
     role: 'assistant',

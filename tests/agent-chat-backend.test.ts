@@ -162,7 +162,7 @@ it('rejects management tool requests in a corrective CLI turn without changing s
 
 it('does not spend another CLI turn when the existing tool budget is already exhausted', async () => {
   mocks.stream.mockImplementationOnce(async turn => {
-    for (let count = 0; count < 32; count++) expect(await turn.toolRuntime!.execute({ tool: 'getbased_lab_context', arguments: '{}' })).toMatchObject({ success: true });
+    for (let count = 0; count < 48; count++) expect(await turn.toolRuntime!.execute({ tool: 'getbased_lab_context', arguments: '{}' })).toMatchObject({ success: true });
     return { text: "I've prepared a draft for your getbased card.", toolCalls: [], webSearches: [] };
   });
   const result = await callCodexAgent(options); expect(result.text).toContain('No proposal card was created'); expect(mocks.stream).toHaveBeenCalledOnce();

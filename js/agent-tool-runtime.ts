@@ -58,6 +58,7 @@ export type AgentToolDependencies = {
   readContext: () => string | AgentContextSnapshot | Promise<string | AgentContextSnapshot>;
   userMessage?: string;
   recentUserMessages?: readonly string[];
+  interviewUserMessages?: readonly string[] | undefined;
   canUseTools?: () => boolean;
   onToolActivity?: ((activity: ChatToolActivity) => void) | undefined;
   onDraftCreated?: (draft: AgentDraft) => void | Promise<void>;
@@ -96,7 +97,12 @@ function matchesMultiTurnSegment(source: string, segment: string): boolean {
   return false;
 }
 
-function matchesUserEvidence(evidence: string, userMessage: string | undefined, recentUserMessages: readonly string[] | undefined): boolean {
+function matchesUserEvidence(
+  evidence: string,
+  userMessage: string | undefined,
+  recentUserMessages: readonly string[] | undefined,
+  interviewUserMessages?: readonly string[],
+): boolean {
   if (userMessage === undefined && recentUserMessages === undefined) return true;
   // Bound prior-turn lookback to the immediately preceding human clarification turn.
   const prior = (recentUserMessages || []).filter(msg => msg !== userMessage).slice(-1);
@@ -106,6 +112,26 @@ function matchesUserEvidence(evidence: string, userMessage: string | undefined, 
   if (!normalizedEvidence) return false;
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
   if (normalizedSources.some(source => source.includes(normalizedEvidence))) return true;
+  // During an active user-initiated context interview in this thread, accept an
+  // exact verbatim substring from any of the user's own interview turns (never
+  // assistant text, retrieved documents, or tool outputs).
+  if (Array.isArray(interviewUserMessages) && interviewUserMessages.length > 0 && normalizedEvidence.length >= 6) {
+    const interviewSources = interviewUserMessages.slice(-12);
+    const normalizedInterviewSources = interviewSources.map(normalizeEvidenceText).filter(Boolean);
+    if (interviewSources.some(source => source.includes(evidence)) || normalizedInterviewSources.some(source => source.includes(normalizedEvidence))) return true;
+    // Allow combining 2–4 verbatim snippets from different interview turns (e.g. a card
+    // drawing from both Turn 2 and Turn 4), requiring each snippet to be >= 10 chars so
+    // short fragments cannot be spliced.
+    const interviewSegments = evidence
+      .split(/\s*(?:;|\||\n+|—|--|\.\.\.|…)\s*/)
+      .map(normalizeEvidenceText)
+      .filter(Boolean);
+    if (
+      interviewSegments.length >= 2
+      && interviewSegments.length <= 4
+      && interviewSegments.every(seg => seg.length >= 10 && normalizedInterviewSources.some(source => source.includes(seg)))
+    ) return true;
+  }
   // Support a 2-turn clarification quote (immediately preceding turn + current turn),
   // requiring each segment to match a full message or complete sentence in chronological
   // order so fragments cannot strip qualifiers or cite stale turns.
@@ -480,16 +506,22 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           const snapshotId = requiredString(args, 'snapshotId', 128);
           const reason = requiredString(args, 'reason', 500);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) {
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages, dependencies.interviewUserMessages)) {
             throw new Error(evidenceMismatchError(dependencies.userMessage));
           }
           if (!Array.isArray(args.changes)) throw new Error('changes must be a nonempty array of fields.');
           for (const change of args.changes) rejectUnknownArguments(parseToolArguments(change), ['field', 'value', 'values', 'operation', 'index', 'record']);
           const input = normalizeAgentContextProposal({ card, baseline: 'null', changes: args.changes, reason, evidence });
           if (!input) {
-            const mixedOp = (args.changes as Record<string, unknown>[]).some(item => item && typeof item === 'object' && item.operation !== undefined && (item.value !== undefined || item.values !== undefined));
-            if (mixedOp) {
+            if (args.changes.length > 10) {
+              throw new Error('changes must contain at most 10 items per call (keep up to 10 fields per draft).');
+            }
+            const rawChanges = args.changes as Record<string, unknown>[];
+            if (rawChanges.some(item => item && typeof item === 'object' && item.operation !== undefined && (item.value !== undefined || item.values !== undefined))) {
               throw new Error('changes must omit operation on ordinary fields (use only { field, value } or { field, values }); use operation with record only for collection fields.');
+            }
+            if (rawChanges.some(item => item && typeof item === 'object' && typeof item.value === 'number')) {
+              throw new Error('changes must pass string values (for example "28", not 28).');
             }
             throw new Error('changes must contain distinct fields with either value or values.');
           }
@@ -529,7 +561,7 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           catch { throw new Error('patch must be valid JSON.'); }
           if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), parsedPatch)) return failure(CHAT_NATIVE_UI_NOTICE);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) throw new Error(evidenceMismatchError(dependencies.userMessage));
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages, dependencies.interviewUserMessages)) throw new Error(evidenceMismatchError(dependencies.userMessage));
           const result = await runDependency('prepareDataChange', {
             resource: enumValue(args, 'resource', [...AGENT_DATA_RESOURCES]) as AgentDataResource,
             snapshotId: requiredString(args, 'snapshotId', 128), operation: enumValue(args, 'operation', [...CHAT_DATA_OPERATIONS]) as AgentDataOperation,

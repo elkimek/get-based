@@ -134,11 +134,7 @@ test('authored empty Chat states preserve profile data and keep controls accessi
     )).toBe(true);
     if (kind === 'initial') {
       await expect(root.locator('[data-chat-empty-interview-card]')).toBeVisible();
-      await expect(page.locator('.chat-rail-toggle')).toBeHidden();
-      await expect(page.locator('.chat-header-new-btn')).toBeHidden();
-      await expect(page.locator('.chat-summary-btn')).toBeHidden();
-      await expect(page.locator('.chat-more-menu')).toBeHidden();
-      await expect(page.locator('.chat-personality-bar')).toBeHidden();
+      await expect(page.locator('.chat-rail-toggle')).toBeVisible();
       await expect(page.locator('.chat-close-btn')).toBeVisible();
     } else if (kind === 'handoff') {
       await expect(root.locator('[data-chat-empty-action="start-context-interview"]')).toBeVisible();

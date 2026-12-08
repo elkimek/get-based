@@ -81,10 +81,11 @@ describe('P1 #1: OpenRouter 404 native-tools fallback', () => {
 });
 
 describe('P1 #3: evidence verification for smart punctuation & multi-turn clarifications', () => {
-  const makeRuntime = (userMessage: string, recentUserMessages?: string[]) => createAgentToolRuntime({
+  const makeRuntime = (userMessage: string, recentUserMessages?: string[], interviewUserMessages?: string[]) => createAgentToolRuntime({
     readContext: () => '',
     userMessage,
     ...(recentUserMessages ? { recentUserMessages } : {}),
+    ...(interviewUserMessages ? { interviewUserMessages } : {}),
     prepareContextChange: async input => ({
       available: true,
       summary: 'Update Diet & Digestion',
@@ -176,6 +177,86 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
       });
       expect(res.success, `should reject forged evidence: ${forged}`).toBe(false);
     }
+  });
+
+  it('accepts verbatim human interview quotes across turns during an active interview while rejecting invented or too-short snippets', async () => {
+    const turns = [
+      'Interview me step by step to build my health context.',
+      'I eat animal-based meals and get bloating after dairy.',
+      'I sleep from 9 pm to 6 am with vivid nightmares.',
+      'I live in a rural farming area with crop spraying.',
+      'Yes, everything looks right.',
+    ];
+    const runtime = makeRuntime('Yes, everything looks right.', turns.slice(-2), turns);
+    const fromEarlyTurn = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+        reason: 'Reported in interview.', evidence: 'get bloating after dairy',
+      },
+    });
+    expect(fromEarlyTurn.success).toBe(true);
+
+    const multiInterviewTurns = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+        reason: 'Combined interview turns.', evidence: 'get bloating after dairy; vivid nightmares',
+      },
+    });
+    expect(multiInterviewTurns.success).toBe(true);
+
+    const tooShort = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+        reason: 'Too short.', evidence: 'dairy',
+      },
+    });
+    expect(tooShort.success).toBe(false);
+
+    const invented = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+        reason: 'Invented.', evidence: 'The lab report noted severe celiac disease.',
+      },
+    });
+    expect(invented.success).toBe(false);
+  });
+
+  it('returns actionable diagnostics for invalid draft_context changes payloads', async () => {
+    const runtime = makeRuntime('28-day cycle and detailed diet.');
+    const numericVal = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'menstrualCycle', snapshotId: 'snap-1', changes: [{ field: 'cycleLength', value: 28 }],
+        reason: 'Cycle length.', evidence: '28-day cycle',
+      },
+    });
+    expect(numericVal.success).toBe(false);
+    expect(numericVal.contentItems[0].text).toContain('string values');
+
+    const mixedOp = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', operation: 'add', value: 'moderate' }],
+        reason: 'Mixed op.', evidence: 'detailed diet',
+      },
+    });
+    expect(mixedOp.success).toBe(false);
+    expect(mixedOp.contentItems[0].text).toContain('omit operation on ordinary fields');
+
+    const tooMany = await runtime.execute({
+      tool: 'getbased_draft_context',
+      arguments: {
+        card: 'diet', snapshotId: 'snap-1',
+        changes: Array.from({ length: 11 }, (_, idx) => ({ field: `f${idx}`, value: 'x' })),
+        reason: 'Too many fields.', evidence: 'detailed diet',
+      },
+    });
+    expect(tooMany.success).toBe(false);
+    expect(tooMany.contentItems[0].text).toContain('at most 10 items');
   });
 });
 
