@@ -153,7 +153,7 @@ for (const decision of ['apply', 'discard', 'conflict'] as const) {
     }
     await fixture.locator(`[data-chat-message-action="${decision === 'discard' ? 'discard' : 'apply'}-agent-draft"]`).click();
     await expect(fixture).toContainText(decision === 'apply' ? 'Applied to getbased' : decision === 'discard' ? 'Discarded' : 'Nothing was applied');
-    await expect(fixture.locator('[data-chat-message-action]')).toHaveCount(0);
+    await expect(fixture.locator('[data-chat-message-action="apply-agent-draft"], [data-chat-message-action="discard-agent-draft"], [data-chat-message-action="omit-context-change"]')).toHaveCount(0);
     const result = await page.evaluate(async () => {
       const { state } = await import('/js/state.js');
       const { encryptedGetItem } = await import('/js/crypto.js');
@@ -490,6 +490,7 @@ for (const kind of ['context', 'data'] as const) for (const retirement of ['none
     await page.addInitScript(() => {
       localStorage.setItem('labcharts-ai-paused', 'true'); localStorage.setItem('labcharts-analytics-disabled', 'true');
       localStorage.setItem('labcharts-analytics-consent-seen', '1'); localStorage.setItem('labcharts-default-lastViewV1', 'labs');
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
       for (const suffix of ['tour', 'emptyTour']) localStorage.setItem('labcharts-default-' + suffix, 'completed');
     });
     await page.goto('/app'); await page.locator('html[data-app-ready]').waitFor();

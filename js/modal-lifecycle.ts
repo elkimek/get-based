@@ -275,6 +275,7 @@ export function closeModalOverlay(overlayOrId: OverlayReference, options: ModalO
   const overlay = _resolveOverlay(overlayOrId);
   if (!overlay) return null;
   const showClass = options.showClass || 'show';
+  const wasShown = overlay.classList.contains(showClass);
   overlay.classList.remove(showClass);
   _overlayFocusRequests.delete(overlay);
   _releaseOverlayScrollLock(overlay);
@@ -291,6 +292,10 @@ export function closeModalOverlay(overlayOrId: OverlayReference, options: ModalO
     if (_isRestorableFocusTarget(activeElement) && overlay.contains(activeElement)) {
       activeElement.blur();
     }
+  }
+
+  if (wasShown && typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    globalThis.dispatchEvent(new CustomEvent('getbased:modal-closed', { detail: { id: overlay.id || '' } }));
   }
 
   return overlay;

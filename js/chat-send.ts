@@ -270,14 +270,17 @@ export function setSendButtonMode(btn: (HTMLElement&{disabled?:boolean})|null|un
 // ═══════════════════════════════════════════════
 // SEND MESSAGE
 // ═══════════════════════════════════════════════
-export async function sendChatMessage({ prepareRetry = null, retry = null }: ChatSendOptions = {}) {
+export async function sendChatMessage({ prepareRetry = null, retry = null, submitOnly = false }: ChatSendOptions = {}) {
   const useCodexAgent = isCodexChatBackend();
   if (!hasChatResponseBackend()) {
     renderChatMessages(); // Re-render to show setup guide
     return;
   }
-  // If currently streaming, abort and return (toggle behavior)
+  // If currently streaming, abort and return (toggle behavior) — unless a
+  // voice transcribe-and-send action explicitly requested submit-only so a
+  // spoken follow-up never cancels an in-flight answer.
   if (isChatStreaming()) {
+    if (submitOnly) { showNotification('Transcript added to message — send it once the current reply finishes.', 'info', 4000); return; }
     stopChatGeneration();
     return;
   }

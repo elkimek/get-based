@@ -322,8 +322,9 @@ export async function openChatPanel(prefillMessage?: Parameters<typeof setChatIn
     const liveSessionInProgress = generationInProgress || voicePlaybackInProgress;
     let threadsLoaded = true;
     if (!liveSessionInProgress) {
+      if (options.canOpen && state.chatHistory.length > 0) return cancelOpening();
       const [, loaded] = await Promise.all([loadCustomPersonalities(), loadChatThreads()]);
-      if (!isCurrent()) return cancelOpening();
+      if (!isCurrent() || (options.canOpen && state.chatHistory.length > 0)) return cancelOpening();
       threadsLoaded = loaded;
       if (threadsLoaded !== false) ensureActiveThread();
     } else {

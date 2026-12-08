@@ -12,11 +12,47 @@ test.beforeEach(async ({ page, context }) => {
   });
   await expect(page.locator('[data-chat-voice-view]')).toBeVisible(); await expect(page.locator('#chat-listen-btn-1')).toHaveAttribute('data-chat-speech-owned', '');
 });
-test('owned voice button records once, transcribes into the draft and updates accessible status', async ({ page }) => {
+test('owned voice button records once, shows cancel/confirm/send pill, transcribes into the draft and updates accessible status', async ({ page }) => {
   await page.locator('#chat-input').fill('Draft:'); await page.locator('#chat-input').press('End');
-  await page.getByRole('button', { name: 'Speak message', exact: true }).click(); await expect(page.locator('#chat-voice-btn')).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('#chat-voice-status')).toContainText('audio goes to');
+  await page.getByRole('button', { name: 'Speak message', exact: true }).click();
+  await expect(page.locator('#chat-voice-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Cancel recording', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop and send message', exact: true })).toBeVisible();
+  await expect(page.locator('.chat-voice-pill-timer')).toBeVisible();
+  await expect(page.locator('.chat-voice-waveform')).toBeVisible();
+  await expect(page.locator('#chat-voice-status')).toContainText('audio goes to');
   await page.getByRole('button', { name: 'Stop recording', exact: true }).click(); await expect(page.locator('#chat-input')).toHaveValue('Draft: check my ferritin'); await expect(page.locator('#chat-voice-status')).toBeHidden(); await expect(page.locator('#chat-input')).toBeFocused();
   expect(await page.evaluate(() => { const f = (window as unknown as { voiceFixture: Fixture; }).voiceFixture; return [f.mediaCalls, f.starts, f.stops, f.requests.length]; })).toEqual([1, 1, 1, 1]);
+});
+test('owned voice controls retain keyboard focus across recording, transcription, and cancellation transitions', async ({ page }) => {
+  await page.evaluate(() => { (window as unknown as { voiceFixture: Fixture; }).voiceFixture.holdTranscript = true; });
+  const btn = page.locator('#chat-voice-btn');
+  await btn.focus();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Stop recording');
+  await expect(btn).toBeFocused();
+  // Live waveform/timer ticks while recording must NOT steal focus from sibling controls.
+  const cancelBtn = page.getByRole('button', { name: 'Cancel recording', exact: true });
+  await cancelBtn.focus();
+  await page.evaluate(async () => {
+    const { publishChatCapture } = await import('/js/chat-voice-view.js');
+    publishChatCapture('recording', 'Listening · 0:02 · audio goes to local', { elapsed: '0:02', levels: [0.2, 0.8, 0.4, 0.9] });
+  });
+  await expect(cancelBtn).toBeFocused();
+  const sendBtn = page.getByRole('button', { name: 'Stop and send message', exact: true });
+  await sendBtn.focus();
+  await page.evaluate(async () => {
+    const { publishChatCapture } = await import('/js/chat-voice-view.js');
+    publishChatCapture('recording', 'Listening · 0:03 · audio goes to local', { elapsed: '0:03', levels: [0.5, 0.3, 0.7, 0.6] });
+  });
+  await expect(sendBtn).toBeFocused();
+  await btn.focus();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Cancel transcription');
+  await expect(btn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Speak message');
+  await expect(btn).toBeFocused();
 });
 test('owned requesting control cancels a late microphone permission without starting recording', async ({ page }) => {
   await page.evaluate(() => { (window as unknown as { voiceFixture: Fixture; }).voiceFixture.holdPermission = true; });

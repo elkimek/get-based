@@ -19,9 +19,9 @@ for (const connected of [true, false]) test(`optional funnel preserves ${connect
   await setup(page, connected);
   await expect(page.getByRole('group', { name: `Onboarding step ${connected ? '2 of 3' : '3 of 4'}: Add-ons` })).toBeVisible();
   await expect(page.locator(root)).toContainText(connected ? 'Great, we are connected.' : 'Nice. We can collect useful context first');
-  await expect(page.locator('[data-chat-optional-task]')).toHaveCount(4);
-  await expect(page.getByRole('link', { name: 'LivingDNA kit' })).toHaveAttribute('rel', 'noopener sponsored');
-  await page.getByRole('button', { name: 'Continue to context cards', exact: true }).click();
+  await expect(page.locator('[data-chat-optional-task]')).toHaveCount(5);
+  await expect(page.getByRole('link', { name: 'LivingDNA kit' })).toHaveCount(0);
+  await page.getByRole('button', { name: connected ? 'Continue to health interview' : 'Continue to context cards', exact: true }).click();
   await expect(page.locator(root)).toHaveCount(0);
   await expect(page.getByRole('group', { name: `Onboarding step ${connected ? '3 of 3' : '4 of 4'}: Context` })).toBeVisible();
   await page.getByRole('button', { name: 'Back to previous onboarding step' }).click();
@@ -42,7 +42,7 @@ test('repaint updates summary literals and actions without replacing stable cont
   await expect(page.locator('[data-chat-optional-task="genetics"]')).toContainText('mtDNA <H1>');
   await expect(page.getByRole('button', { name: 'Re-import mtDNA', exact: true })).toBeVisible();
   await page.evaluate(async () => { const { state } = await import('/js/state.js'); state.profileSex = 'male'; state.importedData.wearableConnections = { fixture: { connectedSince: '2020-01-01' } }; (await import('/js/chat-render.js')).renderChatMessages(); });
-  await expect(page.locator('[data-chat-optional-task]')).toHaveCount(2);
+  await expect(page.locator('[data-chat-optional-task]')).toHaveCount(3);
   await expect(page.locator('[data-chat-optional-task="cycle"]')).toHaveCount(0);
   await expect(page.locator('[data-chat-optional-task="wearables"]')).toHaveCount(0);
 });
@@ -105,10 +105,10 @@ test('optional tasks fit all themes and widths, expose accessible controls and r
   await page.getByRole('button', { name: 'Enter fullscreen chat', exact: true }).click();
   const widths = await page.locator(root).evaluate(element => { const container = document.getElementById('chat-messages')!; const style = getComputedStyle(container); return { bubble: element.querySelector('.chat-msg')!.getBoundingClientRect().width, available: container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) }; });
   expect(Math.abs(widths.bubble - widths.available)).toBeLessThanOrEqual(1);
-  await page.getByRole('button', { name: 'Set up', exact: true }).focus(); await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Import DNA file', exact: true }).focus(); await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Import mtDNA', exact: true })).toBeFocused();
   await page.evaluate(async () => { (await import('/js/chat-render.js')).renderChatMessages(); });
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Import mtDNA', exact: true })).toBeFocused();
 });
 
 test('saved DNA confirmation remains owned by Svelte and keeps re-import controls through repaint', async ({ page }) => {

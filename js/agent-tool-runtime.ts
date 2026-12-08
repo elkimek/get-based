@@ -58,12 +58,61 @@ export type AgentToolDependencies = {
   readContext: () => string | AgentContextSnapshot | Promise<string | AgentContextSnapshot>;
   userMessage?: string;
   recentUserMessages?: readonly string[];
+  interviewUserMessages?: readonly string[] | undefined;
   canUseTools?: () => boolean;
   onToolActivity?: ((activity: ChatToolActivity) => void) | undefined;
   onDraftCreated?: (draft: AgentDraft) => void | Promise<void>;
   canDiscloseDraftReview?: (draft: AgentDraft) => boolean;
   createId?: () => string;
 };
+
+export interface EvidenceHistoryMessage {
+  role?: unknown;
+  auto?: unknown;
+  hidden?: unknown;
+  discussionPersonaId?: unknown;
+  content?: unknown;
+  agentDrafts?: unknown;
+}
+
+const MAX_ACTIVE_INTERVIEW_USER_TURNS = 16;
+
+/**
+ * Extract human-authored user messages for evidence verification.
+ * Shared by both direct-API and CLI chat backends so active health-context
+ * interviews keep provenance for the full interview until the first draft batch
+ * is created, then immediately revert to strict 1-turn lookback.
+ */
+export function extractChatEvidenceHistory(history: readonly EvidenceHistoryMessage[]): {
+  recentUserMessages: string[];
+  interviewUserMessages: string[] | undefined;
+} {
+  const isHumanUser = (item: EvidenceHistoryMessage) =>
+    item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId
+    && typeof item.content === 'string' && item.content.trim().length > 0;
+  const humanUserMessages = history.filter(isHumanUser).map(item => String(item.content));
+  const recentUserMessages = humanUserMessages.slice(-2);
+  let interviewStartIdx = -1;
+  for (let idx = history.length - 1; idx >= 0; idx -= 1) {
+    const item = history[idx]!;
+    if (isHumanUser(item) && /\binterview me\b/i.test(String(item.content)) && /\b(?:health )?context\b/i.test(String(item.content))) {
+      interviewStartIdx = idx;
+      break;
+    }
+  }
+  if (interviewStartIdx < 0) return { recentUserMessages, interviewUserMessages: undefined };
+  const interviewTail = history.slice(interviewStartIdx);
+  const interviewAlreadyDrafted = interviewTail.some(item => Array.isArray(item.agentDrafts) && item.agentDrafts.length > 0);
+  if (interviewAlreadyDrafted) return { recentUserMessages, interviewUserMessages: undefined };
+  const interviewHumanTurns = interviewTail.filter(isHumanUser).map(item => String(item.content));
+  if (interviewHumanTurns.length === 0 || interviewHumanTurns.length > MAX_ACTIVE_INTERVIEW_USER_TURNS) {
+    return { recentUserMessages, interviewUserMessages: undefined };
+  }
+  return {
+    recentUserMessages,
+    interviewUserMessages: interviewHumanTurns,
+  };
+}
 
 function normalizeEvidenceText(value: string): string {
   return value
@@ -89,14 +138,21 @@ function matchesMultiTurnSegment(source: string, segment: string): boolean {
     const startOk = idx === 0
       || (before === ' ' && idx >= 2 && /[.!?\n;:]/.test(source[idx - 2]!))
       || /[.!?\n;:]/.test(before || '');
-    const endOk = after === undefined || /[.!?\n;:]/.test(after);
+    const endOk = after === undefined
+      || /[.!?\n;:]/.test(after)
+      || (after === ' ' && /[.!?\n;:]/.test(segment[segment.length - 1]!));
     if (startOk && endOk) return true;
     from = idx + 1;
   }
   return false;
 }
 
-function matchesUserEvidence(evidence: string, userMessage: string | undefined, recentUserMessages: readonly string[] | undefined): boolean {
+function matchesUserEvidence(
+  evidence: string,
+  userMessage: string | undefined,
+  recentUserMessages: readonly string[] | undefined,
+  interviewUserMessages?: readonly string[],
+): boolean {
   if (userMessage === undefined && recentUserMessages === undefined) return true;
   // Bound prior-turn lookback to the immediately preceding human clarification turn.
   const prior = (recentUserMessages || []).filter(msg => msg !== userMessage).slice(-1);
@@ -106,6 +162,28 @@ function matchesUserEvidence(evidence: string, userMessage: string | undefined, 
   if (!normalizedEvidence) return false;
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
   if (normalizedSources.some(source => source.includes(normalizedEvidence))) return true;
+  // During an active user-initiated context interview in this thread (before the
+  // interview's draft batch has been created), accept a full message or complete
+  // sentence copied verbatim from the user's own interview turns (never assistant
+  // text, retrieved documents, or partial fragments that could strip qualifiers).
+  if (Array.isArray(interviewUserMessages) && interviewUserMessages.length > 0 && normalizedEvidence.length >= 6) {
+    const interviewSources = interviewUserMessages.slice(0, MAX_ACTIVE_INTERVIEW_USER_TURNS).map(normalizeEvidenceText).filter(Boolean);
+    if (interviewSources.some(source => matchesMultiTurnSegment(source, normalizedEvidence))) return true;
+    const interviewSegments = evidence
+      .split(/\s*(?:;|\||\n+|—|--|\.\.\.|…)\s*/)
+      .map(normalizeEvidenceText)
+      .filter(Boolean);
+    if (interviewSegments.length >= 2 && interviewSegments.length <= 4) {
+      let minTurn = 0;
+      let allMatched = true;
+      for (const seg of interviewSegments) {
+        const matchIdx = interviewSources.findIndex((source, idx) => idx >= minTurn && matchesMultiTurnSegment(source, seg));
+        if (matchIdx < 0) { allMatched = false; break; }
+        minTurn = matchIdx + 1;
+      }
+      if (allMatched) return true;
+    }
+  }
   // Support a 2-turn clarification quote (immediately preceding turn + current turn),
   // requiring each segment to match a full message or complete sentence in chronological
   // order so fragments cannot strip qualifiers or cite stale turns.
@@ -117,6 +195,17 @@ function matchesUserEvidence(evidence: string, userMessage: string | undefined, 
   if (segments.length !== 2) return false;
   return matchesMultiTurnSegment(normalizedSources[0]!, segments[0]!)
     && matchesMultiTurnSegment(normalizedSources[1]!, segments[1]!);
+}
+function evidenceMismatchError(userMessage: string | undefined, interviewActive?: boolean): string {
+  const sample = typeof userMessage === 'string' ? userMessage.trim().replace(/\s+/g, ' ').slice(0, 120) : '';
+  if (interviewActive) {
+    return sample
+      ? `evidence must quote a complete sentence from the user's interview answers verbatim, or quote the current user message (for example: ${JSON.stringify(sample)}).`
+      : "evidence must quote a complete sentence from the user's interview answers verbatim.";
+  }
+  return sample
+    ? `evidence must quote the current user message exactly (for example: ${JSON.stringify(sample)}).`
+    : 'evidence must quote the current user message exactly.';
 }
 interface ToolResult {success: boolean; contentItems: [{type: 'inputText'; text: string}]}
 
@@ -474,13 +563,25 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           const snapshotId = requiredString(args, 'snapshotId', 128);
           const reason = requiredString(args, 'reason', 500);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) {
-            throw new Error('evidence must quote the current user message exactly.');
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages, dependencies.interviewUserMessages)) {
+            throw new Error(evidenceMismatchError(dependencies.userMessage, Boolean(dependencies.interviewUserMessages?.length)));
           }
           if (!Array.isArray(args.changes)) throw new Error('changes must be a nonempty array of fields.');
           for (const change of args.changes) rejectUnknownArguments(parseToolArguments(change), ['field', 'value', 'values', 'operation', 'index', 'record']);
           const input = normalizeAgentContextProposal({ card, baseline: 'null', changes: args.changes, reason, evidence });
-          if (!input) throw new Error('changes must contain distinct fields with either value or values.');
+          if (!input) {
+            if (args.changes.length > 10) {
+              throw new Error('changes must contain at most 10 items per call (keep up to 10 fields per draft).');
+            }
+            const rawChanges = args.changes as Record<string, unknown>[];
+            if (rawChanges.some(item => item && typeof item === 'object' && item.operation !== undefined && (item.value !== undefined || item.values !== undefined))) {
+              throw new Error('changes must omit operation on ordinary fields (use only { field, value } or { field, values }); use operation with record only for collection fields.');
+            }
+            if (rawChanges.some(item => item && typeof item === 'object' && typeof item.value === 'number')) {
+              throw new Error('changes must pass string values (for example "28", not 28).');
+            }
+            throw new Error('changes must contain distinct fields with either value or values.');
+          }
           const result = await runDependency('prepareContextChange', { card, snapshotId, changes: input.changes, reason, evidence }) as {
             available?: boolean; reason?: string; payload?: unknown; summary?: string;
           } | null;
@@ -517,7 +618,7 @@ export function createAgentToolRuntime(dependencies: AgentToolDependencies) {
           catch { throw new Error('patch must be valid JSON.'); }
           if (!chatDataPatchAllowed(requiredString(args, 'resource', 80), requiredString(args, 'operation', 80), parsedPatch)) return failure(CHAT_NATIVE_UI_NOTICE);
           const evidence = requiredString(args, 'evidence', 1000);
-          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages)) throw new Error('evidence must quote the current user message exactly.');
+          if (!matchesUserEvidence(evidence, dependencies.userMessage, dependencies.recentUserMessages, dependencies.interviewUserMessages)) throw new Error(evidenceMismatchError(dependencies.userMessage, Boolean(dependencies.interviewUserMessages?.length)));
           const result = await runDependency('prepareDataChange', {
             resource: enumValue(args, 'resource', [...AGENT_DATA_RESOURCES]) as AgentDataResource,
             snapshotId: requiredString(args, 'snapshotId', 128), operation: enumValue(args, 'operation', [...CHAT_DATA_OPERATIONS]) as AgentDataOperation,

@@ -31,8 +31,8 @@ import {
   _countFilledCards,
   onboardHeightUnitChanged,
   continueAfterContextCards, requestOnboardingLabImportProvider, saveChatLocation, saveChatProfile,
-  setChatProfileSex, skipContextCards, skipOnboardingExtras, startOnboardingFileImport, startOnboardingLabImport,
-  useChatPrompt,
+  setChatProfileSex, skipContextCards, skipOnboardingExtras, startContextInterview,
+  startOnboardingFileImport, startOnboardingLabImport, useChatPrompt,
 } from './chat-onboarding.js';
 
 const CHAT_EMPTY_STOP_PROPAGATION_ACTIONS = new Set([
@@ -43,7 +43,7 @@ const CHAT_EMPTY_STOP_PROPAGATION_ACTIONS = new Set([
   'open-wearables-settings',
 ]);
 
-type ChatEmptyStateOperations = {closeChatPanel():unknown;openChatProviderQuiz():unknown;setOnboardingFocus(focus:unknown):unknown};
+type ChatEmptyStateOperations = {closeChatPanel():unknown;openChatPanel():unknown;openChatProviderQuiz():unknown;setOnboardingFocus(focus:unknown):unknown};
 type ChatEmptyStateDependencies = {[Key in keyof ChatEmptyStateOperations]:unknown};
 type EmptyChatContext = ReturnType<typeof getEmptyChatContext>;
 type PersonaContext = Pick<EmptyChatContext,'personality'|'name'>;
@@ -51,12 +51,53 @@ type PersonaContext = Pick<EmptyChatContext,'personality'|'name'>;
 type EmptyDataOperations = {entries?:{length:number};healthGoals?:{length:number}|null;[field:string]:unknown};
 const chatEmptyStateDeps: ChatEmptyStateDependencies = {
   closeChatPanel: () => {},
+  openChatPanel: () => {},
   openChatProviderQuiz: () => {},
   setOnboardingFocus: (_focus: unknown) => {},
 };
 
 export function configureChatEmptyStateDeps(deps: unknown = {}) {
-  return (configureRuntimeFunctions as (current:ChatEmptyStateDependencies,updates:unknown,fields:Parameters<typeof configureRuntimeFunctions<ChatEmptyStateOperations>>[2])=>ChatEmptyStateDependencies)(chatEmptyStateDeps, deps, ["closeChatPanel","openChatProviderQuiz","setOnboardingFocus"]);
+  return (configureRuntimeFunctions as (current:ChatEmptyStateDependencies,updates:unknown,fields:Parameters<typeof configureRuntimeFunctions<ChatEmptyStateOperations>>[2])=>ChatEmptyStateDependencies)(chatEmptyStateDeps, deps, ["closeChatPanel","openChatPanel","openChatProviderQuiz","setOnboardingFocus"]);
+}
+
+let pendingOptionalReturn: {
+  profile: string;
+  thread: string | null;
+  overlayId: string;
+  onModalClosed: (event: Event) => void;
+  onProfileSwitched: () => void;
+} | null = null;
+
+function clearOptionalReturnToChat() {
+  if (!pendingOptionalReturn) return;
+  globalThis.removeEventListener?.('getbased:modal-closed', pendingOptionalReturn.onModalClosed);
+  globalThis.removeEventListener?.('labcharts-profile-switched', pendingOptionalReturn.onProfileSwitched);
+  pendingOptionalReturn = null;
+}
+
+function armOptionalReturnToChat(overlayId: string) {
+  clearOptionalReturnToChat();
+  if (typeof globalThis.addEventListener !== 'function') return;
+  const profile = state.currentProfile;
+  const thread = state.currentThreadId;
+  const onProfileSwitched = () => clearOptionalReturnToChat();
+  const onModalClosed = (event: Event) => {
+    const closedId = (event as CustomEvent<{ id?: unknown }>).detail?.id;
+    if (overlayId && closedId !== overlayId) return;
+    clearOptionalReturnToChat();
+    setTimeout(() => {
+      if (state.currentProfile !== profile || state.currentThreadId !== thread || state.chatHistory.length > 0) return;
+      const stillOnExtras = !localStorage.getItem(`labcharts-onboard-extras-done-${profile}`)
+        || sessionStorage.getItem(`chat-onboard-force-step-${profile}`) === 'extras';
+      if (!stillOnExtras) return;
+      if (document.querySelector('.modal-overlay.show,.confirm-overlay.show,#legal-consent-overlay')) return;
+      if (document.getElementById('chat-panel')?.classList.contains('open')) return;
+      void (chatEmptyStateDeps as ChatEmptyStateOperations).openChatPanel();
+    }, 150);
+  };
+  pendingOptionalReturn = { profile, thread, overlayId, onModalClosed, onProfileSwitched };
+  globalThis.addEventListener('getbased:modal-closed', onModalClosed);
+  globalThis.addEventListener('labcharts-profile-switched', onProfileSwitched, { once: true });
 }
 
 function closestChatEmptyAction(event: Event, selector = '[data-chat-empty-action]') {
@@ -102,21 +143,28 @@ function handleChatEmptyClick(event: Event) {
   } else if (action === 'skip-context-cards') {
     skipContextCards();
   } else if (action === 'open-cycle-editor') {
+    armOptionalReturnToChat('modal-overlay');
     closeChatPanel();
     openMenstrualCycleEditor();
   } else if (action === 'open-supplements-editor') {
+    armOptionalReturnToChat('modal-overlay');
     closeChatPanel();
     openSupplementsEditor();
   } else if (action === 'import-dna') {
+    armOptionalReturnToChat('dna-modal-overlay');
     closeChatPanel();
     triggerContextCardDNAFilePickerRuntime();
   } else if (action === 'import-mtdna') {
     const input = (event.currentTarget as HTMLElement|null)?.querySelector<HTMLInputElement>('#mtdna-onboard-input') || null;
+    armOptionalReturnToChat('dna-modal-overlay');
     closeChatPanel();
     input?.click();
   } else if (action === 'open-wearables-settings') {
+    armOptionalReturnToChat('settings-modal-overlay');
     closeChatPanel();
     callChatEmptyRuntime('openSettingsModal', 'wearables');
+  } else if (action === 'start-context-interview') {
+    startContextInterview();
   } else if (action === 'use-prompt') {
     useChatPrompt(actionEl.dataset.prompt || '');
   } else if (action === 'request-lab-import-provider') {
@@ -197,8 +245,8 @@ export function _getNoDataPrompts() {
   }).length;
   if (filledCount === 0) {
     return [
+      'Interview me step by step to fill my health context, then suggest what blood tests to get',
       'What should I tell you about myself first?',
-      'Why do the context cards matter?',
       'What blood tests are worth getting?',
       'Where do I start with optimizing my health?'
     ];
@@ -213,6 +261,7 @@ export function _getNoDataPrompts() {
 
 export function renderEmptyChatState(container: HTMLElement, panel?: HTMLElement|null) {
   installChatEmptyStateDelegates(container);
+  if (panel?.classList.contains('open')) clearOptionalReturnToChat();
   const context = getEmptyChatContext();
   const forcedStep = sessionStorage.getItem(`chat-onboard-force-step-${state.currentProfile}`) || '';
   const providerStep = context.hasProfile && forcedStep !== 'profile' && !isAIPaused()

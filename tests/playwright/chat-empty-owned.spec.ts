@@ -88,7 +88,7 @@ test('authored empty Chat states preserve profile data and keep controls accessi
 
   const states: ChatEmptyKind[] = ['paused', 'initial', 'partial', 'complete', 'handoff', 'nudge', 'general'];
   const expected = {
-    paused: 'AI features are currently paused.', initial: 'Add optional context.',
+    paused: 'AI features are currently paused.', initial: 'Tell me about your health',
     partial: "You've filled 2 of 9 context areas.", complete: 'your context cards are complete.',
     handoff: 'Context cards are skipped for now', nudge: 'I can see your lab results',
     general: 'What are my most concerning results?',
@@ -132,7 +132,22 @@ test('authored empty Chat states preserve profile data and keep controls accessi
       JSON.stringify((await import('/js/state.js')).state.importedData) ===
       (window as unknown as { emptyRenderSnapshot: string }).emptyRenderSnapshot
     )).toBe(true);
+    if (kind === 'initial') {
+      await expect(root.locator('[data-chat-empty-interview-card]')).toBeVisible();
+      await expect(page.locator('.chat-rail-toggle')).toBeVisible();
+      await expect(page.locator('.chat-close-btn')).toBeVisible();
+    } else if (kind === 'handoff') {
+      await expect(root.locator('[data-chat-empty-action="start-context-interview"]')).toBeVisible();
+      await expect(page.locator('.chat-rail-toggle')).toBeVisible();
+      await expect(page.locator('.chat-personality-bar')).toBeVisible();
+    }
   }
+  await renderState(page, 'initial');
+  await page.locator('[data-chat-empty-action="start-context-interview"]').click();
+  await expect(page.locator('[data-chat-transcript-view]')).toContainText('Interview me step by step');
+  await expect(page.locator('[data-chat-transcript-view]')).toContainText('Synthetic discussion reply.');
+  await expect(page.locator('#chat-panel')).not.toHaveClass(/\bchat-onboarding-active\b/);
+  await renderState(page, 'general');
   await page.locator('[data-chat-empty-action="use-prompt"]').first().focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-chat-transcript-view]')).toContainText('What are my most concerning results?');

@@ -29,7 +29,7 @@
   {#if editor}
     <ChatMessageEditor draft={editor.draft} current={editor.current} cancel={editor.cancel} submit={editor.submit} busy={editorBusy}/>
   {:else if liveText !== null}
-    <div class="gb:transcript:whitespace-pre-wrap">{liveText}</div>
+    <div class="gb:transcript:whitespace-pre-wrap">{liveText}</div><div class="chat-live-working" aria-hidden="true"><span></span><span></span><span></span></div>
   {:else}
     {#if view.images}<ChatStoredImages view={view.images}/>{/if}
     {#if view.error !== null}

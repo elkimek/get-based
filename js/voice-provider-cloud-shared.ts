@@ -152,7 +152,7 @@ export async function directTranscription(provider: string, {
     if (provider === 'xai') form.append('format', 'true');
     form.append(provider === 'elevenlabs' ? 'language_code' : 'language', language);
   }
-  form.append('file', audio, `recording.${audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
+  form.append('file', audio, `recording.${audio.type?.includes('wav') ? 'wav' : audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
   const response = await fetch(transcriptionEndpoint(provider), {
     method: 'POST',
     headers: providerHeaders(provider, apiKey),

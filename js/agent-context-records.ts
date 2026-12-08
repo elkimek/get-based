@@ -98,7 +98,9 @@ export function projectContextRecord(card: AgentContextCard, baseline: unknown, 
       if (!Number.isInteger(value) || Number(value) < 0 || Number(value) > 120) throw new Error('Onset age must be an integer from 0 to 120.');
     } else if (key === 'symptoms') {
       if (!Array.isArray(value) || value.some(item => !descriptor.options?.includes(item))) throw new Error('Use the allowed period symptoms.');
-    } else if (typeof value !== 'string' || value.length > 2000 || descriptor.options && !descriptor.options.includes(value)) throw new Error(`Use an allowed value for ${key}.`);
+    } else if (typeof value !== 'string' || value.length > 2000 || descriptor.options && !descriptor.options.includes(value)) {
+      throw new Error(descriptor.options ? `Use an allowed value for ${key}: ${descriptor.options.join(', ')}.` : `Use an allowed value for ${key}.`);
+    }
   }
   const after = { ...before, ...structuredClone(input) };
   delete after.clearFields;

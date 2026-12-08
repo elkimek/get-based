@@ -13,7 +13,16 @@ import { createDefaultProfileData } from '../js/profile.js';
 import { initChatScrollControls, resetChatScrollToTop } from '../js/chat-scroll.js';
 import { createDashboardPageView, configureDashboardPageRuntimeDeps } from '../js/dashboard-page-view.js';
 import { state } from '../js/state.js';
-import { _countFilledCards, goToOnboardingStep, skipProviderSetup, configureChatOnboarding } from '../js/chat-onboarding.js';
+import {
+  _countFilledCards, buildContextInterviewPrompt, getUnfilledContextAreas, goToOnboardingStep,
+  skipProviderSetup, startContextInterview, configureChatOnboarding,
+} from '../js/chat-onboarding.js';
+import { configureChatEmptyStateDeps, renderEmptyChatState } from '../js/chat-empty-state.js';
+import { closeModalOverlay } from '../js/modal-lifecycle.js';
+import { CHAT_TOOL_INSTRUCTIONS, requestsChatProposal } from '../shared/chat-tool-instructions.js';
+import { getVeniceModel, setVeniceModel, syncVeniceModelSelection } from '../js/api-provider-storage.js';
+import { projectContextRecord } from '../js/agent-context-records.js';
+import { projectAgentDraftCards } from '../js/agent-draft-presentation.js';
 
 describe('onboarding P1-P2 audit regression tests', () => {
   const savedProfile = state.currentProfile;
@@ -37,41 +46,53 @@ describe('onboarding P1-P2 audit regression tests', () => {
     configureChatOnboarding({ renderChatMessages: () => {}, openSettingsModal: () => {}, closeChatPanel: () => {} });
   });
 
-  it('defers first-visit empty tour until legal-consent-accepted instead of dropping it behind the legal gate', async () => {
+  it('does not auto-start empty tour on first visit and defers desktop guided chat until legal-consent-accepted', async () => {
     vi.useFakeTimers();
     state.currentProfile = 'fresh_user';
     state.importedData = createDefaultProfileData();
     state.chatHistory = [];
     document.body.innerHTML = `
       <main id="main-content"></main>
+      <div id="chat-panel"></div>
       <div id="legal-consent-overlay"></div>
     `;
     const startEmptyTour = vi.fn();
-    const view = createDashboardPageView({
-      setupDropZone: () => {},
-      markerHasData: () => false,
-      buildDashboardWidgetContext: () => ({}),
-      getDashboardWidgetPrefs: () => ({}),
-      getVisibleDashboardWidgetViews: () => [],
-      projectOnboardingBanner: () => null,
-      projectAIConnectionReminder: () => null,
-      projectDashboardControlButtons: () => null,
-      projectDashboardWidget: () => null,
-      isDashboardOrganizeMode: () => false,
-      loadFocusCard: () => {},
-      loadContextCardTips: () => {},
-      startEmptyTour,
-      startTour: () => {},
-    });
+    const openChatPanel = vi.fn();
+    const prevDeps = configureDashboardPageRuntimeDeps({ openChatPanel });
+    const prevInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    try {
+      const view = createDashboardPageView({
+        setupDropZone: () => {},
+        markerHasData: () => false,
+        buildDashboardWidgetContext: () => ({}),
+        getDashboardWidgetPrefs: () => ({}),
+        getVisibleDashboardWidgetViews: () => [],
+        projectOnboardingBanner: () => null,
+        projectAIConnectionReminder: () => null,
+        projectDashboardControlButtons: () => null,
+        projectDashboardWidget: () => null,
+        isDashboardOrganizeMode: () => false,
+        loadFocusCard: () => {},
+        loadContextCardTips: () => {},
+        startEmptyTour,
+        startTour: () => {},
+      });
 
-    view.showDashboard({ dates: [], categories: {} });
-    await vi.advanceTimersByTimeAsync(500);
-    expect(startEmptyTour).not.toHaveBeenCalled();
+      view.showDashboard({ dates: [], categories: {} });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(startEmptyTour).not.toHaveBeenCalled();
+      expect(openChatPanel).not.toHaveBeenCalled();
 
-    document.getElementById('legal-consent-overlay')?.remove();
-    globalThis.dispatchEvent(new Event('legal-consent-accepted'));
-    await vi.advanceTimersByTimeAsync(150);
-    expect(startEmptyTour).toHaveBeenCalledExactlyOnceWith(true);
+      document.getElementById('legal-consent-overlay')?.remove();
+      globalThis.dispatchEvent(new Event('legal-consent-accepted'));
+      await vi.advanceTimersByTimeAsync(900);
+      expect(startEmptyTour).not.toHaveBeenCalled();
+      expect(openChatPanel).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth });
+      configureDashboardPageRuntimeDeps(prevDeps);
+    }
   });
 
   it('defers returning desktop chat autostart while the legal re-consent overlay is blocking', async () => {
@@ -286,5 +307,182 @@ describe('onboarding P1-P2 audit regression tests', () => {
     (data as Record<string, unknown>).sleepRest = { quality: 'good' };
     state.importedData = data;
     expect(_countFilledCards()).toBe(2);
+  });
+
+  it('builds a tailored conversational intake prompt that skips filled areas and does not trip Turn 1 proposal repair', () => {
+    const empty = createDefaultProfileData();
+    expect(getUnfilledContextAreas(empty)).toHaveLength(9);
+    const fullPrompt = buildContextInterviewPrompt(empty);
+    expect(fullPrompt).toContain('2–3 quick questions');
+    expect(fullPrompt).toContain('starter blood tests');
+    expect(requestsChatProposal(fullPrompt)).toBe(false);
+
+    const partial = createDefaultProfileData();
+    partial.healthGoals = [{ text: 'Better energy' }];
+    (partial as Record<string, unknown>).diet = { style: 'Mediterranean' };
+    const remaining = getUnfilledContextAreas(partial);
+    expect(remaining).toHaveLength(7);
+    expect(remaining).not.toContain('health goals');
+    expect(remaining).not.toContain('diet & digestion');
+    const partialPrompt = buildContextInterviewPrompt(partial);
+    expect(partialPrompt).not.toContain('health goals');
+    expect(partialPrompt).toContain('medical & family history');
+    expect(requestsChatProposal(partialPrompt)).toBe(false);
+
+    expect(CHAT_TOOL_INSTRUCTIONS).toContain('When the user asks to be interviewed to build their health context');
+  });
+
+  it('starts conversational context intake cleanly when AI is connected and sends the interview prompt', () => {
+    state.currentProfile = 'interview_user';
+    state.importedData = createDefaultProfileData();
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:11434', model: 'llama3' }));
+    sessionStorage.setItem('chat-onboard-force-step-interview_user', 'cards');
+    localStorage.setItem('labcharts-onboard-context-cards-skipped-interview_user', '1');
+    document.body.innerHTML = '<textarea id="chat-input"></textarea>';
+    const sendChatMessage = vi.fn();
+    configureChatOnboarding({ sendChatMessage });
+
+    startContextInterview();
+    expect(sendChatMessage).toHaveBeenCalledOnce();
+    expect((document.getElementById('chat-input') as HTMLTextAreaElement).value).toContain('Interview me step by step');
+    expect(sessionStorage.getItem('chat-onboard-force-step-interview_user')).toBeNull();
+    expect(localStorage.getItem('labcharts-onboard-extras-done-interview_user')).toBe('1');
+    expect(localStorage.getItem('labcharts-onboard-context-cards-skipped-interview_user')).toBeNull();
+  });
+
+  it('reopens Chat back to Step 3 when an optional add-on modal closes', async () => {
+    vi.useFakeTimers();
+    state.currentProfile = 'step3_return';
+    state.importedData = createDefaultProfileData();
+    state.profileSex = 'female';
+    state.chatHistory = [];
+    state.profiles = [{ id: 'step3_return', name: 'Ada', created: '2026-01-01' }];
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:11434', model: 'llama3' }));
+
+    document.body.innerHTML = `
+      <div id="chat-panel" class="open"><div id="chat-messages"></div></div>
+      <div id="settings-modal-overlay" class="modal-overlay"></div>
+    `;
+    const panel = document.getElementById('chat-panel')!;
+    const container = document.getElementById('chat-messages')!;
+    const openChatPanel = vi.fn(() => { panel.classList.add('open'); });
+    const prevEmptyDeps = configureChatEmptyStateDeps({
+      closeChatPanel: () => { panel.classList.remove('open'); },
+      openChatPanel,
+    });
+    try {
+      renderEmptyChatState(container, panel);
+      const wearablesBtn = container.querySelector<HTMLButtonElement>('[data-chat-empty-action="open-wearables-settings"]')!;
+      expect(wearablesBtn).not.toBeNull();
+      wearablesBtn.click();
+      expect(panel.classList.contains('open')).toBe(false);
+
+      const settingsOverlay = document.getElementById('settings-modal-overlay')!;
+      settingsOverlay.classList.add('show');
+      closeModalOverlay(settingsOverlay);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(openChatPanel).toHaveBeenCalledOnce();
+    } finally {
+      configureChatEmptyStateDeps(prevEmptyDeps);
+    }
+  });
+
+  it('defaults new Venice connections to GLM 5.3 Flash -> DeepSeek Flash -> Grok 4.1 Fast/Grok 4 while preserving explicit choices', () => {
+    // 1. Primary: GLM 5.3 Flash wins over llama-3.3-70b when no model is explicitly saved
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+      { id: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'z-ai-glm-5-3-flash', name: 'GLM 5.3 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('z-ai-glm-5-3-flash');
+
+    // 2. Fallback 1: DeepSeek Flash when GLM 5.3 Flash is unavailable
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+      { id: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('deepseek-v4-1-flash');
+
+    // 3. Fallback 2: Grok 4.1 Fast / Grok 4 when GLM + DeepSeek Flash are unavailable
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+    ], []);
+    expect(getVeniceModel()).toBe('grok-41-fast');
+
+    // 4. Explicit user selection is never overridden
+    setVeniceModel('llama-3.3-70b');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'z-ai-glm-5-3-flash', name: 'GLM 5.3 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('llama-3.3-70b');
+  });
+
+  it('lists allowed enum options in context record errors and keeps add proposal cards compact', () => {
+    expect(() => projectContextRecord('diagnoses', null, {
+      field: 'familyHistory',
+      operation: 'add',
+      record: { relative: 'grandfather', condition: 'Alzheimers' },
+    })).toThrow(/maternal_grandfather.*paternal_grandfather/);
+
+    const cards = projectAgentDraftCards({
+      agentDrafts: [{
+        id: 'draft-1',
+        profileId: 'p1',
+        kind: 'context',
+        status: 'pending',
+        summary: 'Update Health Goals: Health goals (2 additions)',
+        payload: {
+          card: 'healthGoals',
+          baseline: 'null',
+          changes: [
+            { field: 'goals', operation: 'add', record: { text: 'Improve sleep', severity: 'major' } },
+            { field: 'goals', operation: 'add', record: { text: 'Better energy', severity: 'mild' } },
+          ],
+          evidence: 'Looks good, save it',
+          reason: 'Confirmed interview summary.',
+        },
+      }],
+    });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.title).toBe('Health Goals');
+    expect(cards[0]!.summary).toBe('Health goals (2 additions)');
+    const primary = cards[0]!.rows.filter(r => !r.secondary);
+    const secondary = cards[0]!.rows.filter(r => r.secondary);
+    expect(primary.some(r => r.label === 'Destination')).toBe(false);
+    expect(primary.some(r => r.label.includes('current'))).toBe(false);
+    expect(primary.filter(r => r.label === 'Health goals · add')).toHaveLength(2);
+    expect(secondary.map(r => r.label)).toEqual(['You said', 'Reason']);
+
+    const scalarCards = projectAgentDraftCards({
+      agentDrafts: [{
+        id: 'd2',
+        profileId: 'p1',
+        kind: 'context',
+        status: 'pending',
+        summary: 'Update Stress: Stress level',
+        payload: {
+          card: 'stress',
+          baseline: 'null',
+          changes: [{ field: 'level', value: 'high' }],
+          evidence: 'Looks good, save it',
+          reason: 'Confirmed interview summary.',
+        },
+      }],
+    });
+    expect(scalarCards[0]!.title).toBe('Stress');
+    expect(scalarCards[0]!.rows.some(r => r.label.includes('current'))).toBe(false);
+    expect(scalarCards[0]!.rows.some(r => r.label === 'Stress level · proposed' && r.value === 'high')).toBe(true);
   });
 });

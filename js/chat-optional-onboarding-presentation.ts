@@ -13,8 +13,8 @@ export interface OptionalTask {
 }
 export interface GeneticsImportConfirmation { count: number; source: string; apoe: string; findings: string[] }
 export interface ChatOptionalSetupView {
-  personalityLabel: string; connected: boolean; progress: ChatOnboardingProgress;
-  tasks: OptionalTask[]; hasSnps: boolean; confirmation: GeneticsImportConfirmation | null;
+  personalityLabel: string; connected: boolean; isFemale: boolean; progress: ChatOnboardingProgress;
+  tasks: OptionalTask[]; manualTasks: OptionalTask[]; hasSnps: boolean; confirmation: GeneticsImportConfirmation | null;
 }
 export function projectGeneticsImportConfirmation(genetics: GeneticsData | null | undefined, source: string): GeneticsImportConfirmation {
   const entries = Object.entries(genetics?.snps || {});
@@ -36,6 +36,8 @@ export function projectGeneticsImportConfirmation(genetics: GeneticsData | null 
 }
 export function projectChatOptionalSetup(data: ProfileData, sex: string | null, connected: boolean,
   personalityLabel: string, confirmation: GeneticsImportConfirmation | null = null): ChatOptionalSetupView {
+  const isFemale = sex === 'female';
+  const entriesCount = Array.isArray(data.entries) ? data.entries.length : 0;
   const cycle = data.menstrualCycle;
   const hasCycle = Boolean(cycle?.periods?.length || cycle?.cycleLength || cycle?.cycleStatus);
   const supplements = data.supplements || [];
@@ -44,17 +46,22 @@ export function projectChatOptionalSetup(data: ProfileData, sex: string | null, 
     ? current.slice(0, 2).map(item => `${item!.name}${item!.dosage ? ` ${item!.dosage}` : ''}`).join(', ')
       + (current.length > 2 ? ` +${current.length - 2}` : '')
       + (supplements.length > current.length ? ` · ${supplements.length - current.length} in history` : '')
-    : supplements.length ? `No current items · ${supplements.length} in history` : 'Add medications or supplements that can shift labs.';
+    : supplements.length ? `No current items · ${supplements.length} in history` : 'Add medications or supplements manually (or cover them in the chat interview next).';
   const genetics = data.genetics as GeneticsData | null | undefined;
   const count = Object.keys(genetics?.snps || {}).length, hasSnps = count > 0, hasMtdna = Boolean(genetics?.mtdna);
   const geneticsSummary = [hasSnps ? `${count} SNPs` : '', hasMtdna ? `mtDNA ${genetics?.mtdna?.haplogroup || ''}`.trim() : '']
     .filter(Boolean).join(' · ') || 'Import nuclear DNA (SNPs) or mitochondrial DNA (mtDNA) raw data.';
   const tasks: OptionalTask[] = [];
-  if (sex === 'female') tasks.push({ id: 'cycle', icon: '◐', title: 'Cycle context', complete: hasCycle,
-    summary: hasCycle ? 'Cycle tracking is already set.' : 'Helps interpret hormones, iron, and inflammation.',
-    actions: [{ action: 'open-cycle-editor', label: hasCycle ? 'Edit' : 'Set up' }, { action: 'start-file-import', label: 'Import', secondary: true }] });
-  tasks.push({ id: 'supplements', icon: 'Rx', title: 'Supplements & meds', summary: supplementSummary, complete: supplements.length > 0,
-    actions: [{ action: 'open-supplements-editor', label: supplements.length ? 'Edit' : 'Add' }] });
+  tasks.push({
+    id: 'labs',
+    icon: '📄',
+    title: 'Lab reports & files',
+    complete: entriesCount > 0,
+    summary: entriesCount > 0
+      ? `${entriesCount} lab date${entriesCount === 1 ? '' : 's'} imported.`
+      : 'Import blood test PDFs, CSVs, or cycle exports if you already have them.',
+    actions: [{ action: 'start-file-import', label: entriesCount > 0 ? 'Import more' : 'Import files' }],
+  });
   // Keep initial uploads before re-import actions, matching the established funnel.
   const dnaActions: OptionalTask['actions'] = [];
   if (!hasSnps) dnaActions.push({ action: 'import-dna', label: 'Import DNA file' });
@@ -67,5 +74,11 @@ export function projectChatOptionalSetup(data: ProfileData, sex: string | null, 
     tasks.push({ id: 'wearables', icon: 'HRV', title: 'Wearables', complete: false,
       summary: 'Optional HRV, sleep, recovery, and body composition trends.', actions: [{ action: 'open-wearables-settings', label: 'Connect' }] });
   }
-  return { personalityLabel, connected, progress: projectOnboardingProgress(3, connected), tasks, hasSnps, confirmation };
+  const manualTasks: OptionalTask[] = [];
+  if (isFemale) manualTasks.push({ id: 'cycle', icon: '◐', title: 'Cycle context', complete: hasCycle,
+    summary: hasCycle ? 'Cycle tracking is already set.' : 'Helps interpret hormones, iron, and inflammation.',
+    actions: [{ action: 'open-cycle-editor', label: hasCycle ? 'Edit' : 'Set up' }, { action: 'start-file-import', label: 'Import', secondary: true }] });
+  manualTasks.push({ id: 'supplements', icon: 'Rx', title: 'Supplements & meds', summary: supplementSummary, complete: supplements.length > 0,
+    actions: [{ action: 'open-supplements-editor', label: supplements.length ? 'Edit' : 'Add' }] });
+  return { personalityLabel, connected, isFemale, progress: projectOnboardingProgress(3, connected), tasks, manualTasks, hasSnps, confirmation };
 }

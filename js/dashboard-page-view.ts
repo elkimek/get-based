@@ -8,7 +8,7 @@ import { state } from './state.js';
 import { formatDate } from './utils.js';
 import { projectDashboardGreetingView, projectDashboardWelcomeView, renderDashboardWelcomeFragment } from './dashboard-welcome-presentation.js';
 import { getActiveData, projectDateRangeFilter } from './data.js';
-import { getProfiles, profileStorageKey } from './profile.js';
+import { getProfiles } from './profile.js';
 import { loadContextHealthDots } from './health-data-loader.js';
 import { isAIPaused } from './api.js';
 import { hasChatResponseBackend } from './chat-backend-selection.js';
@@ -20,7 +20,7 @@ import {
   getMobileGreetingName,
   getMobileDashboardCounts,
 } from './mobile-dashboard.js';
-import { startEmptyTour as defaultStartEmptyTour, startTour as defaultStartTour } from './tour.js';
+import { startTour as defaultStartTour } from './tour.js';
 import { loadDemoData } from './export-loader.js';
 import {
   getRecommendationModuleFunction,
@@ -135,7 +135,6 @@ export function createDashboardPageView(deps: unknown) {
     loadContextCardTips,
     ensureActiveDeviceTicker = () => {},
     resumeActiveTickerIfNeeded = () => {},
-    startEmptyTour = defaultStartEmptyTour,
     startTour = defaultStartTour,
   } = deps as DashboardPageFactoryOperations;
 
@@ -233,42 +232,26 @@ export function createDashboardPageView(deps: unknown) {
         main.innerHTML = html;
       }
       setupDropZone();
-      // First visit starts the empty-state tour from the welcome screen.
-      // Delay one tick so header/profile controls are rendered before targets
-      // are filtered. If the legal gate is still blocking first launch, wait
-      // for acceptance instead of letting the tour timer fail silently.
-      const shouldAutoStartEmptyTour = !localStorage.getItem(profileStorageKey(state.currentProfile, 'emptyTour'));
+      // Desktop visitors get the guided chat setup beside the welcome hero
+      // without interrupting first launch with the empty-state spotlight tour
+      // (which remains available on demand from Settings -> Guided Tour).
+      // Mobile keeps the welcome/import controls unobscured.
       const profile = state.currentProfile, onboardingData = state.importedData;
       const ownsEmptyDashboard = () => generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
         && main.isConnected && document.getElementById('main-content') === main
         && document.body.classList.contains('empty-dashboard-active');
-      if (shouldAutoStartEmptyTour) {
-        const triggerEmptyTour = () => {
-          setTimeout(() => {
-            if (ownsEmptyDashboard()) startEmptyTour(true);
-          }, 100);
-        };
-        if (document.getElementById('legal-consent-overlay')) {
-          pendingLegalConsentListener = () => {
-            pendingLegalConsentListener = null;
-            if (ownsEmptyDashboard()) triggerEmptyTour();
-          };
-          globalThis.addEventListener('legal-consent-accepted', pendingLegalConsentListener, { once: true });
-        } else {
-          triggerEmptyTour();
-        }
-      }
-      // Returning desktop visitors get the guided chat setup beside the
-      // welcome hero. Mobile keeps the welcome/import controls unobscured.
+      const isSyncFallbackProfile = () => Boolean((getProfiles().find(item => item.id === profile) as { _syncFallback?: unknown } | undefined)?._syncFallback);
       const isDesktopChatOnboardingViewport = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
-      if (!shouldAutoStartEmptyTour && state.chatHistory.length === 0) {
+      if (state.chatHistory.length === 0) {
         const ownsReservation = () => generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
-          && main.isConnected && document.getElementById('main-content') === main;
+          && main.isConnected && document.getElementById('main-content') === main && !isSyncFallbackProfile();
         const releaseReservation = () => { if (ownsReservation()) document.body.classList.remove('chat-autostart-reserved'); };
         const hasForegroundOverlay = () => !!document.querySelector('.modal-overlay.show,.confirm-overlay.show,#sync-popover,#legal-consent-overlay');
         const canOpen = () => ownsReservation() && document.body.classList.contains('chat-autostart-reserved')
+          && document.body.classList.contains('empty-dashboard-active') && state.chatHistory.length === 0
           && (getDashboardPageRuntimeValue('innerWidth') as number) > 768 && !hasForegroundOverlay();
         const scheduleDesktopChatAutostart = () => {
+          if (isSyncFallbackProfile()) return;
           const isDesktopNow = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
           if (isDesktopNow && !hasForegroundOverlay() && !document.getElementById('chat-panel')?.classList.contains('open')) {
             document.body.classList.add('chat-autostart-reserved');

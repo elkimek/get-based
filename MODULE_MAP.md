@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7329 |
+| Internal import edges | 7330 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -935,7 +935,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-onboarding-classes.ts`](js/chat-onboarding-classes.ts) → no in-scope imports
 - [`js/chat-onboarding-host-bindings.ts`](js/chat-onboarding-host-bindings.ts) → [`js/chat-onboarding.ts`](js/chat-onboarding.ts)
 - [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts) → no in-scope imports
-- [`js/chat-onboarding.ts`](js/chat-onboarding.ts) → [`js/action-attributes.ts`](js/action-attributes.ts), [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-profile-onboarding.ts`](js/chat-profile-onboarding.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/components/ChatOnboardingProgress.svelte`](js/components/ChatOnboardingProgress.svelte), [`js/components/ChatProviderQuiz.svelte`](js/components/ChatProviderQuiz.svelte), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-onboarding.ts`](js/chat-onboarding.ts) → [`js/action-attributes.ts`](js/action-attributes.ts), [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-control-settings.ts`](js/chat-control-settings.ts), [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-profile-onboarding.ts`](js/chat-profile-onboarding.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/components/ChatOnboardingProgress.svelte`](js/components/ChatOnboardingProgress.svelte), [`js/components/ChatProviderQuiz.svelte`](js/components/ChatProviderQuiz.svelte), [`js/data-merge.ts`](js/data-merge.ts), [`js/data.ts`](js/data.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-optional-onboarding-classes.ts`](js/chat-optional-onboarding-classes.ts) → no in-scope imports
 - [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts) → [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/dna-evidence.ts`](js/dna-evidence.ts), [`js/supplement-medication-domain.ts`](js/supplement-medication-domain.ts)
 - [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts) → [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts), [`js/components/ChatOptionalSetup.svelte`](js/components/ChatOptionalSetup.svelte), [`js/genetics-import-events.ts`](js/genetics-import-events.ts), [`js/state.ts`](js/state.ts)
@@ -1251,7 +1251,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>ChatVoiceStatus.svelte</code> family — 1 module</summary>
 
-- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → [`js/chat-voice-view.ts`](js/chat-voice-view.ts)
+- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → no in-scope imports
 
 </details>
 
@@ -5389,7 +5389,7 @@ Native browser modules shipped with the static application.
 
 - [`js/voice-ai-provider.ts`](js/voice-ai-provider.ts) → [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/voice-openrouter-catalog.ts`](js/voice-openrouter-catalog.ts)
 - [`js/voice-audio.ts`](js/voice-audio.ts) → no in-scope imports
-- [`js/voice-capture.ts`](js/voice-capture.ts) → no in-scope imports
+- [`js/voice-capture.ts`](js/voice-capture.ts) → [`js/voice-audio.ts`](js/voice-audio.ts)
 - [`js/voice-catalog-storage.ts`](js/voice-catalog-storage.ts) → no in-scope imports
 - [`js/voice-controller.ts`](js/voice-controller.ts) → [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-speech-component.ts`](js/chat-speech-component.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`js/voice-capture.ts`](js/voice-capture.ts), [`js/voice-local-engine.ts`](js/voice-local-engine.ts), [`js/voice-model-catalog.ts`](js/voice-model-catalog.ts), [`js/voice-player.ts`](js/voice-player.ts), [`js/voice-provider-catalog.ts`](js/voice-provider-catalog.ts), [`js/voice-service.ts`](js/voice-service.ts), [`js/voice-settings-storage.ts`](js/voice-settings-storage.ts), [`js/voice-text.ts`](js/voice-text.ts)
 - [`js/voice-loader.ts`](js/voice-loader.ts) → [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/state.ts`](js/state.ts), [`js/voice-controller.ts`](js/voice-controller.ts) *(dynamic)*

@@ -2,13 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { state } from '../js/state.js';
 import { captureControl, speechControl, INITIAL_CHAT_CAPTURE, type ChatCaptureView } from '../js/chat-voice-contract.js';
-import { ownChatCapture, publishChatCapture, configureChatVoiceCancellation, setChatVoiceAvailable } from '../js/chat-voice-view.js';
+import { ownChatCapture, publishChatCapture, configureChatVoiceCancellation, configureChatVoiceSubmit, setChatVoiceAvailable } from '../js/chat-voice-view.js';
 import { VoiceCaptureSession } from '../js/voice-capture.js';
 import { configureChatSpeechAction, renderChatSpeechButton, publishChatSpeech } from '../js/chat-speech-component.js';
 import { registerChatComposerInput } from '../js/chat-composer-input-port.js';
 const services = vi.hoisted(() => ({ privacy: vi.fn(async () => { }), transcribe: vi.fn(async (_audio: Blob, _options: { settings: { inputProvider: string; localServerUrl: string; }; signal: AbortSignal; }) => ({ text: 'dictated', providerId: 'local-server' })) }));
 vi.mock('../js/voice-service.js', () => ({ ensureVoiceRequestPrivacy: services.privacy, transcribeVoice: services.transcribe, getVoiceProviderId: (_: string, settings: { inputProvider: string; }) => settings.inputProvider, createVoiceSynthesizer: vi.fn() }));
-import { toggleVoiceRecording, stopVoiceActivity } from '../js/voice-controller.js';
+import { toggleVoiceRecording, finishAndSendVoiceRecording, stopVoiceActivity } from '../js/voice-controller.js';
 function deferred<T>() { let resolve!: (value: T) => void, reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 class Recorder extends EventTarget {
   static starts = 0;
@@ -43,8 +43,28 @@ describe('owned Chat capture lifetimes', () => {
   });
   it('inserts only in its original composer and dispatches one draft input event', async () => {
     const changed = vi.fn(); input.addEventListener('input', changed);
-    expect(await toggleVoiceRecording()).toBe(true); expect(render.mock.lastCall?.[0].mode).toBe('recording');
+    expect(await toggleVoiceRecording()).toBe(true); expect(render.mock.lastCall?.[0]).toMatchObject({ mode: 'recording', elapsed: '0:00' });
+    expect(render.mock.lastCall?.[0].levels?.length).toBeGreaterThan(0);
     expect(await toggleVoiceRecording()).toBe(true); expect(input.value).toBe('Draft: dictated'); expect(changed).toHaveBeenCalledOnce(); expect(tracks).toHaveBeenCalledOnce(); expect(render.mock.lastCall?.[0].mode).toBe('idle');
+  });
+  it('supports transcribe-and-send immediately while still enforcing origin ownership', async () => {
+    const submit = vi.fn();
+    configureChatVoiceSubmit(submit);
+    expect(await toggleVoiceRecording()).toBe(true);
+    expect(await finishAndSendVoiceRecording()).toBe(true);
+    expect(input.value).toBe('Draft: dictated');
+    expect(submit).toHaveBeenCalledOnce();
+
+    submit.mockClear();
+    const pendingTranscript = deferred<{ text: string; providerId: string }>();
+    services.transcribe.mockReturnValueOnce(pendingTranscript.promise);
+    expect(await toggleVoiceRecording()).toBe(true);
+    const pendingSend = finishAndSendVoiceRecording();
+    await vi.waitFor(() => expect(services.transcribe).toHaveBeenCalledTimes(2));
+    state.currentThreadId = 'other-thread';
+    pendingTranscript.resolve({ text: 'late send', providerId: 'local-server' });
+    expect(await pendingSend).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
   });
   it('cancels the microphone when Chat becomes unavailable and retains the disabled view', async () => {
     await toggleVoiceRecording(); setChatVoiceAvailable(false);

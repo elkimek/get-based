@@ -6,7 +6,7 @@ import { captureChatControlAuthorization, CHAT_CONTROLS_OFF_INSTRUCTIONS, CHAT_C
 import { callClaudeAPI, getAIProvider, getActiveModelId, getVeniceE2EE, isE2EEModel,
   getVeniceKey, getOpenRouterKey, getPpqKey, getRoutstrKey, getRoutstrNodeUrl,
   getCustomApiUrl, getCustomApiKey, getOllamaConfig } from './api.js';
-import { createAgentToolRuntime } from './agent-tool-runtime.js';
+import { createAgentToolRuntime, extractChatEvidenceHistory } from './agent-tool-runtime.js';
 import { createBrowserAgentToolDependencies, canDiscloseAgentDraftReview } from './agent-tool-bindings.js';
 import type { BrowserKnowledgeSearchOptions } from './agent-tool-bindings.js';
 import { buildAgentDraftReviewContext } from './agent-chat-context.js';
@@ -50,11 +50,8 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
   const authorization = captureChatControlAuthorization();
   const reviewRequested = requestsChatProposal(prompt);
   if (reviewRequested && !authorization.current()) return { text: CHAT_CONTROLS_NOTICE, drafts: [], toolCalls: [], usage: { inputTokens: 0, outputTokens: 0 }, truncated: false, finishReason: 'stop' };
-  const recentUserMessages = history
-    .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
-    .slice(-2)
-    .map(item => String(item.content));
-  const runtime = createAgentToolRuntime({ userMessage: prompt, recentUserMessages,
+  const { recentUserMessages, interviewUserMessages } = extractChatEvidenceHistory(history);
+  const runtime = createAgentToolRuntime({ userMessage: prompt, recentUserMessages, interviewUserMessages,
     readContext: () => ({ context: labContext, profileId }),
     ...createBrowserAgentToolDependencies(profileId, { signal: options.signal, isCurrent: current, onKnowledgeResult }),
     canUseTools: authorization.current, createId: authorization.createId, onToolActivity: options.onToolActivity,

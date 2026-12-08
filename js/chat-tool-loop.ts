@@ -221,7 +221,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
       onStream?.(text);
       return { ...result, text, usage, toolCalls };
     }
-    if (toolCalls.length + calls.length > 32) throw new Error('This chat exceeded its tool-call limit.');
+    if (toolCalls.length + calls.length > 48) throw new Error('This chat exceeded its tool-call limit.');
     // Validate the full batch before any read, navigation or draft preparation.
     for (const call of calls) {
       if (seen.has(call.id) || !roundTools.some(tool => tool.function.name === call.function.name)) throw new Error('The model returned a duplicate or unavailable tool call.');

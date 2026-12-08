@@ -347,7 +347,7 @@ test('chat onboarding walks connected and disconnected funnels coherently', asyn
       continueStep3();
       outcomes.connectedStep3ContinuesToCardsOnly = text().includes('Step 3 of 3')
         && text().includes('Context')
-        && text().includes('Add optional context')
+        && text().includes('Tell me about your health')
         && !!container.querySelector('.chat-context-cards')
         && !container.querySelector('[data-chat-empty-action="start-lab-import"]');
       click('[data-chat-empty-action="continue-after-context-cards"]');
@@ -656,7 +656,7 @@ test('chat empty-state renders remaining prompt states and actions', async ({ pa
       outcomes.partialContextNoDataStateRendersProgress = partialText.includes("You've filled 2 of 9 context areas");
       outcomes.partialContextNoDataStateRendersCards = !!container.querySelector('.chat-context-cards');
       outcomes.partialContextNoDataStateKeepsHandoffBelowCards =
-        !!container.querySelector('.chat-context-cards + .chat-onboard-actions')
+        !!container.querySelector('.chat-onboard-manual-details + .chat-onboard-actions')
         && !!container.querySelector('[data-chat-empty-action="continue-after-context-cards"]');
       outcomes.partialContextNoDataStateSkipsCards = localStorage.getItem(`labcharts-onboard-context-cards-skipped-${profileId}`) === '1'
         && sessionStorage.getItem(`chat-onboard-force-context-cards-${profileId}`) === null
@@ -665,18 +665,16 @@ test('chat empty-state renders remaining prompt states and actions', async ({ pa
       setFixture(baseImportedData({}), { extrasDone: true });
       const initialText = renderText();
       outcomes.initialNoDataStateMarksPanelActive = panel.classList.contains('chat-onboarding-active');
-      outcomes.initialNoDataStateRendersCopy = initialText.includes('Add optional context');
+      outcomes.initialNoDataStateRendersCopy = initialText.includes('Tell me about your health');
       outcomes.initialNoDataStateDoesNotPushImportBeforeCards =
         !!container.querySelector('.chat-context-cards')
-        && !!container.querySelector('.chat-context-cards + .chat-onboard-actions')
+        && !!container.querySelector('.chat-onboard-manual-details + .chat-onboard-actions')
         && !container.querySelector('[data-chat-empty-action="start-lab-import"]');
       outcomes.initialNoDataStateOffersCardSkip = !!container.querySelector('[data-chat-empty-action="skip-context-cards"]');
       outcomes.initialNoDataStateUsesCompactActionHierarchy =
-        container.querySelectorAll('.chat-onboard-step4-actions .chat-onboard-cta').length === 1
-        && container.querySelectorAll('.chat-onboard-step4-actions .chat-onboard-text-action').length === 1
-        && !!container.querySelector('.chat-onboard-primary-actions')
-        && !!container.querySelector('.chat-onboard-primary-actions-single')
-        && !!container.querySelector('.chat-onboard-tertiary-actions');
+        container.querySelectorAll('[data-chat-empty-interview-card] .chat-onboard-cta').length === 1
+        && container.querySelectorAll('.chat-onboard-step4-actions .chat-onboard-cta').length === 0
+        && container.querySelectorAll('.chat-onboard-step4-actions .chat-onboard-text-action').length === 2;
       container.querySelector('[data-chat-empty-action="continue-after-context-cards"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       const handoffText = renderText();
       container.querySelector('[data-chat-empty-action="start-lab-import"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -729,13 +727,13 @@ test('chat empty-state renders remaining prompt states and actions', async ({ pa
       setFixture(baseImportedData({}), { extrasDone: true, contextCardsSkipped: true });
       sessionStorage.setItem(`chat-onboard-force-step-${profileId}`, 'extras');
       const forcedExtrasText = renderText();
-      outcomes.forcedExtrasStepOverridesDoneFlags = forcedExtrasText.includes('These optional context pieces')
+      outcomes.forcedExtrasStepOverridesDoneFlags = forcedExtrasText.includes('Import any existing files or wearables')
         && panel.classList.contains('chat-onboarding-active');
 
       setFixture(baseImportedData({}), { extrasDone: true, contextCardsSkipped: true });
       sessionStorage.setItem(`chat-onboard-force-step-${profileId}`, 'cards');
       const forcedCardsText = renderText();
-      outcomes.forcedCardsStepOverridesSkippedFlag = forcedCardsText.includes('Add optional context')
+      outcomes.forcedCardsStepOverridesSkippedFlag = forcedCardsText.includes('Tell me about your health')
         && !!container.querySelector('.chat-context-cards');
 
       setFixture(labData({}), { extrasDone: true });

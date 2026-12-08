@@ -74,3 +74,47 @@ it('covers every exposed app tool without accepting arbitrary model-defined labe
   const tools = getAgentToolCatalog().map((tool, index) => ({ id: String(index + 1), tool: tool.name, status: 'completed' }));
   expect(normalizeChatToolActivity(tools)).toHaveLength(tools.length);
 });
+
+it('shows clear live phase progress between tool rounds and counts on mixed outcomes', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const live = createChatLiveMessage(host, {}, () => true);
+  live.setToolActivity([
+    { id: '1', tool: 'getbased_read_context_card', card: 'healthGoals', status: 'completed' },
+    { id: '2', tool: 'getbased_read_context_card', card: 'diet', status: 'completed' },
+  ]);
+  const activity = host.querySelector<HTMLDetailsElement>('[data-chat-tool-activity]')!;
+  expect(activity.dataset.toolLive).toBe('true');
+  expect(activity.querySelector('summary')?.textContent).toContain('Read 2 sources · preparing response…');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Read 2 sources');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Preparing response…');
+  expect(activity.querySelector('[data-tool-icon="file-read"]')).not.toBeNull();
+
+  live.setToolActivity([
+    { id: '1', tool: 'getbased_read_context_card', card: 'healthGoals', status: 'completed' },
+    { id: '2', tool: 'getbased_draft_context', card: 'healthGoals', status: 'completed' },
+  ]);
+  expect(activity.querySelector('summary')?.textContent).toContain('Prepared 1 review card · finishing response…');
+  expect(activity.querySelector('[data-tool-icon="card-draft"]')).not.toBeNull();
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Prepared 1 review card');
+  expect(host.querySelector('.chat-tool-timeline')?.textContent).toContain('Finishing response…');
+
+  completeChatLiveMessage(live.element, {
+    role: 'assistant',
+    content: 'Done.',
+    toolActivity: [
+      { id: '1', tool: 'getbased_read_context_card', card: 'healthGoals', status: 'completed' },
+      { id: '2', tool: 'getbased_draft_context', card: 'healthGoals', status: 'failed' },
+    ],
+  });
+  expect(activity.dataset.toolLive).toBeUndefined();
+  expect(activity.querySelector('summary')?.textContent).toContain('Action needs attention (1 completed, 1 failed)');
+  live.dispose();
+});
+
+it('retains up to 48 activity steps for multi-card onboarding saves', () => {
+  const steps = Array.from({ length: 48 }, (_, index) => ({
+    id: String(index + 1), tool: 'getbased_read_context_card', card: 'diet', status: 'completed',
+  }));
+  expect(normalizeChatToolActivity(steps)).toHaveLength(48);
+  expect(normalizeChatToolActivity([...steps, { id: '49', tool: 'getbased_read_context_card', card: 'diet', status: 'completed' }])).toHaveLength(48);
+});
