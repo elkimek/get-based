@@ -132,7 +132,26 @@ test('authored empty Chat states preserve profile data and keep controls accessi
       JSON.stringify((await import('/js/state.js')).state.importedData) ===
       (window as unknown as { emptyRenderSnapshot: string }).emptyRenderSnapshot
     )).toBe(true);
+    if (kind === 'initial') {
+      await expect(root.locator('[data-chat-empty-interview-card]')).toBeVisible();
+      await expect(page.locator('.chat-rail-toggle')).toBeHidden();
+      await expect(page.locator('.chat-header-new-btn')).toBeHidden();
+      await expect(page.locator('.chat-summary-btn')).toBeHidden();
+      await expect(page.locator('.chat-more-menu')).toBeHidden();
+      await expect(page.locator('.chat-personality-bar')).toBeHidden();
+      await expect(page.locator('.chat-close-btn')).toBeVisible();
+    } else if (kind === 'handoff') {
+      await expect(root.locator('[data-chat-empty-action="start-context-interview"]')).toBeVisible();
+      await expect(page.locator('.chat-rail-toggle')).toBeVisible();
+      await expect(page.locator('.chat-personality-bar')).toBeVisible();
+    }
   }
+  await renderState(page, 'initial');
+  await page.locator('[data-chat-empty-action="start-context-interview"]').click();
+  await expect(page.locator('[data-chat-transcript-view]')).toContainText('Interview me step by step');
+  await expect(page.locator('[data-chat-transcript-view]')).toContainText('Synthetic discussion reply.');
+  await expect(page.locator('#chat-panel')).not.toHaveClass(/\bchat-onboarding-active\b/);
+  await renderState(page, 'general');
   await page.locator('[data-chat-empty-action="use-prompt"]').first().focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-chat-transcript-view]')).toContainText('What are my most concerning results?');

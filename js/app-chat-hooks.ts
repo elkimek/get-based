@@ -20,6 +20,7 @@ import {
 import {
   closeChatPanel,
   configureChatPanel,
+  openChatPanel,
   refreshWebSearchToggle,
   updateChatInputState,
 } from './chat-panel.js';
@@ -66,6 +67,7 @@ export function configureAppChatHooks(deps: unknown = {}) {
   (configureChatOnboardingHostBindings as (deps: unknown) => ReturnType<typeof configureChatOnboardingHostBindings>)(deps);
   configureChatEmptyStateDeps({
     closeChatPanel,
+    openChatPanel,
     openChatProviderQuiz: (deps as Record<string, unknown>).openChatProviderQuiz,
     setOnboardingFocus: (deps as Record<string, unknown>).setOnboardingFocus,
   });

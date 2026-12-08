@@ -150,6 +150,9 @@
         bind:this={nextButton} data-chat-empty-action="save-profile-advance" disabled={!enabled || pending}>
         Continue →
       </button>
+      <div class="chat-onboard-privacy-note gb:onboarding:text-muted gb:onboarding:text-[11px] gb:onboarding:leading-[1.4]">
+        Private by default: your data stays locally in this browser. Enable passphrase encryption or sync anytime in Settings → Data.
+      </div>
     </div>
   </div>
 </div>

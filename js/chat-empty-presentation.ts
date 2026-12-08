@@ -12,6 +12,13 @@ export interface ChatEmptyAction {
   primary?: boolean;
 }
 
+export interface ChatContextInterviewCard {
+  title: string;
+  body: string;
+  ctaLabel: string;
+  manualHeading: string;
+}
+
 export interface ChatEmptyInput {
   kind: ChatEmptyKind;
   personalityLabel: string;
@@ -54,6 +61,9 @@ export function projectChatEmpty(input: ChatEmptyInput) {
       actions.push(prompt('Just tell me what to test', kind === 'complete'
         ? 'Based on my full profile, what blood tests should I get and why?'
         : "I don't have any labs yet. Based on my profile, what blood tests should I get and why?"));
+      if (kind === 'handoff' && filled < 9) {
+        actions.push({ label: filled > 0 ? 'Finish context by chat' : 'Fill context by chat', action: 'start-context-interview' });
+      }
       if (kind === 'complete') {
         actions.push(prompt('Analyze my lifestyle', 'What can you tell about my health from my lifestyle info?'));
       }
@@ -66,7 +76,7 @@ export function projectChatEmpty(input: ChatEmptyInput) {
       body = `${filled >= 6 ? 'Almost there' : filled >= 3 ? 'Nice progress' : 'Good start'}, ${name}! You've filled ${filled} of 9 context areas.`;
     } else {
       strong = 'Add optional context.';
-      body = 'These cards improve lab interpretation. Fill any that matter now; everything is optional.';
+      body = 'These cards improve lab interpretation and help suggest what to test. Everything is optional.';
     }
   } else if (kind === 'nudge') {
     body = "I can see your lab results — nice! 👋 I can already analyze these, but if you fill in a few lifestyle cards I'll give you much more personalized insights.";
@@ -79,8 +89,20 @@ export function projectChatEmpty(input: ChatEmptyInput) {
   }
 
   const contextCards = kind === 'initial' || kind === 'partial';
+  const remaining = Math.max(0, 9 - filled);
+  const interview: ChatContextInterviewCard | null = contextCards && connected && remaining > 0 ? {
+    title: filled > 0 ? 'Finish your context by chatting' : 'Fill your context by chatting (~2 min)',
+    body: filled > 0
+      ? `Skip the remaining ${remaining} form${remaining === 1 ? '' : 's'} — answer a few quick questions, review and apply drafted cards as we talk, then get tailored blood test ideas.`
+      : 'Skip clicking through 9 forms — answer a few natural questions about your goals, history, and daily habits. I will draft reviewable context cards as we talk, then suggest the best blood tests.',
+    ctaLabel: filled > 0 ? 'Finish context by chat' : 'Start context chat',
+    manualHeading: 'Or fill cards manually',
+  } : null;
+  const connectTip = contextCards && !connected
+    ? 'Tip: connect AI anytime to fill these in a 2-minute conversation instead of clicking through forms.'
+    : '';
   return {
-    ...input, body, strong, label, actions, contextCards,
+    ...input, body, strong, label, actions, contextCards, interview, connectTip,
     progress: contextCards ? projectOnboardingProgress(4, connected) : null,
     progressPercent: kind === 'partial' ? Math.round(filled / 9 * 100) : null,
     continueLabel: connected ? 'Continue to import' : 'Continue',

@@ -192,23 +192,18 @@ console.log('20. dashboard-page-view.js Auto-Trigger');
 
 const dashboardPageViewSrc = read('js/dashboard-page-view.js').replace(/if \(!document\.body\.classList\.contains\('chat-autostart-reserved'\)\)\s+return;/g, "if (!document.body.classList.contains('chat-autostart-reserved')) return;");
 
-assert('dashboard-page-view.js imports tour starters',
-  dashboardPageViewSrc.includes("import { startEmptyTour as defaultStartEmptyTour, startTour as defaultStartTour } from './tour.js'"));
+assert('dashboard-page-view.js imports populated tour starter without auto-starting empty tour',
+  dashboardPageViewSrc.includes("import { startTour as defaultStartTour } from './tour.js'") &&
+  !dashboardPageViewSrc.includes('startEmptyTour(true)'));
 assert('dashboard-page-view.js calls injected startTour dependency',
   dashboardPageViewSrc.includes('startTour(true)'));
-assert('dashboard-page-view.js calls injected startEmptyTour dependency',
-  dashboardPageViewSrc.includes('startEmptyTour(true)'));
-const emptyTourTimerMatch = /setTimeout\(\(\) => \{[\s\S]{0,400}startEmptyTour\(true\)[\s\S]{0,80}\}, 100\)/.exec(dashboardPageViewSrc);
-assert('Empty first visit starts empty tour before chat onboarding',
-  dashboardPageViewSrc.includes("const shouldAutoStartEmptyTour = !localStorage.getItem(profileStorageKey(state.currentProfile, 'emptyTour'))") &&
-  !!emptyTourTimerMatch &&
-  dashboardPageViewSrc.includes('if (!shouldAutoStartEmptyTour && state.chatHistory.length === 0)'));
+assert('Empty dashboard schedules desktop guided chat without auto-running empty tour',
+  dashboardPageViewSrc.includes('if (state.chatHistory.length === 0)') &&
+  !dashboardPageViewSrc.includes('shouldAutoStartEmptyTour'));
 assert('Cancelled chat onboarding timer cannot reopen a dismissed panel',
   dashboardPageViewSrc.includes("if (!document.body.classList.contains('chat-autostart-reserved')) return;"));
 const setupIdx = dashboardPageViewSrc.indexOf('setupDropZone()');
-const emptyTourIdx = emptyTourTimerMatch ? emptyTourTimerMatch.index : -1;
 const tourIdx = dashboardPageViewSrc.indexOf('startTour(true)');
-assert('startEmptyTour called after setupDropZone', setupIdx > 0 && emptyTourIdx > setupIdx);
 assert('startTour called after setupDropZone', setupIdx > 0 && tourIdx > setupIdx);
 
 // ═══════════════════════════════════════

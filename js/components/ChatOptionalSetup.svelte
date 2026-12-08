@@ -42,12 +42,6 @@
         </article>
       {/each}
     </div>
-    {#if !presentation.hasSnps}
-      <div class="chat-onboard-affiliate-foot gb:onboarding:mt-3 gb:onboarding:text-xs gb:onboarding:text-muted gb:onboarding:leading-[1.4]">
-        No DNA file? Compatible option: <a href="https://www.dpbolvw.net/q2101xdmjdl0212824AA4024989447" target="_blank" rel="noopener sponsored"
-          class="chat-onboard-affiliate-link gb:onboarding:text-accent gb:onboarding:underline gb:onboarding:underline-offset-2 gb:onboarding:font-semibold gb:onboarding:hover:text-accent {ONBOARDING_FOCUS}">LivingDNA kit</a>.
-      </div>
-    {/if}
     <div class="chat-onboard-note gb:onboarding:mt-2.5 gb:onboarding:text-muted gb:onboarding:text-xs gb:onboarding:leading-[1.45]">You can change all of this later from the dashboard, settings, or client profile.</div>
     <div class="gb:onboarding:flex gb:onboarding:flex-wrap gb:onboarding:gap-2 gb:onboarding:mt-3 gb:onboarding:[@media(max-width:768px)]:flex-col">
       <button type="button" class="chat-onboard-cta {ONBOARDING_CTA} {ONBOARDING_FOCUS} gb:onboarding:[@media(max-width:768px)]:min-h-11 gb:onboarding:[@media(max-width:768px)]:w-full gb:onboarding:[@media(max-width:768px)]:justify-center gb:onboarding:[@media(max-width:768px)]:text-center" data-chat-empty-action="skip-extras">Continue to context cards</button>

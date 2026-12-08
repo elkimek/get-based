@@ -17,6 +17,7 @@ import { saveImportedData } from './data.js';
 import { appendImportedArrayItem, deleteImportedArrayItem } from './data-merge.js';
 import { isAIPaused } from './api.js';
 import { hasChatResponseBackend } from './chat-backend-selection.js';
+import { isChatControlEnabled } from './chat-control-settings.js';
 import { handleAppExtensionOnboardingAction, renderAppExtensionOnboardingSlot } from './app-extension-runtime.js';
 
 interface ChatOnboardingCallbacks {
@@ -544,21 +545,73 @@ export function goToOnboardingStep(step: number) {
   renderChatMessages();
 }
 
+export const CONTEXT_INTERVIEW_AREAS: readonly { key: string; label: string }[] = [
+  { key: 'healthGoals', label: 'health goals' },
+  { key: 'diagnoses', label: 'medical & family history' },
+  { key: 'diet', label: 'diet & digestion' },
+  { key: 'exercise', label: 'exercise & movement' },
+  { key: 'sleepRest', label: 'sleep & recovery' },
+  { key: 'lightCircadian', label: 'light & circadian routine' },
+  { key: 'stress', label: 'stress & nervous system' },
+  { key: 'loveLife', label: 'relationships & social support' },
+  { key: 'environment', label: 'home & work environment' },
+];
+
+function isContextCardFilled(data: ProfileData | null | undefined, key: string): boolean {
+  if (!data) return false;
+  if (key === 'healthGoals') return healthGoalList(data.healthGoals).length > 0;
+  if (key === 'environment') {
+    const assessments = (data as Record<string, unknown>).emfAssessments;
+    return hasCardContent(data.environment)
+      || (Array.isArray(assessments) && assessments.length > 0)
+      || hasCardContent(data.emfAssessment);
+  }
+  return hasCardContent((data as Record<string, unknown>)[key]);
+}
+
+export function getUnfilledContextAreas(data: ProfileData | null | undefined = state.importedData): string[] {
+  return CONTEXT_INTERVIEW_AREAS
+    .filter(area => !isContextCardFilled(data, area.key))
+    .map(area => area.label);
+}
+
+export function buildContextInterviewPrompt(data: ProfileData | null | undefined = state.importedData): string {
+  const remaining = getUnfilledContextAreas(data);
+  if (remaining.length === 0) {
+    return 'Review my saved health context with me briefly, check if anything important is missing, and recommend the best blood tests for me to get and why.';
+  }
+  if (remaining.length === CONTEXT_INTERVIEW_AREAS.length) {
+    return 'Interview me step by step to build my health context — ask 2–3 quick questions at a time across my goals, medical & family history, diet, exercise, sleep, light/circadian habits, stress, relationships, and environment. Draft reviewable context cards as I answer, then recommend the best starter blood tests for me.';
+  }
+  return `Interview me step by step to finish my remaining health context (${remaining.join(', ')}) — ask 2–3 quick questions at a time, draft reviewable context cards as I answer, and then recommend the best starter blood tests for me.`;
+}
+
+export function startContextInterview() {
+  if (!hasChatResponseBackend()) {
+    showNotification('Connect an AI provider first to fill your context by chat.', 'info');
+    if (!openChatProviderQuiz()) {
+      sessionStorage.setItem(`chat-onboard-provider-requested-${state.currentProfile}`, '1');
+      renderChatMessages();
+    }
+    return;
+  }
+  const profileId = state.currentProfile;
+  clearForcedOnboardingStep();
+  localStorage.setItem(`labcharts-onboard-extras-done-${profileId}`, '1');
+  localStorage.removeItem(`labcharts-onboard-provider-pending-${profileId}`);
+  localStorage.removeItem(`labcharts-onboard-context-cards-skipped-${profileId}`);
+  sessionStorage.removeItem(`chat-onboard-force-context-cards-${profileId}`);
+  if (!isChatControlEnabled()) {
+    showNotification('Health updates through chat are off in Settings → AI — we can still chat, or turn them on anytime for 1-click Apply cards.', 'info');
+  }
+  useChatPrompt(buildContextInterviewPrompt(state.importedData));
+}
+
 /** Called by context-cards.js after saving a card. Nudges or advances the onboarding. */
 export function _countFilledCards() {
   const data = state.importedData;
   if (!data) return 0;
-  return ['diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'healthGoals']
-    .filter(k => {
-      if (k === 'healthGoals') return healthGoalList(data.healthGoals).length > 0;
-      if (k === 'environment') {
-        const assessments = (data as Record<string, unknown>).emfAssessments;
-        return hasCardContent(data.environment)
-          || (Array.isArray(assessments) && assessments.length > 0)
-          || hasCardContent(data.emfAssessment);
-      }
-      return hasCardContent(data[k]);
-    }).length;
+  return CONTEXT_INTERVIEW_AREAS.filter(area => isContextCardFilled(data, area.key)).length;
 }
 
 export function onContextCardSaved() {

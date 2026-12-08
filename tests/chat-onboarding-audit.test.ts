@@ -13,7 +13,13 @@ import { createDefaultProfileData } from '../js/profile.js';
 import { initChatScrollControls, resetChatScrollToTop } from '../js/chat-scroll.js';
 import { createDashboardPageView, configureDashboardPageRuntimeDeps } from '../js/dashboard-page-view.js';
 import { state } from '../js/state.js';
-import { _countFilledCards, goToOnboardingStep, skipProviderSetup, configureChatOnboarding } from '../js/chat-onboarding.js';
+import {
+  _countFilledCards, buildContextInterviewPrompt, getUnfilledContextAreas, goToOnboardingStep,
+  skipProviderSetup, startContextInterview, configureChatOnboarding,
+} from '../js/chat-onboarding.js';
+import { configureChatEmptyStateDeps, renderEmptyChatState } from '../js/chat-empty-state.js';
+import { closeModalOverlay } from '../js/modal-lifecycle.js';
+import { CHAT_TOOL_INSTRUCTIONS, requestsChatProposal } from '../shared/chat-tool-instructions.js';
 
 describe('onboarding P1-P2 audit regression tests', () => {
   const savedProfile = state.currentProfile;
@@ -37,41 +43,53 @@ describe('onboarding P1-P2 audit regression tests', () => {
     configureChatOnboarding({ renderChatMessages: () => {}, openSettingsModal: () => {}, closeChatPanel: () => {} });
   });
 
-  it('defers first-visit empty tour until legal-consent-accepted instead of dropping it behind the legal gate', async () => {
+  it('does not auto-start empty tour on first visit and defers desktop guided chat until legal-consent-accepted', async () => {
     vi.useFakeTimers();
     state.currentProfile = 'fresh_user';
     state.importedData = createDefaultProfileData();
     state.chatHistory = [];
     document.body.innerHTML = `
       <main id="main-content"></main>
+      <div id="chat-panel"></div>
       <div id="legal-consent-overlay"></div>
     `;
     const startEmptyTour = vi.fn();
-    const view = createDashboardPageView({
-      setupDropZone: () => {},
-      markerHasData: () => false,
-      buildDashboardWidgetContext: () => ({}),
-      getDashboardWidgetPrefs: () => ({}),
-      getVisibleDashboardWidgetViews: () => [],
-      projectOnboardingBanner: () => null,
-      projectAIConnectionReminder: () => null,
-      projectDashboardControlButtons: () => null,
-      projectDashboardWidget: () => null,
-      isDashboardOrganizeMode: () => false,
-      loadFocusCard: () => {},
-      loadContextCardTips: () => {},
-      startEmptyTour,
-      startTour: () => {},
-    });
+    const openChatPanel = vi.fn();
+    const prevDeps = configureDashboardPageRuntimeDeps({ openChatPanel });
+    const prevInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    try {
+      const view = createDashboardPageView({
+        setupDropZone: () => {},
+        markerHasData: () => false,
+        buildDashboardWidgetContext: () => ({}),
+        getDashboardWidgetPrefs: () => ({}),
+        getVisibleDashboardWidgetViews: () => [],
+        projectOnboardingBanner: () => null,
+        projectAIConnectionReminder: () => null,
+        projectDashboardControlButtons: () => null,
+        projectDashboardWidget: () => null,
+        isDashboardOrganizeMode: () => false,
+        loadFocusCard: () => {},
+        loadContextCardTips: () => {},
+        startEmptyTour,
+        startTour: () => {},
+      });
 
-    view.showDashboard({ dates: [], categories: {} });
-    await vi.advanceTimersByTimeAsync(500);
-    expect(startEmptyTour).not.toHaveBeenCalled();
+      view.showDashboard({ dates: [], categories: {} });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(startEmptyTour).not.toHaveBeenCalled();
+      expect(openChatPanel).not.toHaveBeenCalled();
 
-    document.getElementById('legal-consent-overlay')?.remove();
-    globalThis.dispatchEvent(new Event('legal-consent-accepted'));
-    await vi.advanceTimersByTimeAsync(150);
-    expect(startEmptyTour).toHaveBeenCalledExactlyOnceWith(true);
+      document.getElementById('legal-consent-overlay')?.remove();
+      globalThis.dispatchEvent(new Event('legal-consent-accepted'));
+      await vi.advanceTimersByTimeAsync(900);
+      expect(startEmptyTour).not.toHaveBeenCalled();
+      expect(openChatPanel).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth });
+      configureDashboardPageRuntimeDeps(prevDeps);
+    }
   });
 
   it('defers returning desktop chat autostart while the legal re-consent overlay is blocking', async () => {
@@ -286,5 +304,85 @@ describe('onboarding P1-P2 audit regression tests', () => {
     (data as Record<string, unknown>).sleepRest = { quality: 'good' };
     state.importedData = data;
     expect(_countFilledCards()).toBe(2);
+  });
+
+  it('builds a tailored conversational intake prompt that skips filled areas and does not trip Turn 1 proposal repair', () => {
+    const empty = createDefaultProfileData();
+    expect(getUnfilledContextAreas(empty)).toHaveLength(9);
+    const fullPrompt = buildContextInterviewPrompt(empty);
+    expect(fullPrompt).toContain('2–3 quick questions');
+    expect(fullPrompt).toContain('starter blood tests');
+    expect(requestsChatProposal(fullPrompt)).toBe(false);
+
+    const partial = createDefaultProfileData();
+    partial.healthGoals = [{ text: 'Better energy' }];
+    (partial as Record<string, unknown>).diet = { style: 'Mediterranean' };
+    const remaining = getUnfilledContextAreas(partial);
+    expect(remaining).toHaveLength(7);
+    expect(remaining).not.toContain('health goals');
+    expect(remaining).not.toContain('diet & digestion');
+    const partialPrompt = buildContextInterviewPrompt(partial);
+    expect(partialPrompt).not.toContain('health goals');
+    expect(partialPrompt).toContain('medical & family history');
+    expect(requestsChatProposal(partialPrompt)).toBe(false);
+
+    expect(CHAT_TOOL_INSTRUCTIONS).toContain('When the user asks to be interviewed to build their health context');
+  });
+
+  it('starts conversational context intake cleanly when AI is connected and sends the interview prompt', () => {
+    state.currentProfile = 'interview_user';
+    state.importedData = createDefaultProfileData();
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:11434', model: 'llama3' }));
+    sessionStorage.setItem('chat-onboard-force-step-interview_user', 'cards');
+    localStorage.setItem('labcharts-onboard-context-cards-skipped-interview_user', '1');
+    document.body.innerHTML = '<textarea id="chat-input"></textarea>';
+    const sendChatMessage = vi.fn();
+    configureChatOnboarding({ sendChatMessage });
+
+    startContextInterview();
+    expect(sendChatMessage).toHaveBeenCalledOnce();
+    expect((document.getElementById('chat-input') as HTMLTextAreaElement).value).toContain('Interview me step by step');
+    expect(sessionStorage.getItem('chat-onboard-force-step-interview_user')).toBeNull();
+    expect(localStorage.getItem('labcharts-onboard-extras-done-interview_user')).toBe('1');
+    expect(localStorage.getItem('labcharts-onboard-context-cards-skipped-interview_user')).toBeNull();
+  });
+
+  it('reopens Chat back to Step 3 when an optional add-on modal closes', async () => {
+    vi.useFakeTimers();
+    state.currentProfile = 'step3_return';
+    state.importedData = createDefaultProfileData();
+    state.profileSex = 'female';
+    state.chatHistory = [];
+    state.profiles = [{ id: 'step3_return', name: 'Ada', created: '2026-01-01' }];
+    localStorage.setItem('labcharts-ai-provider', 'ollama');
+    localStorage.setItem('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:11434', model: 'llama3' }));
+
+    document.body.innerHTML = `
+      <div id="chat-panel" class="open"><div id="chat-messages"></div></div>
+      <div id="settings-modal-overlay" class="modal-overlay"></div>
+    `;
+    const panel = document.getElementById('chat-panel')!;
+    const container = document.getElementById('chat-messages')!;
+    const openChatPanel = vi.fn(() => { panel.classList.add('open'); });
+    const prevEmptyDeps = configureChatEmptyStateDeps({
+      closeChatPanel: () => { panel.classList.remove('open'); },
+      openChatPanel,
+    });
+    try {
+      renderEmptyChatState(container, panel);
+      const wearablesBtn = container.querySelector<HTMLButtonElement>('[data-chat-empty-action="open-wearables-settings"]')!;
+      expect(wearablesBtn).not.toBeNull();
+      wearablesBtn.click();
+      expect(panel.classList.contains('open')).toBe(false);
+
+      const settingsOverlay = document.getElementById('settings-modal-overlay')!;
+      settingsOverlay.classList.add('show');
+      closeModalOverlay(settingsOverlay);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(openChatPanel).toHaveBeenCalledOnce();
+    } finally {
+      configureChatEmptyStateDeps(prevEmptyDeps);
+    }
   });
 });

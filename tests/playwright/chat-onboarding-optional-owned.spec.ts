@@ -20,7 +20,7 @@ for (const connected of [true, false]) test(`optional funnel preserves ${connect
   await expect(page.getByRole('group', { name: `Onboarding step ${connected ? '2 of 3' : '3 of 4'}: Add-ons` })).toBeVisible();
   await expect(page.locator(root)).toContainText(connected ? 'Great, we are connected.' : 'Nice. We can collect useful context first');
   await expect(page.locator('[data-chat-optional-task]')).toHaveCount(4);
-  await expect(page.getByRole('link', { name: 'LivingDNA kit' })).toHaveAttribute('rel', 'noopener sponsored');
+  await expect(page.getByRole('link', { name: 'LivingDNA kit' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue to context cards', exact: true }).click();
   await expect(page.locator(root)).toHaveCount(0);
   await expect(page.getByRole('group', { name: `Onboarding step ${connected ? '3 of 3' : '4 of 4'}: Context` })).toBeVisible();

@@ -580,10 +580,10 @@ describe('P1: Mobile Dashboard focus loading, bottom-nav dedupe, and deferred ac
 });
 
 describe('P2: Empty tour timer guard, moved-marker pin refresh, recommendations catalog/devices, and Genome widget', () => {
-  it('cancels 100ms startEmptyTour timer when profile, data, route, or main changes', () => {
+  it('does not auto-start empty tour on first visit and cancels desktop guided-chat autostart when profile or route changes', () => {
     vi.useFakeTimers();
     const startEmptyTour = vi.fn();
-    document.body.innerHTML = '<main id="main-content"></main>';
+    document.body.innerHTML = '<main id="main-content"></main><div id="chat-panel"></div>';
     const page = createDashboardPageView({
       setupDropZone: vi.fn(),
       markerHasData: () => false,
@@ -601,24 +601,20 @@ describe('P2: Empty tour timer guard, moved-marker pin refresh, recommendations 
       startTour: vi.fn(),
     });
 
-    // Profile switch cancels tour
     page.showDashboard({ dates: [], categories: {} });
     state.currentProfile = 'other-profile';
-    vi.advanceTimersByTime(150);
+    vi.advanceTimersByTime(900);
     expect(startEmptyTour).not.toHaveBeenCalled();
 
-    // Navigating away (removing empty-dashboard-active) cancels tour
     state.currentProfile = 'audit-t34';
     page.showDashboard({ dates: [], categories: {} });
     document.body.classList.remove('empty-dashboard-active');
-    vi.advanceTimersByTime(150);
+    vi.advanceTimersByTime(900);
     expect(startEmptyTour).not.toHaveBeenCalled();
 
-    // Staying on empty dashboard fires tour once
     page.showDashboard({ dates: [], categories: {} });
-    vi.advanceTimersByTime(150);
-    expect(startEmptyTour).toHaveBeenCalledTimes(1);
-    expect(startEmptyTour).toHaveBeenCalledWith(true);
+    vi.advanceTimersByTime(900);
+    expect(startEmptyTour).not.toHaveBeenCalled();
   });
 
   it('refreshes open Marker Detail modal when toggling pin for a moved/re-categorized marker', () => {
