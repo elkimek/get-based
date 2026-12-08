@@ -242,14 +242,15 @@ export function createDashboardPageView(deps: unknown) {
         && document.body.classList.contains('empty-dashboard-active');
       const isSyncFallbackProfile = () => Boolean((getProfiles().find(item => item.id === profile) as { _syncFallback?: unknown } | undefined)?._syncFallback);
       const isDesktopChatOnboardingViewport = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
-      if (state.chatHistory.length === 0 && !isSyncFallbackProfile()) {
+      if (state.chatHistory.length === 0) {
         const ownsReservation = () => generation === onboardingGeneration && state.currentProfile === profile && state.importedData === onboardingData
-          && main.isConnected && document.getElementById('main-content') === main;
+          && main.isConnected && document.getElementById('main-content') === main && !isSyncFallbackProfile();
         const releaseReservation = () => { if (ownsReservation()) document.body.classList.remove('chat-autostart-reserved'); };
         const hasForegroundOverlay = () => !!document.querySelector('.modal-overlay.show,.confirm-overlay.show,#sync-popover,#legal-consent-overlay');
-        const canOpen = () => ownsReservation() && !isSyncFallbackProfile() && document.body.classList.contains('chat-autostart-reserved')
+        const canOpen = () => ownsReservation() && document.body.classList.contains('chat-autostart-reserved')
           && (getDashboardPageRuntimeValue('innerWidth') as number) > 768 && !hasForegroundOverlay();
         const scheduleDesktopChatAutostart = () => {
+          if (isSyncFallbackProfile()) return;
           const isDesktopNow = (getDashboardPageRuntimeValue('innerWidth') as number) > 768;
           if (isDesktopNow && !hasForegroundOverlay() && !document.getElementById('chat-panel')?.classList.contains('open')) {
             document.body.classList.add('chat-autostart-reserved');
