@@ -8,6 +8,7 @@ vi.mock('../js/api.js', () => ({
   getOpenRouterKey: () => mocks.key, getPpqKey: () => mocks.key, getRoutstrKey: () => mocks.key,
   getRoutstrNodeUrl: () => 'https://synthetic.test', getCustomApiUrl: () => 'https://synthetic.test',
   getCustomApiKey: () => mocks.key, getOllamaConfig: () => ({ url: 'http://localhost:9999', apiKey: mocks.key }),
+  supportsAutoWebSearch: (provider: string) => provider === 'openrouter' || provider === 'venice',
 }));
 vi.mock('../js/agent-tool-bindings.js', () => ({ canDiscloseAgentDraftReview: () => true, createBrowserAgentToolDependencies: () => ({
   readContextCard: mocks.read, prepareContextChange: mocks.prepare,

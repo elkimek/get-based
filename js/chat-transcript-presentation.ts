@@ -14,6 +14,31 @@ import { isChatRenderProductRecsEnabled, getChatRecommendationSectionViews } fro
 import type {TipsSectionView} from './tips-presentation.js';
 type ChatMessage = (typeof state.chatHistory)[number];
 
+export interface ChatWebSource { url: string; title: string; host: string; snippet: string | null; }
+export function projectChatWebSources(sources: unknown): ChatWebSource[] | null {
+  if (!Array.isArray(sources) || !sources.length) return null;
+  const seen = new Set<string>();
+  const projected: ChatWebSource[] = [];
+  for (const raw of sources as Array<{ url?: unknown; title?: unknown; content?: unknown }>) {
+    if (!raw || typeof raw !== 'object' || typeof raw.url !== 'string') continue;
+    const candidate = raw.url.trim();
+    if (!candidate || candidate.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(candidate)) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(candidate);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+    } catch { continue; }
+    if (seen.has(parsed.href)) continue;
+    seen.add(parsed.href);
+    const host = parsed.hostname.replace(/^www\./i, '') || parsed.host;
+    const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 300) : host;
+    const snippet = typeof raw.content === 'string' && raw.content.trim() ? raw.content.trim().slice(0, 300) : null;
+    projected.push({ url: parsed.href, title, host, snippet });
+    if (projected.length >= 25) break;
+  }
+  return projected.length ? projected : null;
+}
+
 export interface ChatTranscriptReceipt { readonly badge: AttestationBadgeView | null; }
 export interface ChatTranscriptMessage {
   toolActivity?: ChatToolActivity[];
@@ -31,6 +56,7 @@ export interface ChatTranscriptMessage {
   actions: ReturnType<typeof projectChatMessageActions>;
   images: ReturnType<typeof projectChatStoredImages>;
   citations: ReturnType<typeof projectChatCitations>;
+  webSources?: ChatWebSource[];
   usage: { readonly text: string; readonly receipt: ChatTranscriptReceipt | null } | null;
   attribution: string | null;
   emfHint: boolean;
@@ -74,6 +100,9 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
     ...(role === 'assistant' && Object.hasOwn(message, 'toolActivity') && Array.isArray(message.toolActivity) ? { toolActivity: normalizeChatToolActivity(message.toolActivity) } : {}),
     actions: projectChatMessageActions(state.chatHistory, index), images: projectChatStoredImages(message),
     citations: role === 'assistant' ? projectChatCitations(message.lensSources, message.lensSourceName) : null,
+    ...(role === 'assistant' && Object.hasOwn(message, 'webSources') && Array.isArray(message.webSources)
+      ? (() => { const webSources = projectChatWebSources(message.webSources); return webSources ? { webSources } : {}; })()
+      : {}),
     usage, attribution: getAIOutputAttribution(message) === 'Written with Grok' ? 'Written with Grok' : null,
     emfHint: role === 'assistant' && !!message.emfHint && isChatRenderProductRecsEnabled(),
     recommendationAttention: attention,

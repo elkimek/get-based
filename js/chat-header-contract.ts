@@ -3,12 +3,12 @@ export interface ChatContextView { label: string; description: string; pending: 
 export interface ChatHeaderState {
   title: string; titleDescription?: string; model: string; privateMode: boolean; attestation: unknown;
   hasSummary: boolean; canSummarize: boolean; summaryLabel: string;
-  webSearchVisible: boolean; webSearchEnabled: boolean; context: ChatContextView;
+  webSearchVisible: boolean; webSearchEnabled: boolean; webSearchTitle?: string; context: ChatContextView;
 }
 export const EMPTY_CHAT_CONTEXT: ChatContextView = { label: '', description: '', pending: false, error: false, announcement: '' };
 export const INITIAL_CHAT_HEADER: ChatHeaderState = {
   title: 'AI Lab Analyst', model: '', privateMode: false, attestation: null, hasSummary: false, canSummarize: false,
-  summaryLabel: 'Summary available after four messages', webSearchVisible: false, webSearchEnabled: false, context: EMPTY_CHAT_CONTEXT,
+  summaryLabel: 'Summary available after four messages', webSearchVisible: false, webSearchEnabled: false, webSearchTitle: 'Let AI search the web automatically when needed', context: EMPTY_CHAT_CONTEXT,
 };
 export function projectChatContext(active: unknown[], pending: string[], knowledgeError: unknown, available: boolean): ChatContextView {
   const parts = [...active, ...pending];

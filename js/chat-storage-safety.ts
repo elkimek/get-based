@@ -42,6 +42,7 @@ export interface StoredChatMessage extends Record<string, unknown> {
   hasImages?: boolean;
   usage?: { inputTokens: number; outputTokens: number };
   lensSources?: Array<{ source: string; text: string; score?: number }>;
+  webSources?: Array<{ url: string; title?: string; content?: string }>;
   agentDrafts?: ReturnType<typeof normalizeAgentDrafts>;
   toolActivity?: ReturnType<typeof normalizeChatToolActivity>;
   appControls?: ReturnType<typeof normalizeAppControls>;
@@ -154,6 +155,34 @@ function normalizeLensSources(value: unknown) {
       ? { score: Math.max(-1, Math.min(1, source.score)) }
       : {}),
   }));
+}
+
+function normalizeWebSources(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const sources: Array<{ url: string; title?: string; content?: string }> = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.url !== 'string') continue;
+    const rawUrl = item.url.trim();
+    if (!rawUrl || rawUrl.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(rawUrl)) continue;
+    let url = '';
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+      url = parsed.href;
+    } catch { continue; }
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const title = boundedString(item.title, 300).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    const content = boundedString(item.content, 1000).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+    sources.push({
+      url,
+      ...(title ? { title } : {}),
+      ...(content ? { content } : {}),
+    });
+    if (sources.length >= 25) break;
+  }
+  return sources.length ? sources : undefined;
 }
 
 function normalizeAgentDraftPayload(kind: unknown, value: unknown) {
@@ -298,6 +327,9 @@ export function normalizeChatMessages(value: unknown) {
 
     const lensSources = normalizeLensSources(message.lensSources);
     setOptionalChatField(normalized, 'lensSources', lensSources);
+
+    const webSources = normalizeWebSources(message.webSources);
+    setOptionalChatField(normalized, 'webSources', webSources);
 
     const activity = normalized.role === 'assistant' ? normalizeChatToolActivity(message.toolActivity) : [];
     setOptionalChatField(normalized, 'toolActivity', activity, normalized.role === 'assistant' && Array.isArray(message.toolActivity) && (message.toolActivity.length === 0 || activity.length > 0));

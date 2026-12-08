@@ -12,6 +12,7 @@ interface HeaderOwner {
 }
 const PROVIDER_EVENTS = [
   'labcharts-ai-settings-local-changed',
+  'getbased:assistant-preferences-changed',
   'getbased:agent-model-catalog-changed',
   'getbased:agent-host-settings-changed',
   'getbased:chat-backend-changed',

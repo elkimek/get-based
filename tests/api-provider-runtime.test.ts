@@ -34,6 +34,7 @@ import {
   setRoutstrModel,
   setVeniceE2EE,
   setVeniceModel,
+  supportsAutoWebSearch,
   supportsVision,
   supportsWebSearch,
   validateCustomApiKey,
@@ -813,12 +814,13 @@ describe('API provider runtime behavior', () => {
     expect(requestBody).toMatchObject({
       model: 'openai/gpt-5.5',
       max_completion_tokens: 42,
-      plugins: [{ id: 'web' }],
+      tools: [{ type: 'openrouter:web_search' }],
       messages: [
         { role: 'system', content: 'system' },
         { role: 'user', content: 'hello' },
       ],
     });
+    expect(requestBody).not.toHaveProperty('plugins');
     expect(requestBody).not.toHaveProperty('max_tokens');
 
     (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({
@@ -1207,31 +1209,47 @@ describe('API provider runtime behavior', () => {
     setOpenRouterModel('anthropic/claude-sonnet-4.6:2026-01-01');
     localStorage.setItem('labcharts-openrouter-vision-models', JSON.stringify(['anthropic/claude-sonnet-4.6']));
     expect(supportsWebSearch()).toBe(true);
+    expect(supportsAutoWebSearch()).toBe(true);
     expect(supportsVision()).toBe(true);
 
     setAIProvider('venice');
+    setVeniceModel('venice-no-search');
+    setVeniceE2EE(false);
+    localStorage.setItem('labcharts-venice-models', JSON.stringify([
+      { id: 'venice-no-search', model_spec: { capabilities: { supportsWebSearch: false } } },
+      { id: 'venice-with-search', model_spec: { capabilities: { supportsWebSearch: true } } },
+    ]));
+    expect(supportsWebSearch()).toBe(false);
+    expect(supportsAutoWebSearch()).toBe(false);
+    setVeniceModel('venice-with-search');
+    expect(supportsWebSearch()).toBe(true);
+    expect(supportsAutoWebSearch()).toBe(true);
     setVeniceModel('e2ee-qwen3-5-122b');
     setVeniceE2EE(true);
     localStorage.setItem('labcharts-venice-e2ee-models', JSON.stringify([{ id: 'e2ee-qwen3-5-122b' }]));
     expect(supportsWebSearch()).toBe(false);
+    expect(supportsAutoWebSearch()).toBe(false);
     expect(supportsVision()).toBe(false);
 
     setAIProvider('routstr');
     setRoutstrModel('grok-4-20260101');
     localStorage.setItem('labcharts-routstr-vision-models', JSON.stringify(['grok-4']));
     expect(supportsWebSearch()).toBe(false);
+    expect(supportsAutoWebSearch()).toBe(false);
     expect(supportsVision()).toBe(true);
 
     setAIProvider('ppq');
     setPpqModel('perplexity/sonar');
     localStorage.setItem('labcharts-ppq-vision-models', 'not-json');
     expect(supportsWebSearch()).toBe(true);
+    expect(supportsAutoWebSearch()).toBe(false);
     expect(supportsVision()).toBe(false);
 
     setAIProvider('custom');
     setCustomApiUrl('http://localhost:11434/v1');
     setCustomApiModel('local-vision');
     expect(supportsWebSearch()).toBe(false);
+    expect(supportsAutoWebSearch()).toBe(false);
     expect(supportsVision()).toBe(true);
   });
 });

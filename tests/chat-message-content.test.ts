@@ -34,6 +34,32 @@ describe('one authored transcript content view', () => {
     const host = document.createElement('div'); host.innerHTML = renderChatStoredImages({ hasImages: true, imageCount: count }); expect(host.textContent).toContain(expected);
   });
   it('does not render images for a message without its persisted image flag', () => { expect(renderChatStoredImages({ thumbnails: [png] })).toBe(''); });
+  it('projects and renders safe clickable web sources while stripping unsafe URLs', async () => {
+    const { projectChatWebSources } = await import('../js/chat-transcript-presentation.js');
+    const { snapshotChatCompatibilityMessage } = await import('../js/chat-live-message-component.js');
+    const sources = [
+      { url: 'https://www.endocrine.org/guidelines/vitamin-d', title: 'Endocrine Society <2024>', content: 'Updated clinical practice guideline.' },
+      { url: 'javascript:alert(1)', title: 'Bad link' },
+      { url: 'https://pubmed.ncbi.nlm.nih.gov/12345/' },
+    ];
+    expect(projectChatWebSources(sources)).toEqual([
+      { url: 'https://www.endocrine.org/guidelines/vitamin-d', title: 'Endocrine Society <2024>', host: 'endocrine.org', snippet: 'Updated clinical practice guideline.' },
+      { url: 'https://pubmed.ncbi.nlm.nih.gov/12345/', title: 'pubmed.ncbi.nlm.nih.gov', host: 'pubmed.ncbi.nlm.nih.gov', snippet: null },
+    ]);
+    const { message } = snapshotChatCompatibilityMessage({
+      role: 'assistant',
+      content: 'Grounded response.',
+      webSources: sources,
+    });
+    expect(message.querySelector('.chat-web-sources-summary')?.textContent).toContain('2 web sources');
+    const links = Array.from(message.querySelectorAll<HTMLAnchorElement>('.chat-web-source-link'));
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute('href')).toBe('https://www.endocrine.org/guidelines/vitamin-d');
+    expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(links[0]?.textContent).toContain('Endocrine Society <2024>');
+    expect(links[0]?.textContent).toContain('endocrine.org');
+    expect(message.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
 });
 describe('owned thinking-status lifetime', () => {
   it('restarts an existing indicator without replacing its phrase or dot nodes', () => {

@@ -222,8 +222,15 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
 
   if (!isE2EEModel(modelId)) {
     const requestOpts: ProviderRequestOptions = { ...opts, requestCurrent: veniceRequestCurrent };
+    const enableWebSearch = opts.webSearch === true && !opts.jsonMode;
     const extraBody = {
-      ...(opts.webSearch ? { venice_parameters: { enable_web_search: 'on' } } : {}),
+      ...(enableWebSearch ? {
+        venice_parameters: {
+          enable_web_search: 'auto',
+          enable_web_citations: true,
+          include_search_results_in_stream: true,
+        },
+      } : {}),
       // Venice recommends its provider-level switch over effort "none".
       // Models with built-in reasoning can then use their native behavior
       // without rejecting an unsupported effort value.

@@ -237,4 +237,22 @@ describe('chat storage safety', () => {
     expect(message).toMatchObject({ role: 42, content: 'Kept' });
     expect(message!.context).toBe(context);
   });
+
+  it('normalizes webSources and rejects unsafe or duplicate URLs', () => {
+    const [message] = normalizeChatMessages([{
+      role: 'assistant',
+      content: 'Cited answer.',
+      webSources: [
+        { url: 'https://pubmed.ncbi.nlm.nih.gov/999/', title: 'PubMed\u0000 Study', content: 'Key finding' },
+        { url: 'https://pubmed.ncbi.nlm.nih.gov/999/', title: 'Duplicate' },
+        { url: 'javascript:alert(1)', title: 'XSS' },
+        { url: 'data:text/html,<h1>bad</h1>', title: 'Data URI' },
+        { url: 'http://example.org/guide' },
+      ],
+    }]);
+    expect(message!.webSources).toEqual([
+      { url: 'https://pubmed.ncbi.nlm.nih.gov/999/', title: 'PubMed Study', content: 'Key finding' },
+      { url: 'http://example.org/guide' },
+    ]);
+  });
 });

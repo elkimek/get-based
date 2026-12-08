@@ -327,3 +327,46 @@ it('wraps prior plain-text assistant history as structured JSON envelopes withou
   expect(history[1]!.content).toBe('Your ferritin is 52 ng/mL.');
   expect(options.execute).not.toHaveBeenCalled();
 });
+
+it('scopes web search across tool rounds, disables it on structured/continuation rounds, and deduplicates citations', async () => {
+  const autoOptions = setup();
+  autoOptions.complete
+    .mockResolvedValueOnce({
+      text: '',
+      toolCalls: [{ id: 'c1', type: 'function', function: { name: 'getbased_read_context_card', arguments: '{}' } }],
+      webCitations: [{ url: 'https://example.org/a', title: 'Source A' }],
+    })
+    .mockResolvedValueOnce({
+      text: 'Partial answer ',
+      finishReason: 'length',
+      truncated: true,
+      webCitations: [
+        { url: 'https://example.org/a', content: 'Snippet A' },
+        { url: 'https://example.org/b', title: 'Source B' },
+      ],
+    })
+    .mockResolvedValueOnce({ text: 'completed cleanly.' });
+
+  const autoResult = await runChatToolLoop({ ...autoOptions, webSearch: true, webSearchAuto: true });
+  expect(autoResult.text).toBe('Partial answer completed cleanly.');
+  expect(autoOptions.complete.mock.calls.map(call => (call[0] as { webSearch?: boolean }).webSearch)).toEqual([true, true, false]);
+  expect(autoResult.webCitations).toEqual([
+    { url: 'https://example.org/a', title: 'Source A', content: 'Snippet A' },
+    { url: 'https://example.org/b', title: 'Source B' },
+  ]);
+
+  const nonAutoOptions = setup();
+  nonAutoOptions.complete
+    .mockResolvedValueOnce({
+      text: '',
+      toolCalls: [{ id: 'c2', type: 'function', function: { name: 'getbased_read_context_card', arguments: '{}' } }],
+    })
+    .mockResolvedValueOnce({ text: 'Final answer.' });
+  await runChatToolLoop({ ...nonAutoOptions, webSearch: true, webSearchAuto: false });
+  expect(nonAutoOptions.complete.mock.calls.map(call => (call[0] as { webSearch?: boolean }).webSearch)).toEqual([true, false]);
+
+  const structuredOptions = setup();
+  structuredOptions.complete.mockResolvedValueOnce({ text: '{"reply":"Structured ok.","calls":[]}' });
+  await runChatToolLoop({ ...structuredOptions, protocol: 'structured', webSearch: true, webSearchAuto: true });
+  expect((structuredOptions.complete.mock.calls[0]![0] as { webSearch?: boolean }).webSearch).toBe(false);
+});

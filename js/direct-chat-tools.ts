@@ -5,7 +5,7 @@ import { captureChatControlAuthorization, CHAT_CONTROLS_OFF_INSTRUCTIONS, CHAT_C
 // Direct providers share the browser's semantic tool runtime and approval cards.
 import { callClaudeAPI, getAIProvider, getActiveModelId, getVeniceE2EE, isE2EEModel,
   getVeniceKey, getOpenRouterKey, getPpqKey, getRoutstrKey, getRoutstrNodeUrl,
-  getCustomApiUrl, getCustomApiKey, getOllamaConfig } from './api.js';
+  getCustomApiUrl, getCustomApiKey, getOllamaConfig, supportsAutoWebSearch } from './api.js';
 import { createAgentToolRuntime, extractChatEvidenceHistory } from './agent-tool-runtime.js';
 import { createBrowserAgentToolDependencies, canDiscloseAgentDraftReview } from './agent-tool-bindings.js';
 import type { BrowserKnowledgeSearchOptions } from './agent-tool-bindings.js';
@@ -57,7 +57,7 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
     canUseTools: authorization.current, createId: authorization.createId, onToolActivity: options.onToolActivity,
   });
   try {
-    const result = await runChatToolLoop({ ...request, tools: runtime.tools.map(tool => ({ type: 'function', function: {
+    const result = await runChatToolLoop({ ...request, webSearchAuto: supportsAutoWebSearch(provider, model), tools: runtime.tools.map(tool => ({ type: 'function', function: {
       name: tool.name, description: tool.description, parameters: tool.inputSchema,
     } })),
       system: assembleDirectChatSystemPrompt(

@@ -87,7 +87,7 @@ export function buildWebSearchHint({
   }
   if (!includeActiveSearchHints) return '';
   if (webSearchEnabled) {
-    return '\n\n[WEB SEARCH ACTIVE] You can search the internet. Always include direct URLs to specific products/pages when the user asks. Do not give generic advice without links when the user names a specific website.';
+    return '\n\n[WEB SEARCH ACTIVE] You can search the web when current, external, or product/guideline information is genuinely needed. Skip searching for routine lab interpretation or personal history questions. Never include identifying or user-specific health details in web search queries\u2014keep queries generic. Include direct links when relevant, using only URLs returned by search results; never fabricate URLs.';
   }
   if (webSearchSupported) {
     return '\n\n[NO WEB ACCESS] Do not fabricate URLs. The user can enable web search via the "Web" toggle in the chat header.';

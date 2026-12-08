@@ -469,6 +469,7 @@ test('chat panel browser coverage toggles web search and panel chrome', async ({
       document.body.classList.remove('chat-open', 'chat-fullscreen', 'chat-autostart-reserved');
       fab?.classList.remove('hidden');
 
+      await chatPanel.setChatWebSearchEnabled(false);
       await chatPanel.setChatWebSearchEnabled(true);
       outcomes.webSearchTogglePersistsOnAndShowsForProvider =
         chatPanel.getChatWebSearchEnabled() === true

@@ -247,7 +247,7 @@ export async function callPpqAPI(opts: ProviderRequestOptions) {
     throw new Error('PPQ Private TEE is enabled, so non-private models are blocked. Choose a PPQ Private TEE model or turn off Private mode in Settings.');
   }
   if (isPpqPrivateModel(modelId)) return callPpqPrivateAPI({ ...opts, webSearch: false });
-  const extraBody = opts.webSearch ? { plugins: [{ id: 'web' }] } : {};
+  const extraBody = opts.webSearch && !opts.jsonMode ? { plugins: [{ id: 'web' }] } : {};
   return callOpenAICompatibleAPI(
     'https://api.ppq.ai/chat/completions',
     key,

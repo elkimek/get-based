@@ -111,7 +111,9 @@ describe('chat continuation runtime behavior', () => {
 
     expect(callClaudeAPI).toHaveBeenCalledTimes(2);
     expect(callClaudeAPI.mock.calls[0]![0].reasoningEffort).toBe('high');
+    expect(callClaudeAPI.mock.calls[0]![0].webSearch).toBe(true);
     expect(callClaudeAPI.mock.calls[1]![0].reasoningEffort).toBe('high');
+    expect(callClaudeAPI.mock.calls[1]![0].webSearch).toBe(false);
     expect(callClaudeAPI.mock.calls[1]![0].messages).toEqual([
       { role: 'user', content: 'question' },
       { role: 'assistant', content: 'first half ' },
@@ -723,7 +725,6 @@ describe('chat discussion round request runtime behavior', () => {
       isE2EE: true,
       webSearchEnabled: true,
       webSearchSupported: true,
-      includeActiveSearchHints: false,
     });
     expect(deps.buildChatSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({
       basePrompt: 'base system',
