@@ -4,7 +4,7 @@ import type { ChatToolActivity } from '../shared/chat-tool-activity.js';
 import { requestsChatProposal, CHAT_PROPOSAL_REPAIR } from '../shared/chat-tool-instructions.js';
 import { needsChatReviewRepair, chatReviewCompletionText } from '../shared/chat-review-contract.js';
 import { captureChatControlAuthorization } from './chat-control-settings.js';
-import { createAgentToolRuntime, getCodexDynamicTools, AGENT_TOOL_CONTRACT_VERSION } from './agent-tool-runtime.js';
+import { createAgentToolRuntime, extractChatEvidenceHistory, getCodexDynamicTools, AGENT_TOOL_CONTRACT_VERSION } from './agent-tool-runtime.js';
 import { streamAgentTurn, uploadAgentImage } from './agent-chat-client.js';
 import {
   connectDetectedAgent, getAgentHostAgent, getAgentHostEffort, getAgentHostEndpoint, getAgentHostModel, getAgentHostTarget, getAgentHostToken,
@@ -33,13 +33,11 @@ export async function callCodexAgent(options: AgentChatOptions) {
   const model = getAgentHostModel() || getAssistantExecutionRoute().model;
   const effort = getAgentHostEffort();
   const authorization = captureChatControlAuthorization();
-  const recentUserMessages = scope.history
-    .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
-    .slice(-2)
-    .map(item => String(item.content));
+  const { recentUserMessages, interviewUserMessages } = extractChatEvidenceHistory(scope.history);
   const runtime = createAgentToolRuntime({
     userMessage: options.prompt,
     recentUserMessages,
+    interviewUserMessages,
     readContext: async () => ({
       context: options.labContext,
       profileId: options.profileId || '',

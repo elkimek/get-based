@@ -66,6 +66,51 @@ export type AgentToolDependencies = {
   createId?: () => string;
 };
 
+export interface EvidenceHistoryMessage {
+  role?: unknown;
+  auto?: unknown;
+  hidden?: unknown;
+  discussionPersonaId?: unknown;
+  content?: unknown;
+  agentDrafts?: unknown;
+}
+
+const MAX_ACTIVE_INTERVIEW_USER_TURNS = 32;
+
+/**
+ * Extract human-authored user messages for evidence verification.
+ * Shared by both direct-API and CLI chat backends so active health-context
+ * interviews keep provenance for the full interview until the first draft batch
+ * is created, then immediately revert to strict 1-turn lookback.
+ */
+export function extractChatEvidenceHistory(history: readonly EvidenceHistoryMessage[]): {
+  recentUserMessages: string[];
+  interviewUserMessages: string[] | undefined;
+} {
+  const isHumanUser = (item: EvidenceHistoryMessage) =>
+    item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId
+    && typeof item.content === 'string' && item.content.trim().length > 0;
+  const humanUserMessages = history.filter(isHumanUser).map(item => String(item.content));
+  const recentUserMessages = humanUserMessages.slice(-2);
+  let interviewStartIdx = -1;
+  for (let idx = history.length - 1; idx >= 0; idx -= 1) {
+    const item = history[idx]!;
+    if (isHumanUser(item) && /\binterview me\b/i.test(String(item.content)) && /\b(?:health )?context\b/i.test(String(item.content))) {
+      interviewStartIdx = idx;
+      break;
+    }
+  }
+  if (interviewStartIdx < 0) return { recentUserMessages, interviewUserMessages: undefined };
+  const interviewTail = history.slice(interviewStartIdx);
+  const interviewAlreadyDrafted = interviewTail.some(item => Array.isArray(item.agentDrafts) && item.agentDrafts.length > 0);
+  if (interviewAlreadyDrafted) return { recentUserMessages, interviewUserMessages: undefined };
+  const interviewHumanTurns = interviewTail.filter(isHumanUser).map(item => String(item.content));
+  return {
+    recentUserMessages,
+    interviewUserMessages: interviewHumanTurns.length > 0 ? interviewHumanTurns.slice(0, MAX_ACTIVE_INTERVIEW_USER_TURNS) : undefined,
+  };
+}
+
 function normalizeEvidenceText(value: string): string {
   return value
     .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
@@ -119,7 +164,7 @@ function matchesUserEvidence(
   // sentence copied verbatim from the user's own interview turns (never assistant
   // text, retrieved documents, or partial fragments that could strip qualifiers).
   if (Array.isArray(interviewUserMessages) && interviewUserMessages.length > 0 && normalizedEvidence.length >= 6) {
-    const interviewSources = interviewUserMessages.slice(-8).map(normalizeEvidenceText).filter(Boolean);
+    const interviewSources = interviewUserMessages.slice(0, MAX_ACTIVE_INTERVIEW_USER_TURNS).map(normalizeEvidenceText).filter(Boolean);
     if (interviewSources.some(source => matchesMultiTurnSegment(source, normalizedEvidence))) return true;
     const interviewSegments = evidence
       .split(/\s*(?:;|\||\n+|—|--|\.\.\.|…)\s*/)

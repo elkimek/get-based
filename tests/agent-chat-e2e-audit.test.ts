@@ -4,7 +4,7 @@ import { callOpenAICompatibleAPI } from '../js/api-openai-compatible.js';
 import { assembleDirectChatSystemPrompt } from '../js/direct-chat-tools.js';
 import { runChatToolLoop } from '../js/chat-tool-loop.js';
 import { createAIToolCallAccumulator, normalizeAIToolCalls } from '../shared/ai-tool-protocol.js';
-import { createAgentToolRuntime } from '../js/agent-tool-runtime.js';
+import { createAgentToolRuntime, extractChatEvidenceHistory } from '../js/agent-tool-runtime.js';
 import { normalizeChatToolActivity, chatToolActivityLabel, type ChatToolActivity } from '../shared/chat-tool-activity.js';
 import { supersedePendingContextProposals } from '../shared/agent-tool-contract.js';
 import { buildAgentApplicationContext } from '../js/agent-chat-context.js';
@@ -223,6 +223,27 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
       });
       expect(res.success, `should reject interview evidence: ${forged}`).toBe(false);
     }
+  });
+
+  it('keeps early interview answers across long active interviews and disables interview provenance after the first draft batch', () => {
+    const longInterview = [
+      { role: 'user', content: 'Interview me step by step to build my health context.' },
+      { role: 'assistant', content: 'Round 1 questions.' },
+      { role: 'user', content: 'My top goal is better sleep and more energy.' },
+      ...Array.from({ length: 14 }, (_, idx) => ({ role: 'user', content: `Follow-up answer number ${idx + 1}.` })),
+      { role: 'user', content: 'Yes, everything looks accurate.' },
+    ];
+    const active = extractChatEvidenceHistory(longInterview);
+    expect(active.interviewUserMessages).toContain('My top goal is better sleep and more energy.');
+    expect(active.interviewUserMessages).toHaveLength(17);
+
+    const afterDrafts = extractChatEvidenceHistory([
+      ...longInterview,
+      { role: 'assistant', content: 'Prepared your cards.', agentDrafts: [{ id: 'd1', kind: 'context', status: 'pending' }] },
+      { role: 'user', content: 'What about this pasted article?' },
+    ]);
+    expect(afterDrafts.interviewUserMessages).toBeUndefined();
+    expect(afterDrafts.recentUserMessages).toEqual(['Yes, everything looks accurate.', 'What about this pasted article?']);
   });
 
   it('returns actionable diagnostics for invalid draft_context changes payloads', async () => {
