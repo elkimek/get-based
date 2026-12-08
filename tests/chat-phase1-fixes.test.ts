@@ -477,15 +477,30 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
 
     const prevSummaries = state.importedData.chatSummaries;
     const prevDeleted = (state.importedData as Record<string, unknown>)._deleted;
-    state.importedData.chatSummaries = [{
-      id: 'sum_1',
-      threadId: 't_1',
-      threadName: 'Existing',
-      content: 'Saved clinical summary',
-      createdAt: '2026-05-01T12:00:00.000Z',
-      model: 'TestModel',
-      attribution: 'AI-generated',
-    }];
+    const prevDeletedAt = (state.importedData as Record<string, unknown>)._deletedAt;
+    state.importedData.chatSummaries = [
+      {
+        id: 'sum_1',
+        threadId: 't_1',
+        threadName: 'Existing',
+        content: 'Saved clinical summary',
+        createdAt: '2026-05-01T12:00:00.000Z',
+        model: 'TestModel',
+        attribution: 'AI-generated',
+      },
+      {
+        id: 'sum_other',
+        threadId: 't_other',
+        threadName: 'Other conversation',
+        content: 'Other summary',
+        createdAt: '2026-05-02T12:00:00.000Z',
+        model: 'TestModel',
+        attribution: 'AI-generated',
+      },
+    ];
+    // Simulate a concurrent deletion marker on an unrelated summary already present on root.
+    (state.importedData as Record<string, unknown>)._deleted = { chatSummaries: ['sum_concurrent'] };
+    (state.importedData as Record<string, unknown>)._deletedAt = { chatSummaries: { sum_concurrent: 12345 } };
 
     // Force saveImportedData() to return false while saveChatThreadIndex() succeeds.
     await expect(readProfileForLoad(profile, () => Promise.reject(new Error('read failed')), () => {})).rejects.toThrow();
@@ -495,9 +510,9 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
       expect(overlay?.classList.contains('show')).toBe(true);
 
       await deleteSavedSummary('sum_1');
-      expect(state.importedData.chatSummaries).toHaveLength(1);
-      expect(state.importedData.chatSummaries[0]?.id).toBe('sum_1');
-      expect((state.importedData as Record<string, unknown>)._deleted).toEqual(prevDeleted);
+      expect(state.importedData.chatSummaries.map((s: { id?: unknown }) => s.id)).toEqual(['sum_1', 'sum_other']);
+      expect(((state.importedData as Record<string, unknown>)._deleted as Record<string, unknown>)?.chatSummaries).toEqual(['sum_concurrent']);
+      expect(((state.importedData as Record<string, unknown>)._deletedAt as Record<string, Record<string, unknown>>)?.chatSummaries).toEqual({ sum_concurrent: 12345 });
       expect(state.chatThreads[0]?.summary).toBe('Saved clinical summary');
       expect(state.chatThreads[0]?.summaryModel).toBe('TestModel');
       const persistedThreads = JSON.parse(localStorage.getItem(threadsKey)!) as Record<string, unknown>[];
@@ -510,6 +525,8 @@ describe('Phase 2 & 3 chat performance and UX upgrades', () => {
       else state.importedData.chatSummaries = prevSummaries;
       if (prevDeleted === undefined) delete (state.importedData as Record<string, unknown>)._deleted;
       else (state.importedData as Record<string, unknown>)._deleted = prevDeleted;
+      if (prevDeletedAt === undefined) delete (state.importedData as Record<string, unknown>)._deletedAt;
+      else (state.importedData as Record<string, unknown>)._deletedAt = prevDeletedAt;
     }
   });
 

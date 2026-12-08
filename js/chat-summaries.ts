@@ -21,6 +21,7 @@ import {
   appendImportedArrayItem,
   deleteImportedArrayItems,
   ensureImportedArray,
+  getConfiguredArrayItemId,
   replaceImportedArrayItem,
 } from './data-merge.js';
 import { createUniqueId } from './unique-id.js';
@@ -274,8 +275,31 @@ if (typeof globalThis.addEventListener === 'function') {
   });
 }
 
-function cloneOptionalRecord(value: unknown): unknown {
-  return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : undefined;
+function deleteEmptyRecordEntry(parent: Record<string, unknown>, key: string) {
+  const child = parent[key];
+  if (child && typeof child === 'object' && !Array.isArray(child) && Object.keys(child as Record<string, unknown>).length === 0) {
+    delete parent[key];
+  }
+}
+
+function restorePathMetaEntry(rootRecord: Record<string, unknown>, metaKey: string, arrayPath: string, itemId: string, previous: unknown) {
+  const meta = rootRecord[metaKey];
+  if (previous === undefined) {
+    if (!meta || typeof meta !== 'object') return;
+    const metaMap = meta as Record<string, unknown>;
+    const pathMap = metaMap[arrayPath];
+    if (pathMap && typeof pathMap === 'object') {
+      delete (pathMap as Record<string, unknown>)[itemId];
+      deleteEmptyRecordEntry(metaMap, arrayPath);
+    }
+    deleteEmptyRecordEntry(rootRecord, metaKey);
+    return;
+  }
+  const metaMap = (meta && typeof meta === 'object' ? meta : (rootRecord[metaKey] = {})) as Record<string, unknown>;
+  const pathMap = (metaMap[arrayPath] && typeof metaMap[arrayPath] === 'object'
+    ? metaMap[arrayPath]
+    : (metaMap[arrayPath] = {})) as Record<string, unknown>;
+  pathMap[itemId] = previous;
 }
 
 export async function deleteSavedSummary(id: unknown) {
@@ -328,19 +352,46 @@ export async function deleteSavedSummary(id: unknown) {
     if (state.currentProfile !== profile || state.importedData !== root) return;
   }
   const rootRecord = root as unknown as Record<string, unknown>;
-  const previousSummaries = Array.isArray(root.chatSummaries) ? root.chatSummaries.slice() : undefined;
-  const previousDeleted = cloneOptionalRecord(rootRecord._deleted);
-  const previousDeletedAt = cloneOptionalRecord(rootRecord._deletedAt);
-  const previousDeletedClearedAt = cloneOptionalRecord(rootRecord._deletedClearedAt);
-  const restoreSavedSummaries = () => {
-    if (previousSummaries === undefined) delete root.chatSummaries;
-    else root.chatSummaries = previousSummaries;
-    if (previousDeleted === undefined) delete rootRecord._deleted;
-    else rootRecord._deleted = previousDeleted;
-    if (previousDeletedAt === undefined) delete rootRecord._deletedAt;
-    else rootRecord._deletedAt = previousDeletedAt;
-    if (previousDeletedClearedAt === undefined) delete rootRecord._deletedClearedAt;
-    else rootRecord._deletedClearedAt = previousDeletedClearedAt;
+  const targetId = getConfiguredArrayItemId('chatSummaries', target) || (typeof target.id === 'string' ? target.id : '');
+  const initialIndex = Array.isArray(root.chatSummaries)
+    ? root.chatSummaries.findIndex((s: unknown) => (s as SavedSummaryReader).id === id)
+    : -1;
+  const deletedBefore = rootRecord._deleted && typeof rootRecord._deleted === 'object'
+    ? (rootRecord._deleted as Record<string, unknown>).chatSummaries
+    : undefined;
+  const hadDeletedEntry = Boolean(targetId && Array.isArray(deletedBefore) && deletedBefore.includes(targetId));
+  const readMetaValue = (metaKey: string) => {
+    if (!targetId) return undefined;
+    const meta = rootRecord[metaKey];
+    if (!meta || typeof meta !== 'object') return undefined;
+    const pathMap = (meta as Record<string, unknown>).chatSummaries;
+    if (!pathMap || typeof pathMap !== 'object') return undefined;
+    return (pathMap as Record<string, unknown>)[targetId];
+  };
+  const previousDeletedAt = readMetaValue('_deletedAt');
+  const previousDeletedClearedAt = readMetaValue('_deletedClearedAt');
+  const restoreTargetSummary = () => {
+    if (!Array.isArray(root.chatSummaries)) root.chatSummaries = [];
+    if (!root.chatSummaries.some((s: unknown) => (s as SavedSummaryReader).id === id)) {
+      const insertAt = initialIndex >= 0 ? Math.min(initialIndex, root.chatSummaries.length) : root.chatSummaries.length;
+      root.chatSummaries.splice(insertAt, 0, target as NonNullable<typeof root.chatSummaries>[number]);
+    }
+    if (!targetId) return;
+    if (!hadDeletedEntry) {
+      const deleted = rootRecord._deleted;
+      if (deleted && typeof deleted === 'object') {
+        const deletedMap = deleted as Record<string, unknown>;
+        const list = deletedMap.chatSummaries;
+        if (Array.isArray(list)) {
+          const filtered = list.filter(entry => entry !== targetId);
+          if (filtered.length) deletedMap.chatSummaries = filtered;
+          else delete deletedMap.chatSummaries;
+        }
+        deleteEmptyRecordEntry(rootRecord, '_deleted');
+      }
+    }
+    restorePathMetaEntry(rootRecord, '_deletedAt', 'chatSummaries', targetId, previousDeletedAt);
+    restorePathMetaEntry(rootRecord, '_deletedClearedAt', 'chatSummaries', targetId, previousDeletedClearedAt);
   };
   deleteImportedArrayItems(root, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
   let dataSaved: unknown;
@@ -350,10 +401,11 @@ export async function deleteSavedSummary(id: unknown) {
     dataSaved = false;
   }
   if (dataSaved === false) {
-    restoreSavedSummaries();
-    restoreThreadFields();
+    restoreTargetSummary();
+    const threadStillPresent = Boolean(thread && state.chatThreads.includes(thread));
+    if (threadStillPresent) restoreThreadFields();
     if (state.currentProfile === profile && state.importedData === root) {
-      if (thread) await saveChatThreadIndex();
+      if (threadStillPresent) await saveChatThreadIndex();
       updateSummaryButton();
       renderThreadList();
       renderSavedSummaries();
