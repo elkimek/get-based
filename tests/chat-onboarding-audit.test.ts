@@ -456,10 +456,33 @@ describe('onboarding P1-P2 audit regression tests', () => {
       }],
     });
     expect(cards).toHaveLength(1);
+    expect(cards[0]!.title).toBe('Health Goals');
+    expect(cards[0]!.summary).toBe('Health goals (2 additions)');
     const primary = cards[0]!.rows.filter(r => !r.secondary);
     const secondary = cards[0]!.rows.filter(r => r.secondary);
+    expect(primary.some(r => r.label === 'Destination')).toBe(false);
     expect(primary.some(r => r.label.includes('current'))).toBe(false);
     expect(primary.filter(r => r.label === 'Health goals · add')).toHaveLength(2);
     expect(secondary.map(r => r.label)).toEqual(['You said', 'Reason']);
+
+    const scalarCards = projectAgentDraftCards({
+      agentDrafts: [{
+        id: 'd2',
+        profileId: 'p1',
+        kind: 'context',
+        status: 'pending',
+        summary: 'Update Stress: Stress level',
+        payload: {
+          card: 'stress',
+          baseline: 'null',
+          changes: [{ field: 'level', value: 'high' }],
+          evidence: 'Looks good, save it',
+          reason: 'Confirmed interview summary.',
+        },
+      }],
+    });
+    expect(scalarCards[0]!.title).toBe('Stress');
+    expect(scalarCards[0]!.rows.some(r => r.label.includes('current'))).toBe(false);
+    expect(scalarCards[0]!.rows.some(r => r.label === 'Stress level · proposed' && r.value === 'high')).toBe(true);
   });
 });

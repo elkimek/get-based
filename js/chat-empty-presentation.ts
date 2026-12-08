@@ -93,8 +93,8 @@ export function projectChatEmpty(input: ChatEmptyInput) {
   const interview: ChatContextInterviewCard | null = contextCards && connected && remaining > 0 ? {
     title: filled > 0 ? 'Finish your context by chatting' : 'Fill your context by chatting (~2 min)',
     body: filled > 0
-      ? `Skip the remaining ${remaining} form${remaining === 1 ? '' : 's'} — answer a few quick questions, confirm a short summary, save in one click, then get tailored blood test ideas.`
-      : 'Skip clicking through 9 forms — answer a few natural questions about your goals, history, and daily habits. I will summarize everything for you to confirm, save your cards in one step, then suggest the best blood tests.',
+      ? `Skip the remaining ${remaining} form${remaining === 1 ? '' : 's'} — answer a few quick questions (including supplements & cycle if relevant), confirm a short summary, apply in one click, then get tailored blood test ideas.`
+      : 'Skip clicking through forms — answer a few natural questions about your goals, history, daily habits, supplements, and cycle. I will summarize everything for you to confirm, prepare your cards in one step, then suggest the best blood tests.',
     ctaLabel: filled > 0 ? 'Finish context by chat' : 'Start context chat',
     manualHeading: 'Or fill cards manually',
   } : null;

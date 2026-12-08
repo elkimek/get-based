@@ -176,7 +176,7 @@ test('Regenerate repairs a conversational draft claim and shows progress outside
   await page.evaluate(async () => { const chat = await import('/js/chat-loader.js'); await chat.closeChatPanel(); await chat.openChatPanel(); });
   await expect(activity.locator('summary')).toContainText('Reading Environment & Exposures');
   await expect(page.locator('.typing-indicator')).toHaveCount(0);
-  await activity.locator('summary').click(); await expect(activity.locator('[data-tool-status="running"]')).toBeVisible();
+  await expect(activity.locator('[data-tool-status="running"]')).toBeVisible();
   await expect(page.locator('.chat-agent-draft')).toHaveCount(0);
   await expect(page.locator('#chat-messages')).not.toContainText("so I've drafted");
   await expect.poll(() => activity.locator('svg').first().evaluate(icon => getComputedStyle(icon).width)).toBe('13px');

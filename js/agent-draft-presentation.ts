@@ -307,7 +307,7 @@ function draftRows(draft: DraftReader | null | undefined) {
         if (patch.componentChanges) effects.push(['Portion calculation', 'Linked ingredient nutrients are recalculated. Explicit whole-meal nutrient values are retained.']);
         if (Array.isArray(patch.keepImageIndices)) effects.push(['Retained original photos', patch.keepImageIndices.length ? patch.keepImageIndices.map(index => String(Number(index) + 1)).join(', ') : 'None']);
       }
-      return [['Destination', AGENT_DATA_LABELS[proposal.resource]], ['Operation', operationLabel], ['Current', display(before)], ['Proposed', display(after)], ...effects, ['Proposal date', proposal.effectiveDate], ['You said', proposal.evidence], ['Reason', proposal.reason]];
+      return [['Operation', operationLabel], ...(before === null ? [] : [['Current', display(before)]]), ['Proposed', display(after)], ...effects, ['Proposal date', proposal.effectiveDate], ['You said', proposal.evidence], ['Reason', proposal.reason]];
     } catch { return [['Proposal', 'Invalid data update. Ask for a new proposal.']]; }
   }
   if (draft?.kind === 'context') {
@@ -338,7 +338,6 @@ function draftRows(draft: DraftReader | null | undefined) {
       };
       const canOmitChange = draft.status === 'pending' && proposal.changes.length >= 2;
       return [
-        ['Destination', AGENT_CONTEXT_CARD_LABELS[proposal.card]],
         ...(proposal.card === 'environment' && proposal.changes.some(change => ['emf', 'emfMitigation'].includes(change.field)) ? [['Self-reported EMF context', 'Changes the Environment card quick answers. No assessment or measured reading is created. Saved assessments require a fresh room-specific proposal.']] : []),
         ...proposal.changes.flatMap((change, changeIndex) => {
           const fieldDef = cardModel.fields.find(f => f.key === change.field);
@@ -353,7 +352,9 @@ function draftRows(draft: DraftReader | null | undefined) {
             return [...currentRow, [`${label} · ${change.operation}`, change.operation === 'remove' ? 'Remove this record' : display(after), omitIdx],
               ...(clear.length ? [['Clear', clear.map(key => recordLabels[key] || key).join(', ')]] : [])];
           }
-          return [[`${label} · current`, optionLabel(change.field, current)], [`${label} · proposed`, optionLabel(change.field, change.values ?? change.value?.trim()), omitIdx]];
+          const formattedCurrent = optionLabel(change.field, current);
+          const currentRow: (string | number | undefined)[][] = formattedCurrent === 'Not recorded' ? [] : [[`${label} · current`, formattedCurrent]];
+          return [...currentRow, [`${label} · proposed`, optionLabel(change.field, change.values ?? change.value?.trim()), omitIdx]];
         }),
         ['You said', proposal.evidence], ['Reason', proposal.reason],
       ];
@@ -409,6 +410,7 @@ export interface AgentDraftCard {
   canOpenDestination?: boolean;
   id: string | undefined;
   status: 'pending' | 'applying' | 'applied' | 'undone' | 'discarded' | 'failed' | 'conflict' | 'superseded';
+  title?: string;
   summary: string;
   rows: { label: string; value: string; changeIndex?: number; secondary?: boolean }[];
 }
@@ -420,13 +422,21 @@ export function projectAgentDraftCards(message: { agentDrafts?: unknown } | null
     if (proposal && !chatDataPatchAllowed(proposal.resource, proposal.operation, parseAgentDataPatch(proposal.patch))) return { nativeOnly: true, requiresRefresh: false, id: undefined, status: 'failed' as const, summary: String(draft.summary || 'Previous proposal'), rows: [{ label: 'Native editor', value: CHAT_NATIVE_UI_NOTICE }] };
     const status = draft.status === 'pending' || draft.status === 'applying' || draft.status === 'applied' || draft.status === 'undone' || draft.status === 'discarded' || draft.status === 'failed' || draft.status === 'conflict' || draft.status === 'superseded' ? draft.status : 'failed';
     const id = draft.id == null || draft.id === false ? undefined : String(draft.id);
+    const contextProposal = draft.kind === 'context' ? normalizeAgentContextProposal(draft.payload) : null;
+    const title = contextProposal ? AGENT_CONTEXT_CARD_LABELS[contextProposal.card]
+      : proposal ? AGENT_DATA_LABELS[proposal.resource] : undefined;
+    const rawSummary = String(draft.summary || 'Agent proposal');
+    const summary = title && rawSummary.startsWith(`Update ${title}: `)
+      ? rawSummary.slice(`Update ${title}: `.length)
+      : rawSummary;
     return {
     requiresRefresh: status === 'pending' && LEGACY_AGENT_DRAFT_KINDS.includes(draft.kind as AgentLegacyDraftKind),
     ...(status === 'applied' && canUndoAgentDraft(draft.profileId, id) ? { canUndo: true } : {}),
     ...(id && draftNavigationTarget(draft) ? { canOpenDestination: true } : {}),
     id,
     status,
-    summary: String(draft.summary || 'Agent proposal'),
+    ...(title ? { title } : {}),
+    summary,
     rows: draftRows(draft).filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([label, value, changeIndex]) => {
         const labelText = String(label);

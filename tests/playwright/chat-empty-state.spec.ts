@@ -729,7 +729,7 @@ test('chat empty-state renders remaining prompt states and actions', async ({ pa
       setFixture(baseImportedData({}), { extrasDone: true, contextCardsSkipped: true });
       sessionStorage.setItem(`chat-onboard-force-step-${profileId}`, 'extras');
       const forcedExtrasText = renderText();
-      outcomes.forcedExtrasStepOverridesDoneFlags = forcedExtrasText.includes('These optional context pieces')
+      outcomes.forcedExtrasStepOverridesDoneFlags = forcedExtrasText.includes('Import any existing files or wearables')
         && panel.classList.contains('chat-onboarding-active');
 
       setFixture(baseImportedData({}), { extrasDone: true, contextCardsSkipped: true });
