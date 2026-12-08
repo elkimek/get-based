@@ -16,7 +16,7 @@
   <div class="chat-msg chat-ai {ONBOARDING_BUBBLE} {ONBOARDING_WIDE_BUBBLE}" data-chat-onboarding-message>
     <ChatOnboardingProgress progress={presentation.progress}/>
     <p>{presentation.connected
-      ? `Great, we are connected. Import any existing files or wearables now — we can cover your health context, supplements, medications${presentation.isFemale ? ', and menstrual cycle' : ''} together in a quick chat next.`
+      ? `Great, we are connected. Import any existing files or wearables now — or jump straight into a quick voice or text conversation to build your health profile${presentation.isFemale ? ' (including supplements and cycle)' : ' (including supplements and medications)'}.`
       : 'Nice. We can collect useful context first and connect AI when optional tips or AI imports need it. Import any files or wearables now, or continue to the context cards.'}</p>
     <div class={OPTIONAL_GRID}>
       {#each presentation.tasks as task (task.id)}
@@ -67,7 +67,7 @@
     {/if}
     <div class="chat-onboard-note gb:onboarding:mt-2.5 gb:onboarding:text-muted gb:onboarding:text-xs gb:onboarding:leading-[1.45]">You can change all of this later from the dashboard, settings, or client profile.</div>
     <div class="gb:onboarding:flex gb:onboarding:flex-wrap gb:onboarding:gap-2 gb:onboarding:mt-3 gb:onboarding:[@media(max-width:768px)]:flex-col">
-      <button type="button" class="chat-onboard-cta {ONBOARDING_CTA} {ONBOARDING_FOCUS} gb:onboarding:[@media(max-width:768px)]:min-h-11 gb:onboarding:[@media(max-width:768px)]:w-full gb:onboarding:[@media(max-width:768px)]:justify-center gb:onboarding:[@media(max-width:768px)]:text-center" data-chat-empty-action="skip-extras">Continue to context cards</button>
+      <button type="button" class="chat-onboard-cta {ONBOARDING_CTA} {ONBOARDING_FOCUS} gb:onboarding:[@media(max-width:768px)]:min-h-11 gb:onboarding:[@media(max-width:768px)]:w-full gb:onboarding:[@media(max-width:768px)]:justify-center gb:onboarding:[@media(max-width:768px)]:text-center" data-chat-empty-action="skip-extras">{presentation.connected ? 'Continue to health interview' : 'Continue to context cards'}</button>
     </div>
   </div>
 </div>

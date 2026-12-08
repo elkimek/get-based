@@ -1,7 +1,13 @@
 /** Presentation states contain no recordings, transcripts or provider credentials. */
 export type ChatCaptureMode = 'idle' | 'preparing' | 'requesting' | 'recording' | 'transcribing' | 'error';
 export type ChatSpeechMode = 'idle' | 'busy' | 'speaking' | 'waiting';
-export interface ChatCaptureView { mode: ChatCaptureMode; text: string; available: boolean; }
+export interface ChatCaptureView {
+  mode: ChatCaptureMode;
+  text: string;
+  available: boolean;
+  elapsed?: string;
+  levels?: readonly number[];
+}
 export const INITIAL_CHAT_CAPTURE: ChatCaptureView = { mode: 'idle', text: '', available: true };
 export function captureControl(view: ChatCaptureView) {
   const recording = view.mode === 'recording';

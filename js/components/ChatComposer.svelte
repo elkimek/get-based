@@ -32,7 +32,7 @@
     COMPOSER_GROUP, COMPOSER_TOOL_BUTTON, COMPOSER_SEND_BUTTON
   } from '../chat-composer-classes.js';
 </script>
-<div data-chat-composer-view data-chat-attachment-view data-chat-voice-view data-chat-discussion-view bind:this={root} use:registerEditing use:registerAttachments use:registerVoice use:registerDiscussion class={COMPOSER_AREA} class:chat-message-edit-active={editing}>
+<div data-chat-composer-view data-chat-attachment-view data-chat-voice-view data-chat-discussion-view bind:this={root} use:registerEditing use:registerAttachments use:registerVoice use:registerDiscussion class={COMPOSER_AREA} class:chat-message-edit-active={editing} class:chat-voice-active={voice.mode !== 'idle' && voice.mode !== 'error'}>
         <ChatDiscussion view={discussion} {root}/>
         <ChatAttachmentPreview view={attachments} {root}/>
         <div class={COMPOSER_ROW} inert={editing}>

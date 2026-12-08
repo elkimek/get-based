@@ -60,20 +60,22 @@ describe('authored empty Chat contracts', () => {
     expect(projectChatEmpty({ ...base, kind: 'handoff' }).body).toContain('Context cards are saved for later, Ada.');
   });
 
-  it('offers conversational context intake on connected Step 4 and handoff while keeping manual cards and disconnected tips clean', () => {
+  it('offers conversational context intake on connected Step 4 and handoff while keeping manual cards collapsible and disconnected tips clean', () => {
     const initialConnected = host('initial', { connected: true });
     expect(initialConnected.querySelector('[data-chat-empty-interview-card]')).not.toBeNull();
-    expect(initialConnected.querySelector('[data-chat-empty-action="start-context-interview"]')?.textContent).toBe('Start context chat');
+    expect(initialConnected.querySelector('[data-chat-empty-action="start-context-interview"]')?.textContent).toBe('Start voice or text interview');
     expect(initialConnected.querySelector('.chat-onboard-manual-divider')?.textContent).toBe('Or fill cards manually');
+    expect(initialConnected.querySelector('.chat-onboard-manual-details')?.hasAttribute('open')).toBe(false);
     expect(initialConnected.querySelector('[data-chat-empty-context-slot]')).not.toBeNull();
 
     const partialConnected = host('partial', { connected: true, filled: 3 });
-    expect(partialConnected.querySelector('[data-chat-empty-action="start-context-interview"]')?.textContent).toBe('Finish context by chat');
+    expect(partialConnected.querySelector('[data-chat-empty-action="start-context-interview"]')?.textContent).toBe('Finish by voice or chat');
     expect(partialConnected.querySelector('[data-chat-empty-interview-card]')?.textContent).toContain('6 forms');
+    expect(partialConnected.querySelector('.chat-onboard-manual-details')?.hasAttribute('open')).toBe(true);
 
     const initialDisconnected = host('initial', { connected: false });
     expect(initialDisconnected.querySelector('[data-chat-empty-interview-card]')).toBeNull();
-    expect(initialDisconnected.querySelector('.chat-onboard-connect-tip')?.textContent).toContain('2-minute conversation');
+    expect(initialDisconnected.querySelector('.chat-onboard-connect-tip')?.textContent).toContain('2-minute voice or text conversation');
 
     const handoffConnected = host('handoff', { connected: true, filled: 0 });
     expect(handoffConnected.querySelector('[data-chat-empty-action="start-context-interview"]')?.textContent).toBe('Fill context by chat');

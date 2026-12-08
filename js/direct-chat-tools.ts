@@ -50,12 +50,24 @@ export async function callDirectChatWithTools(options: DirectChatToolOptions) {
   const authorization = captureChatControlAuthorization();
   const reviewRequested = requestsChatProposal(prompt);
   if (reviewRequested && !authorization.current()) return { text: CHAT_CONTROLS_NOTICE, drafts: [], toolCalls: [], usage: { inputTokens: 0, outputTokens: 0 }, truncated: false, finishReason: 'stop' };
-  const humanUserMessages = history
-    .filter(item => item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim())
-    .map(item => String(item.content));
+  const isHumanUser = (item: typeof history[number]) =>
+    item.role === 'user' && !item.auto && !item.hidden && !item.discussionPersonaId && typeof item.content === 'string' && item.content.trim().length > 0;
+  const humanUserMessages = history.filter(isHumanUser).map(item => String(item.content));
   const recentUserMessages = humanUserMessages.slice(-2);
-  const interviewStartIdx = humanUserMessages.findLastIndex(msg => /\binterview me\b/i.test(msg) && /\b(?:health )?context\b/i.test(msg));
-  const interviewUserMessages = interviewStartIdx >= 0 ? humanUserMessages.slice(interviewStartIdx).slice(-12) : undefined;
+  let interviewStartHistoryIdx = -1;
+  for (let idx = history.length - 1; idx >= 0; idx -= 1) {
+    const item = history[idx]!;
+    if (isHumanUser(item) && /\binterview me\b/i.test(String(item.content)) && /\b(?:health )?context\b/i.test(String(item.content))) {
+      interviewStartHistoryIdx = idx;
+      break;
+    }
+  }
+  const interviewTail = interviewStartHistoryIdx >= 0 ? history.slice(interviewStartHistoryIdx) : [];
+  const interviewAlreadyDrafted = interviewTail.some(item => Array.isArray(item.agentDrafts) && item.agentDrafts.length > 0);
+  const interviewHumanTurns = interviewAlreadyDrafted ? [] : interviewTail.filter(isHumanUser).map(item => String(item.content));
+  const interviewUserMessages = interviewHumanTurns.length > 0 && interviewHumanTurns.length <= 8
+    ? interviewHumanTurns
+    : undefined;
   const runtime = createAgentToolRuntime({ userMessage: prompt, recentUserMessages, interviewUserMessages,
     readContext: () => ({ context: labContext, profileId }),
     ...createBrowserAgentToolDependencies(profileId, { signal: options.signal, isCurrent: current, onKnowledgeResult }),

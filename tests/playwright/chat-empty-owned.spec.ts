@@ -88,7 +88,7 @@ test('authored empty Chat states preserve profile data and keep controls accessi
 
   const states: ChatEmptyKind[] = ['paused', 'initial', 'partial', 'complete', 'handoff', 'nudge', 'general'];
   const expected = {
-    paused: 'AI features are currently paused.', initial: 'Add optional context.',
+    paused: 'AI features are currently paused.', initial: 'Tell me about your health',
     partial: "You've filled 2 of 9 context areas.", complete: 'your context cards are complete.',
     handoff: 'Context cards are skipped for now', nudge: 'I can see your lab results',
     general: 'What are my most concerning results?',

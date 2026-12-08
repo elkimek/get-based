@@ -1,6 +1,7 @@
 export interface VoiceCaptureOptions {
   mediaDevices?: MediaDevices; MediaRecorderClass?: typeof MediaRecorder;
   maxDurationMs?: number; onLimit?: () => void; onError?: (error: Error) => void;
+  onLevel?: (level: number) => void;
 }
 
 // voice-capture.js — ephemeral microphone capture with explicit lifecycle cleanup.
@@ -30,6 +31,7 @@ export class VoiceCaptureSession {
   declare maxDurationMs: number;
   declare onLimit: () => void;
   declare onError: (error: Error) => void;
+  declare onLevel: ((level: number) => void) | null;
   declare stream: MediaStream | null;
   declare recorder: MediaRecorder | null;
   declare chunks: Blob[];
@@ -38,6 +40,8 @@ export class VoiceCaptureSession {
   private generation = 0;
   private stopping = false;
   private cleanupListeners: Array<() => void> = [];
+  private levelTimer: ReturnType<typeof setInterval> | null = null;
+  private audioContext: AudioContext | null = null;
 
   constructor(options: VoiceCaptureOptions = {}) {
     this.mediaDevices = options.mediaDevices || navigator.mediaDevices;
@@ -45,11 +49,58 @@ export class VoiceCaptureSession {
     this.maxDurationMs = Math.max(1000, Number(options.maxDurationMs) || DEFAULT_MAX_DURATION_MS);
     this.onLimit = typeof options.onLimit === 'function' ? options.onLimit : () => { };
     this.onError = typeof options.onError === 'function' ? options.onError : () => { };
+    this.onLevel = typeof options.onLevel === 'function' ? options.onLevel : null;
     this.stream = null;
     this.recorder = null;
     this.chunks = [];
     this.limitTimer = null;
     this.cancelled = false;
+  }
+
+  private stopMeter() {
+    if (this.levelTimer) {
+      clearInterval(this.levelTimer);
+      this.levelTimer = null;
+    }
+    const ctx = this.audioContext;
+    this.audioContext = null;
+    if (ctx) {
+      try { void ctx.close(); } catch { }
+    }
+  }
+
+  private startMeter(stream: MediaStream, generation: number) {
+    if (!this.onLevel) return;
+    const AudioCtx = (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+      || (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (typeof AudioCtx !== 'function') return;
+    try {
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.72;
+      source.connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      this.audioContext = ctx;
+      this.levelTimer = setInterval(() => {
+        if (this.cancelled || this.stopping || this.generation !== generation) {
+          this.stopMeter();
+          return;
+        }
+        analyser.getByteTimeDomainData(samples);
+        let sum = 0;
+        for (let i = 0; i < samples.length; i += 1) {
+          const centered = (samples[i]! - 128) / 128;
+          sum += centered * centered;
+        }
+        const rms = Math.sqrt(sum / samples.length);
+        const level = Math.max(0.06, Math.min(1, rms * 4.2));
+        try { this.onLevel?.(level); } catch { }
+      }, 75);
+    } catch {
+      this.stopMeter();
+    }
   }
 
   private detachListeners() {
@@ -83,6 +134,7 @@ export class VoiceCaptureSession {
     const mimeType = preferredMimeType(this.MediaRecorderClass);
     const handleFailure = (error: Error) => {
       if (this.cancelled || this.stopping || this.generation !== generation) return;
+      this.stopMeter();
       this.detachListeners();
       if (this.limitTimer) clearTimeout(this.limitTimer);
       this.limitTimer = null;
@@ -115,7 +167,9 @@ export class VoiceCaptureSession {
         this.cleanupListeners.push(() => track.removeEventListener?.('ended', onTrackEnded));
       }
       recorder.start(250);
+      this.startMeter(stream, generation);
     } catch (error) {
+      this.stopMeter();
       this.detachListeners();
       stopTracks(stream);
       this.stream = null;
@@ -129,6 +183,7 @@ export class VoiceCaptureSession {
 
   stop() {
     this.stopping = true;
+    this.stopMeter();
     this.detachListeners();
     const recorder = this.recorder;
     if (!recorder || recorder.state === 'inactive') {
@@ -169,6 +224,7 @@ export class VoiceCaptureSession {
     this.generation += 1;
     this.cancelled = true;
     this.stopping = false;
+    this.stopMeter();
     this.detachListeners();
     this.chunks = [];
     if (this.limitTimer) clearTimeout(this.limitTimer);

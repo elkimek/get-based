@@ -179,10 +179,10 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
     }
   });
 
-  it('accepts verbatim human interview quotes across turns during an active interview while rejecting invented or too-short snippets', async () => {
+  it('accepts complete-sentence human interview quotes across turns while rejecting negation-stripping fragments and out-of-order splices', async () => {
     const turns = [
       'Interview me step by step to build my health context.',
-      'I eat animal-based meals and get bloating after dairy.',
+      'I eat animal-based meals. I get bloating after dairy. I am not taking any supplements.',
       'I sleep from 9 pm to 6 am with vivid nightmares.',
       'I live in a rural farming area with crop spraying.',
       'Yes, everything looks right.',
@@ -192,7 +192,7 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
       tool: 'getbased_draft_context',
       arguments: {
         card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
-        reason: 'Reported in interview.', evidence: 'get bloating after dairy',
+        reason: 'Reported in interview.', evidence: 'I get bloating after dairy.',
       },
     });
     expect(fromEarlyTurn.success).toBe(true);
@@ -201,28 +201,28 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
       tool: 'getbased_draft_context',
       arguments: {
         card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
-        reason: 'Combined interview turns.', evidence: 'get bloating after dairy; vivid nightmares',
+        reason: 'Combined interview turns.', evidence: 'I get bloating after dairy.; I sleep from 9 pm to 6 am with vivid nightmares.',
       },
     });
     expect(multiInterviewTurns.success).toBe(true);
 
-    const tooShort = await runtime.execute({
-      tool: 'getbased_draft_context',
-      arguments: {
-        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
-        reason: 'Too short.', evidence: 'dairy',
-      },
-    });
-    expect(tooShort.success).toBe(false);
-
-    const invented = await runtime.execute({
-      tool: 'getbased_draft_context',
-      arguments: {
-        card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
-        reason: 'Invented.', evidence: 'The lab report noted severe celiac disease.',
-      },
-    });
-    expect(invented.success).toBe(false);
+    for (const forged of [
+      'taking any supplements.',
+      'get bloating after dairy',
+      'dairy',
+      'I sleep from 9 pm to 6 am with vivid nightmares.; I get bloating after dairy.',
+      'I eat animal-based meals.; I get bloating after dairy.',
+      'The lab report noted severe celiac disease.',
+    ]) {
+      const res = await runtime.execute({
+        tool: 'getbased_draft_context',
+        arguments: {
+          card: 'diet', snapshotId: 'snap-1', changes: [{ field: 'bloating', value: 'moderate' }],
+          reason: 'Rejected interview evidence.', evidence: forged,
+        },
+      });
+      expect(res.success, `should reject interview evidence: ${forged}`).toBe(false);
+    }
   });
 
   it('returns actionable diagnostics for invalid draft_context changes payloads', async () => {

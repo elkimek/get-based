@@ -1,4 +1,4 @@
-import { configureChatVoiceActions } from './chat-voice-view.js';
+import { configureChatVoiceActions, configureChatVoiceSubmit } from './chat-voice-view.js';
 import { configureChatAttachmentContext } from './chat-attachment-view.js';
 import { configureChatHeaderActions } from './chat-header-view.js';
 import { configureRuntimeFunctions } from './runtime-callbacks.js';
@@ -294,3 +294,4 @@ configureChatHeaderActions({
 configureChatAttachmentContext(openChatContextModalRuntime);
 
 configureChatVoiceActions(() => shellChatActionDeps.toggleVoiceRecording());
+configureChatVoiceSubmit(() => shellChatActionDeps.sendChatMessage());

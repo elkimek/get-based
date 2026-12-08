@@ -4,15 +4,31 @@ let owner: CaptureOwner | null = null;
 let view = { ...INITIAL_CHAT_CAPTURE };
 let toggle: (() => unknown) | null = null;
 let cancel: (() => unknown) | null = null;
+let send: (() => unknown) | null = null;
+let submit: (() => unknown) | null = null;
 function current(candidate: CaptureOwner): boolean {
   return owner === candidate && candidate.root.isConnected && candidate.root.ownerDocument.querySelector('[data-chat-voice-view]') === candidate.root;
 }
 export function configureChatVoiceActions(next: () => unknown): void { toggle = next; }
 export function configureChatVoiceCancellation(next: () => unknown): void { cancel = next; }
+export function configureChatVoiceSend(next: () => unknown): void { send = next; }
+export function configureChatVoiceSubmit(next: () => unknown): void { submit = next; }
 export function toggleOwnedChatVoice(root: HTMLElement): void { if (owner?.root === root && current(owner)) void toggle?.(); }
 export function cancelOwnedChatVoice(root: HTMLElement): void { if (owner?.root === root && current(owner)) void cancel?.(); }
-export function publishChatCapture(mode: ChatCaptureMode, text = ''): void {
-  view = { ...view, mode, text };
+export function sendOwnedChatVoice(root: HTMLElement): void { if (owner?.root === root && current(owner)) void send?.(); }
+export function submitOwnedChatVoice(): void { void submit?.(); }
+export function publishChatCapture(
+  mode: ChatCaptureMode,
+  text = '',
+  extras?: { elapsed?: string; levels?: readonly number[] },
+): void {
+  view = {
+    available: view.available,
+    mode,
+    text,
+    ...(extras?.elapsed !== undefined ? { elapsed: extras.elapsed } : {}),
+    ...(extras?.levels !== undefined ? { levels: extras.levels } : {}),
+  };
   if (owner && current(owner)) owner.render(view);
 }
 export function setChatVoiceAvailable(available: boolean): void {

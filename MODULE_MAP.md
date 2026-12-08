@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7330 |
+| Internal import edges | 7329 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -1251,7 +1251,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>ChatVoiceStatus.svelte</code> family — 1 module</summary>
 
-- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → [`js/chat-voice-view.ts`](js/chat-voice-view.ts)
+- [`js/components/ChatVoiceStatus.svelte`](js/components/ChatVoiceStatus.svelte) → no in-scope imports
 
 </details>
 

@@ -588,10 +588,10 @@ export function buildContextInterviewPrompt(data: ProfileData | null | undefined
     return 'Review my saved health context with me briefly, check if anything important is missing, and recommend the best blood tests for me to get and why.';
   }
   if (remaining.length === CONTEXT_INTERVIEW_AREAS.length) {
-    return `Interview me step by step to build my health context — ask 2–3 quick questions at a time across my goals, medical & family history, diet & digestion, exercise, sleep, light/circadian habits, stress, relationships (including optional private health details I can skip), and environment${extrasPhrase}. Do not draft cards while we are still talking; clarify anything unclear, summarize everything at the end so I can confirm or tweak it, and once I confirm, prepare my context card updates and recommend the best starter blood tests for me.`;
+    return `Interview me step by step to build my health context — ask 2–3 quick questions at a time across my goals, medical & family history, diet & digestion, exercise, sleep, light/circadian habits, stress, relationships (including optional private health details I can skip), and environment${extrasPhrase}. Do not draft cards while we are still talking; clarify anything unclear, summarize everything at the end so I can confirm or tweak it, and once I confirm, prepare my reviewable context cards first — then we can move on to starter blood tests as the next step.`;
   }
   const areaList = [...remaining, ...extras].join(', ');
-  return `Interview me step by step to finish my remaining health context (${areaList}) — ask 2–3 quick questions at a time, clarify anything unclear without drafting cards yet, summarize everything at the end for my confirmation, and once I confirm, prepare my context card updates and recommend the best starter blood tests for me.`;
+  return `Interview me step by step to finish my remaining health context (${areaList}) — ask 2–3 quick questions at a time, clarify anything unclear without drafting cards yet, summarize everything at the end for my confirmation, and once I confirm, prepare my reviewable context cards first — then we can move on to starter blood tests as the next step.`;
 }
 
 export function startContextInterview() {

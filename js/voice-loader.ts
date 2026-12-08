@@ -2,7 +2,7 @@
 
 import { createRetryingModuleLoader } from './retrying-module-loader.js';
 import { state } from './state.js';
-import { configureChatVoiceCancellation } from './chat-voice-view.js';
+import { configureChatVoiceCancellation, configureChatVoiceSend } from './chat-voice-view.js';
 import { captureChatComposerInput } from './chat-composer-input-port.js';
 
 type VoiceModule = typeof import('./voice-controller.js');
@@ -123,3 +123,4 @@ export function maybeAutoReadAssistantMessage(messageIndex: number) {
 }
 
 configureChatVoiceCancellation(() => stopVoiceActivity({ preservePlayback: true }));
+configureChatVoiceSend(() => voiceModuleLoader.module?.finishAndSendVoiceRecording());

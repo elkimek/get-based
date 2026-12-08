@@ -55,7 +55,8 @@ test('static authored empty Chat preserves context notes through offline skip, r
     await page.getByRole('button', { name: 'Male', exact: true }).click();
     await expect(page.locator('#chat-onboard-next')).toBeEnabled();
     await page.locator('#chat-onboard-next').click();
-    await page.getByRole('button', { name: 'Continue to context cards', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue to health interview', exact: true }).click();
+    await page.locator('[data-chat-empty-view] summary.chat-onboard-manual-divider').click();
     await expect(page.locator('[data-chat-empty-view] .chat-context-cards')).toBeVisible();
     await expect(page.locator('.chat-context-cards article.context-card')).toHaveCount(9);
 

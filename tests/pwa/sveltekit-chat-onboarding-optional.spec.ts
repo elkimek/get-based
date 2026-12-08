@@ -63,8 +63,9 @@ test('optional onboarding imports real DNA and mtDNA offline on first use and re
     await expect(cold.locator('[data-chat-optional-task="genetics"]')).toContainText('1 SNPs · mtDNA H');
     await expect(cold.getByRole('button', { name: 'Re-import DNA', exact: true })).toBeVisible();
     await expect(cold.getByRole('button', { name: 'Re-import mtDNA', exact: true })).toBeVisible();
-    await cold.getByRole('button', { name: 'Continue to context cards', exact: true }).click();
+    await cold.getByRole('button', { name: 'Continue to health interview', exact: true }).click();
     await expect(cold.getByRole('group', { name: 'Onboarding step 3 of 3: Context' })).toBeVisible();
+    await cold.locator('[data-chat-empty-view] summary.chat-onboard-manual-divider').click();
     const catalog = cold.locator('.chat-context-cards [data-context-cards-view]');
     await expect(catalog).toBeVisible(); await expect(catalog.locator('article.context-card')).toHaveCount(9);
     const info = catalog.getByRole('button', { name: 'Why Health Goals matters', exact: true });

@@ -1,7 +1,7 @@
 import type { VoiceSynthesisResult } from '../types/voice-provider.js';
 import type { VoiceKind } from '../types/voice-local.js';
 import type { ChatCaptureMode, ChatSpeechMode as SpeechButtonMode } from './chat-voice-contract.js';
-import { publishChatCapture } from './chat-voice-view.js';
+import { publishChatCapture, submitOwnedChatVoice } from './chat-voice-view.js';
 import { captureChatComposerInput } from './chat-composer-input-port.js';
 
 // voice-controller.js — chat microphone and per-message speech orchestration.
@@ -35,6 +35,8 @@ const LOCAL_STT_TIMEOUT_MS = 3 * 60 * 1000;
 // Keep the outer request large to avoid restarting playback between paragraphs.
 const BROWSER_LOCAL_SPEECH_CHUNK_CHARACTERS = 3500;
 const REMOTE_SPEECH_CHUNK_CHARACTERS = 3500;
+const WAVEFORM_BARS = 14;
+const IDLE_LEVELS: readonly number[] = Array.from({ length: WAVEFORM_BARS }, () => 0.14);
 interface CaptureOperation {
   input: HTMLTextAreaElement;
   originCurrent(): boolean;
@@ -43,6 +45,7 @@ interface CaptureOperation {
   controller: AbortController;
   startedAt: number;
   privacy: string;
+  levels: number[];
   ticker: ReturnType<typeof setInterval> | null;
   errorTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -58,9 +61,9 @@ function formatElapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
-function setCaptureUi(mode: ChatCaptureMode, text = '') {
+function setCaptureUi(mode: ChatCaptureMode, text = '', extras?: { elapsed?: string; levels?: readonly number[] }) {
   captureState = mode;
-  publishChatCapture(mode, text);
+  publishChatCapture(mode, text, extras);
 }
 function isCaptureCurrent(operation: CaptureOperation): boolean {
   return capture === operation && operation.originCurrent();
@@ -91,11 +94,12 @@ function tickCapture(operation: CaptureOperation): void {
     if (capture === operation) cancelCapture();
     return;
   }
+  const elapsed = formatElapsed(Date.now() - operation.startedAt);
   if (captureState === 'recording') {
-    setCaptureUi('recording', `Listening · ${formatElapsed(Date.now() - operation.startedAt)} · ${operation.privacy} · tap to finish`);
+    setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, { elapsed, levels: [...operation.levels] });
   } else if (captureState === 'transcribing') {
     const local = operation.settings.inputProvider === 'browser-local';
-    setCaptureUi('transcribing', `${local ? 'Transcribing on this device' : 'Transcribing'} · ${formatElapsed(Date.now() - operation.startedAt)} · tap to cancel`);
+    setCaptureUi('transcribing', `${local ? 'Transcribing on this device' : 'Transcribing'} · ${elapsed}`, { elapsed });
   }
 }
 
@@ -140,12 +144,12 @@ function insertTranscript(input: HTMLTextAreaElement, text: unknown) {
   input.focus();
 }
 
-async function finishVoiceRecording() {
+async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean } = {}) {
   const operation = capture;
   if (!operation?.session || captureState !== 'recording') return false;
   if (!isCaptureCurrent(operation)) { cancelCapture(); return false; }
   const session = operation.session;
-  setCaptureUi('transcribing', 'Preparing transcription… · tap to cancel');
+  setCaptureUi('transcribing', 'Preparing transcription…', { elapsed: '0:00' });
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   try {
     const audio = await session.stop();
@@ -162,11 +166,13 @@ async function finishVoiceRecording() {
     if (!isCaptureCurrent(operation)) return false;
     if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
     insertTranscript(operation.input, result.text);
+    const shouldSubmit = sendAfter && isCaptureCurrent(operation);
     cancelCapture();
     if (result.providerId === 'browser-local' && Number.isFinite(result.inferenceMs)) {
       const execution = result.backend === 'webgpu' ? 'GPU' : 'CPU';
       showNotification(`Transcribed in ${(result.inferenceMs as number / 1000).toFixed(1)}s using ${execution}.`, 'success', 4500);
     }
+    if (shouldSubmit) submitOwnedChatVoice();
     return true;
   } catch (error) {
     if (!isCaptureCurrent(operation)) return false;
@@ -198,10 +204,11 @@ async function startVoiceRecording() {
     input, settings, session: null, controller: new AbortController(), startedAt: 0,
     originCurrent: () => inputCurrent() && profile === state.currentProfile && thread === state.currentThreadId,
     privacy: provider.privacy === 'local' ? 'audio stays on this device' : provider.privacy === 'local-network' ? `audio goes to ${provider.label}` : `audio will be sent to ${provider.label}`,
+    levels: [...IDLE_LEVELS],
     ticker: null, errorTimer: null,
   };
   capture = operation;
-  setCaptureUi('preparing', 'Preparing voice input… · tap to cancel');
+  setCaptureUi('preparing', 'Preparing voice input…');
   operation.ticker = setInterval(() => tickCapture(operation), 1000);
   try {
     if (inputProviderId === 'browser-local') {
@@ -215,9 +222,16 @@ async function startVoiceRecording() {
     }
     await ensureVoiceRequestPrivacy('stt', inputProviderId, settings);
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
-    setCaptureUi('requesting', 'Requesting microphone access… · tap to cancel');
+    setCaptureUi('requesting', 'Requesting microphone access…');
     const session = new VoiceCaptureSession({
       maxDurationMs: MAX_RECORDING_MS,
+      onLevel: level => {
+        if (!isCaptureCurrent(operation) || captureState !== 'recording') return;
+        operation.levels.shift();
+        operation.levels.push(level);
+        const elapsed = formatElapsed(Date.now() - operation.startedAt);
+        setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, { elapsed, levels: [...operation.levels] });
+      },
       onLimit: () => {
         if (isCaptureCurrent(operation)) void finishVoiceRecording();
         else if (capture === operation) cancelCapture();
@@ -231,7 +245,7 @@ async function startVoiceRecording() {
     await session.start();
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) { session.cancel(); return false; }
     operation.startedAt = Date.now(); tickCapture(operation);
-    setCaptureUi('recording', `Listening · 0:00 · ${operation.privacy} · tap to finish`);
+    setCaptureUi('recording', `Listening · 0:00 · ${operation.privacy}`, { elapsed: '0:00', levels: [...operation.levels] });
     return true;
   } catch (error) {
     if (!isCaptureCurrent(operation)) return false;
@@ -251,6 +265,11 @@ export function toggleVoiceRecording() {
     cancelCapture(); return Promise.resolve(false);
   }
   return startVoiceRecording();
+}
+
+export function finishAndSendVoiceRecording() {
+  if (captureState === 'recording') return finishVoiceRecording({ sendAfter: true });
+  return Promise.resolve(false);
 }
 
 function speechButton(messageIndex: number) {

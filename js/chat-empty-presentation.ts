@@ -74,7 +74,7 @@ export function projectChatEmpty(input: ChatEmptyInput) {
   } else if (kind === 'partial' || kind === 'initial') {
     if (kind === 'partial') {
       body = `${filled >= 6 ? 'Almost there' : filled >= 3 ? 'Nice progress' : 'Good start'}, ${name}! You've filled ${filled} of 9 context areas.`;
-    } else {
+    } else if (!connected) {
       strong = 'Add optional context.';
       body = 'These cards improve lab interpretation and help suggest what to test. Everything is optional.';
     }
@@ -91,15 +91,15 @@ export function projectChatEmpty(input: ChatEmptyInput) {
   const contextCards = kind === 'initial' || kind === 'partial';
   const remaining = Math.max(0, 9 - filled);
   const interview: ChatContextInterviewCard | null = contextCards && connected && remaining > 0 ? {
-    title: filled > 0 ? 'Finish your context by chatting' : 'Fill your context by chatting (~2 min)',
+    title: filled > 0 ? 'Finish your health profile by chat' : 'Tell me about your health (~2 min)',
     body: filled > 0
-      ? `Skip the remaining ${remaining} form${remaining === 1 ? '' : 's'} — answer a few quick questions (including supplements & cycle if relevant), confirm a short summary, apply in one click, then get tailored blood test ideas.`
-      : 'Skip clicking through forms — answer a few natural questions about your goals, history, daily habits, supplements, and cycle. I will summarize everything for you to confirm, prepare your cards in one step, then suggest the best blood tests.',
-    ctaLabel: filled > 0 ? 'Finish context by chat' : 'Start context chat',
+      ? `Skip the remaining ${remaining} form${remaining === 1 ? '' : 's'} — talk with the mic or type naturally. I'll summarize what you share for your sign-off and prepare 1-click review cards.`
+      : 'Speak with the mic or type naturally — I will ask a few quick questions about your goals, history, habits, supplements, and cycle, summarize everything for your sign-off, and prepare review cards you apply in one click.',
+    ctaLabel: filled > 0 ? 'Finish by voice or chat' : 'Start voice or text interview',
     manualHeading: 'Or fill cards manually',
   } : null;
   const connectTip = contextCards && !connected
-    ? 'Tip: connect AI anytime to fill these in a 2-minute conversation instead of clicking through forms.'
+    ? 'Tip: connect AI anytime to fill these in a 2-minute voice or text conversation instead of clicking through forms.'
     : '';
   return {
     ...input, body, strong, label, actions, contextCards, interview, connectTip,
