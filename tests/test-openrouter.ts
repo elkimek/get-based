@@ -161,7 +161,7 @@ assert('settings provider bridge resolves module APIs without publishing globals
     !settingsBridgeSrc.includes('settingsWindow') &&
     !settingsBridgeSrc.includes('PROVIDER_PANEL_BRIDGE_NAMES'));
 assert('settings records existing provider before provider-key onboarding return',
-  settingsSrc.includes('setSettingsProviderHadProvider(hasAIProvider());')
+  settingsSrc.includes('setSettingsProviderHadProvider(hasChatResponseBackend());')
     && settingsSrc.includes('configureSettingsProviderBridgeDeps({')
     && settingsBridgeSrc.includes('hadProviderBeforeSettings: () => settingsHadProvider')
     && settingsBridgeSrc.includes('providerPanels.configureProviderPanelDeps({')
