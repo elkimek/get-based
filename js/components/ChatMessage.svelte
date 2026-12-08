@@ -18,7 +18,7 @@
     return ownChatMessageEditorHost(root, next => flushSync(() => { editor = next; editorBusy = false; }), value => flushSync(() => { editorBusy = value; }));
   }
 </script>
-<ChatToolActivity activity={liveText !== null ? activity : view.toolActivity} live={liveText !== null} />
+<ChatToolActivity activity={liveText !== null ? activity : view.toolActivity} live={liveText !== null && (liveText === '' || activity.some(step => step.status === 'running'))} />
 <div class="chat-msg chat-{view.role === 'user' ? 'user' : 'ai'} chat-avatar-anchor {MESSAGE_BUBBLE} {view.auto ? AUTO_BUBBLE : NORMAL_BUBBLE + ' ' + (view.role === 'user' ? USER_BUBBLE : ASSISTANT_BUBBLE)}"
   class:chat-msg-auto={view.auto} class:chat-avatar-photo={view.avatar.photo} class:chat-avatar-branded={view.avatar.branded}
   id={view.index >= 0 ? `chat-msg-${view.index}` : undefined} role="article" aria-label={view.label}
@@ -29,8 +29,7 @@
   {#if editor}
     <ChatMessageEditor draft={editor.draft} current={editor.current} cancel={editor.cancel} submit={editor.submit} busy={editorBusy}/>
   {:else if liveText !== null}
-    <div class="gb:transcript:whitespace-pre-wrap">{liveText}</div>
-    <div class="chat-live-working" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="gb:transcript:whitespace-pre-wrap">{liveText}</div><div class="chat-live-working" aria-hidden="true"><span></span><span></span><span></span></div>
   {:else}
     {#if view.images}<ChatStoredImages view={view.images}/>{/if}
     {#if view.error !== null}
