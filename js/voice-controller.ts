@@ -53,6 +53,7 @@ interface CaptureOperation {
   privacy: string;
   levels: number[];
   liveParts: string[];
+  segmentFailed: boolean;
   segmentChain: Promise<void>;
   ticker: ReturnType<typeof setInterval> | null;
   errorTimer: ReturnType<typeof setTimeout> | null;
@@ -186,23 +187,27 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
     let resultBackend: string | undefined;
     if (hadStreamedSegments) {
       await operation.segmentChain;
-      if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
-      if (tailSegment && tailSegment.size > 44) {
+      if (!isCaptureCurrent(operation)) return false;
+      if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
+      if (!operation.segmentFailed && tailSegment && tailSegment.size > 44) {
         try {
           const tailResult = await transcribeVoice(tailSegment, { settings: operation.settings, signal: operation.controller.signal });
-          if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
+          if (!isCaptureCurrent(operation)) return false;
+          if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
           const tailText = cleanStreamedChunk(tailResult.text);
           if (tailText) operation.liveParts.push(tailText);
           resultProviderId = tailResult.providerId;
           resultInferenceMs = tailResult.inferenceMs;
           resultBackend = tailResult.backend;
         } catch (err) {
+          if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
           if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          operation.segmentFailed = true;
         }
       }
-      finalText = operation.liveParts.join(' ').trim();
+      if (!operation.segmentFailed) finalText = operation.liveParts.join(' ').trim();
     }
-    if (!finalText) {
+    if (!finalText || operation.segmentFailed) {
       if (!audio.size) throw new Error('The recording was empty.');
       const result = await transcribeVoice(audio, { settings: operation.settings, signal: operation.controller.signal });
       if (!isCaptureCurrent(operation)) return false;
@@ -259,6 +264,7 @@ async function startVoiceRecording() {
         : `audio streams live to ${provider.label}`,
     levels: [...IDLE_LEVELS],
     liveParts: [],
+    segmentFailed: false,
     segmentChain: Promise.resolve(),
     ticker: null, errorTimer: null,
   };
@@ -307,7 +313,8 @@ async function startVoiceRecording() {
               });
             }
           } catch {
-            // Keep recording alive; final stop falls back to the full MediaRecorder blob if needed.
+            // Mark incomplete so finishVoiceRecording falls back to the full MediaRecorder blob.
+            operation.segmentFailed = true;
           }
         });
       },

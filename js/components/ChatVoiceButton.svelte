@@ -13,31 +13,6 @@
         ? 'Allow mic…'
         : 'Preparing…',
   );
-  let voiceBtn = $state<HTMLButtonElement | undefined>(undefined);
-  let prevVoiceControl: HTMLElement | null = null;
-  $effect.pre(() => {
-    void view.mode;
-    const doc = root?.ownerDocument;
-    const active = doc?.activeElement;
-    prevVoiceControl = active instanceof HTMLElement
-      && (active.id === 'chat-voice-btn' || (Boolean(active.closest('[data-chat-owned-voice]')) && root?.contains(active)))
-      ? active
-      : null;
-  });
-  $effect(() => {
-    const mode = view.mode;
-    const removedControl = prevVoiceControl;
-    prevVoiceControl = null;
-    if (!removedControl || removedControl.isConnected) return;
-    const doc = root?.ownerDocument;
-    if (!voiceBtn || !doc || doc.activeElement === voiceBtn) return;
-    // Restore focus only when the previously focused voice button was unmounted
-    // by a mode transition (never during in-place waveform/timer updates), and
-    // do not steal focus from #chat-input after transcription completes.
-    if (mode !== 'idle' || doc.activeElement === doc.body || doc.activeElement === null) {
-      voiceBtn.focus();
-    }
-  });
 </script>
 {#if control.recording}
   <div class="chat-voice-bar" data-chat-owned-voice role="group" aria-label="Voice recording controls">
@@ -52,7 +27,7 @@
           <span class="chat-voice-bar-item" style:height={`${Math.round(4 + Math.max(0.06, Math.min(1, level)) * 14)}px`}></span>
         {/each}
       </span>
-      <button bind:this={voiceBtn} type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
+      <button type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
         class="chat-voice-btn chat-voice-pill-confirm recording"
         aria-label={control.label} aria-pressed="true" title="Stop and insert into message"
         onclick={() => toggleOwnedChatVoice(root)}>
@@ -68,7 +43,7 @@
     <div class="chat-voice-pill is-busy">
       <span class="chat-voice-busy-dot" aria-hidden="true"></span>
       <span class="chat-voice-busy-label">{busyLabel}</span>
-      <button bind:this={voiceBtn} type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
+      <button type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
         class="chat-voice-btn chat-voice-pill-cancel busy"
         disabled={control.disabled} aria-label={control.label} aria-pressed="false" title={control.title}
         onclick={() => toggleOwnedChatVoice(root)}>
@@ -77,7 +52,7 @@
     </div>
   </div>
 {:else}
-  <button bind:this={voiceBtn} type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
+  <button type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
     class="chat-voice-btn {COMPOSER_TOOL_BUTTON} gb:composer:disabled:opacity-50 gb:composer:disabled:cursor-not-allowed gb:composer:[&.recording]:border-danger gb:composer:[&.recording]:text-danger-ink gb:composer:[&.recording]:bg-[color-mix(in_srgb,var(--red)_14%,var(--bg-card))] gb:composer:[&.recording]:motion-safe:animate-pulse gb:composer:[&.busy]:opacity-70"
     class:recording={control.recording} class:busy={control.busy} disabled={control.disabled}
     aria-label={control.label} aria-pressed={control.recording} title={control.title} onclick={()=>toggleOwnedChatVoice(root)}>

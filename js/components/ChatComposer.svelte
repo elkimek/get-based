@@ -12,7 +12,22 @@
   import { INITIAL_CHAT_CAPTURE, type ChatCaptureView } from '../chat-voice-contract.js';
   import { ownChatCapture } from '../chat-voice-view.js';
   let voice = $state<ChatCaptureView>({ ...INITIAL_CHAT_CAPTURE });
-  function registerVoice(element: HTMLElement) { return ownChatCapture(element, next => flushSync(() => { voice = next; })); }
+  function registerVoice(element: HTMLElement) {
+    return ownChatCapture(element, next => {
+      const doc = element.ownerDocument;
+      const active = doc?.activeElement;
+      const prevControl = active instanceof HTMLElement
+        && (active.id === 'chat-voice-btn' || (Boolean(active.closest('[data-chat-owned-voice]')) && element.contains(active)))
+        ? active : null;
+      flushSync(() => { voice = next; });
+      if (prevControl && !prevControl.isConnected) {
+        const nextBtn = doc.getElementById('chat-voice-btn');
+        if (nextBtn instanceof HTMLElement && (next.mode !== 'idle' || doc.activeElement === doc.body || doc.activeElement === null)) {
+          nextBtn.focus();
+        }
+      }
+    });
+  }
   import ChatAttachmentPreview from './ChatAttachmentPreview.svelte';
   import ChatAttachmentMenu from './ChatAttachmentMenu.svelte';
   import { INITIAL_CHAT_ATTACHMENTS, ownChatAttachments, pasteChatAttachments, type ChatAttachmentView } from '../chat-attachment-view.js';

@@ -476,9 +476,14 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
     const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
     const sendBtn = document.getElementById('chat-send-btn') as HTMLButtonElement | null;
     if (input && sendBtn && !isChatRuntimeStreaming()) {
-      input.value = 'My health context cards are saved. Recommend a prioritized starter blood test panel for my profile (Core, Targeted, Optional), include fasting or cycle timing tips, and let me know how you can help me find where and how to get them.';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      sendBtn.click();
+      if (input.value.trim()) {
+        showNotification('Send or clear your current draft before starting the blood-test prompt.', 'info');
+        input.focus();
+      } else {
+        input.value = 'My health context cards are saved. Recommend a prioritized starter blood test panel for my profile (Core, Targeted, Optional), include fasting or cycle timing tips, and let me know how you can help me find where and how to get them.';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        sendBtn.click();
+      }
     }
   } else if (action === 'import-health-file-from-draft') {
     (document.getElementById('pdf-input') as HTMLInputElement | null)?.click();
