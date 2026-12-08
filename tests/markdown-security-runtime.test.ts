@@ -17,7 +17,7 @@ afterAll(async () => {
   await new Promise<void>(resolve => setTimeout(resolve, 0));
 });
 const ALLOWED_TAGS = new Set([
-  'A', 'BLOCKQUOTE', 'CODE', 'DIV', 'EM', 'HR', 'LI', 'OL', 'PRE',
+  'A', 'BLOCKQUOTE', 'CODE', 'DEL', 'DIV', 'EM', 'HR', 'LI', 'OL', 'PRE',
   'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL',
 ]);
 
@@ -30,10 +30,20 @@ function renderIntoDom(markdown: unknown) {
 function expectAllowlistedDom(root: HTMLElement) {
   for (const element of root.querySelectorAll('*')) {
     expect(ALLOWED_TAGS.has(element.tagName), `unexpected tag <${element.tagName.toLowerCase()}>`).toBe(true);
+    if (element.tagName === 'DEL') {
+      expect(element.attributes.length).toBe(0);
+    }
+    const isMarkdownHeading = element.tagName === 'DIV' && /^chat-h[1-3]$/.test(element.className);
+    if (isMarkdownHeading) {
+      expect(element.getAttribute('role')).toBe('heading');
+      expect(element.getAttribute('aria-level')).toMatch(/^[3-6]$/);
+    }
     for (const attribute of element.attributes) {
       expect(attribute.name.startsWith('on'), `event attribute ${attribute.name}`).toBe(false);
       if (element.tagName === 'A') {
         expect(['href', 'target', 'rel'].includes(attribute.name)).toBe(true);
+      } else if (isMarkdownHeading) {
+        expect(['class', 'role', 'aria-level'].includes(attribute.name)).toBe(true);
       } else {
         expect(attribute.name).toBe('class');
       }
@@ -51,7 +61,9 @@ describe('Markdown renderer DOM security boundary', () => {
   it('renders every supported chat shape through the fixed tag allowlist', () => {
     const root = renderIntoDom([
       '# Main heading',
-      'A **strong** and *emphasized* paragraph with `inline <code>`.',
+      '## Subheading',
+      '#### Deep heading',
+      'A **strong**, *emphasized*, and ~~struck~~ paragraph with `inline <code>`.',
       '[Source & details](https://example.com/path?a=1&b=2)',
       'Bare link: https://example.org/report.',
       '> A quoted result',
@@ -70,6 +82,13 @@ describe('Markdown renderer DOM security boundary', () => {
     ].join('\n'));
 
     expectAllowlistedDom(root);
+    const del = root.querySelector('del');
+    expect(del?.textContent).toBe('struck');
+    expect(del?.attributes.length).toBe(0);
+    expect(root.querySelector('.chat-h1')?.getAttribute('role')).toBe('heading');
+    expect(root.querySelector('.chat-h1')?.getAttribute('aria-level')).toBe('3');
+    expect(root.querySelector('.chat-h2')?.getAttribute('aria-level')).toBe('4');
+    expect(root.querySelector('.chat-h3')?.getAttribute('aria-level')).toBe('6');
     expect(root.textContent).toContain('Source & details');
     expect(root.textContent).toContain('https://example.org/report.');
     expect(root.textContent).toContain('hs-CRP');
@@ -275,5 +294,30 @@ describe('private native conversation source links', () => {
     const root = renderIntoDom('[**Lab** guide](https://example.com/a*b*c?x=**1**)'), link = root.querySelector('a')!;
     expect(link.getAttribute('href')).toBe('https://example.com/a*b*c?x=**1**');
     expect(link.querySelector('strong')?.textContent).toBe('Lab');
+  });
+
+  it('preserves paired tildes and asterisks inside bare URLs while still wrapping delimited URLs', () => {
+    const bare = renderIntoDom('See https://example.com/~~draft~~ and https://example.com/a*b*c');
+    expectAllowlistedDom(bare);
+    const bareLinks = Array.from(bare.querySelectorAll('a'));
+    expect(bareLinks.map(a => a.getAttribute('href'))).toEqual([
+      'https://example.com/~~draft~~',
+      'https://example.com/a*b*c',
+    ]);
+    expect(bare.querySelector('del, em')).toBeNull();
+
+    const wrapped = renderIntoDom('~~https://example.com/old~~ and **see https://example.com/bold**');
+    expectAllowlistedDom(wrapped);
+    expect(wrapped.querySelector('del > a')?.getAttribute('href')).toBe('https://example.com/old');
+    expect(wrapped.querySelector('strong > a')?.getAttribute('href')).toBe('https://example.com/bold');
+  });
+
+  it('stays linear-time on large messages with thousands of delimiter-terminated bare URLs', () => {
+    const payload = 'https://a.example/* '.repeat(5000);
+    const start = performance.now();
+    const html = renderMarkdown(payload);
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs).toBeLessThan(500);
+    expect(html.includes('href="https://a.example/*"')).toBe(true);
   });
 });

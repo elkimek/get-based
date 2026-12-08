@@ -42,6 +42,12 @@ export function qualifyEMFPWACompilerAnnotations(nativeHTML:string,candidateHTML
   const rfMeters=native.querySelector('#emf-meters-rfMicrowave'),acMagMeters=native.querySelector('#emf-meters-acMagnetic');
   const uhs2=rfMeters?.querySelector('option[value="Alpha Lab UHS2"]');
   if(uhs2&&acMagMeters){const sltEm3=acMagMeters.querySelector('option[value="Safe Living Technologies EM3"]');assert.ok(sltEm3,'Expected Alpha Lab UHS2 anchor in AC magnetic meter preset list');acMagMeters.insertBefore(uhs2,sltEm3);}
+  // Reviewed Markdown a11y fix: chat-h1/h2/h3 headings expose role="heading" and aria-level 3-5.
+  for(const mdHeading of native.querySelectorAll('div.chat-h1, div.chat-h2, div.chat-h3')){
+   assert.deepEqual([...mdHeading.attributes].map(a=>[a.name,a.value]),[['class',mdHeading.className]]);
+   const level=mdHeading.classList.contains('chat-h1')?'3':mdHeading.classList.contains('chat-h2')?'4':'5';
+   mdHeading.setAttribute('role','heading');mdHeading.setAttribute('aria-level',level);
+  }
   assert.equal(markerSignature(native).length,0,'Immutable native EMF state has no compiler comments');
   assert.ok(markers.length>0,'Reviewed genuine EMF owner must contribute compiler annotations');
   for(const[,value]of markers)assert.ok(value!==null&&['','[',']','[0','[1','[2','[-1'].includes(value),'Only reviewed EMF branch/fragment comment values');
@@ -78,6 +84,10 @@ export function buildEMFPWAAnnotatedExpectations(oracle:EMFComparisonNativeOracl
    const native=dom.window.document.createElement('main');native.innerHTML=tooltip.recentTouch.raw;const button=native.querySelector('.context-back-btn');assert.ok(button);assert.equal(button.getAttribute('title'),'Back to EMF assessments');button.removeAttribute('title');button.setAttribute('aria-describedby','app-tooltip');assert.equal(native.innerHTML,tooltip.desktop.raw,'Exact independently frozen desktop tooltip effect');
    const candidate=dom.window.document.createElement('main');candidate.innerHTML=preview;const current=candidate.querySelector('.context-back-btn');assert.ok(current);assert.equal(current.getAttribute('title'),'Back to EMF assessments');current.removeAttribute('title');current.setAttribute('aria-describedby','app-tooltip');out['import-preview-desktop']=qualifyEMFPWACompilerAnnotations(tooltip.desktop.raw,candidate.innerHTML,candidate.innerHTML);
    native.innerHTML=oracle.raw['cached-interpretation']!;const title=native.querySelector('h3'),body=native.querySelector('#emf-interp-body'),meta=native.querySelector('#emf-interp-meta');assert.ok(title&&body&&meta);const bodyPrefix='\n      ',bodySuffix='\n    ',metaPrefix='\n        ',metaSuffix='\n      ';assert.ok(body.innerHTML.startsWith(bodyPrefix)&&body.innerHTML.endsWith(bodySuffix));assert.ok(meta.textContent?.startsWith(metaPrefix)&&meta.textContent.endsWith(metaSuffix));
+   for(const mdHeading of body.querySelectorAll('div.chat-h1, div.chat-h2, div.chat-h3')){
+    const level=mdHeading.classList.contains('chat-h1')?'3':mdHeading.classList.contains('chat-h2')?'4':'5';
+    mdHeading.setAttribute('role','heading');mdHeading.setAttribute('aria-level',level);
+   }
    const pristine=renderEMFInterpretationModal(title.textContent,true,()=>({kind:'markdown',sanitizedHTML:body.innerHTML.slice(bodyPrefix.length,-bodySuffix.length)}),()=>meta.textContent!.slice(metaPrefix.length,-metaSuffix.length));
    out['cached-interpretation']=qualifyEMFPWACompilerAnnotations(oracle.raw['cached-interpretation']!,pristine,pristine);
   }finally{dom.window.close();}

@@ -106,3 +106,28 @@ it('owns composer edit mode without replacing its input or draft', () => {
   expect(document.querySelector('.chat-input-area')!.classList.contains('chat-message-edit-active')).toBe(false);
   expect(input()).toBe(original); expect(input().value).toBe('Unsent draft');
 });
+
+it('keeps #chat-messages keyboard-scrollable and clears the drop overlay on window dragend and blur', () => {
+  ensureChatShell();
+  const messages = document.getElementById('chat-messages')!;
+  expect(messages.getAttribute('tabindex')).toBe('0');
+
+  const dropZone = document.querySelector<HTMLElement>('[data-chat-attachment-drop]')!;
+  const overlay = document.getElementById('chat-drop-overlay')!;
+  expect(overlay.hidden).toBe(true);
+
+  const makeFileDragOver = () => {
+    const event = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], dropEffect: '' } });
+    return event;
+  };
+
+  for (const cleanupEvent of ['dragend', 'blur'] as const) {
+    dropZone.dispatchEvent(makeFileDragOver());
+    expect(dropZone.classList.contains('chat-drop-active')).toBe(true);
+    expect(overlay.hidden).toBe(false);
+    window.dispatchEvent(new Event(cleanupEvent));
+    expect(dropZone.classList.contains('chat-drop-active')).toBe(false);
+    expect(overlay.hidden).toBe(true);
+  }
+});

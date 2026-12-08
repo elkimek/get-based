@@ -29,6 +29,7 @@
      X button, Escape, or the fullscreen-mode toggle. */
   pointer-events: none;
 }
+@utility chat-closed-layout-backdrop-desktop { background: transparent; }
 @utility chat-closed-layout-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--chat-panel-width, 600px), 100vw);
   background: var(--bg-secondary); border-left: 1px solid var(--border);
@@ -60,5 +61,8 @@
 }
 
 .chat-backdrop { @apply gb:chat-closed-layout-backdrop; }
+@media (min-width: 769px) {
+  .chat-backdrop { @apply gb:chat-closed-layout-backdrop-desktop; }
+}
 .chat-panel { @apply gb:chat-closed-layout-panel; }
 .chat-rail-back { @apply gb:chat-closed-layout-rail-back; }

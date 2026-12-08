@@ -33,14 +33,46 @@ export function applyInlineMarkdown(text: unknown) {
   const formatEmphasis = (value: string) => value
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~(.+?)~~/g, '<del>$1</del>')
     .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
+
+  const countToken = (value: string, pattern: RegExp) => (value.match(pattern) || []).length;
+  const bareUrlDelims = [
+    { delim: '***', pattern: /\*\*\*/g },
+    { delim: '**', pattern: /(?<!\*)\*\*(?!\*)/g },
+    { delim: '~~', pattern: /~~/g },
+    { delim: '*', pattern: /(?<!\*)\*(?!\*)/g },
+  ] as const;
+  type BareUrlDelim = (typeof bareUrlDelims)[number]['delim'];
+  const openCounts: Record<BareUrlDelim, number> = { '***': 0, '**': 0, '~~': 0, '*': 0 };
+  let scannedTo = 0;
+  const advanceDelimiterCounts = (source: string, to: number) => {
+    let idx = scannedTo;
+    while (idx < to) {
+      const ch = source[idx];
+      if (ch === '*') {
+        let run = 1;
+        while (idx + run < to && source[idx + run] === '*') run++;
+        if (run === 1) openCounts['*']++;
+        else if (run === 2) openCounts['**']++;
+        else openCounts['***'] += Math.floor(run / 3);
+        idx += run;
+      } else if (ch === '~' && idx + 1 < to && source[idx + 1] === '~') {
+        openCounts['~~']++;
+        idx += 2;
+      } else {
+        idx++;
+      }
+    }
+    scannedTo = to;
+  };
 
   let html = formatEmphasis(escapeHTML(normalizeComparisonEntities(String(text ?? ''))
     // NUL is reserved for internal placeholders and has no useful display form.
     .replace(/\u0000/g, '\ufffd'))
     // Protect code before processing links or emphasis inside it.
     .replace(/`([^`\n]+?)`/g, (_, code) => protect(`<code>${code}</code>`))
-    // Protect Markdown links before emphasis so '*' inside URLs is never rewritten.
+    // Protect Markdown links before emphasis so '*' or '~~' inside URLs is never rewritten.
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
       const formattedLabel = formatEmphasis(label);
       const source = parseConversationSourceLink(url);
@@ -49,13 +81,37 @@ export function applyInlineMarkdown(text: unknown) {
       // The whole input, including the label, was escaped before Markdown tags
       // were introduced. Protect the complete anchor from the bare-URL pass.
       return protect(`<a href="${safe}" target="_blank" rel="noopener noreferrer">${formattedLabel}</a>`);
-    }))
+    })
+    // Protect bare URLs before emphasis so '*' or '~~' inside URLs (e.g.
+    // https://example.com/~~draft~~) is never rewritten into inline tags.
+    // Maintain running O(n) delimiter counts across the single pass and trim a
+    // trailing emphasis delimiter only when it closes an open delimiter started
+    // before the URL (e.g. ~~https://example.com~~ or **see https://example.com**).
     // NUL also delimits protected Markdown that immediately follows a URL.
-    // URL-valid terminal punctuation stays in the destination; authors can use
-    // an explicit Markdown link when sentence punctuation must be separate.
-    .replace(/(?<!")(https?:\/\/[^\s\u0000<>")\]]+)/g, url => {
-      return `<a href="${safeMarkdownHref(url)}" target="_blank" rel="noopener noreferrer">${url}</a>`;
-    });
+    .replace(/(?<!")(https?:\/\/[^\s\u0000<>")\]]+)/g, (url, _group, offset: number, source: string) => {
+      advanceDelimiterCounts(source, offset);
+      let dest = url;
+      let trailing = '';
+      let trimmed = true;
+      while (trimmed) {
+        trimmed = false;
+        for (const { delim, pattern } of bareUrlDelims) {
+          if (!dest.endsWith(delim)) continue;
+          if (openCounts[delim] % 2 !== 1) continue;
+          const candidate = dest.slice(0, -delim.length);
+          if (candidate.length <= 'https://'.length) continue;
+          if (countToken(candidate, pattern) % 2 === 0) {
+            dest = candidate;
+            trailing = delim + trailing;
+            openCounts[delim]++;
+            trimmed = true;
+            break;
+          }
+        }
+      }
+      scannedTo = offset + url.length;
+      return protect(`<a href="${safeMarkdownHref(dest)}" target="_blank" rel="noopener noreferrer">${dest}</a>`) + trailing;
+    }));
 
   // Resolve placeholders recursively so a protected link label can contain a
   // protected inline-code span without repeatedly rescanning the whole output.
@@ -126,7 +182,7 @@ function renderMarkdownBlocks(text: string, blockquoteDepth: number): string {
     const headingMatch = line.match(/^(#{1,6})\s+(.+)/);
     if (headingMatch) {
       const level = Math.min(3, headingMatch[1]!.length);
-      blocks.push(`<div class="chat-h${level}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
+      blocks.push(`<div class="chat-h${level}" role="heading" aria-level="${Math.min(6, headingMatch[1]!.length + 2)}">${applyInlineMarkdown(headingMatch[2]!)}</div>`);
       i++;
       continue;
     }

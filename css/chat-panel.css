@@ -40,6 +40,9 @@
      X button, Escape, or the fullscreen-mode toggle. */
   pointer-events: none;
 }
+@media (min-width: 769px) {
+  .chat-backdrop { background: transparent; }
+}
 .chat-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--chat-panel-width, 600px), 100vw);
   background: var(--bg-secondary); border-left: 1px solid var(--border);

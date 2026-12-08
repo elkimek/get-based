@@ -11,6 +11,7 @@ import {
   callAssistantFeatureAI, getAssistantFeatureIdentity, hasAssistantFeatureProvider,
 } from './ai-feature-routing.js';
 import { renderThreadList, saveChatThreadIndex } from './chat-threads.js';
+import { updateSummaryButton } from './chat-header-presentation.js';
 import { renderMarkdown } from './markdown.js';
 import { closeModalOverlay, openModalOverlay, trapModalFocus } from './modal-lifecycle.js';
 import { renderHTML as renderSummaryPresentation } from './components/ChatSummaryPresentation.svelte.html.js';
@@ -20,6 +21,7 @@ import {
   appendImportedArrayItem,
   deleteImportedArrayItems,
   ensureImportedArray,
+  getConfiguredArrayItemId,
   replaceImportedArrayItem,
 } from './data-merge.js';
 import { createUniqueId } from './unique-id.js';
@@ -119,6 +121,7 @@ export async function summarizeThread() {
     const saved = _getLatestSavedSummary(thread.id);
     _showSummaryModal(thread.summary, {
       ...thread,
+      _savedId: saved?.id,
       summaryAttribution: saved?.attribution === 'Written with Grok' ? saved.attribution : 'AI-generated',
     });
     return;
@@ -202,6 +205,7 @@ async function _generateSummary() {
 
     renderThreadList();
     renderSavedSummaries();
+    updateSummaryButton();
 
     const savedSummary = _getLatestSavedSummary(thread.id);
     _showSummaryModal(text, {
@@ -271,10 +275,147 @@ if (typeof globalThis.addEventListener === 'function') {
   });
 }
 
+function deleteEmptyRecordEntry(parent: Record<string, unknown>, key: string) {
+  const child = parent[key];
+  if (child && typeof child === 'object' && !Array.isArray(child) && Object.keys(child as Record<string, unknown>).length === 0) {
+    delete parent[key];
+  }
+}
+
+function restorePathMetaEntry(rootRecord: Record<string, unknown>, metaKey: string, arrayPath: string, itemId: string, previous: unknown) {
+  const meta = rootRecord[metaKey];
+  if (previous === undefined) {
+    if (!meta || typeof meta !== 'object') return;
+    const metaMap = meta as Record<string, unknown>;
+    const pathMap = metaMap[arrayPath];
+    if (pathMap && typeof pathMap === 'object') {
+      delete (pathMap as Record<string, unknown>)[itemId];
+      deleteEmptyRecordEntry(metaMap, arrayPath);
+    }
+    deleteEmptyRecordEntry(rootRecord, metaKey);
+    return;
+  }
+  const metaMap = (meta && typeof meta === 'object' ? meta : (rootRecord[metaKey] = {})) as Record<string, unknown>;
+  const pathMap = (metaMap[arrayPath] && typeof metaMap[arrayPath] === 'object'
+    ? metaMap[arrayPath]
+    : (metaMap[arrayPath] = {})) as Record<string, unknown>;
+  pathMap[itemId] = previous;
+}
+
 export async function deleteSavedSummary(id: unknown) {
   if (!state.importedData.chatSummaries) return;
-  deleteImportedArrayItems(state.importedData, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
-  await saveImportedData();
+  const profile = state.currentProfile;
+  const root = state.importedData;
+  const target = _getSavedSummaries().find(s => s.id === id);
+  if (!target) return;
+  const threadId = target.threadId;
+  const thread = threadId ? state.chatThreads.find(t => t.id === threadId) : null;
+  const summaryFields = ['summary', 'summaryDate', 'summaryModel', 'summaryCost', 'summaryAttribution'] as const;
+  const previousThreadFields = thread ? Object.fromEntries(summaryFields.map(field => [field, thread[field]])) : null;
+  const restoreThreadFields = () => {
+    if (!thread || !previousThreadFields) return;
+    for (const field of summaryFields) {
+      if (previousThreadFields[field] === undefined) delete thread[field];
+      else (thread as Record<string, unknown>)[field] = previousThreadFields[field];
+    }
+  };
+  if (thread) {
+    const remaining = _getSavedSummaries()
+      .filter(s => s.threadId === threadId && s.id !== id)
+      .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+    if (remaining && typeof remaining.content === 'string') {
+      thread.summary = remaining.content;
+      if (typeof remaining.createdAt === 'string') thread.summaryDate = remaining.createdAt;
+      else delete thread.summaryDate;
+      if (typeof remaining.model === 'string') thread.summaryModel = remaining.model;
+      else delete thread.summaryModel;
+      thread.summaryAttribution = remaining.attribution === 'Written with Grok' ? remaining.attribution : 'AI-generated';
+      if (remaining.cost) thread.summaryCost = remaining.cost as NonNullable<typeof thread.summaryCost>;
+      else delete thread.summaryCost;
+    } else {
+      delete thread.summary;
+      delete thread.summaryDate;
+      delete thread.summaryModel;
+      delete thread.summaryCost;
+      delete thread.summaryAttribution;
+    }
+    const indexSaved = await saveChatThreadIndex();
+    if (!indexSaved) {
+      restoreThreadFields();
+      if (state.currentProfile === profile && state.importedData === root) {
+        updateSummaryButton();
+        renderThreadList();
+        showNotification('Could not delete summary. Reload conversations and try again.', 'error');
+      }
+      return;
+    }
+    if (state.currentProfile !== profile || state.importedData !== root) return;
+  }
+  const rootRecord = root as unknown as Record<string, unknown>;
+  const targetId = getConfiguredArrayItemId('chatSummaries', target) || (typeof target.id === 'string' ? target.id : '');
+  const initialIndex = Array.isArray(root.chatSummaries)
+    ? root.chatSummaries.findIndex((s: unknown) => (s as SavedSummaryReader).id === id)
+    : -1;
+  const deletedBefore = rootRecord._deleted && typeof rootRecord._deleted === 'object'
+    ? (rootRecord._deleted as Record<string, unknown>).chatSummaries
+    : undefined;
+  const hadDeletedEntry = Boolean(targetId && Array.isArray(deletedBefore) && deletedBefore.includes(targetId));
+  const readMetaValue = (metaKey: string) => {
+    if (!targetId) return undefined;
+    const meta = rootRecord[metaKey];
+    if (!meta || typeof meta !== 'object') return undefined;
+    const pathMap = (meta as Record<string, unknown>).chatSummaries;
+    if (!pathMap || typeof pathMap !== 'object') return undefined;
+    return (pathMap as Record<string, unknown>)[targetId];
+  };
+  const previousDeletedAt = readMetaValue('_deletedAt');
+  const previousDeletedClearedAt = readMetaValue('_deletedClearedAt');
+  const restoreTargetSummary = () => {
+    if (!Array.isArray(root.chatSummaries)) root.chatSummaries = [];
+    if (!root.chatSummaries.some((s: unknown) => (s as SavedSummaryReader).id === id)) {
+      const insertAt = initialIndex >= 0 ? Math.min(initialIndex, root.chatSummaries.length) : root.chatSummaries.length;
+      root.chatSummaries.splice(insertAt, 0, target as NonNullable<typeof root.chatSummaries>[number]);
+    }
+    if (!targetId) return;
+    if (!hadDeletedEntry) {
+      const deleted = rootRecord._deleted;
+      if (deleted && typeof deleted === 'object') {
+        const deletedMap = deleted as Record<string, unknown>;
+        const list = deletedMap.chatSummaries;
+        if (Array.isArray(list)) {
+          const filtered = list.filter(entry => entry !== targetId);
+          if (filtered.length) deletedMap.chatSummaries = filtered;
+          else delete deletedMap.chatSummaries;
+        }
+        deleteEmptyRecordEntry(rootRecord, '_deleted');
+      }
+    }
+    restorePathMetaEntry(rootRecord, '_deletedAt', 'chatSummaries', targetId, previousDeletedAt);
+    restorePathMetaEntry(rootRecord, '_deletedClearedAt', 'chatSummaries', targetId, previousDeletedClearedAt);
+  };
+  deleteImportedArrayItems(root, 'chatSummaries', (s: unknown) => (s as SavedSummaryReader).id === id);
+  let dataSaved: unknown;
+  try {
+    dataSaved = await saveImportedData();
+  } catch {
+    dataSaved = false;
+  }
+  if (dataSaved === false) {
+    restoreTargetSummary();
+    const threadStillPresent = Boolean(thread && state.chatThreads.includes(thread));
+    if (threadStillPresent) restoreThreadFields();
+    if (state.currentProfile === profile && state.importedData === root) {
+      if (threadStillPresent) await saveChatThreadIndex();
+      updateSummaryButton();
+      renderThreadList();
+      renderSavedSummaries();
+      showNotification('Could not delete summary. Try again.', 'error');
+    }
+    return;
+  }
+  if (state.currentProfile !== profile || state.importedData !== root) return;
+  if (thread) renderThreadList();
+  updateSummaryButton();
   renderSavedSummaries();
   _closeSummaryModal();
   showNotification('Summary deleted', 'info');

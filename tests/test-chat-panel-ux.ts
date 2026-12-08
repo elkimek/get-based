@@ -55,6 +55,11 @@ return (async function() {
       const cs = getComputedStyle(backdrop!);
       assert('chat-backdrop pointer-events is "none"',
         cs.pointerEvents === 'none', `actual: ${cs.pointerEvents}`);
+      if (window.innerWidth >= 769) {
+        assert('chat-backdrop is transparent on desktop viewports',
+          cs.backgroundColor === 'rgba(0, 0, 0, 0)' || cs.backgroundColor === 'transparent',
+          `actual: ${cs.backgroundColor}`);
+      }
     }
 
     // ─── 4. openChatPanel does NOT lock body scroll ───────────
