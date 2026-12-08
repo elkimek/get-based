@@ -75,7 +75,7 @@ export interface EvidenceHistoryMessage {
   agentDrafts?: unknown;
 }
 
-const MAX_ACTIVE_INTERVIEW_USER_TURNS = 32;
+const MAX_ACTIVE_INTERVIEW_USER_TURNS = 16;
 
 /**
  * Extract human-authored user messages for evidence verification.
@@ -105,9 +105,12 @@ export function extractChatEvidenceHistory(history: readonly EvidenceHistoryMess
   const interviewAlreadyDrafted = interviewTail.some(item => Array.isArray(item.agentDrafts) && item.agentDrafts.length > 0);
   if (interviewAlreadyDrafted) return { recentUserMessages, interviewUserMessages: undefined };
   const interviewHumanTurns = interviewTail.filter(isHumanUser).map(item => String(item.content));
+  if (interviewHumanTurns.length === 0 || interviewHumanTurns.length > MAX_ACTIVE_INTERVIEW_USER_TURNS) {
+    return { recentUserMessages, interviewUserMessages: undefined };
+  }
   return {
     recentUserMessages,
-    interviewUserMessages: interviewHumanTurns.length > 0 ? interviewHumanTurns.slice(0, MAX_ACTIVE_INTERVIEW_USER_TURNS) : undefined,
+    interviewUserMessages: interviewHumanTurns,
   };
 }
 

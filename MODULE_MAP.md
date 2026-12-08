@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7329 |
+| Internal import edges | 7330 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -5389,7 +5389,7 @@ Native browser modules shipped with the static application.
 
 - [`js/voice-ai-provider.ts`](js/voice-ai-provider.ts) → [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/voice-openrouter-catalog.ts`](js/voice-openrouter-catalog.ts)
 - [`js/voice-audio.ts`](js/voice-audio.ts) → no in-scope imports
-- [`js/voice-capture.ts`](js/voice-capture.ts) → no in-scope imports
+- [`js/voice-capture.ts`](js/voice-capture.ts) → [`js/voice-audio.ts`](js/voice-audio.ts)
 - [`js/voice-catalog-storage.ts`](js/voice-catalog-storage.ts) → no in-scope imports
 - [`js/voice-controller.ts`](js/voice-controller.ts) → [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-speech-component.ts`](js/chat-speech-component.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts), [`js/voice-capture.ts`](js/voice-capture.ts), [`js/voice-local-engine.ts`](js/voice-local-engine.ts), [`js/voice-model-catalog.ts`](js/voice-model-catalog.ts), [`js/voice-player.ts`](js/voice-player.ts), [`js/voice-provider-catalog.ts`](js/voice-provider-catalog.ts), [`js/voice-service.ts`](js/voice-service.ts), [`js/voice-settings-storage.ts`](js/voice-settings-storage.ts), [`js/voice-text.ts`](js/voice-text.ts)
 - [`js/voice-loader.ts`](js/voice-loader.ts) → [`js/chat-composer-input-port.ts`](js/chat-composer-input-port.ts), [`js/chat-voice-view.ts`](js/chat-voice-view.ts), [`js/retrying-module-loader.ts`](js/retrying-module-loader.ts), [`js/state.ts`](js/state.ts), [`js/voice-controller.ts`](js/voice-controller.ts) *(dynamic)*

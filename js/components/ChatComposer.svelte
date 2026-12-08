@@ -36,7 +36,7 @@
         <ChatDiscussion view={discussion} {root}/>
         <ChatAttachmentPreview view={attachments} {root}/>
         <div class={COMPOSER_ROW} inert={editing}>
-          <textarea class={COMPOSER_INPUT} id="chat-input" placeholder={unavailablePlaceholder || (discussion.round ? 'Reply to the discussion…' : 'Ask about your lab results...')} aria-describedby={discussion.round ? 'chat-discussion-composer-help' : undefined} aria-label="Chat message" rows="1" enterkeyhint="send" autocapitalize="sentences" data-chat-key-action="message-input" use:registerInput onpaste={event=>pasteChatAttachments(event.currentTarget,event)} oninput={event => notifyChatComposerInput(event.currentTarget)}></textarea>
+          <textarea class={COMPOSER_INPUT} id="chat-input" placeholder={unavailablePlaceholder || (discussion.round ? 'Reply to the discussion…' : 'Ask about your lab results...')} aria-describedby={discussion.round ? 'chat-discussion-composer-help' : undefined} aria-label="Chat message" rows="1" enterkeyhint="send" autocapitalize="sentences" data-chat-key-action="message-input" use:registerInput onpaste={event=>pasteChatAttachments(event.currentTarget,event)} oninput={event => notifyChatComposerInput(event.currentTarget)}></textarea>{#if (voice.mode === 'recording' || voice.mode === 'transcribing') && voice.preview}<div class="chat-voice-live-preview" role="status" aria-live="polite">{voice.preview}</div>{/if}
           <div class={COMPOSER_TOOLBAR}>
             <div class={"chat-composer-tools " + COMPOSER_GROUP} aria-label="Message tools">
               <ChatAttachmentMenu {root} canAttach={attachments.canAttach} discussionActive={!!discussion.round}/>

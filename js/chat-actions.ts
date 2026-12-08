@@ -221,18 +221,35 @@ async function updateAllAgentDrafts(actionEl: HTMLElement, apply: boolean) {
   pendingBatchMessages.add(message);
   let succeeded = 0, failed = 0;
   try {
+    let appliedContextCards = 0;
     for (const draft of targets) {
       if (!isCurrent()) break;
       if (draft.status !== 'pending') continue;
       const outcome = await updateAgentDraftById(index, draft.id, apply, true);
-      if (outcome === 'ok') succeeded++;
-      else if (outcome === 'failed') failed++;
+      if (outcome === 'ok') {
+        succeeded++;
+        if (apply && draft.kind === 'context') appliedContextCards++;
+      } else if (outcome === 'failed') failed++;
     }
     if (isCurrent() && (succeeded || failed)) {
       if (apply) {
         showNotification(failed
           ? `Applied ${succeeded} of ${succeeded + failed} proposed changes (${failed} need review).`
           : `Applied ${succeeded} ${succeeded === 1 ? 'proposed change' : 'proposed changes'}.`, failed ? 'error' : 'success');
+        if (appliedContextCards >= 2 && typeof document !== 'undefined') {
+          // Reveal the Profile Context cards on the left-hand Dashboard so the
+          // user sees their newly saved cards fill in live and learns where they live.
+          try { sessionStorage.setItem('welcome-details-open', '1'); } catch {}
+          void navigateFromAgent({ view: 'dashboard', marker: '' }, isCurrent).then(result => {
+            if (!result?.changed || !isCurrent()) return;
+            requestAnimationFrame(() => {
+              const section = document.querySelector('#main-content [data-context-cards-view], #main-content .context-cards-grid');
+              if (section instanceof HTMLElement && typeof section.scrollIntoView === 'function') {
+                section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              }
+            });
+          }).catch(() => {});
+        }
       } else {
         showNotification(`Discarded ${succeeded} ${succeeded === 1 ? 'proposed change' : 'proposed changes'}.`, 'info');
       }
@@ -455,6 +472,16 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
     void updateAllAgentDrafts(actionEl, true);
   } else if (action === 'discard-all-agent-drafts') {
     void updateAllAgentDrafts(actionEl, false);
+  } else if (action === 'start-blood-tests-next-step') {
+    const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
+    const sendBtn = document.getElementById('chat-send-btn') as HTMLButtonElement | null;
+    if (input && sendBtn && !isChatRuntimeStreaming()) {
+      input.value = 'My health context cards are saved. Recommend a prioritized starter blood test panel for my profile (Core, Targeted, Optional), include fasting or cycle timing tips, and let me know how you can help me find where and how to get them.';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      sendBtn.click();
+    }
+  } else if (action === 'import-health-file-from-draft') {
+    (document.getElementById('pdf-input') as HTMLInputElement | null)?.click();
   } else if (action === 'undo-agent-draft') {
     void undoAgentDraftAction(actionEl);
   } else if (action === 'omit-context-change') {

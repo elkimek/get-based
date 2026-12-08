@@ -24,7 +24,7 @@ export const localServerVoiceProvider = {
     const form = new FormData();
     form.append('model', modelId);
     if (language && language !== 'auto') form.append('language', language);
-    form.append('file', audio, `recording.${audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
+    form.append('file', audio, `recording.${audio.type?.includes('wav') ? 'wav' : audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
     const response = await fetch(url, {
       method: 'POST',
       headers: authHeaders(apiKey),

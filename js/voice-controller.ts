@@ -37,6 +37,12 @@ const BROWSER_LOCAL_SPEECH_CHUNK_CHARACTERS = 3500;
 const REMOTE_SPEECH_CHUNK_CHARACTERS = 3500;
 const WAVEFORM_BARS = 14;
 const IDLE_LEVELS: readonly number[] = Array.from({ length: WAVEFORM_BARS }, () => 0.14);
+const WHISPER_SILENCE_ARTIFACT = /^[\s.…,!?-]*(?:thank you(?:\s+(?:very\s+much|so\s+much|for\s+watching))?|thanks\s+for\s+watching|you|bye|subtitles\s+by[\s\S]*?)[\s.…,!?-]*$/i;
+function cleanStreamedChunk(text: unknown): string {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || WHISPER_SILENCE_ARTIFACT.test(cleaned)) return '';
+  return cleaned;
+}
 interface CaptureOperation {
   input: HTMLTextAreaElement;
   originCurrent(): boolean;
@@ -46,6 +52,8 @@ interface CaptureOperation {
   startedAt: number;
   privacy: string;
   levels: number[];
+  liveParts: string[];
+  segmentChain: Promise<void>;
   ticker: ReturnType<typeof setInterval> | null;
   errorTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -61,7 +69,7 @@ function formatElapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
-function setCaptureUi(mode: ChatCaptureMode, text = '', extras?: { elapsed?: string; levels?: readonly number[] }) {
+function setCaptureUi(mode: ChatCaptureMode, text = '', extras?: { elapsed?: string; levels?: readonly number[]; preview?: string }) {
   captureState = mode;
   publishChatCapture(mode, text, extras);
 }
@@ -95,11 +103,16 @@ function tickCapture(operation: CaptureOperation): void {
     return;
   }
   const elapsed = formatElapsed(Date.now() - operation.startedAt);
+  const preview = operation.liveParts.join(' ');
   if (captureState === 'recording') {
-    setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, { elapsed, levels: [...operation.levels] });
+    setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, {
+      elapsed, levels: [...operation.levels], ...(preview ? { preview } : {}),
+    });
   } else if (captureState === 'transcribing') {
     const local = operation.settings.inputProvider === 'browser-local';
-    setCaptureUi('transcribing', `${local ? 'Transcribing on this device' : 'Transcribing'} · ${elapsed}`, { elapsed });
+    setCaptureUi('transcribing', `${local ? 'Transcribing on this device' : 'Transcribing'} · ${elapsed}`, {
+      elapsed, ...(preview ? { preview } : {}),
+    });
   }
 }
 
@@ -149,28 +162,64 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
   if (!operation?.session || captureState !== 'recording') return false;
   if (!isCaptureCurrent(operation)) { cancelCapture(); return false; }
   const session = operation.session;
-  setCaptureUi('transcribing', 'Preparing transcription…', { elapsed: '0:00' });
+  const hadStreamedSegments = session.hasEmittedSegments();
+  const tailSegment = hadStreamedSegments ? session.flushRemainingSegment() : null;
+  const existingPreview = operation.liveParts.join(' ');
+  setCaptureUi('transcribing', 'Preparing transcription…', {
+    elapsed: '0:00',
+    ...(existingPreview ? { preview: existingPreview } : {}),
+  });
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   try {
     const audio = await session.stop();
     operation.session = null;
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
-    if (!audio.size) throw new Error('The recording was empty.');
     const local = operation.settings.inputProvider === 'browser-local';
     operation.startedAt = Date.now();
     tickCapture(operation);
     if (local) timeoutId = setTimeout(() => operation.controller.abort(new DOMException(
       'Local transcription took longer than 3 minutes. Try the graphics processor, a shorter recording, or a hosted service.', 'TimeoutError',
     )), LOCAL_STT_TIMEOUT_MS);
-    const result = await transcribeVoice(audio, { settings: operation.settings, signal: operation.controller.signal });
+    let finalText = '';
+    let resultProviderId = '';
+    let resultInferenceMs: number | undefined;
+    let resultBackend: string | undefined;
+    if (hadStreamedSegments) {
+      await operation.segmentChain;
+      if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
+      if (tailSegment && tailSegment.size > 44) {
+        try {
+          const tailResult = await transcribeVoice(tailSegment, { settings: operation.settings, signal: operation.controller.signal });
+          if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
+          const tailText = cleanStreamedChunk(tailResult.text);
+          if (tailText) operation.liveParts.push(tailText);
+          resultProviderId = tailResult.providerId;
+          resultInferenceMs = tailResult.inferenceMs;
+          resultBackend = tailResult.backend;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        }
+      }
+      finalText = operation.liveParts.join(' ').trim();
+    }
+    if (!finalText) {
+      if (!audio.size) throw new Error('The recording was empty.');
+      const result = await transcribeVoice(audio, { settings: operation.settings, signal: operation.controller.signal });
+      if (!isCaptureCurrent(operation)) return false;
+      if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
+      finalText = String(result.text || '').trim();
+      resultProviderId = result.providerId;
+      resultInferenceMs = result.inferenceMs;
+      resultBackend = result.backend;
+    }
     if (!isCaptureCurrent(operation)) return false;
     if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
-    insertTranscript(operation.input, result.text);
+    insertTranscript(operation.input, finalText);
     const shouldSubmit = sendAfter && isCaptureCurrent(operation);
     cancelCapture();
-    if (result.providerId === 'browser-local' && Number.isFinite(result.inferenceMs)) {
-      const execution = result.backend === 'webgpu' ? 'GPU' : 'CPU';
-      showNotification(`Transcribed in ${(result.inferenceMs as number / 1000).toFixed(1)}s using ${execution}.`, 'success', 4500);
+    if (resultProviderId === 'browser-local' && Number.isFinite(resultInferenceMs)) {
+      const execution = resultBackend === 'webgpu' ? 'GPU' : 'CPU';
+      showNotification(`Transcribed in ${(resultInferenceMs as number / 1000).toFixed(1)}s using ${execution}.`, 'success', 4500);
     }
     if (shouldSubmit) submitOwnedChatVoice();
     return true;
@@ -205,6 +254,8 @@ async function startVoiceRecording() {
     originCurrent: () => inputCurrent() && profile === state.currentProfile && thread === state.currentThreadId,
     privacy: provider.privacy === 'local' ? 'audio stays on this device' : provider.privacy === 'local-network' ? `audio goes to ${provider.label}` : `audio will be sent to ${provider.label}`,
     levels: [...IDLE_LEVELS],
+    liveParts: [],
+    segmentChain: Promise.resolve(),
     ticker: null, errorTimer: null,
   };
   capture = operation;
@@ -230,7 +281,31 @@ async function startVoiceRecording() {
         operation.levels.shift();
         operation.levels.push(level);
         const elapsed = formatElapsed(Date.now() - operation.startedAt);
-        setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, { elapsed, levels: [...operation.levels] });
+        const preview = operation.liveParts.join(' ');
+        setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, {
+          elapsed, levels: [...operation.levels], ...(preview ? { preview } : {}),
+        });
+      },
+      onSegment: segment => {
+        if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+        operation.segmentChain = operation.segmentChain.then(async () => {
+          if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+          try {
+            const chunk = await transcribeVoice(segment, { settings: operation.settings, signal: operation.controller.signal });
+            if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+            const cleaned = cleanStreamedChunk(chunk.text);
+            if (!cleaned) return;
+            operation.liveParts.push(cleaned);
+            if (captureState === 'recording') {
+              const elapsed = formatElapsed(Date.now() - operation.startedAt);
+              setCaptureUi('recording', `Listening · ${elapsed} · ${operation.privacy}`, {
+                elapsed, levels: [...operation.levels], preview: operation.liveParts.join(' '),
+              });
+            }
+          } catch {
+            // Keep recording alive; final stop falls back to the full MediaRecorder blob if needed.
+          }
+        });
       },
       onLimit: () => {
         if (isCaptureCurrent(operation)) void finishVoiceRecording();

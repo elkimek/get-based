@@ -4,6 +4,9 @@
   import { DRAFT_CONTROL } from '../chat-message-actions-classes.js';
   let { cards, index }: { cards: AgentDraftCard[]; index?: string | undefined } = $props();
   const actionablePendingCount = $derived(cards.filter(card => !card.nativeOnly && !card.requiresRefresh && !!card.id && chatReviewLifecycle(card.status, card.nativeOnly).canReview).length);
+  const appliedCount = $derived(cards.filter(card => card.status === 'applied').length);
+  const collapseBatch = $derived(cards.length >= 3);
+  const showNextStepAfterBatchApply = $derived(collapseBatch && actionablePendingCount === 0 && appliedCount >= 3);
 
   type DraftRow = AgentDraftCard['rows'][number];
   type DisplayGroup = { key: string; label: string; badge?: string; items: DraftRow[] };
@@ -32,16 +35,7 @@
     return groups;
   }
 </script>
-{#if actionablePendingCount >= 2}
-  <div class="chat-agent-draft-batch gb:message-actions:mt-3 gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:items-center gb:message-actions:justify-between gb:message-actions:gap-2 gb:message-actions:text-xs" data-chat-agent-draft-batch>
-    <span class="gb:message-actions:text-secondary gb:message-actions:font-semibold">{actionablePendingCount} pending proposals</span>
-    <div class="gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:gap-[7px]">
-      <button type="button" class="chat-agent-draft-apply-all {DRAFT_CONTROL} gb:message-actions:bg-accent gb:message-actions:text-on-accent gb:message-actions:border-accent" data-chat-message-action="apply-all-agent-drafts" data-chat-message-index={index}>Apply all ({actionablePendingCount})</button>
-      <button type="button" class="chat-agent-draft-discard-all {DRAFT_CONTROL} gb:message-actions:bg-surface gb:message-actions:text-secondary" data-chat-message-action="discard-all-agent-drafts" data-chat-message-index={index}>Discard all</button>
-    </div>
-  </div>
-{/if}
-{#each cards as card, cardIdx (card.id || cardIdx)}
+{#snippet draftCard(card: AgentDraftCard)}
   {@const groups = groupPrimaryRows(card.rows)}
   {@const showSummary = !card.title || (card.summary && card.summary !== card.title && !(groups.length === 1 && groups[0]!.badge === 'add'))}
   <section class="chat-agent-draft chat-agent-draft-{card.status} gb:message-actions:mt-3 gb:message-actions:p-3.5 gb:message-actions:border gb:message-actions:border-[color-mix(in_srgb,var(--accent)_32%,var(--border))] gb:message-actions:rounded-[12px] gb:message-actions:bg-[color-mix(in_srgb,var(--accent)_5%,var(--bg-card))] gb:message-actions:text-ink gb:message-actions:[&.chat-agent-draft-discarded]:opacity-[.72] gb:message-actions:[&.chat-agent-draft-applying]:opacity-70" aria-label="Agent-proposed change" data-chat-agent-draft-view>
@@ -102,4 +96,36 @@
     {/if}
     {/if}
   </section>
-{/each}
+{/snippet}
+{#if actionablePendingCount >= 2}
+  <div class="chat-agent-draft-batch gb:message-actions:mt-3 gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:items-center gb:message-actions:justify-between gb:message-actions:gap-2 gb:message-actions:p-3 gb:message-actions:rounded-[12px] gb:message-actions:border gb:message-actions:border-[color-mix(in_srgb,var(--accent)_35%,var(--border))] gb:message-actions:bg-[color-mix(in_srgb,var(--accent)_6%,var(--bg-card))] gb:message-actions:text-xs" data-chat-agent-draft-batch>
+    <span class="gb:message-actions:text-ink gb:message-actions:font-semibold">{actionablePendingCount} pending proposals</span>
+    <div class="gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:gap-[7px]">
+      <button type="button" class="chat-agent-draft-apply-all {DRAFT_CONTROL} gb:message-actions:bg-accent gb:message-actions:text-on-accent gb:message-actions:border-accent" data-chat-message-action="apply-all-agent-drafts" data-chat-message-index={index}>Apply all ({actionablePendingCount})</button>
+      <button type="button" class="chat-agent-draft-discard-all {DRAFT_CONTROL} gb:message-actions:bg-surface gb:message-actions:text-secondary" data-chat-message-action="discard-all-agent-drafts" data-chat-message-index={index}>Discard all</button>
+    </div>
+  </div>
+{/if}
+{#if showNextStepAfterBatchApply}
+  <div class="chat-agent-draft-next-step gb:message-actions:mt-3 gb:message-actions:p-3 gb:message-actions:rounded-[12px] gb:message-actions:border gb:message-actions:border-[color-mix(in_srgb,var(--green)_35%,var(--border))] gb:message-actions:bg-[color-mix(in_srgb,var(--green)_6%,var(--bg-card))] gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:items-center gb:message-actions:justify-between gb:message-actions:gap-2 gb:message-actions:text-xs" data-chat-agent-draft-next-step>
+    <span class="gb:message-actions:text-ink gb:message-actions:font-semibold">Saved {appliedCount} updates to your profile</span>
+    <div class="gb:message-actions:flex gb:message-actions:flex-wrap gb:message-actions:gap-[7px]">
+      <button type="button" class="{DRAFT_CONTROL} gb:message-actions:bg-accent gb:message-actions:text-on-accent gb:message-actions:border-accent" data-chat-message-action="start-blood-tests-next-step" data-chat-message-index={index}>Recommend starter blood tests →</button>
+      <button type="button" class="{DRAFT_CONTROL} gb:message-actions:bg-surface gb:message-actions:text-secondary" data-chat-message-action="import-health-file-from-draft" data-chat-message-index={index}>Import existing labs</button>
+    </div>
+  </div>
+{/if}
+{#if collapseBatch}
+  <details class="chat-agent-drafts-disclosure gb:message-actions:mt-2" data-chat-agent-drafts-disclosure>
+    <summary class="gb:message-actions:cursor-pointer gb:message-actions:py-1 gb:message-actions:text-xs gb:message-actions:font-medium gb:message-actions:text-secondary gb:message-actions:hover:text-ink gb:message-actions:select-none gb:message-actions:focus-visible:outline-2 gb:message-actions:focus-visible:outline-accent gb:message-actions:focus-visible:outline-offset-2">
+      {actionablePendingCount > 0 ? `Review ${cards.length} proposed updates individually` : `View ${cards.length} proposal details`}
+    </summary>
+    {#each cards as card, cardIdx (card.id || cardIdx)}
+      {@render draftCard(card)}
+    {/each}
+  </details>
+{:else}
+  {#each cards as card, cardIdx (card.id || cardIdx)}
+    {@render draftCard(card)}
+  {/each}
+{/if}

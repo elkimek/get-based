@@ -20,7 +20,7 @@ export function submitOwnedChatVoice(): void { void submit?.(); }
 export function publishChatCapture(
   mode: ChatCaptureMode,
   text = '',
-  extras?: { elapsed?: string; levels?: readonly number[] },
+  extras?: { elapsed?: string; levels?: readonly number[]; preview?: string },
 ): void {
   view = {
     available: view.available,
@@ -28,6 +28,7 @@ export function publishChatCapture(
     text,
     ...(extras?.elapsed !== undefined ? { elapsed: extras.elapsed } : {}),
     ...(extras?.levels !== undefined ? { levels: extras.levels } : {}),
+    ...(extras?.preview !== undefined ? { preview: extras.preview } : {}),
   };
   if (owner && current(owner)) owner.render(view);
 }

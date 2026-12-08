@@ -14,25 +14,26 @@
         : 'Preparing…',
   );
   let voiceBtn = $state<HTMLButtonElement | undefined>(undefined);
-  let hadVoiceFocus = false;
+  let prevVoiceControl: HTMLElement | null = null;
   $effect.pre(() => {
     void view.mode;
     const doc = root?.ownerDocument;
     const active = doc?.activeElement;
-    hadVoiceFocus = Boolean(
-      active instanceof HTMLElement
-      && (active.id === 'chat-voice-btn' || Boolean(active.closest('[data-chat-owned-voice]')) && root?.contains(active)),
-    );
+    prevVoiceControl = active instanceof HTMLElement
+      && (active.id === 'chat-voice-btn' || (Boolean(active.closest('[data-chat-owned-voice]')) && root?.contains(active)))
+      ? active
+      : null;
   });
   $effect(() => {
     const mode = view.mode;
-    if (!hadVoiceFocus) return;
-    hadVoiceFocus = false;
+    const removedControl = prevVoiceControl;
+    prevVoiceControl = null;
+    if (!removedControl || removedControl.isConnected) return;
     const doc = root?.ownerDocument;
     if (!voiceBtn || !doc || doc.activeElement === voiceBtn) return;
-    // Keep keyboard focus on the active voice control across state swaps, and
-    // restore focus to the mic button on cancel (without stealing focus from
-    // #chat-input when transcription completes).
+    // Restore focus only when the previously focused voice button was unmounted
+    // by a mode transition (never during in-place waveform/timer updates), and
+    // do not steal focus from #chat-input after transcription completes.
     if (mode !== 'idle' || doc.activeElement === doc.body || doc.activeElement === null) {
       voiceBtn.focus();
     }

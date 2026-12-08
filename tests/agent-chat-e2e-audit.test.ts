@@ -225,17 +225,24 @@ describe('P1 #3: evidence verification for smart punctuation & multi-turn clarif
     }
   });
 
-  it('keeps early interview answers across long active interviews and disables interview provenance after the first draft batch', () => {
+  it('keeps early interview answers across active interviews and closes interview provenance after drafts or turn limit', () => {
     const longInterview = [
       { role: 'user', content: 'Interview me step by step to build my health context.' },
       { role: 'assistant', content: 'Round 1 questions.' },
       { role: 'user', content: 'My top goal is better sleep and more energy.' },
-      ...Array.from({ length: 14 }, (_, idx) => ({ role: 'user', content: `Follow-up answer number ${idx + 1}.` })),
+      ...Array.from({ length: 12 }, (_, idx) => ({ role: 'user', content: `Follow-up answer number ${idx + 1}.` })),
       { role: 'user', content: 'Yes, everything looks accurate.' },
     ];
     const active = extractChatEvidenceHistory(longInterview);
     expect(active.interviewUserMessages).toContain('My top goal is better sleep and more energy.');
-    expect(active.interviewUserMessages).toHaveLength(17);
+    expect(active.interviewUserMessages).toHaveLength(15);
+
+    const drifted = extractChatEvidenceHistory([
+      ...longInterview,
+      { role: 'user', content: 'Unrelated turn 16.' },
+      { role: 'user', content: 'Unrelated turn 17.' },
+    ]);
+    expect(drifted.interviewUserMessages).toBeUndefined();
 
     const afterDrafts = extractChatEvidenceHistory([
       ...longInterview,

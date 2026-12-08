@@ -7,6 +7,7 @@ export interface ChatCaptureView {
   available: boolean;
   elapsed?: string;
   levels?: readonly number[];
+  preview?: string;
 }
 export const INITIAL_CHAT_CAPTURE: ChatCaptureView = { mode: 'idle', text: '', available: true };
 export function captureControl(view: ChatCaptureView) {

@@ -31,6 +31,22 @@ test('owned voice controls retain keyboard focus across recording, transcription
   await page.keyboard.press('Enter');
   await expect(btn).toHaveAccessibleName('Stop recording');
   await expect(btn).toBeFocused();
+  // Live waveform/timer ticks while recording must NOT steal focus from sibling controls.
+  const cancelBtn = page.getByRole('button', { name: 'Cancel recording', exact: true });
+  await cancelBtn.focus();
+  await page.evaluate(async () => {
+    const { publishChatCapture } = await import('/js/chat-voice-view.js');
+    publishChatCapture('recording', 'Listening · 0:02 · audio goes to local', { elapsed: '0:02', levels: [0.2, 0.8, 0.4, 0.9] });
+  });
+  await expect(cancelBtn).toBeFocused();
+  const sendBtn = page.getByRole('button', { name: 'Stop and send message', exact: true });
+  await sendBtn.focus();
+  await page.evaluate(async () => {
+    const { publishChatCapture } = await import('/js/chat-voice-view.js');
+    publishChatCapture('recording', 'Listening · 0:03 · audio goes to local', { elapsed: '0:03', levels: [0.5, 0.3, 0.7, 0.6] });
+  });
+  await expect(sendBtn).toBeFocused();
+  await btn.focus();
   await page.keyboard.press('Enter');
   await expect(btn).toHaveAccessibleName('Cancel transcription');
   await expect(btn).toBeFocused();
