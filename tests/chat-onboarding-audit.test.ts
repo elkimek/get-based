@@ -20,6 +20,9 @@ import {
 import { configureChatEmptyStateDeps, renderEmptyChatState } from '../js/chat-empty-state.js';
 import { closeModalOverlay } from '../js/modal-lifecycle.js';
 import { CHAT_TOOL_INSTRUCTIONS, requestsChatProposal } from '../shared/chat-tool-instructions.js';
+import { getVeniceModel, setVeniceModel, syncVeniceModelSelection } from '../js/api-provider-storage.js';
+import { projectContextRecord } from '../js/agent-context-records.js';
+import { projectAgentDraftCards } from '../js/agent-draft-presentation.js';
 
 describe('onboarding P1-P2 audit regression tests', () => {
   const savedProfile = state.currentProfile;
@@ -384,5 +387,79 @@ describe('onboarding P1-P2 audit regression tests', () => {
     } finally {
       configureChatEmptyStateDeps(prevEmptyDeps);
     }
+  });
+
+  it('defaults new Venice connections to GLM 5.3 Flash -> DeepSeek Flash -> Grok 4.1 Fast/Grok 4 while preserving explicit choices', () => {
+    // 1. Primary: GLM 5.3 Flash wins over llama-3.3-70b when no model is explicitly saved
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+      { id: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash' },
+      { id: 'z-ai-glm-5-3-flash', name: 'GLM 5.3 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('z-ai-glm-5-3-flash');
+
+    // 2. Fallback 1: DeepSeek Flash when GLM 5.3 Flash is unavailable
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+      { id: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('deepseek-v4-1-flash');
+
+    // 3. Fallback 2: Grok 4.1 Fast / Grok 4 when GLM + DeepSeek Flash are unavailable
+    localStorage.removeItem('labcharts-venice-model');
+    localStorage.removeItem('labcharts-venice-model-regular');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
+    ], []);
+    expect(getVeniceModel()).toBe('grok-41-fast');
+
+    // 4. Explicit user selection is never overridden
+    setVeniceModel('llama-3.3-70b');
+    syncVeniceModelSelection([
+      { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' },
+      { id: 'z-ai-glm-5-3-flash', name: 'GLM 5.3 Flash' },
+    ], []);
+    expect(getVeniceModel()).toBe('llama-3.3-70b');
+  });
+
+  it('lists allowed enum options in context record errors and keeps add proposal cards compact', () => {
+    expect(() => projectContextRecord('diagnoses', null, {
+      field: 'familyHistory',
+      operation: 'add',
+      record: { relative: 'grandfather', condition: 'Alzheimers' },
+    })).toThrow(/maternal_grandfather.*paternal_grandfather/);
+
+    const cards = projectAgentDraftCards({
+      agentDrafts: [{
+        id: 'draft-1',
+        profileId: 'p1',
+        kind: 'context',
+        status: 'pending',
+        summary: 'Update Health Goals: Health goals (2 additions)',
+        payload: {
+          card: 'healthGoals',
+          baseline: 'null',
+          changes: [
+            { field: 'goals', operation: 'add', record: { text: 'Improve sleep', severity: 'major' } },
+            { field: 'goals', operation: 'add', record: { text: 'Better energy', severity: 'mild' } },
+          ],
+          evidence: 'Looks good, save it',
+          reason: 'Confirmed interview summary.',
+        },
+      }],
+    });
+    expect(cards).toHaveLength(1);
+    const primary = cards[0]!.rows.filter(r => !r.secondary);
+    const secondary = cards[0]!.rows.filter(r => r.secondary);
+    expect(primary.some(r => r.label.includes('current'))).toBe(false);
+    expect(primary.filter(r => r.label === 'Health goals · add')).toHaveLength(2);
+    expect(secondary.map(r => r.label)).toEqual(['You said', 'Reason']);
   });
 });

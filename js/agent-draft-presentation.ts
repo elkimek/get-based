@@ -349,7 +349,8 @@ function draftRows(draft: DraftReader | null | undefined) {
           if (change.operation) {
             const { before, after } = projectContextRecord(proposal.card, baseline, change);
             const clear = Array.isArray(change.record?.clearFields) ? change.record.clearFields : [];
-            return [[`${label} · current`, display(before)], [`${label} · ${change.operation}`, change.operation === 'remove' ? 'Remove this record' : display(after), omitIdx],
+            const currentRow: (string | number | undefined)[][] = change.operation === 'add' ? [] : [[`${label} · current`, display(before)]];
+            return [...currentRow, [`${label} · ${change.operation}`, change.operation === 'remove' ? 'Remove this record' : display(after), omitIdx],
               ...(clear.length ? [['Clear', clear.map(key => recordLabels[key] || key).join(', ')]] : [])];
           }
           return [[`${label} · current`, optionLabel(change.field, current)], [`${label} · proposed`, optionLabel(change.field, change.values ?? change.value?.trim()), omitIdx]];
@@ -409,8 +410,9 @@ export interface AgentDraftCard {
   id: string | undefined;
   status: 'pending' | 'applying' | 'applied' | 'undone' | 'discarded' | 'failed' | 'conflict' | 'superseded';
   summary: string;
-  rows: { label: string; value: string; changeIndex?: number }[];
+  rows: { label: string; value: string; changeIndex?: number; secondary?: boolean }[];
 }
+const SECONDARY_DRAFT_ROW_LABELS = new Set(['You said', 'Reason']);
 export function projectAgentDraftCards(message: { agentDrafts?: unknown } | null | undefined): AgentDraftCard[] {
   const drafts = (Array.isArray(message?.agentDrafts) ? message.agentDrafts : []) as DraftReader[];
   return drafts.map(draft => {
@@ -426,6 +428,14 @@ export function projectAgentDraftCards(message: { agentDrafts?: unknown } | null
     status,
     summary: String(draft.summary || 'Agent proposal'),
     rows: draftRows(draft).filter(([, value]) => value !== undefined && value !== null && value !== '')
-      .map(([label, value, changeIndex]) => ({ label: String(label), value: String(value), ...(typeof changeIndex === 'number' ? { changeIndex } : {}) })),
+      .map(([label, value, changeIndex]) => {
+        const labelText = String(label);
+        return {
+          label: labelText,
+          value: String(value),
+          ...(typeof changeIndex === 'number' ? { changeIndex } : {}),
+          ...(SECONDARY_DRAFT_ROW_LABELS.has(labelText) ? { secondary: true } : {}),
+        };
+      }),
   }; });
 }

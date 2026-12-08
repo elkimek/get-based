@@ -4,6 +4,7 @@ import { getErrorMessage } from './caught-error.js';
 import { getModelPricing } from './schema.js';
 import { isCloudModel } from './local-ai-provider-shared.js';
 import {
+  FLASH_DEFAULT_MODEL_CANDIDATES,
   getAIProvider,
   getOllamaMainModel,
   getVeniceKey,
@@ -129,7 +130,7 @@ const OPENROUTER_RECOMMENDED = [
   'moonshotai/kimi-k3',
   'x-ai/grok-4',
 ];
-const OPENROUTER_DEFAULT_CANDIDATES = [...GPT_62_DEFAULT_CANDIDATES, 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
+const OPENROUTER_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_62_DEFAULT_CANDIDATES, 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
 
 // Bare prefixes also match namespaced IDs through modelStartsWithRecommended.
 const ROUTSTR_RECOMMENDED = ['muse-wonder', 'muse-spark-1.3', 'claude-sonnet-5', 'claude-sonnet-4.6', 'claude-opus-5.5', 'claude-opus-4.7', 'glm-5.3-flash', 'kimi-k3', 'grok-4'];

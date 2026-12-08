@@ -581,9 +581,9 @@ export function buildContextInterviewPrompt(data: ProfileData | null | undefined
     return 'Review my saved health context with me briefly, check if anything important is missing, and recommend the best blood tests for me to get and why.';
   }
   if (remaining.length === CONTEXT_INTERVIEW_AREAS.length) {
-    return 'Interview me step by step to build my health context — ask 2–3 quick questions at a time across my goals, medical & family history, diet, exercise, sleep, light/circadian habits, stress, relationships, and environment. Draft reviewable context cards as I answer, then recommend the best starter blood tests for me.';
+    return 'Interview me step by step to build my health context — ask 2–3 quick questions at a time across my goals, medical & family history, diet, exercise, sleep, light/circadian habits, stress, relationships, and environment. Do not draft cards while we are still talking; clarify anything unclear, summarize everything at the end so I can confirm or tweak it, and once I confirm, prepare my context card updates and recommend the best starter blood tests for me.';
   }
-  return `Interview me step by step to finish my remaining health context (${remaining.join(', ')}) — ask 2–3 quick questions at a time, draft reviewable context cards as I answer, and then recommend the best starter blood tests for me.`;
+  return `Interview me step by step to finish my remaining health context (${remaining.join(', ')}) — ask 2–3 quick questions at a time, clarify anything unclear without drafting cards yet, summarize everything at the end for my confirmation, and once I confirm, prepare my context card updates and recommend the best starter blood tests for me.`;
 }
 
 export function startContextInterview() {

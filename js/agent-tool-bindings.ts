@@ -362,7 +362,18 @@ function createContextCardTools() {
         const rows = projectContextChanges(payload.card, JSON.parse(payload.baseline), payload.changes);
         applyAgentContextChanges(structuredClone(current), payload);
         if (rows.every(row => profileDataValuesEqual(row.before, row.after))) return unavailable('These answers are already recorded.');
-        return { available: true as const, payload, summary: `Update ${agentContextCardModel(payload.card).title}: ${rows.map(row => row.label).join(', ')}` };
+        const counts = new Map<string, number>();
+        for (const row of rows) counts.set(row.label, (counts.get(row.label) || 0) + 1);
+        const labelParts = [...counts.entries()].map(([label, count]) => {
+          const match = /^(.+?) · (add|update|remove)$/.exec(label);
+          if (!match) return count > 1 ? `${label} (${count})` : label;
+          const [, base, op] = match;
+          const noun = op === 'add' ? (count === 1 ? 'addition' : 'additions')
+            : op === 'remove' ? (count === 1 ? 'removal' : 'removals')
+              : (count === 1 ? 'update' : 'updates');
+          return `${base} (${count} ${noun})`;
+        });
+        return { available: true as const, payload, summary: `Update ${agentContextCardModel(payload.card).title}: ${labelParts.join(', ')}` };
       } catch (error) {
         return unavailable(error instanceof Error ? error.message : 'The context proposal is invalid.');
       }

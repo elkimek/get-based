@@ -468,7 +468,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('qwen/qwen3.8-27b');
     expect((JSON.parse as (text: unknown) => {id?: unknown; reasoning?: unknown}[])(localStorage.getItem('labcharts-openrouter-models'))
       .find(model => model.id === 'google/gemini-3.5-flash')?.reasoning).toMatchObject({ mandatory: true });
-    expect(localStorage.getItem('labcharts-openrouter-model')).toBe('openai/gpt-6.2-astra');
+    expect(localStorage.getItem('labcharts-openrouter-model')).toBe('z-ai/glm-5.3-flash');
     expect(catalogChanged).toHaveBeenCalled();
 
     expect(await fetchOpenRouterModelPricing('openai/gpt-6.2-astra')).toEqual({ input: 8, output: 40 });
@@ -515,7 +515,7 @@ describe('API provider runtime behavior', () => {
       credentials: 'omit',
     }));
     expect(routstrModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-sonnet-5', 'anthropic/claude-fable-5.2', 'z-ai/glm-5.3-flash', 'grok-41-fast', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'llama-3.1-8b', 'qwen/qwen3.8-27b']);
-    expect(localStorage.getItem('labcharts-routstr-model')).toBe('claude-sonnet-5');
+    expect(localStorage.getItem('labcharts-routstr-model')).toBe('z-ai/glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-4.6']).toEqual({ input: 3, output: 15 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-5']).toEqual({ input: 2, output: 10 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['anthropic/claude-fable-5.2']).toEqual({ input: 10, output: 50 });
@@ -551,7 +551,7 @@ describe('API provider runtime behavior', () => {
     const ppqModels = await fetchPpqModels('sk-ppq');
 
     expect(ppqModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-fable-5.2', 'claude-sonnet-5', 'glm-5.3-flash', 'grok-4.20', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'google/gemini-3.5-flash', 'moonshotai/kimi-k2.7-code', 'qwen/qwen3.8-27b', 'perplexity/sonar']);
-    expect(localStorage.getItem('labcharts-ppq-model')).toBe('claude-sonnet-5');
+    expect(localStorage.getItem('labcharts-ppq-model')).toBe('glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-sonnet-4.6']).toEqual({ input: 3, output: 15 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-sonnet-5']).toEqual({ input: 2, output: 10 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-fable-5.2']).toEqual({ input: 10, output: 50 });
@@ -569,7 +569,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('qwen/qwen3.8-27b');
   });
 
-  it('uses GPT-6.2 Sol then Claude as fetched defaults and GLM 5.2 for private modes', async () => {
+  it('uses GLM 5.3 Flash then DeepSeek Flash/Grok/GPT-6.2 Sol/Claude as fetched defaults and GLM 5.2 fallback for private modes', async () => {
     setCustomApiUrl('https://custom.example/v1');
     updateKeyCache('labcharts-custom-key', 'sk-custom');
     (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({
@@ -587,7 +587,7 @@ describe('API provider runtime behavior', () => {
       ],
     }));
     await fetchCustomApiModels('https://custom.example/v1', 'sk-custom');
-    expect(getCustomApiModel()).toBe('gpt-6.2-sol');
+    expect(getCustomApiModel()).toBe('z-ai/glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => {id?: unknown; reasoning?: unknown}[])(localStorage.getItem('labcharts-custom-models'))
       .find(model => model.id === 'gpt-6.2-sol')).toMatchObject({
       reasoning: { supported_efforts: ['low', 'medium', 'high'], default_effort: 'medium' },

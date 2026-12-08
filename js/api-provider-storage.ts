@@ -266,8 +266,17 @@ function ppqPrivateModelsCacheKnown() {
   return localStorage.getItem('labcharts-ppq-private-models') !== null;
 }
 
-const VENICE_E2EE_DEFAULT_CANDIDATES = ['e2ee-glm-5-2', 'e2ee-glm-5-2-p', 'glm-5-2'];
-const PPQ_PRIVATE_DEFAULT_CANDIDATES = ['private/glm-5-2'];
+export const FLASH_DEFAULT_MODEL_CANDIDATES = [
+  // 1. Primary: Z-AI GLM 5.3 Flash (fast, capable, low cost)
+  'z-ai/glm-5.3-flash', 'z-ai-glm-5-3-flash', 'zai-org-glm-5-3-flash', 'glm-5.3-flash', 'glm-5-3-flash',
+  // 2. Fallback 1: DeepSeek Flash / V4.1 Flash
+  'deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-flash', '~deepseek/deepseek-v4.1-flash',
+  'deepseek-v4.1-flash', 'deepseek-v4-1-flash', 'deepseek-flash',
+  // 3. Fallback 2: Grok 4.1 Fast / Grok 4
+  'x-ai/grok-4.1-fast', 'grok-41-fast', 'grok-4.1-fast', 'x-ai/grok-4', 'grok-4',
+] as const;
+const VENICE_E2EE_DEFAULT_CANDIDATES = ['e2ee-glm-5-3-flash', 'e2ee-glm-5-2', 'e2ee-glm-5-2-p', 'glm-5-2'];
+const PPQ_PRIVATE_DEFAULT_CANDIDATES = ['private/glm-5-3', 'private/deepseek-v4-1-flash', 'private/glm-5-2'];
 
 function normalizedPreferredModelId(id: unknown) {
   return String(id || '').toLowerCase().replace(/[_.]/g, '-');
@@ -302,14 +311,16 @@ export function modelSupportsVeniceE2EE(model: Partial<StoredProviderModel> | nu
   return typeof model?.id === 'string' && model.id.startsWith('e2ee-');
 }
 
-function preferredVeniceModelId(models: StoredProviderModel[], savedId: string | null, preferLlama = false) {
+function preferredVeniceModelId(models: StoredProviderModel[], savedId: string | null, preferRegular = false) {
   if (!models.length) return '';
   if (savedId && modelListHasId(models, savedId)) return savedId;
-  if (!preferLlama) {
+  if (!preferRegular) {
     const preferred = findPreferredStoredModel(models, VENICE_E2EE_DEFAULT_CANDIDATES);
     if (preferred) return preferred.id;
   }
-  if (preferLlama) {
+  if (preferRegular) {
+    const preferred = findPreferredStoredModel(models, FLASH_DEFAULT_MODEL_CANDIDATES);
+    if (preferred) return preferred.id;
     const llama = models.find(function(m) { return m.id && m.id.includes('llama-3.3-70b'); });
     if (llama) return llama.id;
   }
@@ -317,11 +328,12 @@ function preferredVeniceModelId(models: StoredProviderModel[], savedId: string |
 }
 
 export function syncVeniceModelSelection(regularModels: StoredProviderModel[], e2eeModels: StoredProviderModel[]) {
+  const savedRaw = localStorage.getItem('labcharts-venice-model');
   const current = getVeniceModel();
   const e2eeOn = getVeniceE2EE() || isE2EEModel(current);
   if (e2eeOn) {
     if (e2eeModels.length) {
-      if (!modelListHasId(e2eeModels, current)) {
+      if (!savedRaw || !modelListHasId(e2eeModels, current)) {
         const next = preferredVeniceModelId(e2eeModels, localStorage.getItem('labcharts-venice-model-e2ee'));
         if (next) {
           setVeniceModel(next);
@@ -332,7 +344,7 @@ export function syncVeniceModelSelection(regularModels: StoredProviderModel[], e
     }
     return;
   }
-  if (regularModels.length && !modelListHasId(regularModels, getVeniceModel())) {
+  if (regularModels.length && (!savedRaw || !modelListHasId(regularModels, current))) {
     const next = preferredVeniceModelId(regularModels, localStorage.getItem('labcharts-venice-model-regular'), true);
     if (next) setVeniceModel(next);
   }
@@ -431,6 +443,8 @@ export function syncRoutstrModelSelection(regularModels: StoredProviderModel[], 
     if (privateModels.length && !modelListHasId(privateModels, current)) {
       const saved = localStorage.getItem('labcharts-routstr-model-private');
       const preferred = findPreferredStoredModel(privateModels, [
+        'tinfoil-glm-5-3-flash',
+        'tinfoil-deepseek-v4-1-flash',
         'tinfoil-gemma4-31b',
         'tinfoil-kimi-k2-6',
         'tinfoil-deepseek-v4-pro',
@@ -444,7 +458,8 @@ export function syncRoutstrModelSelection(regularModels: StoredProviderModel[], 
   }
   if (regularModels.length && !modelListHasId(regularModels, current)) {
     const saved = localStorage.getItem('labcharts-routstr-model-regular');
-    const next = saved && modelListHasId(regularModels, saved) ? saved : regularModels[0]!.id;
+    const preferred = findPreferredStoredModel(regularModels, FLASH_DEFAULT_MODEL_CANDIDATES);
+    const next = saved && modelListHasId(regularModels, saved) ? saved : (preferred?.id || regularModels[0]!.id);
     setRoutstrModel(next);
   }
 }
@@ -489,7 +504,8 @@ export function syncPpqModelSelection(regularModels: StoredProviderModel[], priv
   }
   if (regularModels.length && !modelListHasId(regularModels, current)) {
     const saved = localStorage.getItem('labcharts-ppq-model-regular');
-    const next = saved && modelListHasId(regularModels, saved) ? saved : regularModels[0]!.id;
+    const preferred = findPreferredStoredModel(regularModels, FLASH_DEFAULT_MODEL_CANDIDATES);
+    const next = saved && modelListHasId(regularModels, saved) ? saved : (preferred?.id || regularModels[0]!.id);
     setPpqModel(next);
   }
 }
