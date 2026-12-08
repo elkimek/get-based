@@ -252,7 +252,11 @@ async function startVoiceRecording() {
   const operation: CaptureOperation = {
     input, settings, session: null, controller: new AbortController(), startedAt: 0,
     originCurrent: () => inputCurrent() && profile === state.currentProfile && thread === state.currentThreadId,
-    privacy: provider.privacy === 'local' ? 'audio stays on this device' : provider.privacy === 'local-network' ? `audio goes to ${provider.label}` : `audio will be sent to ${provider.label}`,
+    privacy: provider.privacy === 'local'
+      ? 'audio stays on this device'
+      : provider.privacy === 'local-network'
+        ? `audio goes to ${provider.label} live`
+        : `audio streams live to ${provider.label}`,
     levels: [...IDLE_LEVELS],
     liveParts: [],
     segmentChain: Promise.resolve(),
