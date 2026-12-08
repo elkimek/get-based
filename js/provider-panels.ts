@@ -35,7 +35,7 @@ import {
   getRoutstrKey, saveRoutstrKey,
   fetchRoutstrModels, validateRoutstrKey, createRoutstrAccount,
   clearVeniceE2EESession, hasAIProvider,
-  setCustomApiModel, setOllamaMainModel, setPpqModel,
+  getCustomApiModel, setCustomApiModel, setOllamaMainModel, setPpqModel,
   getCustomApiUrl, getCustomApiKey, saveCustomApiConnection,
   fetchCustomApiModels, validateCustomApiKey,
   rememberOpenRouterOAuthPreviousProvider, clearOpenRouterOAuthSession, startOpenRouterOAuth
@@ -335,8 +335,10 @@ function _returnToChatIfOnboarding() {
   setTimeout(() => (providerPanelDeps as ProviderPanelOperations).openChatPanel(), 300);
 }
 
-/** Custom API allows model selection inside Settings; only auto-return when launched directly from Chat onboarding. */
-function _returnToChatFromExplicitOnboarding() {
+/** Custom API allows model selection inside Settings; only auto-return when launched directly from Chat onboarding AND a model is selected. */
+function _returnToChatFromCustomOnboarding() {
+  if (getAIProvider() !== 'custom') return;
+  if (!getCustomApiModel().trim()) return;
   let explicitOnboarding = false;
   try { explicitOnboarding = Boolean(sessionStorage.getItem('chat-onboard-settings-return')); } catch {}
   if (!explicitOnboarding) return;
@@ -562,18 +564,26 @@ const customServices = {
   persist: saveCustomApiConnection,
   load: (url: string, key: string, isCurrent: () => boolean) => fetchCustomApiModels(url, key, { isCurrent }),
   snapshot: buildCustomSettingsSnapshot, notify: showNotification,
-  connected: _returnToChatFromExplicitOnboarding,
+  connected: _returnToChatFromCustomOnboarding,
 };
 export function handleSaveCustomApi(): Promise<void> { return customSettings.save(getCustomSettingsView(), customServices); }
 export function handleRemoveCustomApi(): Promise<void> { return customSettings.remove(getCustomSettingsView(), customServices); }
+function handleApplyCustomApiManualModel(): void {
+  applyCustomApiManualModel();
+  _returnToChatFromCustomOnboarding();
+}
+function handleSelectCustomApiModel(model: string): void {
+  setCustomApiModel(model);
+  _returnToChatFromCustomOnboarding();
+}
 export function hydrateCustomSettings(): void {
   const host = document.querySelector<HTMLElement>('#ai-provider-panel [data-custom-settings-host]');
   if (!host) { disposeCustomSettings(); return; }
   const previous = getCustomSettingsView();
   const view = mountCustomSettings(host, buildCustomSettingsSnapshot(), {
     save: handleSaveCustomApi, remove: handleRemoveCustomApi,
-    select: model => { if (!customSettings.isPending() && getAIProvider() === 'custom') { setCustomApiModel(model); view.setModels(buildCustomModelState()); } },
-    apply: () => { if (!customSettings.isPending()) applyCustomApiManualModel(); },
+    select: model => { if (!customSettings.isPending() && getAIProvider() === 'custom') { setCustomApiModel(model); view.setModels(buildCustomModelState()); _returnToChatFromCustomOnboarding(); } },
+    apply: () => { if (!customSettings.isPending()) handleApplyCustomApiManualModel(); },
   });
   if (view !== previous) view.setConnection({ url: getCustomApiUrl(), key: getCustomApiKey() });
 }
@@ -627,7 +637,7 @@ installProviderPanelDelegates({
   copyProviderPanelClipboard,
   selectProviderPanelText,
   acknowledgeRoutstrKey,
-  applyCustomApiManualModel,
+  applyCustomApiManualModel: handleApplyCustomApiManualModel,
   handleSaveCustomApi,
   handleRemoveCustomApi,
   testOllamaConnection,
@@ -639,7 +649,7 @@ installProviderPanelDelegates({
   togglePpqPrivateMode,
   setPpqModel,
   updatePpqModelPricing,
-  setCustomApiModel,
+  setCustomApiModel: handleSelectCustomApiModel,
   updateCustomModelPricing,
   setOllamaMainModel,
   refreshModelAdvisor,

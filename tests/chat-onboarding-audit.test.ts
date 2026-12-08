@@ -246,6 +246,36 @@ describe('onboarding P1-P2 audit regression tests', () => {
     expect(cliConnected).toHaveBeenCalledOnce();
   });
 
+  it('leaves existing weight readings untouched when weightDirty is false (unchanged hydrated weight)', async () => {
+    const data = createDefaultProfileData();
+    data.biometrics = {
+      weight: [{ date: '2026-09-01', value: 72, unit: 'kg', source: 'manual' }],
+      bp: [],
+      pulse: [],
+    };
+    const draft: ChatProfileDraft = {
+      name: 'Ada', sex: 'female', dob: '', height: '', heightUnit: 'cm',
+      weight: '72', weightUnit: 'kg', weightDirty: false, country: '',
+    };
+    const view = {
+      readDraft: () => draft, setPending: vi.fn(), setError: vi.fn(),
+      setSex: vi.fn(), setLatitude: vi.fn(), setContinueEnabled: vi.fn(), setHeight: vi.fn(),
+    };
+    const ports: ChatProfileSavePorts = {
+      rename: vi.fn(async () => true), dob: vi.fn(async () => true), sex: vi.fn(async () => true),
+      height: vi.fn(async () => true), location: vi.fn(async () => true), data: vi.fn(async () => true),
+      weight: vi.fn(async () => true), latitude: vi.fn(() => ''), publishDob: vi.fn(), publishSex: vi.fn(),
+      saved: vi.fn(), today: () => '2026-10-07',
+    };
+    const origin: ChatProfileOrigin = { profileId: 'p1', data, view, current: () => true };
+    const controller = createChatProfileOnboardingController(ports);
+
+    expect(await controller.saveProfile(origin, draft, true)).toBe(true);
+    expect(ports.data).not.toHaveBeenCalled();
+    expect(ports.weight).not.toHaveBeenCalled();
+    expect(data.biometrics.weight).toEqual([{ date: '2026-09-01', value: 72, unit: 'kg', source: 'manual' }]);
+  });
+
   it('counts filled context cards accurately using hasCardContent, healthGoalList, and EMF assessments', () => {
     const data = createDefaultProfileData();
     // Empty nested objects / false booleans should NOT be counted as filled

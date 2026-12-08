@@ -67,8 +67,9 @@ export function createChatProfileOnboardingController(ports: ChatProfileSavePort
         heightCm = cm;
       }
       const rawWeight = accepted.weight.trim();
+      const shouldSaveWeight = accepted.weightDirty !== false;
       let validWeight: number | null = null;
-      if (rawWeight) {
+      if (rawWeight && shouldSaveWeight) {
         const weight = parseFloat(rawWeight);
         const kg = (accepted.weightUnit === 'lbs' || accepted.weightUnit === 'lb') ? weight * 0.453592 : weight;
         if (!Number.isFinite(weight) || weight <= 0 || kg > 500) {

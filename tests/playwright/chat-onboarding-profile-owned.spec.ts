@@ -54,6 +54,18 @@ test('profile fields persist with unit conversion, same-day weight replacement a
   });
   expect(first.profile).toMatchObject({ name: 'Ada <literal>', sex: 'female', dob: '1990-01-02', height: 177.8, heightUnit: 'in', location: { country: 'Germany', zip: '' } });
   expect(first.weight).toEqual([expect.objectContaining({ value: 150, unit: 'lbs', source: 'manual' })]);
+  await page.evaluate(async () => {
+    const { state } = await import('/js/state.js');
+    state.importedData.biometrics!.weight = [{ date: '2026-01-01', value: 150, unit: 'lbs', source: 'manual' }];
+    await (await import('/js/data.js')).saveImportedDataForProfile(state.currentProfile, state.importedData, { forceProfileScope: true });
+    (await import('/js/chat-onboarding.js')).goToOnboardingStep(1);
+  });
+  await expect(page.locator('#chat-onboard-name')).toHaveValue('Ada <literal>');
+  await page.locator('#chat-onboard-next').click();
+  await expect(page.locator(root)).toHaveCount(0);
+  expect(await page.evaluate(async () => (await import('/js/state.js')).state.importedData.biometrics!.weight)).toEqual([
+    { date: '2026-01-01', value: 150, unit: 'lbs', source: 'manual' },
+  ]);
   await page.evaluate(async () => { (await import('/js/chat-onboarding.js')).goToOnboardingStep(1); });
   await expect(page.locator('#chat-onboard-name')).toHaveValue('Ada <literal>');
   await page.getByText('Optional body and location context', { exact: true }).click();
@@ -67,7 +79,19 @@ test('profile fields persist with unit conversion, same-day weight replacement a
   await page.locator('#chat-onboard-weight').fill('68');
   await page.locator('#chat-onboard-next').click();
   await expect(page.locator(root)).toHaveCount(0);
-  expect(await page.evaluate(async () => (await import('/js/state.js')).state.importedData.biometrics!.weight)).toEqual([expect.objectContaining({ value: 68, unit: 'kg' })]);
+  expect(await page.evaluate(async () => (await import('/js/state.js')).state.importedData.biometrics!.weight)).toEqual([
+    { date: '2026-01-01', value: 150, unit: 'lbs', source: 'manual' },
+    expect.objectContaining({ value: 68, unit: 'kg' }),
+  ]);
+  await page.evaluate(async () => { (await import('/js/chat-onboarding.js')).goToOnboardingStep(1); });
+  await page.getByText('Optional body and location context', { exact: true }).click();
+  await page.locator('#chat-onboard-weight').fill('67');
+  await page.locator('#chat-onboard-next').click();
+  await expect(page.locator(root)).toHaveCount(0);
+  expect(await page.evaluate(async () => (await import('/js/state.js')).state.importedData.biometrics!.weight)).toEqual([
+    { date: '2026-01-01', value: 150, unit: 'lbs', source: 'manual' },
+    expect.objectContaining({ value: 67, unit: 'kg' }),
+  ]);
 });
 
 test('failed profile writes retain the editable form, report failure and allow retry', async ({ page }) => {

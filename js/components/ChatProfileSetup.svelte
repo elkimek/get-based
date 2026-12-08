@@ -21,7 +21,10 @@
   let enabled = $state(Boolean(isValidName(fields.name) && fields.sex));
   let height = $state(fields.height);
   let heightPlaceholder = $state(fields.heightUnit === 'in' ? 'inches' : 'cm');
-  let weightUnitValue = $state(fields.weightUnit === 'lbs' || fields.weightUnit === 'lb' ? 'lbs' : 'kg');
+  const initialWeight = fields.weight.trim();
+  const initialWeightUnit = fields.weightUnit === 'lbs' || fields.weightUnit === 'lb' ? 'lbs' : 'kg';
+  let weightUnitValue = $state(initialWeightUnit);
+  let weightDirty = false;
   let nameInput: HTMLInputElement;
   let dobInput: HTMLInputElement;
   let heightInput: HTMLInputElement;
@@ -40,10 +43,14 @@
 
   export function setPresentation(next: ChatProfileSetupView): void { presentation = next; }
   export function readDraft(): ChatProfileDraft {
+    const trimmedWeight = weightInput.value.trim();
+    const changedWeight = weightDirty
+      || trimmedWeight !== initialWeight
+      || (Boolean(trimmedWeight) && weightUnit.value !== initialWeightUnit);
     return {
       name: nameInput.value, sex, dob: dobInput.value,
       height: heightInput.value, heightUnit: heightUnit.value,
-      weight: weightInput.value, weightUnit: weightUnit.value, country: countryInput.value,
+      weight: weightInput.value, weightUnit: weightUnit.value, weightDirty: changedWeight, country: countryInput.value,
     };
   }
   export function setPending(value: boolean): void { pending = value; }
@@ -115,10 +122,11 @@
             <label class={PROFILE_LABEL} for="chat-onboard-weight">Weight</label>
             <div class={PROFILE_UNIT_PAIR}>
               <input type="number" class={PROFILE_INPUT} id="chat-onboard-weight"
-                placeholder={weightUnitValue} min="0" step="0.1" value={fields.weight} bind:this={weightInput}/>
+                placeholder={weightUnitValue} min="0" step="0.1" value={fields.weight} bind:this={weightInput}
+                oninput={() => { weightDirty = true; }}/>
               <select class="{PROFILE_INPUT} {PROFILE_UNIT}" id="chat-onboard-weight-unit"
                 aria-label="Weight unit" value={weightUnitValue} bind:this={weightUnit}
-                onchange={() => { weightUnitValue = weightUnit.value === 'lbs' ? 'lbs' : 'kg'; }}>
+                onchange={() => { weightUnitValue = weightUnit.value === 'lbs' ? 'lbs' : 'kg'; if (weightInput.value.trim()) weightDirty = true; }}>
                 <option value="kg">kg</option>
                 <option value="lbs">lbs</option>
               </select>

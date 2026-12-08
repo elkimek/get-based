@@ -2,7 +2,7 @@ import type { ProfileData } from '../types/app-state.js';
 import type { ChatOnboardingProgress } from './chat-onboarding-presentation.js';
 export interface ChatProfileDraft {
   name: string; sex: string | null; dob: string; height: string; heightUnit: string;
-  weight: string; weightUnit: string; country: string;
+  weight: string; weightUnit: string; weightDirty?: boolean; country: string;
 }
 export interface ChatProfileSetupView extends ChatProfileDraft {
   personalityLabel: string; progress: ChatOnboardingProgress; today: string; latitude: string;
