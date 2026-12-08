@@ -24,6 +24,20 @@ test('owned voice button records once, shows cancel/confirm/send pill, transcrib
   await page.getByRole('button', { name: 'Stop recording', exact: true }).click(); await expect(page.locator('#chat-input')).toHaveValue('Draft: check my ferritin'); await expect(page.locator('#chat-voice-status')).toBeHidden(); await expect(page.locator('#chat-input')).toBeFocused();
   expect(await page.evaluate(() => { const f = (window as unknown as { voiceFixture: Fixture; }).voiceFixture; return [f.mediaCalls, f.starts, f.stops, f.requests.length]; })).toEqual([1, 1, 1, 1]);
 });
+test('owned voice controls retain keyboard focus across recording, transcription, and cancellation transitions', async ({ page }) => {
+  await page.evaluate(() => { (window as unknown as { voiceFixture: Fixture; }).voiceFixture.holdTranscript = true; });
+  const btn = page.locator('#chat-voice-btn');
+  await btn.focus();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Stop recording');
+  await expect(btn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Cancel transcription');
+  await expect(btn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(btn).toHaveAccessibleName('Speak message');
+  await expect(btn).toBeFocused();
+});
 test('owned requesting control cancels a late microphone permission without starting recording', async ({ page }) => {
   await page.evaluate(() => { (window as unknown as { voiceFixture: Fixture; }).voiceFixture.holdPermission = true; });
   await page.getByRole('button', { name: 'Speak message', exact: true }).click(); await expect(page.getByRole('button', { name: 'Cancel microphone preparation', exact: true })).toBeEnabled();

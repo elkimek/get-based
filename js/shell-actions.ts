@@ -20,7 +20,7 @@ type ShellProfileShareCalls = { openProfileShareModal: (profileId?: unknown) => 
 type ShellNavCalls = { closeMobileSidebar: ShellNoArgAction; toggleMobileSidebar: ShellNoArgAction };
 type ShellChatActionCalls = {
   closeChatPanel: ShellNoArgAction; clearChatHistory: ShellNoArgAction;
-  handleChatKeydown: (event: KeyboardEvent) => unknown; sendChatMessage: ShellNoArgAction;
+  handleChatKeydown: (event: KeyboardEvent) => unknown; sendChatMessage: (options?: { submitOnly?: boolean }) => unknown;
   setChatBackendFromUI: (backend: string) => unknown; setChatPersonality: (personality: string) => unknown;
   setChatWebSearchEnabled: (enabled: boolean) => unknown; startDiscussion: ShellNoArgAction;
   summarizeThread: ShellNoArgAction; toggleChatPanel: ShellNoArgAction; toggleChatFullscreen: ShellNoArgAction;
@@ -294,4 +294,4 @@ configureChatHeaderActions({
 configureChatAttachmentContext(openChatContextModalRuntime);
 
 configureChatVoiceActions(() => shellChatActionDeps.toggleVoiceRecording());
-configureChatVoiceSubmit(() => shellChatActionDeps.sendChatMessage());
+configureChatVoiceSubmit(() => shellChatActionDeps.sendChatMessage({ submitOnly: true }));
