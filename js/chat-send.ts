@@ -607,10 +607,11 @@ export async function sendChatMessage({ prepareRetry = null, retry = null, submi
       assistantMsg.finishReason = aiResult.finishReason || 'length';
     }
     const webCitations = !useCodexAgent && 'webCitations' in aiResult && Array.isArray(aiResult.webCitations) ? aiResult.webCitations : [];
+    const webSearchExecuted = !useCodexAgent && 'webSearchExecuted' in aiResult && aiResult.webSearchExecuted === true;
     if (webCitations.length) assistantMsg.webSources = webCitations;
     const usedWebSearch = webCitations.length > 0
       || (useCodexAgent && Boolean((aiResult as Awaited<ReturnType<typeof callCodexAgent>>).webSearches?.length))
-      || (webSearchEnabled && !supportsAutoWebSearch(_msgProvider, String(_msgModelId || '')));
+      || (webSearchExecuted && !supportsAutoWebSearch(_msgProvider, String(_msgModelId || '')));
     if (usedWebSearch) assistantMsg.webSearch = true;
     if (_msgE2EE) { assistantMsg.e2ee = true; assistantMsg.attestation = getChatSendProviderAttestation(_msgProvider) || _msgAttestation || null; }
     attachLensSources(assistantMsg, _lensResultForMsg);

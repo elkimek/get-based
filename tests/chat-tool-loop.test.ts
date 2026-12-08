@@ -362,11 +362,18 @@ it('scopes web search across tool rounds, disables it on structured/continuation
       toolCalls: [{ id: 'c2', type: 'function', function: { name: 'getbased_read_context_card', arguments: '{}' } }],
     })
     .mockResolvedValueOnce({ text: 'Final answer.' });
-  await runChatToolLoop({ ...nonAutoOptions, webSearch: true, webSearchAuto: false });
+  const nonAutoResult = await runChatToolLoop({ ...nonAutoOptions, webSearch: true, webSearchAuto: false });
   expect(nonAutoOptions.complete.mock.calls.map(call => (call[0] as { webSearch?: boolean }).webSearch)).toEqual([true, false]);
+  expect(nonAutoResult.webSearchExecuted).toBe(true);
+
+  const fallbackOptions = setup();
+  fallbackOptions.complete.mockResolvedValueOnce({ text: 'Answered after fallback.', diagnostics: { webSearchFallback: true } });
+  const fallbackResult = await runChatToolLoop({ ...fallbackOptions, webSearch: true, webSearchAuto: false });
+  expect(fallbackResult.webSearchExecuted).toBeUndefined();
 
   const structuredOptions = setup();
   structuredOptions.complete.mockResolvedValueOnce({ text: '{"reply":"Structured ok.","calls":[]}' });
-  await runChatToolLoop({ ...structuredOptions, protocol: 'structured', webSearch: true, webSearchAuto: true });
+  const structuredResult = await runChatToolLoop({ ...structuredOptions, protocol: 'structured', webSearch: true, webSearchAuto: true });
   expect((structuredOptions.complete.mock.calls[0]![0] as { webSearch?: boolean }).webSearch).toBe(false);
+  expect(structuredResult.webSearchExecuted).toBeUndefined();
 });

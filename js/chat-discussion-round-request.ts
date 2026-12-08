@@ -155,7 +155,8 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
     }
     request.context = mergeAgentContextReceipts(result.toolCalls, request.context);
     const webCitations = 'webCitations' in result && Array.isArray(result.webCitations) ? result.webCitations : [];
-    request.webSearch = webCitations.length > 0 || (request.webSearch && !supportsAutoWebSearch(request.provider, String(request.modelId || '')));
+    const webSearchExecuted = 'webSearchExecuted' in result && result.webSearchExecuted === true;
+    request.webSearch = webCitations.length > 0 || (webSearchExecuted && !supportsAutoWebSearch(request.provider, String(request.modelId || '')));
     return result;
   }
 

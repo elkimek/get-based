@@ -12,6 +12,7 @@ export interface ToolCompletion {
   text: string; toolCalls?: AIToolCall[] | undefined; assistantMessage?: AIChatMessage | undefined;
   usage?: { inputTokens?: number; outputTokens?: number } | undefined;
   webCitations?: WebCitation[] | undefined;
+  diagnostics?: { webSearchFallback?: boolean } | undefined;
   truncated?: unknown; finishReason?: unknown;
 }
 interface ToolLoopOptions extends OpenAICompatibleOptions {
@@ -140,6 +141,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
   const { complete, execute, isCurrent, tools, system, messages: input, protocol: initialProtocol = 'native', onStream, getPreparedReviews, canRepair, reviewRequested = false, modelCacheKey = '', webSearch, webSearchAuto = true, ...request } = options;
   const messages = structuredClone(input), historyCount = messages.length, seen = new Set<string>(), toolCalls: AgentToolReceipt[] = [];
   const webCitations: WebCitation[] = [];
+  let webSearchExecuted = false;
   const usage = { inputTokens: 0, outputTokens: 0 };
   const fallbackKey = modelCacheKey;
   const rememberedStructured = initialProtocol === 'native' && fallbackKey !== '' && structuredFallbackModels.has(fallbackKey);
@@ -202,6 +204,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
     }
     check();
     if (!tools.length && result.toolCalls?.length) throw new Error('The provider requested disabled chat controls. No action was taken.');
+    if (roundWebSearch && result.diagnostics?.webSearchFallback !== true) webSearchExecuted = true;
     mergeLoopWebCitations(webCitations, result.webCitations);
     usage.inputTokens += result.usage?.inputTokens || 0;
     usage.outputTokens += result.usage?.outputTokens || 0;
@@ -224,7 +227,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
       // Keep a previously validated review; malformed model prose never becomes
       // an action or a claimed card. The actual local receipt decides this text.
       const text = chatPreparedReviewNotice(getPreparedReviews?.() || []);
-      onStream?.(text); return { ...result, text, usage, toolCalls, ...(webCitations.length ? { webCitations } : {}) };
+      onStream?.(text); return { ...result, text, usage, toolCalls, ...(webCitations.length ? { webCitations } : {}), ...(webSearchExecuted ? { webSearchExecuted: true } : {}) };
     }
     const calls = envelope?.calls || normalizeAIToolCalls(result.toolCalls);
     if (!calls.length) {
@@ -241,7 +244,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
         continue;
       }
       onStream?.(text);
-      return { ...result, text, usage, toolCalls, ...(webCitations.length ? { webCitations } : {}) };
+      return { ...result, text, usage, toolCalls, ...(webCitations.length ? { webCitations } : {}), ...(webSearchExecuted ? { webSearchExecuted: true } : {}) };
     }
     if (toolCalls.length + calls.length > 48) throw new Error('This chat exceeded its tool-call limit.');
     // Validate the full batch before any read, navigation or draft preparation.
