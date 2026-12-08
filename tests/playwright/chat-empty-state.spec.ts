@@ -8,8 +8,12 @@ const expectAll = createExpectAll(expect, 'individual');
 
 test('chat empty-state delegated actions update scoped profile UI', async ({ page }) => {
   await page.goto('/app', { waitUntil: 'load' });
+  await page.waitForSelector('html[data-app-ready]', { state: 'attached' });
 
   const results = await page.evaluate(async () => {
+    // Cancel the delayed desktop autostart timer so it cannot load Chat and
+    // overwrite the isolated test stubs or retire this test's optional setup owner.
+    document.body.classList.remove('chat-autostart-reserved');
     const [chatEmptyState, { state }, { getProfileLocation }, contextCardsRuntime, settingsBridge] = await Promise.all([
       import('/js/chat-empty-state.js'),
       import('/js/state.js'),
@@ -419,8 +423,10 @@ test('chat onboarding walks connected and disconnected funnels coherently', asyn
 
 test('chat empty-state renders remaining prompt states and actions', async ({ page }) => {
   await page.goto('/app', { waitUntil: 'load' });
+  await page.waitForSelector('html[data-app-ready]', { state: 'attached' });
 
   const results = await page.evaluate(async () => {
+    document.body.classList.remove('chat-autostart-reserved');
     const [
       { configureChatEmptyStateDeps, renderEmptyChatState, _getNoDataPrompts },
       { state },
