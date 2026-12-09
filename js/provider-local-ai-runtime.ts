@@ -1,5 +1,10 @@
 import type { PrivacyConnectionView } from './settings-privacy-contract.js';
 import { getPrivacyConnectionView } from './settings-privacy-view.js';
+import {
+  LOCAL_AI_MODELS_STORAGE_KEY,
+  localAiEndpointFingerprint,
+  readPersistedLocalAiCatalog,
+} from './local-ai-provider-shared.js';
 import type { LocalAiModel } from './local-ai-provider-shared.js';
 import { getOllamaConfig } from './api-provider-storage.js';
 type LocalAiRuntimeWindow = Window & {
@@ -23,21 +28,6 @@ export function updatePrivacyStatusCardFromRuntime(isAvailable?: boolean) {
   if (!update) return;
   if (typeof isAvailable === 'boolean') update(isAvailable);
   else update();
-}
-
-const LOCAL_AI_MODELS_STORAGE_KEY = 'labcharts-ollama-models';
-
-/** Non-reversible fingerprint of the configured endpoint URL (no raw URL persisted). */
-function currentLocalAiEndpointKey(): string {
-  const normalized = String(getOllamaConfig().url || '').trim().replace(/\/+$/, '').toLowerCase();
-  let h1 = 0x811c9dc5;
-  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
-  for (let i = 0; i < normalized.length; i++) {
-    const c = normalized.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ (c + i), 0x01000193);
-  }
-  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 /** Persist only non-secret model metadata so reload retains vision/reasoning/context hints. */
@@ -89,37 +79,12 @@ function writePersistedLocalAiModels(modelDetails: LocalAiModel[], isOllamaServe
   } catch {}
 }
 
-function readPersistedLocalAiModels(expectedEndpointKey: string): { modelDetails: LocalAiModel[]; isOllamaServer: boolean } {
-  try {
-    if (typeof localStorage === 'undefined') return { modelDetails: [], isOllamaServer: false };
-    const raw = localStorage.getItem(LOCAL_AI_MODELS_STORAGE_KEY);
-    if (!raw) return { modelDetails: [], isOllamaServer: false };
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { modelDetails: [], isOllamaServer: false };
-    }
-    const record = parsed as { endpointKey?: unknown; isOllamaServer?: unknown; models?: unknown };
-    if (record.endpointKey !== expectedEndpointKey || !Array.isArray(record.models)) {
-      return { modelDetails: [], isOllamaServer: false };
-    }
-    const modelDetails = record.models.filter(
-      (item): item is LocalAiModel => !!item && typeof item === 'object' && typeof (item as LocalAiModel).name === 'string',
-    );
-    return {
-      modelDetails,
-      isOllamaServer: record.isOllamaServer === true,
-    };
-  } catch {
-    return { modelDetails: [], isOllamaServer: false };
-  }
-}
-
 export function cacheLocalAiModelDetails(modelDetails: LocalAiModel[], isOllamaServer: boolean) {
   const runtime = getRuntimeWindow();
   if (!runtime) return;
   runtime._lastOllamaModelDetails = modelDetails;
   runtime._lastIsOllamaServer = isOllamaServer;
-  writePersistedLocalAiModels(modelDetails, isOllamaServer, currentLocalAiEndpointKey());
+  writePersistedLocalAiModels(modelDetails, isOllamaServer, localAiEndpointFingerprint(getOllamaConfig().url));
   if (typeof runtime.dispatchEvent === 'function' && typeof runtime.CustomEvent === 'function') {
     runtime.dispatchEvent(new runtime.CustomEvent('labcharts-ai-settings-local-changed'));
   }
@@ -137,7 +102,7 @@ export function getCachedLocalAiModelDetails() {
       isOllamaServer: !!runtime._lastIsOllamaServer,
     };
   }
-  return readPersistedLocalAiModels(currentLocalAiEndpointKey());
+  return readPersistedLocalAiCatalog(getOllamaConfig().url);
 }
 
 export function clearCachedLocalAiModelDetails() {

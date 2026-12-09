@@ -11,6 +11,7 @@ import {
   isCloudModel,
   isLikelyEmbeddingModel,
   normalizeLocalAiBaseUrl,
+  readPersistedLocalAiCatalog,
 } from './local-ai-provider-shared.js';
 
 import type { LocalAiDiscoveryResult } from './local-ai-provider-registry.js';
@@ -85,20 +86,11 @@ export function getCachedLocalAiModelDetail(url: unknown, modelName: unknown, ap
   const inMemory = result?.modelDetails?.find(model => model.name === modelName) || null;
   if (inMemory) return inMemory;
   // Cold-reload fallback: read persisted non-secret metadata only when the
-  // requested URL matches the active saved Local AI server.
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const baseUrl = normalizeBaseUrl(url);
-    const savedBaseUrl = normalizeBaseUrl(getOllamaConfig().url);
-    if (!baseUrl || baseUrl !== savedBaseUrl) return null;
-    const raw = localStorage.getItem('labcharts-ollama-models');
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return (parsed as LocalAiModel[]).find(model => model?.name === modelName) || null;
-  } catch {
-    return null;
-  }
+  // requested URL matches the active saved Local AI server and its fingerprint.
+  const baseUrl = normalizeBaseUrl(url);
+  const savedBaseUrl = normalizeBaseUrl(getOllamaConfig().url);
+  if (!baseUrl || baseUrl !== savedBaseUrl) return null;
+  return readPersistedLocalAiCatalog(baseUrl).modelDetails.find(model => model.name === modelName) || null;
 }
 
 export function markCachedLocalAiModelLoaded(url: unknown, modelName: unknown, apiKey?: unknown, runtimePatch: Partial<LocalAiModel> = {}) {

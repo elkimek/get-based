@@ -77,7 +77,7 @@ vi.mock('../vendor/venice-nvidia.js', () => ({
 import { encryptedSetCredentialItem, updateKeyCache } from '../js/crypto.js';
 import { configureApiProviderStorageRuntimeDeps } from '../js/api-provider-storage-runtime.js';
 import { configureAppExtension } from '../js/app-extension-runtime.js';
-import { checkOpenAICompatible, clearLocalAiDiscovery, discoverLocalAI } from '../js/local-ai-discovery.js';
+import { checkOpenAICompatible, clearLocalAiDiscovery, discoverLocalAI, getCachedLocalAiModelDetail } from '../js/local-ai-discovery.js';
 import { callOpenAICompatibleLocalAPI, estimateLocalAiPromptTokens } from '../js/api-local.js';
 import { callOpenAICompatibleAPI } from '../js/api-openai-compatible.js';
 import { LOCAL_AI_PROVIDER_ADAPTERS, getLocalAiProviderCapabilities } from '../js/local-ai-provider-registry.js';
@@ -1395,10 +1395,26 @@ describe('AI provider request contracts', () => {
     expect(bodies[1]!.stream_options).toBeUndefined();
 
     expect(modelMetadataSupportsVision({ id: 'local-vlm', vision: true } as Parameters<typeof modelMetadataSupportsVision>[0])).toBe(true);
-    localStorage.setItem('labcharts-ollama-models', JSON.stringify([{ name: 'text-only', vision: false }, { name: 'vision-ok', vision: true }]));
+    await saveOllamaConfig({ url: 'http://localhost:11434', mode: 'ollama', model: 'text-only', apiKey: '' });
+    const { cacheLocalAiModelDetails } = await import('../js/provider-local-ai-runtime.js');
+    cacheLocalAiModelDetails([
+      { name: 'text-only', vision: false, contextLength: 8192, maxContextLength: 32768 },
+      { name: 'vision-ok', vision: true, contextLength: 16384, maxContextLength: 65536 },
+    ], true);
+    clearLocalAiDiscovery('http://localhost:11434');
     expect(supportsVision('ollama', 'text-only')).toBe(false);
     expect(supportsVision('ollama', 'vision-ok')).toBe(true);
     expect(supportsVision('ollama', 'unknown-model')).toBe(true);
+    expect(getCachedLocalAiModelDetail('http://localhost:11434', 'vision-ok')).toMatchObject({
+      name: 'vision-ok',
+      vision: true,
+      contextLength: 16384,
+      maxContextLength: 65536,
+    });
+    // Switching to another server URL invalidates the persisted catalog for both readers.
+    await saveOllamaConfig({ url: 'http://other-local.test:8000', mode: 'vllm', model: 'text-only', apiKey: '' });
+    expect(supportsVision('ollama', 'text-only')).toBe(true);
+    expect(getCachedLocalAiModelDetail('http://other-local.test:8000', 'vision-ok')).toBeNull();
   });
 
   it('includes native LM Studio downloads when the OpenAI model list contains only loaded models', async () => {

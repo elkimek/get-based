@@ -2,10 +2,11 @@
 
 import { getErrorMessage } from './caught-error.js';
 import { getModelPricing } from './schema.js';
-import { formatLocalAiModelDisplayName, isCloudModel } from './local-ai-provider-shared.js';
+import { formatLocalAiModelDisplayName, isCloudModel, readPersistedLocalAiCatalog } from './local-ai-provider-shared.js';
 import {
   FLASH_DEFAULT_MODEL_CANDIDATES,
   getAIProvider,
+  getOllamaConfig,
   getOllamaMainModel,
   getVeniceKey,
   getVeniceModel,
@@ -633,14 +634,9 @@ export function supportsVision(provider = getAIProvider(), modelId: string = get
   }
   if (provider === 'custom') return true;
   if (provider === 'ollama') {
-    try {
-      const models: unknown = JSON.parse(localStorage.getItem('labcharts-ollama-models') || '[]');
-      if (Array.isArray(models)) {
-        const match = (models as Array<{ name?: unknown; vision?: unknown } | null | undefined>)
-          .find(item => item && item.name === modelId);
-        if (match && typeof match.vision === 'boolean') return match.vision;
-      }
-    } catch {}
+    const { modelDetails } = readPersistedLocalAiCatalog(getOllamaConfig().url);
+    const match = modelDetails.find(item => item.name === modelId);
+    if (match && typeof match.vision === 'boolean') return match.vision;
     return true;
   }
   return true;

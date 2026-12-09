@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7337 |
+| Internal import edges | 7338 |
 | Dynamic internal edges | 233 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -4398,7 +4398,7 @@ Native browser modules shipped with the static application.
 
 - [`js/provider-key-controller.ts`](js/provider-key-controller.ts) → no in-scope imports
 - [`js/provider-local-ai-controls.ts`](js/provider-local-ai-controls.ts) → [`js/agent-chat-settings.ts`](js/agent-chat-settings.ts), [`js/api.ts`](js/api.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/hardware.ts`](js/hardware.ts), [`js/local-ai-discovery.ts`](js/local-ai-discovery.ts), [`js/local-ai-lifecycle.ts`](js/local-ai-lifecycle.ts), [`js/local-ai-provider-registry.ts`](js/local-ai-provider-registry.ts), [`js/local-ai-provider-shared.ts`](js/local-ai-provider-shared.ts), [`js/local-ai-settings-component.ts`](js/local-ai-settings-component.ts), [`js/local-ai-settings-controller.ts`](js/local-ai-settings-controller.ts), [`js/local-ai-settings-view.ts`](js/local-ai-settings-view.ts), [`js/provider-local-ai-runtime.ts`](js/provider-local-ai-runtime.ts), [`js/utils.ts`](js/utils.ts)
-- [`js/provider-local-ai-runtime.ts`](js/provider-local-ai-runtime.ts) → [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/settings-privacy-view.ts`](js/settings-privacy-view.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts)
+- [`js/provider-local-ai-runtime.ts`](js/provider-local-ai-runtime.ts) → [`js/api-provider-storage.ts`](js/api-provider-storage.ts), [`js/local-ai-provider-shared.ts`](js/local-ai-provider-shared.ts), [`js/settings-privacy-view.ts`](js/settings-privacy-view.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts)
 - [`js/provider-model-controls-runtime.ts`](js/provider-model-controls-runtime.ts) → [`js/api.ts`](js/api.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts)
 - [`js/provider-model-controls.ts`](js/provider-model-controls.ts) → [`js/api.ts`](js/api.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/custom-settings-component.ts`](js/custom-settings-component.ts), [`js/custom-settings-view.ts`](js/custom-settings-view.ts), [`js/openrouter-settings-component.ts`](js/openrouter-settings-component.ts), [`js/openrouter-settings-view.ts`](js/openrouter-settings-view.ts), [`js/ppq-settings-component.ts`](js/ppq-settings-component.ts), [`js/ppq-settings-view.ts`](js/ppq-settings-view.ts), [`js/provider-model-controls-runtime.ts`](js/provider-model-controls-runtime.ts), [`js/routstr-model-settings-component.ts`](js/routstr-model-settings-component.ts), [`js/routstr-model-settings-view.ts`](js/routstr-model-settings-view.ts), [`js/utils.ts`](js/utils.ts), [`js/venice-settings-component.ts`](js/venice-settings-component.ts), [`js/venice-settings-view.ts`](js/venice-settings-view.ts)
 - [`js/provider-panel-delegates.ts`](js/provider-panel-delegates.ts) → no in-scope imports

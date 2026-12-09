@@ -46,9 +46,45 @@ interface LlamaCppTimingsView {
 }
 
 export const LOCAL_AI_DISCOVERY_TIMEOUT_MS = 3000;
+export const LOCAL_AI_MODELS_STORAGE_KEY = 'labcharts-ollama-models';
 
 export function normalizeLocalAiBaseUrl(url: unknown) {
   return String(url || '').replace(/\/+$/, '');
+}
+
+/** Non-reversible fingerprint of a normalized server URL (no raw URL persisted). */
+export function localAiEndpointFingerprint(url: unknown): string {
+  const normalized = normalizeLocalAiBaseUrl(url).trim().toLowerCase();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < normalized.length; i++) {
+    const c = normalized.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function readPersistedLocalAiCatalog(url: unknown): { modelDetails: LocalAiModel[]; isOllamaServer: boolean } {
+  try {
+    if (typeof localStorage === 'undefined') return { modelDetails: [], isOllamaServer: false };
+    const raw = localStorage.getItem(LOCAL_AI_MODELS_STORAGE_KEY);
+    if (!raw) return { modelDetails: [], isOllamaServer: false };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { modelDetails: [], isOllamaServer: false };
+    }
+    const record = parsed as { endpointKey?: unknown; isOllamaServer?: unknown; models?: unknown };
+    if (record.endpointKey !== localAiEndpointFingerprint(url) || !Array.isArray(record.models)) {
+      return { modelDetails: [], isOllamaServer: false };
+    }
+    const modelDetails = record.models.filter(
+      (item): item is LocalAiModel => !!item && typeof item === 'object' && typeof (item as LocalAiModel).name === 'string',
+    );
+    return { modelDetails, isOllamaServer: record.isOllamaServer === true };
+  } catch {
+    return { modelDetails: [], isOllamaServer: false };
+  }
 }
 
 export function createLocalAiHeaders(apiKey: unknown, { json = false } = {}) {
