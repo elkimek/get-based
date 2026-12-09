@@ -10,7 +10,7 @@
   import ChatRecommendations from './ChatRecommendations.svelte';
   import { ownChatMessageEditorHost, type ChatMessageEditorView } from '../chat-message-editor-component.js';
   import { MESSAGE_BUBBLE, NORMAL_BUBBLE, AUTO_BUBBLE, USER_BUBBLE, ASSISTANT_BUBBLE } from '../chat-transcript-classes.js';
-  import { CITATION_BODY, CITATION_CARD, CITATION_DETAILS, CITATION_LIST, CITATION_SUMMARY_ROW } from '../chat-message-content-classes.js';
+  import { CITATION_BODY, CITATION_CARD, CITATION_DETAILS, CITATION_LIST, CITATION_SUMMARY_ROW, CITATION_TITLE } from '../chat-message-content-classes.js';
   import type { ChatTranscriptMessage } from '../chat-transcript-presentation.js';
   let { view, liveText = null, activity = [] }: { view: ChatTranscriptMessage; liveText?: string | null; activity?: Activity[] } = $props();
   let editor = $state<ChatMessageEditorView | null>(null);
@@ -54,7 +54,7 @@
           {#each view.webSources as source}
             <div class="chat-web-source {CITATION_CARD}">
               <a href={source.url} target="_blank" rel="noopener noreferrer" class="chat-web-source-link gb:message-content:flex gb:message-content:items-center gb:message-content:gap-2 gb:message-content:px-2.5 gb:message-content:py-1.5 gb:message-content:min-w-0 gb:transcript:text-accent">
-                <span class="gb:message-content:flex-1 gb:message-content:min-w-0 gb:message-content:truncate gb:transcript:font-medium">{source.title}</span>
+                <span class="{CITATION_TITLE} gb:transcript:font-medium">{source.title}</span>
                 <span class="gb:message-content:shrink-0 gb:message-content:font-mono gb:message-content:text-[10px] gb:message-content:text-secondary">{source.host}</span>
               </a>
               {#if source.snippet}<div class={CITATION_BODY}>{source.snippet}</div>{/if}

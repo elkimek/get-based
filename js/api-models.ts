@@ -576,19 +576,17 @@ export async function validateVeniceKey(key: string) {
   }
 }
 
-function veniceModelExplicitlyDisablesWebSearch(modelId: string) {
-  if (!modelId) return false;
-  try {
-    const models: unknown = JSON.parse(localStorage.getItem('labcharts-venice-models') || '[]');
-    return Array.isArray(models) && (models as StoredProviderModel[]).some(m =>
-      typeof m?.id === 'string' && visionIdMatches(modelId, m.id, /-\d{8}$/) && m.model_spec?.capabilities?.supportsWebSearch === false,
-    );
-  } catch { return false; }
-}
-
 export function supportsWebSearch(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
-  if (provider === 'venice') return !isVeniceE2EEActive() && !veniceModelExplicitlyDisablesWebSearch(modelId);
+  if (provider === 'venice') {
+    if (isVeniceE2EEActive()) return false;
+    try {
+      const models: unknown = modelId && JSON.parse(localStorage.getItem('labcharts-venice-models') || '[]');
+      if (Array.isArray(models) && (models as StoredProviderModel[]).some(m => typeof m?.id === 'string' && visionIdMatches(modelId, m.id, /-\d{8}$/) && m.model_spec?.capabilities?.supportsWebSearch === false)) return false;
+    } catch {}
+    return true;
+  }
   if (provider === 'ppq') return !isPpqPrivateModeActive();
+  if (provider === 'custom') return false;
   if (provider === 'openrouter') return getAppExtensionAIModelPolicy({ provider })?.allowWebSearch !== false;
   return false;
 }
