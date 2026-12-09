@@ -3,12 +3,13 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCompanionBundle } from '../scripts/build-companion-bundle.mjs';
 import { renderPosixCompanionInstaller, renderWindowsCompanionInstaller } from '../scripts/companion-bootstrap-scripts.mjs';
+import { getCompanionCommand } from '../js/cli-companion-commands.js';
 import { buildCliAgentSettingsSnapshot } from '../js/cli-agent-settings-presentation.js';
 import { buildCliAgentModelsSnapshot } from '../js/cli-agent-models-presentation.js';
 import { isAgentAllowedForDeployment } from '../js/agent-host-discovery.js';
@@ -31,10 +32,16 @@ describe('cross-platform companion prerequisite bootstrap scripts', () => {
     expect(() => execFileSync('sh', ['-n', shPath], { encoding: 'utf8' })).not.toThrow();
     expect(() => execFileSync('bash', ['-n', shPath], { encoding: 'utf8' })).not.toThrow();
 
+    const shBytes = readFileSync(shPath);
     const server = createServer((req, res) => {
       if (req.url === '/getbased-companion.mjs') {
         res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
         res.end(bundleBytes);
+        return;
+      }
+      if (req.url === '/install-companion.sh') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(shBytes);
         return;
       }
       res.writeHead(404);
@@ -64,6 +71,12 @@ describe('cross-platform companion prerequisite bootstrap scripts', () => {
         PATH: `${dirname(process.execPath)}:${fakeBin}:/usr/bin:/bin`,
       };
 
+      // Plant hostile symlinks at legacy fixed /tmp paths; neither installer nor one-liner may touch them.
+      const sentinel = join(root, 'sentinel.txt');
+      writeFileSync(sentinel, 'DO_NOT_OVERWRITE');
+      symlinkSync(sentinel, join(fakeTmp, 'getbased-companion.mjs'));
+      symlinkSync(sentinel, join(fakeTmp, 'getbased-install-companion.sh'));
+
       const execFileAsync = promisify(execFile);
       const { stdout: help } = await execFileAsync('sh', [shPath, 'help', '--origin', origin], { encoding: 'utf8', env });
       expect(help).toContain('getbased Companion');
@@ -72,6 +85,15 @@ describe('cross-platform companion prerequisite bootstrap scripts', () => {
       const { stdout: dryRun } = await execFileAsync('sh', [shPath, 'install', '--origin', origin, '--dry-run'], { encoding: 'utf8', env });
       expect(dryRun).toContain('Dry run successful');
       expect(dryRun).toContain('getbased-companion.service');
+
+      // Exercise the exact copied POSIX one-liner (with --dry-run appended) via sh -c.
+      const oneLiner = getCompanionCommand('linux', 'install', { origin }).replace(' install ', ' install --dry-run ');
+      const { stdout: copiedDryRun } = await execFileAsync('sh', ['-c', oneLiner], { encoding: 'utf8', env });
+      expect(copiedDryRun).toContain('Dry run successful');
+
+      // Sentinel must stay intact and no temporary installer/bundle directories may linger.
+      expect(readFileSync(sentinel, 'utf8')).toBe('DO_NOT_OVERWRITE');
+      expect(readdirSync(fakeTmp).sort()).toEqual(['getbased-companion.mjs', 'getbased-install-companion.sh']);
 
       await expect(execFileAsync('sh', [shPath, 'help', '--origin', 'http://untrusted.example'], {
         encoding: 'utf8', env,
@@ -94,8 +116,19 @@ describe('cross-platform companion prerequisite bootstrap scripts', () => {
     expect(posix).toContain('shasum -a 256');
     expect(posix).toContain('openssl dgst -sha256');
     expect(posix).toContain('Library/Application Support/getbased/companion');
+    expect(posix).toContain('mktemp -d "${TMPDIR:-/tmp}/getbased-companion.XXXXXX"');
+    expect(posix).not.toContain('TEMP_BUNDLE="${TMPDIR:-/tmp}/getbased-companion.mjs"');
+
+    const posixCmd = getCompanionCommand('linux', 'run', { origin: 'https://app.getbased.health' });
+    expect(posixCmd).toContain('mktemp "${TMPDIR:-/tmp}/getbased-install.XXXXXX"');
+    expect(posixCmd).not.toContain('getbased-install-companion.sh');
+    const winCmd = getCompanionCommand('windows', 'run', { origin: 'https://app.getbased.health' });
+    expect(winCmd).toContain('[guid]::NewGuid()');
+    expect(winCmd).not.toContain("'getbased-install-companion.ps1'");
 
     const ps1 = renderWindowsCompanionInstaller();
+    expect(ps1).toContain('[guid]::NewGuid()');
+    expect(ps1).not.toContain("Join-Path $env:TEMP 'getbased-companion.mjs'");
     expect(ps1).toContain('[Net.SecurityProtocolType]::Tls12');
     expect(ps1).toContain('-UseBasicParsing');
     expect(ps1).toContain('OSArchitecture');

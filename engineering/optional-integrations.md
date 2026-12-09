@@ -676,10 +676,9 @@ available (automatically installing a SHA-256-verified user-local Node.js 24 LTS
 without root/admin privileges if missing or outdated), downloads the auditable single-file
 `getbased-companion.mjs` emitted by the production build, and runs the requested action.
 Temporary mode stops with its terminal session. In a second terminal run the Companion
-`pair` command (`sh "${TMPDIR:-/tmp}/getbased-install-companion.sh" pair` on Linux/macOS,
-or `powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\getbased-install-companion.ps1" -Action pair`
-on Windows), then enter the private chat code under
-**Settings → AI → CLI agents → Pair this browser with Companion**. A checkout
+`pair` command shown under **Settings → AI → CLI agents → Pair this browser with Companion**
+(or `node "$HOME/.local/share/getbased-companion/getbased-companion.mjs" pair` after
+installing), then enter the private chat code. A checkout
 can use `node bin/getbased-companion.js pair` after compilation. The browser
 verifies the paired loopback endpoint and exchanges its chat credential for an
 origin-bound session. Re-pair after moving the listener to another port.

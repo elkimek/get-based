@@ -61,6 +61,6 @@ export function buildCliAgentSettingsSnapshot(agents: readonly DiscoveredAgent[]
   });
   const companion = selectCliCompanion(agents,context.selectedAgent);
   return { phase:'ready',error:'',rows,showSetup:!(companion || agents.some(agent => agent.compatible && agent.status === 'starting')),
-    platform:context.platform,runCommand:getCompanionCommand(context.platform,'run',{ origin:context.origin }),startCommand:getCompanionCommand(context.platform,'start',{ origin:context.origin }),
+    platform:context.platform,runCommand:getCompanionCommand(context.platform,'run',{ origin:context.origin }),startCommand:getCompanionCommand(context.platform,'start',{ origin:context.origin }),pairCommand:getCompanionCommand(context.platform,'pair',{ origin:context.origin }),
     companion:companion ? companionPresentation(companion,context.origin,context.theme) : null };
 }

@@ -275,23 +275,41 @@ prepend_path_if_dir "$(dirname "$NODE_BIN")"
 export PATH
 
 INSTALLED_BUNDLE="$RUNTIME_DIR/getbased-companion.mjs"
-TEMP_BUNDLE="\${TMPDIR:-/tmp}/getbased-companion.mjs"
-BUNDLE_PATH="$TEMP_BUNDLE"
+BUNDLE_TMP_DIR=""
+BUNDLE_PATH="$INSTALLED_BUNDLE"
+
+cleanup_bundle_tmp() {
+  [ -n "$BUNDLE_TMP_DIR" ] && rm -rf "$BUNDLE_TMP_DIR"
+}
+
+download_temp_bundle() {
+  BUNDLE_TMP_DIR="$(mktemp -d "\${TMPDIR:-/tmp}/getbased-companion.XXXXXX")"
+  chmod 700 "$BUNDLE_TMP_DIR"
+  trap cleanup_bundle_tmp EXIT
+  TEMP_BUNDLE="$BUNDLE_TMP_DIR/getbased-companion.mjs"
+  fetch_to_file "$ORIGIN/getbased-companion.mjs" "$TEMP_BUNDLE"
+  chmod 700 "$TEMP_BUNDLE"
+  BUNDLE_PATH="$TEMP_BUNDLE"
+}
 
 case "$ACTION" in
   start|stop|restart|status|pair|uninstall)
     if [ -f "$INSTALLED_BUNDLE" ]; then
       BUNDLE_PATH="$INSTALLED_BUNDLE"
     else
-      fetch_to_file "$ORIGIN/getbased-companion.mjs" "$TEMP_BUNDLE"
-      chmod 700 "$TEMP_BUNDLE" 2>/dev/null || true
+      download_temp_bundle
     fi
     ;;
   *)
-    fetch_to_file "$ORIGIN/getbased-companion.mjs" "$TEMP_BUNDLE"
-    chmod 700 "$TEMP_BUNDLE" 2>/dev/null || true
+    download_temp_bundle
     ;;
 esac
+
+if [ -n "$BUNDLE_TMP_DIR" ]; then
+  # shellcheck disable=SC2086
+  "$NODE_BIN" "$BUNDLE_PATH" "$ACTION" $EXTRA_ARGS
+  exit 0
+fi
 
 # shellcheck disable=SC2086
 exec "$NODE_BIN" "$BUNDLE_PATH" "$ACTION" $EXTRA_ARGS
@@ -457,21 +475,30 @@ $nodeDir = Split-Path -Parent $nodeExe
 $env:PATH = "$nodeDir;$env:PATH"
 
 $installedBundle = Join-Path $runtimeDir 'getbased-companion.mjs'
-$tempBundle = Join-Path $env:TEMP 'getbased-companion.mjs'
-$bundlePath = $tempBundle
+$tempBundleDir = $null
+$bundlePath = $installedBundle
 
-if ($Action -in @('start','stop','restart','status','pair','uninstall') -and (Test-Path -LiteralPath $installedBundle -PathType Leaf)) {
-  $bundlePath = $installedBundle
-} else {
-  Invoke-SafeDownload "$Origin/getbased-companion.mjs" $tempBundle
+try {
+  if ($Action -in @('start','stop','restart','status','pair','uninstall') -and (Test-Path -LiteralPath $installedBundle -PathType Leaf)) {
+    $bundlePath = $installedBundle
+  } else {
+    $tempBundleDir = Join-Path $env:TEMP ('getbased-companion-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tempBundleDir -Force | Out-Null
+    $bundlePath = Join-Path $tempBundleDir 'getbased-companion.mjs'
+    Invoke-SafeDownload "$Origin/getbased-companion.mjs" $bundlePath
+  }
+
+  $nodeArgs = @($bundlePath, $Action)
+  if ($DryRun) { $nodeArgs += '--dry-run' }
+  if ($Manage) { $nodeArgs += '--manage' }
+
+  & $nodeExe @nodeArgs
+  $exitCode = $LASTEXITCODE
+} finally {
+  if ($tempBundleDir) {
+    Remove-Item -LiteralPath $tempBundleDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
-
-$nodeArgs = @($bundlePath, $Action)
-if ($DryRun) { $nodeArgs += '--dry-run' }
-if ($Manage) { $nodeArgs += '--manage' }
-
-& $nodeExe @nodeArgs
-$exitCode = $LASTEXITCODE
 
 if ($exitCode -eq 0 -and $Action -eq 'install' -and -not $DryRun) {
   try {
