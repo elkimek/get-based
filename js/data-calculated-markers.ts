@@ -360,8 +360,14 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         range && range.min == null && range.max == null ? (fib4Marker.contextRangeLabels?.[i] || null) : null
       );
       if (suppressedLabels.some(Boolean)) {
-        fib4Marker.contextOptimalRanges = suppressedLabels.map(label => label ? { min: null, max: null } : null);
-        fib4Marker.contextOptimalRangeLabels = suppressedLabels;
+        const existingOptimalRanges = fib4Marker.contextOptimalRanges;
+        const existingOptimalLabels = fib4Marker.contextOptimalRangeLabels;
+        fib4Marker.contextOptimalRanges = suppressedLabels.map((label, i) =>
+          label ? { min: null, max: null } : (existingOptimalRanges?.[i] ?? null)
+        );
+        fib4Marker.contextOptimalRangeLabels = suppressedLabels.map((label, i) =>
+          label ?? existingOptimalLabels?.[i] ?? null
+        );
       }
     }
 

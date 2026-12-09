@@ -9,6 +9,7 @@ import type { ProfileData } from '../types/app-state.js';
 
 import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { createAIVerdict, hashString } from './ai-verdict-engine.js';
 import { LIGHTING_HARDWARE_CAVEATS } from './lighting-hardware-caveats.js';
@@ -38,7 +39,7 @@ function _getScreensForRoom(roomId: string | undefined) {
 // older 100-lux daytime / >1-photopic-lux night anchors — invalidate.
 const _roomFingerprintSalt = 'v4-explicit-unknowns-and-source-privacy';
 export function getRoomFingerprint(r: LightRoom | null | undefined) {
-  if (!r) return '';
+  if (!r || !isLightSunContextEnabled()) return '';
   const measurements = _getMeasurementsForRoom(r.id);
   const screens = _getScreensForRoom(r.id);
   const parts = [
@@ -50,6 +51,7 @@ export function getRoomFingerprint(r: LightRoom | null | undefined) {
     hasRoomEveningAnswer(r) ? getRoomEveningHoursAfterSunset(r) : 'unknown',
     r.cct ?? 'unknown', r.flickerScore ?? 'unknown', _safeText(r.notes, 1000),
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   const byTool = new Map<unknown, RoomMeasurements>();
   for (const m of measurements.sort((a, b) => (b.capturedAt as number) - (a.capturedAt as number))) {
     if (!byTool.has(m.tool)) byTool.set(m.tool, m);
@@ -88,7 +90,7 @@ const _SOURCE_LABELS: Record<string, unknown> = {
 };
 
 export function buildRoomContext(r: LightRoom | null | undefined) {
-  if (!r) return '';
+  if (!r || !isLightSunContextEnabled()) return '';
   const measurements = _getMeasurementsForRoom(r.id);
   const screens = _getScreensForRoom(r.id);
   const lines: string[] = [];
@@ -163,13 +165,28 @@ export function buildRoomContext(r: LightRoom | null | undefined) {
     }
   }
 
-  const sleepRest = state.importedData?.sleepRest;
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  lines.push('');
-  lines.push('### User context');
-  if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
-  if (sleepRest?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleepRest.qualityScore}/10`);
-  if (sleepRest?.bedtime) lines.push(`Reported bedtime: ${sleepRest.bedtime}`);
+  if (isInsightContextCardsEnabled()) {
+    const sleepRest = state.importedData?.sleepRest;
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+    if (sleepRest && typeof sleepRest === 'object') {
+      if (sleepRest.duration) userContextLines.push(`Sleep duration: ${_safeText(sleepRest.duration, 80)}`);
+      if (sleepRest.quality) userContextLines.push(`Sleep quality: ${_safeText(sleepRest.quality, 80)}`);
+      if (sleepRest.schedule) userContextLines.push(`Sleep schedule: ${_safeText(sleepRest.schedule, 80)}`);
+      if (Array.isArray(sleepRest.issues) && sleepRest.issues.length) {
+        const issues = sleepRest.issues.map(i => _safeText(i, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleepRest.qualityScore != null) userContextLines.push(`Sleep quality (self-rated): ${sleepRest.qualityScore}/10`);
+      if (sleepRest.bedtime) userContextLines.push(`Reported bedtime: ${sleepRest.bedtime}`);
+    }
+    if (userContextLines.length) {
+      lines.push('');
+      lines.push('### User context');
+      lines.push(...userContextLines);
+    }
+  }
 
   return lines.join('\n');
 }
@@ -211,6 +228,8 @@ const engine = createAIVerdict<AIRoom>({
   buildContext: buildRoomContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 500,
+  canAnalyze: () => isLightSunContextEnabled(),
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: _getRooms,
 });
 
@@ -225,7 +244,7 @@ registerAIActionHandler('refresh-room', refreshRoomAIAnalysis);
 const _autoFiredRoomKeys = new Set<string>();
 
 export function getRoomAIView(r: AIRoom | null | undefined) {
-  if (!r) return null;
+  if (!r || !isLightSunContextEnabled()) return null;
   if (!hasAssistantFeatureProvider() && !(r.aiAnalysis?.status === 'ok' && r.aiAnalysis?.dot)) return null;
   const status = engine.getStatus(r);
   const a = r.aiAnalysis;

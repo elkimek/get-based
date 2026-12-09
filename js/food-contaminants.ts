@@ -5,23 +5,23 @@ export interface FoodContaminantWarning { type: 'pesticide' | 'clean' | 'plastic
 // Sources: EWG Dirty Dozen/Clean Fifteen (2025 data), PlasticList (2024)
 // Update annually when EWG publishes new rankings at ewg.org/foodnews
 
-// ── EWG Dirty Dozen (ranked by pesticide contamination) ──
-// Each entry: [displayName, ...matchVariants]
-const EWG_DIRTY_DOZEN: Array<[string, ...string[]]> = [
-  ['Spinach', 'spinach'],
-  ['Strawberries', 'strawberry', 'strawberries'],
-  ['Kale', 'kale'],
-  ['Collard greens', 'collard greens', 'collard'],
-  ['Mustard greens', 'mustard greens'],
-  ['Grapes', 'grape', 'grapes'],
-  ['Peaches', 'peach', 'peaches'],
-  ['Cherries', 'cherry', 'cherries'],
-  ['Nectarines', 'nectarine', 'nectarines'],
-  ['Pears', 'pear', 'pears'],
-  ['Apples', 'apple', 'apples'],
-  ['Blackberries', 'blackberry', 'blackberries'],
-  ['Blueberries', 'blueberry', 'blueberries'],
-  ['Potatoes', 'potato', 'potatoes'],
+// ── EWG Dirty Dozen (ranked by pesticide contamination, #1–#12) ──
+// Each entry: [rank, displayName, ...matchVariants]
+const EWG_DIRTY_DOZEN: Array<[number, string, ...string[]]> = [
+  [1, 'Spinach', 'spinach'],
+  [2, 'Strawberries', 'strawberry', 'strawberries'],
+  [3, 'Kale', 'kale'],
+  [3, 'Collard greens', 'collard greens', 'collard'],
+  [3, 'Mustard greens', 'mustard greens'],
+  [4, 'Grapes', 'grape', 'grapes'],
+  [5, 'Peaches', 'peach', 'peaches'],
+  [6, 'Cherries', 'cherry', 'cherries'],
+  [7, 'Nectarines', 'nectarine', 'nectarines'],
+  [8, 'Pears', 'pear', 'pears'],
+  [9, 'Apples', 'apple', 'apples'],
+  [10, 'Blackberries', 'blackberry', 'blackberries'],
+  [11, 'Blueberries', 'blueberry', 'blueberries'],
+  [12, 'Potatoes', 'potato', 'potatoes'],
 ];
 
 // ── EWG 2025 Clean Fifteen (lowest pesticide residues) ──
@@ -115,20 +115,19 @@ export function scanDietForContaminants(diet: DietContext | null | undefined): F
 
   if (!texts.trim()) return [];
 
-  // Word-boundary match helper — avoids "apple" matching "apple cider vinegar"
+  // Word-boundary match helper — avoids substring matches inside other words (e.g., "apple" in "pineapple", "grape" in "grapefruit")
   function wordMatch(text: string, keyword: string) {
     return new RegExp('\\b' + keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(text);
   }
 
   // 1. EWG Dirty Dozen scan
-  for (let rank = 0; rank < EWG_DIRTY_DOZEN.length; rank++) {
-    const [displayName, ...variants] = EWG_DIRTY_DOZEN[rank]!;
+  for (const [rank, displayName, ...variants] of EWG_DIRTY_DOZEN) {
     for (const v of variants) {
       if (wordMatch(texts, v) && !seen.has('ewg:' + displayName)) {
         seen.add('ewg:' + displayName);
         warnings.push({
           type: 'pesticide',
-          warning: `${displayName}: #${rank + 1} on EWG Dirty Dozen — high pesticide residues, consider organic`,
+          warning: `${displayName}: #${rank} on EWG Dirty Dozen — high pesticide residues, consider organic`,
           source: 'EWG',
           url: 'https://www.ewg.org/foodnews/dirty-dozen.php',
           match: v,

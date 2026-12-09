@@ -43,7 +43,11 @@ function visibleValue(data: BodyMeasurementData, field: string, date: string): {
     || entry.value > 400 || !Number.isFinite(entry.updatedAt) || entry.updatedAt < 0) return null;
   const markers = data.manualMetricTombstones;
   const exact = markers?.[`${field}.${date}`];
-  if (exact !== 0 && Math.max(exact || 0, markers?.[`${field}.all`] || 0) > 0) return null;
+  const all = markers?.[`${field}.all`];
+  const exactAt = typeof exact === 'number' && Number.isFinite(exact) && exact > 0 ? exact : 0;
+  const allAt = typeof all === 'number' && Number.isFinite(all) && all > 0 ? all : 0;
+  const deletedAt = Math.max(exactAt, allAt);
+  if (deletedAt > 0 && deletedAt >= entry.updatedAt) return null;
   return {value: entry.value, updatedAt: entry.updatedAt};
 }
 export function bodyMeasurementRecords(data: BodyMeasurementData, kind: BodyMeasurementKind): BodyMeasurement[] {

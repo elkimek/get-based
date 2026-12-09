@@ -297,12 +297,12 @@ async function startVoiceRecording() {
         });
       },
       onSegment: segment => {
-        if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+        if (!isCaptureCurrent(operation) || operation.controller.signal.aborted || operation.segmentFailed) return;
         operation.segmentChain = operation.segmentChain.then(async () => {
-          if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+          if (!isCaptureCurrent(operation) || operation.controller.signal.aborted || operation.segmentFailed) return;
           try {
             const chunk = await transcribeVoice(segment, { settings: operation.settings, signal: operation.controller.signal });
-            if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return;
+            if (!isCaptureCurrent(operation) || operation.controller.signal.aborted || operation.segmentFailed) return;
             const cleaned = cleanStreamedChunk(chunk.text);
             if (!cleaned) return;
             operation.liveParts.push(cleaned);

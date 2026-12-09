@@ -47,6 +47,10 @@ const DEFAULT_RELAYS = [
 const RELAY_TIMEOUT = 5000; // ms per relay
 const HEALTH_TIMEOUT = 4000;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const MAX_RELAY_EVENTS = 50;
+const MAX_RELAY_MESSAGE_BYTES = 256 * 1024;
+const MAX_MODELS_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_HEALTH_CHECK_CONCURRENCY = 10;
 
 // ═══════════════════════════════════════════════
 // CACHE
@@ -54,6 +58,7 @@ const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 let _cachedNodes: RoutstrNode[] | null = null;
 let _cacheTime = 0;
 let _discoveryInFlight: Promise<RoutstrNode[]> | null = null;
+const _verifiedAnnouncements = new WeakSet<object>();
 
 // ═══════════════════════════════════════════════
 // RELAY QUERY
@@ -64,46 +69,50 @@ function _queryRelay(relayUrl: string) {
   return new Promise<unknown[]>((resolve) => {
     const events: unknown[] = [];
     let ws: WebSocket | undefined;
-    const timer = setTimeout(() => {
-      try { ws?.close(); } catch {}
+    let settled = false;
+    const finish = (closeSocket: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (closeSocket) {
+        try { ws?.close(); } catch {}
+      }
       resolve(events);
-    }, RELAY_TIMEOUT);
+    };
+    const timer = setTimeout(() => finish(true), RELAY_TIMEOUT);
 
     try {
       ws = new WebSocket(relayUrl);
       const subId = 'routstr-' + Math.random().toString(36).slice(2, 8);
 
       ws.onopen = () => {
-        ws!.send(JSON.stringify(['REQ', subId, { kinds: [ROUTSTR_EVENT_KIND], limit: 50 }]));
+        ws!.send(JSON.stringify(['REQ', subId, { kinds: [ROUTSTR_EVENT_KIND], limit: MAX_RELAY_EVENTS }]));
       };
 
       ws.onmessage = (msg) => {
         try {
+          if (settled || events.length >= MAX_RELAY_EVENTS) return;
+          if (typeof msg.data !== 'string' || msg.data.length > MAX_RELAY_MESSAGE_BYTES) return;
           const data = JSON.parse(msg.data);
+          if (!Array.isArray(data)) return;
           const verified = verifyRoutstrAnnouncement(data[2]);
-          if (data[0] === 'EVENT' && data[1] === subId && events.length < 50 && verified) {
+          if (data[0] === 'EVENT' && data[1] === subId && verified) {
+            if (data[2] && typeof data[2] === 'object') _verifiedAnnouncements.add(data[2] as object);
             events.push(data[2]);
+            if (events.length >= MAX_RELAY_EVENTS) {
+              finish(true);
+            }
           } else if (data[0] === 'EOSE' && data[1] === subId) {
             // End of stored events — close connection
-            clearTimeout(timer);
-            ws!.close();
-            resolve(events);
+            finish(true);
           }
         } catch {}
       };
 
-      ws.onerror = () => {
-        clearTimeout(timer);
-        resolve(events);
-      };
-
-      ws.onclose = () => {
-        clearTimeout(timer);
-        resolve(events);
-      };
+      ws.onerror = () => finish(false);
+      ws.onclose = () => finish(false);
     } catch {
-      clearTimeout(timer);
-      resolve(events);
+      finish(false);
     }
   });
 }
@@ -162,7 +171,8 @@ function _deduplicateNodes(events: unknown[]) {
   const byId: Record<string, RoutstrNode> = Object.create(null);
   for (const event of events) {
     try {
-      if (!verifyRoutstrAnnouncement(event as Parameters<typeof verifyRoutstrAnnouncement>[0])) continue;
+      const alreadyVerified = event != null && typeof event === 'object' && _verifiedAnnouncements.has(event);
+      if (!alreadyVerified && !verifyRoutstrAnnouncement(event as Parameters<typeof verifyRoutstrAnnouncement>[0])) continue;
       const node = _parseNodeEvent(event as NodeAnnouncement);
       node.id = `${(event as NodeAnnouncement).kind}:${(event as NodeAnnouncement).pubkey}:${node.id}`;
       if (!byId[node.id] || node.createdAt > byId[node.id]!.createdAt) {
@@ -178,6 +188,43 @@ function _deduplicateNodes(events: unknown[]) {
 // ═══════════════════════════════════════════════
 
 const MAX_DISCOVERED_MODELS = 2_000;
+
+async function _readBoundedJson<T>(res: Response, maxBytes: number): Promise<T> {
+  const declared = Number(res.headers?.get?.('content-length') || 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('Model catalog response exceeded size limit.');
+  }
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error('Model catalog response exceeded size limit.');
+    }
+    return JSON.parse(text) as T;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) throw new Error('Model catalog response exceeded size limit.');
+        chunks.push(value);
+      }
+    }
+  } finally {
+    try { await reader.cancel(); } catch {}
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(combined)) as T;
+}
 
 /** Check if a node is online and get its models */
 async function _healthCheck(node: RoutstrNode) {
@@ -197,7 +244,7 @@ async function _healthCheck(node: RoutstrNode) {
       credentials: 'omit',
     });
     if (!res.ok) { node.online = false; return node; }
-    const json = await res.json() as NodeCatalog;
+    const json = await _readBoundedJson<NodeCatalog>(res, MAX_MODELS_RESPONSE_BYTES);
     const seen = new Set<string>();
     const models: Array<{ id: string; name: string }> = [];
     for (const m of Array.isArray(json?.data) ? json.data : []) {
@@ -216,6 +263,18 @@ async function _healthCheck(node: RoutstrNode) {
     clearTimeout(timer);
   }
   return node;
+}
+
+async function _runWithConcurrency<T>(items: readonly T[], limit: number, worker: (item: T) => Promise<unknown>) {
+  if (!items.length) return;
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const current = items[nextIndex++]!;
+      await worker(current);
+    }
+  }));
 }
 
 // ═══════════════════════════════════════════════
@@ -261,8 +320,8 @@ async function _discoverNodes() {
 
   if (isDebugMode()) console.log('[nostr] Unique nodes:', nodes.length);
 
-  // Health check all nodes in parallel
-  await Promise.all(nodes.map(n => _healthCheck(n)));
+  // Health check nodes with bounded concurrency
+  await _runWithConcurrency(nodes, MAX_HEALTH_CHECK_CONCURRENCY, n => _healthCheck(n));
 
   // Sort: online first, then by model count
   nodes.sort((a, b) => {

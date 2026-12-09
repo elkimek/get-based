@@ -13,7 +13,7 @@ interface SupplementContextOptions { mode?: 'compact' | 'detail'; maxChars?: num
 // supplement-context.js — Token-bounded supplement/medication context for AI features.
 
 import { effectiveTimesPerDay, ingredientDailyTotal } from './supplement-impact.js';
-import { getSupplementPeriods, getSupplementStatus, localDateKey, supplementDoseText, supplementOverlapsRange } from './supplement-medication-domain.js';
+import { getSupplementPeriods, getSupplementStatus, getValidSupplementPeriods, localDateKey, supplementDoseText, supplementOverlapsRange } from './supplement-medication-domain.js';
 import {
   aggregateSupplementContaminants,
   formatContaminantMass,
@@ -129,9 +129,9 @@ function ingredientLabel(ingredient: SupplementIngredient, supplement: ContextSu
   }
   const total = ingredientDailyTotal(ingredient, supplement);
   const times = effectiveTimesPerDay(ingredient, supplement);
-  if (total) return `${name} ${clean(ingredient.amount, 50) || clean(`${ingredient.amountValue ?? ''} ${ingredient.amountUnit || ''}`, 50)} × ${times}/day = ${total.value}${total.unit ? ` ${clean(total.unit, 24)}` : ''}/day`;
-  if (times) return `${name}${ingredient?.amount ? ` ${clean(ingredient.amount, 50)}` : ''} × ${times}/day`;
-  return `${name}${ingredient?.amount ? ` ${clean(ingredient.amount, 50)}` : ''}`;
+  if (total) return `${name}${amount ? ` ${amount}` : ''} × ${times}/day = ${total.value}${total.unit ? ` ${clean(total.unit, 24)}` : ''}/day`;
+  if (times) return `${name}${amount ? ` ${amount}` : ''} × ${times}/day`;
+  return `${name}${amount ? ` ${amount}` : ''}`;
 }
 
 
@@ -170,13 +170,20 @@ function periodDose(period: DosePeriod) {
 }
 
 
+function selectCurrentSupplementPeriod(periods: ReturnType<typeof getValidSupplementPeriods>, today: string) {
+  const ongoingOrFuture = periods.filter(period => (period.start as string) <= today && (!period.end || (period.end as string) > today));
+  if (ongoingOrFuture.length) return ongoingOrFuture.at(-1) || null;
+  const endingToday = periods.filter(period => (period.start as string) <= today && period.end === today);
+  return endingToday.at(-1) || null;
+}
+
 function datedDoseContext(supplement: ContextSupplement, limit: number, { detail = false, historyRange = null }: { detail?: boolean; historyRange?: HistoryRange | null | undefined } = {}) {
   const today = localDateKey();
   const status = getSupplementStatus(supplement);
-  const periods = getSupplementPeriods(supplement).filter(period => clean(period?.start, 12));
-  const current = status === 'active' ? periods.find(period => period.start <= today && (!period.end || period.end >= today)) : null;
+  const periods = getValidSupplementPeriods(supplement);
+  const current = status === 'active' ? selectCurrentSupplementPeriod(periods, today) : null;
   let currentDose = current
-    ? `${periodDose(current)} (${clean(current.start, 12)}→${clean(current.end, 12) || 'ongoing'})`
+    ? `${periodDose(current as DosePeriod)} (${clean(current.start, 12)}→${clean(current.end, 12) || 'ongoing'})`
     : `none (${status})`;
   const undatedRegimen = clean(supplement?.dosage, 160);
   if (current && !current.dose && !current.ingredientDoses?.length && undatedRegimen) {
@@ -184,14 +191,14 @@ function datedDoseContext(supplement: ContextSupplement, limit: number, { detail
     // missing elemental amounts, frequency or calculable daily totals.
     currentDose = `undated reported regimen: ${undatedRegimen}; dated dose not recorded`;
   }
-  const next = periods.filter(period => period.start > today).sort((a, b) => String(a.start).localeCompare(String(b.start)))[0];
+  const next = periods.filter(period => (period.start as string) > today).sort((a, b) => String(a.start).localeCompare(String(b.start)))[0];
   const relevant = detail ? periods : periods.filter(period => period === current || period === next
-    || (historyRange && period.start <= historyRange.end && (!period.end || period.end >= historyRange.start)));
+    || (historyRange && (period.start as string) <= historyRange.end && (!period.end || (period.end as string) >= historyRange.start)));
   const shown = [...relevant].sort((a, b) => String(b.start).localeCompare(String(a.start))).slice(0, limit);
   const history = shown.map(period => {
-    const phase = period.start > today ? 'planned' : period === current ? 'current' : 'past';
-    const schedule = period.schedule ? scheduleLabel({ schedule: period.schedule }) : '';
-    return `${clean(period.start, 12)}→${clean(period.end, 12) || 'ongoing'} [${phase}]: ${periodDose(period)}${schedule ? `; schedule: ${schedule}` : ''}${detail && period.endReason ? `; ended: ${clean(period.endReason, 140)}` : ''}`;
+    const phase = (period.start as string) > today ? 'planned' : period === current ? 'current' : 'past';
+    const schedule = period.schedule ? scheduleLabel({ schedule: period.schedule as NonNullable<SupplementRecord['schedule']> }) : '';
+    return `${clean(period.start, 12)}→${clean(period.end, 12) || 'ongoing'} [${phase}]: ${periodDose(period as DosePeriod)}${schedule ? `; schedule: ${schedule}` : ''}${detail && period.endReason ? `; ended: ${clean(period.endReason, 140)}` : ''}`;
   });
   return { status, asOf: today, currentDose, doseHistory: history, omittedPeriods: Math.max(0, periods.length - shown.length) };
 }
@@ -244,7 +251,7 @@ function prioritizeProducts(supplements: ContextSupplement[], queryText = '', hi
 
 /** Name, type, status and every stored date range: enough to never invent a period that exists. */
 function periodIndexLine(supplement: ContextSupplement) {
-  const periods = getSupplementPeriods(supplement).filter(period => clean(period?.start, 12));
+  const periods = getValidSupplementPeriods(supplement);
   const ranges = periods.map(period => `${clean(period.start, 12)}→${clean(period.end, 12) || 'ongoing'}`);
   return `${clean(supplement?.name, 100) || 'Unnamed'} [${clean(supplement?.type, 30) || 'supplement'}; ${getSupplementStatus(supplement)}${ranges.length ? `; ${ranges.join(', ')}` : '; dates not recorded'}]`;
 }
@@ -252,8 +259,10 @@ function periodIndexLine(supplement: ContextSupplement) {
 function contaminantContextProducts(supplements: ContextSupplement[]) {
   return supplements.map(supplement => {
     const today = localDateKey();
-    const current = getSupplementPeriods(supplement).find(period => period.start <= today && (!period.end || period.end >= today));
-    const schedule: NonNullable<SupplementRecord['schedule']> = current?.schedule || supplement.schedule || {};
+    const current = getSupplementStatus(supplement) === 'active'
+      ? selectCurrentSupplementPeriod(getValidSupplementPeriods(supplement), today)
+      : null;
+    const schedule: NonNullable<SupplementRecord['schedule']> = (current?.schedule as NonNullable<SupplementRecord['schedule']> | null | undefined) || supplement.schedule || {};
     const daily = getSupplementStatus(supplement) === 'active' && ['daily', 'multiple'].includes(schedule.mode || 'daily')
       && (!current?.dose || (current.dose as SupplementDose).source === 'ingredient');
     return { ...supplement, qualityTests: contextQualityTests(supplement),

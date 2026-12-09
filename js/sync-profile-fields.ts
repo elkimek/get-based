@@ -1,8 +1,8 @@
 // sync-profile-fields.js - Canonical profile metadata allowed on the sync wire.
 
 export const SYNC_PROFILE_FIELDS = [
-  'name', 'sex', 'dob', 'location', 'tags', 'archived', 'pinned',
-  'flagged', 'avatar', 'color',
+  'name', 'sex', 'dob', 'location', 'height', 'heightUnit',
+  'tags', 'archived', 'pinned', 'flagged', 'avatar', 'color',
 ];
 
 export function syncedProfileMetadataClock(profile: unknown, fallback = 0): number {

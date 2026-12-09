@@ -18,6 +18,7 @@
 //     similar but each consumer slots into different parent containers)
 
 import { callAssistantFeatureAI, hasAssistantFeatureProvider } from './ai-feature-routing.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import {
   dispatchAIVerdictUpdatedRuntime,
   getAIVerdictConcurrencyCapRuntime,
@@ -369,7 +370,9 @@ export function createAIVerdict<T>(cfg: AIVerdictConfig<T>): AIVerdictEngine<T> 
       if (!hasAssistantFeatureProvider()) return null;
       if (!owner.current() || !canAnalyze(target)) return null;
       // Capture context before waiting; a queued request must never read another profile.
-      const ctx = buildContext(target);
+      let ctx = buildContext(target);
+      let sendFingerprint = fingerprint;
+      const disclosureBeforeWait = `${isLightSunContextEnabled() ? 1 : 0}:${isInsightContextCardsEnabled() ? 1 : 0}`;
       // Race slot acquisition against the watchdog. If the watchdog wins,
       // _acquireAISlot's promise eventually resolves anyway when a slot
       // frees — at that point we observe `abandoned` and release the
@@ -380,6 +383,15 @@ export function createAIVerdict<T>(cfg: AIVerdictConfig<T>): AIVerdictEngine<T> 
       });
       await Promise.race([acquire, watchdog]);
       if (!owner.current()) return null;
+      // Re-check disclosure gates after waiting for a slot so a queued request
+      // honors Light & Sun or Insight Card opt-outs toggled while queued.
+      const targetBeforeCall = getTarget(id, owner.root);
+      if (!targetBeforeCall || !canAnalyze(targetBeforeCall)) return null;
+      const disclosureAfterWait = `${isLightSunContextEnabled() ? 1 : 0}:${isInsightContextCardsEnabled() ? 1 : 0}`;
+      if (disclosureAfterWait !== disclosureBeforeWait) {
+        ctx = buildContext(targetBeforeCall);
+        sendFingerprint = getFingerprint(targetBeforeCall);
+      }
       const apiCall = callAssistantFeatureAI({
         system: systemPrompt,
         messages: [{ role: 'user', content: ctx }],
@@ -406,7 +418,7 @@ export function createAIVerdict<T>(cfg: AIVerdictConfig<T>): AIVerdictEngine<T> 
       // the target during the API call, the verdict describes the old data.
       // Saving its original fingerprint lets the next render detect staleness.
       const value: AIVerdictAnalysis = Object.assign({
-        dot, tip, detail, fingerprint,
+        dot, tip, detail, fingerprint: sendFingerprint,
         generatedAt: Date.now(),
         status: 'ok' as const,
       }, extra);

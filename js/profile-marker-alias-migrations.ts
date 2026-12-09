@@ -27,9 +27,91 @@ export interface ProfileMarkerData {
 
 // profile-marker-alias-migrations.js — canonical and named built-in alias repairs
 
-import { BUILTIN_MARKER_DOT_KEY_ALIASES, MARKER_SCHEMA, normalizeClinicalUnit } from './schema.js';
+import {
+  BUILTIN_MARKER_DOT_KEY_ALIASES,
+  MARKER_SCHEMA,
+  SECONDARY_UNIT_CONVERSIONS,
+  UNIT_CONVERSIONS,
+  normalizeClinicalUnit,
+  normalizeToSI,
+} from './schema.js';
 import { SPECIALTY_MARKER_DEFS } from './specialty-marker-catalog.js';
-import { renameLabEntryMarker } from './lab-entry.js';
+import { normalizeTimestamp, renameLabEntryMarker } from './lab-entry.js';
+
+export function finiteNumericValue(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    if (!value.trim()) return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
+
+function isPercentClinicalAlias(normalizedUnit: string): boolean {
+  return normalizedUnit === '%'
+    || normalizedUnit === 'pct'
+    || normalizedUnit === 'percent'
+    || normalizedUnit === 'percentage';
+}
+
+export function isConvertibleUnitForStandardMarker(target: string, unit: unknown, rawName?: unknown): boolean {
+  const [catKey, markerKey] = target.split('.');
+  if (!catKey || !markerKey) return false;
+  const standard = MARKER_SCHEMA[catKey]?.markers?.[markerKey];
+  if (!standard) return false;
+  const normUnit = normalizeClinicalUnit(unit);
+  const normStandard = normalizeClinicalUnit(standard.unit);
+  if (!normUnit) return !normStandard;
+  if (normUnit === normStandard) return true;
+  if (!normStandard && ['ratio', 'fraction', '1', 'l/l'].includes(normUnit)) return true;
+  if (target === 'hematology.hematocrit' && ['fraction', '1', 'l/l'].includes(normUnit)) return true;
+  if (target === 'biochemistry.urea' && normUnit === 'mg/dl') {
+    const name = String(rawName || '');
+    return /\bbun\b|urea[ -]+nitrogen|močovinový dusík|urea|urée|močovina|harnstoff/i.test(name);
+  }
+  if (target === 'calculatedRatios.bunCreatRatio' && (normUnit === 'mmol/mmol' || normUnit === 'mol/mol')) return true;
+  const primary = Object.hasOwn(UNIT_CONVERSIONS, target) ? UNIT_CONVERSIONS[target] : undefined;
+  if (primary?.type === 'multiply' && primary.usUnit) {
+    const normUs = normalizeClinicalUnit(primary.usUnit);
+    if (normUnit === normUs || (isPercentClinicalAlias(normUnit) && isPercentClinicalAlias(normUs))) return true;
+  }
+  if (primary?.type === 'hba1c' && normUnit === '%') return true;
+  const secondaries = Object.hasOwn(SECONDARY_UNIT_CONVERSIONS, target) ? SECONDARY_UNIT_CONVERSIONS[target] : undefined;
+  if (secondaries) {
+    for (const sec of secondaries) {
+      if (sec.unit && normUnit === normalizeClinicalUnit(sec.unit)) return true;
+    }
+  }
+  return false;
+}
+
+export function convertRefOverrideRangesToSI(
+  override: ProfileMarkerMetadata,
+  target: string,
+  unit: string,
+  context: ClinicalImportContext,
+): ProfileMarkerMetadata {
+  const converted: ProfileMarkerMetadata = { ...override };
+  for (const field of ['refMin', 'refMax', 'optimalMin', 'optimalMax', 'labRefMin', 'labRefMax']) {
+    const raw = finiteNumericValue(converted[field]);
+    if (raw === null) continue;
+    const si = normalizeToSI(target, raw, unit, context);
+    if (si !== null && Number.isFinite(si)) converted[field] = si;
+  }
+  return converted;
+}
+
+export function remapImportSnapshotMarkerKey(data: ProfileMarkerData, oldKey: string, nextKey: string) {
+  for (const snapshot of data.importSnapshots || []) {
+    for (const marker of snapshot?.markers || []) {
+      if (marker?.mappedKey !== oldKey && marker?.suggestedKey !== oldKey) continue;
+      marker.mappedKey = nextKey;
+      marker.suggestedKey = null;
+      marker.matched = true;
+    }
+  }
+}
 
 export function normalizeProfileMarkerLabel(value: unknown) {
   return String(value || '')
@@ -41,9 +123,15 @@ export function normalizeProfileMarkerLabel(value: unknown) {
     .toLowerCase();
 }
 
-function remapDateScopedMarkerMetadata(data: ProfileMarkerData, oldKey: string, nextKey: string) {
+export function remapDateScopedMarkerMetadata(
+  data: ProfileMarkerData,
+  oldKey: string,
+  nextKey: string,
+  convertUnit: string | null = null,
+  convContext: ClinicalImportContext = {},
+) {
   const prefix = oldKey + ':';
-  for (const obj of [data.manualValues, data.markerValueNotes, data.markerLabels, data.refOverrides]) {
+  for (const obj of [data.markerValueNotes, data.markerLabels]) {
     if (!obj) continue;
     for (const key of Object.keys(obj)) {
       if (!key.startsWith(prefix)) continue;
@@ -52,12 +140,51 @@ function remapDateScopedMarkerMetadata(data: ProfileMarkerData, oldKey: string, 
       delete obj[key];
     }
   }
+  if (data.manualValues) {
+    for (const key of Object.keys(data.manualValues)) {
+      if (!key.startsWith(prefix)) continue;
+      const remapped = nextKey + key.slice(oldKey.length);
+      if (data.manualValues[remapped] === undefined) {
+        const val = data.manualValues[key];
+        const num = convertUnit ? finiteNumericValue(val) : null;
+        if (convertUnit && num !== null) {
+          const si = normalizeToSI(nextKey, num, convertUnit, convContext);
+          data.manualValues[remapped] = si !== null && Number.isFinite(si) ? si : val;
+        } else {
+          data.manualValues[remapped] = val;
+        }
+      }
+      delete data.manualValues[key];
+    }
+  }
+  if (data.refOverrides) {
+    for (const key of Object.keys(data.refOverrides)) {
+      if (!key.startsWith(prefix)) continue;
+      const remapped = nextKey + key.slice(oldKey.length);
+      if (data.refOverrides[remapped] === undefined && data.refOverrides[key]) {
+        data.refOverrides[remapped] = convertUnit
+          ? convertRefOverrideRangesToSI(data.refOverrides[key]!, nextKey, convertUnit, convContext)
+          : data.refOverrides[key]!;
+      }
+      delete data.refOverrides[key];
+    }
+  }
 }
 
 /** Move unscoped metadata without replacing an existing canonical value. */
-export function remapGlobalProfileMarkerMetadata(data: ProfileMarkerData, oldKey: string, nextKey: string) {
+export function remapGlobalProfileMarkerMetadata(
+  data: ProfileMarkerData,
+  oldKey: string,
+  nextKey: string,
+  convertUnit: string | null = null,
+  convContext: ClinicalImportContext = {},
+) {
   if (data.refOverrides?.[oldKey]) {
-    if (!data.refOverrides[nextKey]) data.refOverrides[nextKey] = data.refOverrides[oldKey];
+    if (!data.refOverrides[nextKey]) {
+      data.refOverrides[nextKey] = convertUnit
+        ? convertRefOverrideRangesToSI(data.refOverrides[oldKey]!, nextKey, convertUnit, convContext)
+        : data.refOverrides[oldKey]!;
+    }
     delete data.refOverrides[oldKey];
   }
   if (data.markerNotes?.[oldKey] && !data.markerNotes[nextKey]) data.markerNotes[nextKey] = data.markerNotes[oldKey];
@@ -66,28 +193,44 @@ export function remapGlobalProfileMarkerMetadata(data: ProfileMarkerData, oldKey
   if (data.markerLabels) delete data.markerLabels[oldKey];
 }
 
+export function convertManualOriginalToSI(
+  orig: unknown,
+  target: string,
+  convertUnit: string,
+  convContext: ClinicalImportContext,
+): unknown {
+  if (orig && typeof orig === 'object' && !Array.isArray(orig) && Object.hasOwn(orig, 'value')) {
+    const record = orig as { value?: unknown; [k: string]: unknown };
+    const origNum = finiteNumericValue(record.value);
+    if (origNum === null) return orig;
+    const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
+    return origSi !== null && Number.isFinite(origSi) ? { ...record, value: origSi } : orig;
+  }
+  const origNum = finiteNumericValue(orig);
+  if (origNum === null) return orig;
+  const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
+  return origSi !== null && Number.isFinite(origSi) ? origSi : orig;
+}
+
 export function repairCanonicalMarkerAliases(data: ProfileMarkerData) {
   for (const [oldKey, nextKey] of Object.entries(BUILTIN_MARKER_DOT_KEY_ALIASES)) {
     for (const entry of data.entries || []) {
       const oldTombstone = entry.deletedMarkers?.[oldKey];
       renameLabEntryMarker(entry, oldKey, nextKey, { stamp: false });
       if (oldTombstone !== undefined) {
-        if (!entry.deletedMarkers || typeof entry.deletedMarkers !== 'object') entry.deletedMarkers = {};
-        const currentTombstone = entry.deletedMarkers[nextKey];
-        entry.deletedMarkers[nextKey] = Math.max(Number(currentTombstone) || 0, Number(oldTombstone) || 0);
-        delete entry.deletedMarkers[oldKey];
-      }
-    }
-    for (const snapshot of data.importSnapshots || []) {
-      for (const marker of snapshot?.markers || []) {
-        if (marker?.mappedKey === oldKey) marker.mappedKey = nextKey;
-        if (marker?.suggestedKey === oldKey) {
-          marker.mappedKey = nextKey;
-          marker.suggestedKey = null;
-          marker.matched = true;
+        if (!Object.hasOwn(entry.markers || {}, nextKey)) {
+          const oldTs = normalizeTimestamp(oldTombstone) ?? 0;
+          const currentTs = normalizeTimestamp(entry.deletedMarkers?.[nextKey]) ?? 0;
+          if (!entry.deletedMarkers || typeof entry.deletedMarkers !== 'object') entry.deletedMarkers = {};
+          entry.deletedMarkers[nextKey] = Math.max(currentTs, oldTs);
+        }
+        if (entry.deletedMarkers) {
+          delete entry.deletedMarkers[oldKey];
+          if (Object.keys(entry.deletedMarkers).length === 0) delete entry.deletedMarkers;
         }
       }
     }
+    remapImportSnapshotMarkerKey(data, oldKey, nextKey);
     remapDateScopedMarkerMetadata(data, oldKey, nextKey);
     remapGlobalProfileMarkerMetadata(data, oldKey, nextKey);
     if (data.customMarkers) delete data.customMarkers[oldKey];
@@ -113,12 +256,43 @@ export function repairNamedStandardMarkerAliases(data: ProfileMarkerData) {
     if (!markerKey || SPECIALTY_MARKER_DEFS[fullKey]) continue;
     if (MARKER_SCHEMA[catKey!]?.markers?.[markerKey!]) continue;
     const def = data.customMarkers?.[fullKey] || {};
-    const target = labelAliases.get(normalizeProfileMarkerLabel(def?.name))
+    let target = labelAliases.get(normalizeProfileMarkerLabel(def?.name))
       || labelAliases.get(normalizeProfileMarkerLabel(markerKey));
     if (!target || target === fullKey) continue;
-    for (const entry of data.entries) renameLabEntryMarker(entry, fullKey, target, { stamp: false });
-    remapDateScopedMarkerMetadata(data, fullKey, target);
-    remapGlobalProfileMarkerMetadata(data, fullKey, target);
+    const rawUnit = typeof def?.unit === 'string' ? def.unit : '';
+    const normUnit = normalizeClinicalUnit(rawUnit);
+    if (target === 'lipids.lpA' && ['mg/dl', 'mg/l', 'g/l'].includes(normUnit)) {
+      target = 'lipids.lpAMass';
+    }
+    const [targetCatKey, targetMarkerKey] = target.split('.');
+    const standard = MARKER_SCHEMA[targetCatKey!]?.markers?.[targetMarkerKey!];
+    if (!standard) continue;
+    const normStandard = normalizeClinicalUnit(standard.unit);
+    const exactUnitMatch = normUnit === normStandard;
+    const needsConversion = !exactUnitMatch && Boolean(normUnit) && isConvertibleUnitForStandardMarker(target, rawUnit, def?.name);
+    if (!exactUnitMatch && !needsConversion) continue;
+    const convertUnit = needsConversion ? rawUnit : null;
+    const convContext: ClinicalImportContext = {
+      unitConversionVersion: 2,
+      ...(typeof def?.name === 'string' && def.name ? { rawName: def.name } : {}),
+      ...(def?.refMax !== undefined ? { refMax: def.refMax } : {}),
+    };
+    for (const entry of data.entries) {
+      if (convertUnit && entry.markers && Object.hasOwn(entry.markers, fullKey) && !Object.hasOwn(entry.markers, target)) {
+        const num = finiteNumericValue(entry.markers[fullKey]);
+        if (num !== null) {
+          const si = normalizeToSI(target, num, convertUnit, convContext);
+          if (si !== null && Number.isFinite(si)) entry.markers[fullKey] = si;
+        }
+        if (entry.manualOriginals && Object.hasOwn(entry.manualOriginals, fullKey) && !Object.hasOwn(entry.manualOriginals, target)) {
+          entry.manualOriginals[fullKey] = convertManualOriginalToSI(entry.manualOriginals[fullKey], target, convertUnit, convContext);
+        }
+      }
+      renameLabEntryMarker(entry, fullKey, target, { stamp: false });
+    }
+    remapImportSnapshotMarkerKey(data, fullKey, target);
+    remapDateScopedMarkerMetadata(data, fullKey, target, convertUnit, convContext);
+    remapGlobalProfileMarkerMetadata(data, fullKey, target, convertUnit, convContext);
     if (data.customMarkers) delete data.customMarkers[fullKey];
   }
 }

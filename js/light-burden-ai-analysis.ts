@@ -16,6 +16,7 @@ import type { ProfileData } from '../types/app-state.js';
 // guard keeps tight-loop refire from happening on transient errors.
 
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { projectReviewAI, type ReviewAIVariant } from './light-review-ai-presentation.js';
 import { renderHTML } from './components/LightReviewAI.svelte.html.js';
@@ -55,6 +56,7 @@ const _SCREEN_LABELS: Record<string, string> = {
 };
 
 export function getBurdenFingerprint() {
+  if (!isLightSunContextEnabled()) return '';
   const env = _getEnv();
   if (!env) return '';
   const burden = computeIndoorBurden();
@@ -64,6 +66,7 @@ export function getBurdenFingerprint() {
     Math.round(burden.d2 * 10) / 10,
     Math.round(burden.d3 * 10) / 10,
   ]);
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   for (const r of env.rooms || []) {
     if (!isActiveToday(r)) continue;
     parts.push(`r:${r.id}:${r.primarySource || ''}:${r.daylightLevel || ''}:${r.hoursOccupiedPerDay || 0}:${getRoomEveningHoursAfterSunset(r)}`);
@@ -80,6 +83,7 @@ export function getBurdenFingerprint() {
 }
 
 export function buildBurdenContext() {
+  if (!isLightSunContextEnabled()) return '';
   const env = _getEnv();
   if (!env) return '';
   const burden = computeIndoorBurden();
@@ -116,14 +120,27 @@ export function buildBurdenContext() {
   }
 
   // User context
-  const sleep = state.importedData?.sleepRest;
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  if (goals || sleep) {
-    lines.push('');
-    lines.push('### User context');
-    if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
-    if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
-    if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
+  if (isInsightContextCardsEnabled()) {
+    const sleep = state.importedData?.sleepRest;
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+    if (sleep && typeof sleep === 'object') {
+      if (sleep.duration) userContextLines.push(`Sleep duration: ${String(sleep.duration).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.quality) userContextLines.push(`Sleep quality: ${String(sleep.quality).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.schedule) userContextLines.push(`Sleep schedule: ${String(sleep.schedule).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (Array.isArray(sleep.issues) && sleep.issues.length) {
+        const issues = sleep.issues.map(i => String(i || '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleep.qualityScore != null) userContextLines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
+      if (sleep.bedtime) userContextLines.push(`Reported bedtime: ${sleep.bedtime}`);
+    }
+    if (userContextLines.length) {
+      lines.push('');
+      lines.push('### User context');
+      lines.push(...userContextLines);
+    }
   }
 
   return lines.join('\n');
@@ -174,9 +191,11 @@ const engine = (createAIVerdict as <T>(config: RawVerdictConfig<T>) => RawVerdic
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 500,
   canAnalyze: () => {
+    if (!isLightSunContextEnabled()) return false;
     const env = _getEnv();
     return !!env && ((env.rooms || []).length > 0 || (env.screens || []).length > 0);
   },
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: data => (_getEnv(data) ? [SINGLETON] : []),
 });
 
@@ -203,7 +222,7 @@ export function getBurdenInterpretationView(burden: { interp?: unknown } | null 
   const analysis = env?.burdenAI;
   const project = (variant: ReviewAIVariant, status: import('./ai-verdict-engine.js').AIVerdictStatus = 'idle') =>
     captureLightAIView(projectReviewAI({ kind: 'burden', variant, status, analysis, heuristic, actionOwner: aiActionOwner() }));
-  if (!env || ((env.rooms || []).length === 0 && (env.screens || []).length === 0)) return project('heuristic');
+  if (!isLightSunContextEnabled() || !env || ((env.rooms || []).length === 0 && (env.screens || []).length === 0)) return project('heuristic');
   const fingerprint = getBurdenFingerprint();
   if (!hasAssistantFeatureProvider()) {
     return analysis?.status === 'ok' && analysis.dot && analysis.tip && analysis.fingerprint === fingerprint

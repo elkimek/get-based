@@ -11,6 +11,7 @@ import{captureLightAIView}from'./light-ai-view-values.js';
 // without a side-channel cache.
 
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { getSunDefaults } from './sun-defaults.js';
 import { getSessions, formatChannelUnit, CHANNEL_DISPLAY } from './sun.js';
 import { solarZenithAngle } from './sun-uvdata.js';
@@ -33,7 +34,7 @@ type VerdictRead = { status?: unknown; dot?: unknown; tip?: unknown; detail?: un
 // previously-cached analysis. Timing and location are biological inputs here,
 // not cosmetic metadata: together they determine solar elevation and phase.
 function getSessionFingerprint(sess: SunSessionRecord | null | undefined) {
-  if (!sess) return '';
+  if (!sess || !isLightSunContextEnabled()) return '';
   const parts: unknown[] = [
     sess.startedAt || 0,
     sess.endedAt || 0,
@@ -61,6 +62,7 @@ function getSessionFingerprint(sess: SunSessionRecord | null | undefined) {
     sess.safety?.ocularActinicUV != null ? Math.round(sess.safety.ocularActinicUV * 10) : '',
     sess.calculationStatus || '',
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   if (sess.doses) {
     for (const k of Object.keys(sess.doses).sort()) {
       parts.push(k + ':' + Math.round((sess.doses[k] || 0) * 10) / 10);
@@ -114,7 +116,7 @@ function _classifySolarPhase(startElev: number | null, endElev: number | null) {
 }
 
 export function buildSingleSessionContext(sess: SunSessionRecord | null | undefined) {
-  if (!sess) return '';
+  if (!sess || !isLightSunContextEnabled()) return '';
   const sd = getSunDefaults() || {};
   const lines: string[] = [];
 
@@ -219,7 +221,7 @@ const engine = createAIVerdict<SunSessionRecord>({
   buildContext: buildSingleSessionContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 400,
-  canAnalyze: (s) => !!s?.endedAt && !!s?.doses && !!s?.safety && (!s.calculationStatus || s.calculationStatus === 'computed'),
+  canAnalyze: (s) => isLightSunContextEnabled() && !!s?.endedAt && !!s?.doses && !!s?.safety && (!s.calculationStatus || s.calculationStatus === 'computed'),
   // Session interpretation is intentionally on-demand in the detail dialog.
   // Today and Weekly Review already provide automatic synthesis; auto-firing
   // here would duplicate them for every saved row.
@@ -243,7 +245,7 @@ function _hasCompleteModeledSession(sess: SunSessionRecord | null | undefined): 
 
 // One authored presentation serves both inline rows and rich detail dialogs.
 export function getSunSessionAIView(sess: SunSessionRecord | null | undefined, mode: 'inline' | 'detail') {
-  if (!_hasCompleteModeledSession(sess)) return null;
+  if (!isLightSunContextEnabled() || !_hasCompleteModeledSession(sess)) return null;
   const analysis = sess.aiAnalysis as VerdictRead | null | undefined;
   if (!hasAssistantFeatureProvider() && !(analysis?.status === 'ok' && analysis.dot)) return null;
   return captureLightAIView(projectSessionAI({ mode, status: engine.getStatus(sess), analysis,

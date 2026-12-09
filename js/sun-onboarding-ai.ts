@@ -67,7 +67,7 @@ const _PSM_LABELS: Record<string, string> = {
 
 export function getDefaultsFingerprint() {
   if (!isLightSunContextEnabled() || !_getDefaults()) return '';
-  return hashString(buildOnboardingContext());
+  return hashString(isInsightContextCardsEnabled() ? buildOnboardingContext() : `insight:0|${buildOnboardingContext()}`);
 }
 
 export function buildOnboardingContext() {
@@ -99,13 +99,24 @@ export function buildOnboardingContext() {
   if (isInsightContextCardsEnabled()) {
     const goals = formatHealthGoalsText(state.importedData?.healthGoals);
     const sleep = state.importedData?.sleepRest;
-    if (goals || sleep) {
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`Health goals: ${String(goals).slice(0, 250)}`);
+    if (sleep && typeof sleep === 'object') {
+      if (sleep.duration) userContextLines.push(`Sleep duration: ${String(sleep.duration).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.quality) userContextLines.push(`Sleep quality: ${String(sleep.quality).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.schedule) userContextLines.push(`Sleep schedule: ${String(sleep.schedule).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (Array.isArray(sleep.issues) && sleep.issues.length) {
+        const issues = sleep.issues.map(i => String(i || '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleep.qualityScore != null) userContextLines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
+      if (sleep.bedtime) userContextLines.push(`Reported bedtime: ${sleep.bedtime}`);
+      if (sleep.wakeup) userContextLines.push(`Reported wake time: ${sleep.wakeup}`);
+    }
+    if (userContextLines.length) {
       lines.push('');
       lines.push('### User context');
-      if (goals) lines.push(`Health goals: ${String(goals).slice(0, 250)}`);
-      if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
-      if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
-      if (sleep?.wakeup) lines.push(`Reported wake time: ${sleep.wakeup}`);
+      lines.push(...userContextLines);
     }
   }
 
@@ -186,6 +197,7 @@ export function maybeAnalyzeOnboardingAfterSave() {
 // ─── Render ────────────────────────────────────────────────────────────
 
 export function getOnboardingAIView() {
+  if (!isLightSunContextEnabled()) return null;
   const defaults = _getDefaults();
   const view = projectOnboardingAI({ actionOwner: aiActionOwner(), completed: !!defaults?.completedAt, provider: hasAssistantFeatureProvider(),
     status: engine.getStatus(SINGLETON_TARGET), analysis: defaults?.aiAnalysis, prefix: dotPrefix(defaults?.aiAnalysis?.dot) });

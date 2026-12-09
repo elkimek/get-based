@@ -19,6 +19,7 @@ import { isAIPaused } from './api.js';
 import { hasChatResponseBackend } from './chat-backend-selection.js';
 import { isChatControlEnabled } from './chat-control-settings.js';
 import { handleAppExtensionOnboardingAction, renderAppExtensionOnboardingSlot } from './app-extension-runtime.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 
 interface ChatOnboardingCallbacks {
   closeChatPanel(): void; getActiveData(): ActiveData | ProfileData | null;
@@ -99,6 +100,10 @@ async function handleChatOnboardingClick(event: MouseEvent) {
   const current = () => profile === state.currentProfile && thread === state.currentThreadId
     && history === state.chatHistory && actionEl.isConnected && isChatProviderSetupActionCurrent(actionEl) && isChatOptionalSetupActionCurrent(actionEl);
   event.preventDefault();
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked(action === 'start-openrouter-oauth' ? 'AI provider sign-in' : 'AI setup and onboarding');
+    return;
+  }
 
   const extensionHandled = handleAppExtensionOnboardingAction({
     action,
@@ -214,6 +219,10 @@ async function setProfileHeight(profileId: string, height: number, unit: string)
 }
 
 function startOpenRouterOAuth() {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('AI provider sign-in');
+    return;
+  }
   onboardingCallbacks.startOpenRouterOAuth?.();
 }
 
@@ -234,6 +243,10 @@ function clearForcedOnboardingStep() {
 }
 
 export function useChatPrompt(text: string) {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Live AI chat');
+    return;
+  }
   if (!hasChatResponseBackend()) {
     showNotification('Connect an AI provider first to start chatting.', 'info');
     if (!openChatProviderQuiz()) {
@@ -595,6 +608,10 @@ export function buildContextInterviewPrompt(data: ProfileData | null | undefined
 }
 
 export function startContextInterview() {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Live AI chat');
+    return;
+  }
   if (!hasChatResponseBackend()) {
     showNotification('Connect an AI provider first to fill your context by chat.', 'info');
     if (!openChatProviderQuiz()) {

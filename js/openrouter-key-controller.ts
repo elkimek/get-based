@@ -7,5 +7,5 @@ export interface OpenRouterKeyServices extends ProviderKeyServices<OpenRouterSet
 const controller = createProviderKeyController<OpenRouterSettingsSnapshot>('openrouter');
 export function isOpenRouterKeySavePending(): boolean { return controller.isPending(); }
 export function saveOpenRouterSettingsKey(view: OpenRouterSettingsView | null, services: OpenRouterKeyServices): Promise<void> {
-  return controller.save(view, { ...services, beforeLoad: () => services.clearOAuth() });
+  return controller.save(view, { ...services, afterSave: () => services.clearOAuth() });
 }

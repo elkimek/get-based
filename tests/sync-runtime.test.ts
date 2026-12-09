@@ -181,7 +181,7 @@ describe('sync payload composition', () => {
 
     try {
       const payload = JSON.parse(await buildSyncPayload(PROFILE_ID, { entries: [] }));
-      expect(payload.profile).toEqual({ id: PROFILE_ID, name: 'Configured profile' });
+      expect(payload.profile).toEqual({ id: PROFILE_ID, name: 'Configured profile', height: 181 });
     } finally {
       configureSyncPayload(previous);
     }

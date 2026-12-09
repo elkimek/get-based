@@ -11,7 +11,8 @@ export interface ImportBenchmarkRecord extends BenchmarkPatch {
   id?: unknown; referenceDiscrepancies?: Array<ReferenceGroup | null> | null;
 }
 interface BenchmarkProfile { importBenchmarks?: ImportBenchmarkRecord[] | undefined; deletedImportBenchmarkIds?: unknown[] | undefined; [key: string]: unknown }
-interface BenchmarkMeta extends DiagnosticFields { provider?: string | null; modelId?: string | null }
+interface BenchmarkMeta extends DiagnosticFields { provider?: string | null | undefined; modelId?: string | null | undefined; profileId?: string | null | undefined; baseData?: BenchmarkProfile | null | undefined }
+interface TrackedBenchmarkOwner { profileId: string; baseData: BenchmarkProfile; record: ImportBenchmarkRecord }
 interface ImportReviewMarker { mappedKey?: unknown; suggestedKey?: unknown; _benchmarkValueEdited?: unknown; _benchmarkUnitEdited?: unknown }
 interface ImportUsageReader { inputTokens?: unknown; outputTokens?: unknown }
 interface ImportBenchmarkResult extends DiagnosticFields {
@@ -29,7 +30,7 @@ type BenchmarkPersistenceOptions = { persist?: boolean };
 // import-benchmarks.js - Durable, privacy-conscious diagnostics for AI import attempts.
 
 import { getAIProvider, getActiveModelId, getOllamaConfig } from './api.js';
-import { saveImportedData } from './data.js';
+import { saveImportedData, saveImportedDataForProfile } from './data.js';
 import { getCachedLocalAiModelDetail } from './local-ai-discovery.js';
 import { state } from './state.js';
 import { createUniqueId } from './unique-id.js';
@@ -37,6 +38,14 @@ import { createUniqueId } from './unique-id.js';
 const MAX_BENCHMARKS = 50;
 const MAX_DELETED_BENCHMARK_IDS = 100;
 export const IMPORT_REFERENCE_DISCREPANCIES_VERSION = 2;
+const activeBenchmarks = new Map<string, TrackedBenchmarkOwner>();
+
+function upsertBenchmarkRecord(list: ImportBenchmarkRecord[], record: ImportBenchmarkRecord) {
+  const index = list.findIndex(item => item?.id === record.id);
+  if (index >= 0) list[index] = record;
+  else list.push(record);
+  if (list.length > MAX_BENCHMARKS) list.splice(0, list.length - MAX_BENCHMARKS);
+}
 
 // Read after Math.max and Number lookup, matching the original coercion order.
 function nonNegativeNumber(read: () => unknown) {
@@ -165,9 +174,14 @@ function runtimeSnapshot(provider: string, modelId: unknown, { includeLoadedStat
 export function startImportBenchmark(meta: BenchmarkMeta = {}) {
   const provider = meta.provider || getAIProvider();
   const modelId = meta.modelId || getActiveModelId(provider);
+  const profileId = meta.profileId || state.currentProfile;
+  const baseData = structuredClone(
+    meta.baseData ?? (profileId === state.currentProfile ? (state.importedData as unknown as BenchmarkProfile) : {}),
+  );
   const now = Date.now();
-  const record = {
-    id: createUniqueId('bench_'),
+  const id = createUniqueId('bench_');
+  const record: ImportBenchmarkRecord = {
+    id,
     benchmarkAt: now,
     updatedAt: now,
     status: 'started',
@@ -185,14 +199,25 @@ export function startImportBenchmark(meta: BenchmarkMeta = {}) {
     usage: {},
     diagnostics: {},
   };
-  const benchmarks = ensureBenchmarks();
-  benchmarks.push(record);
-  if (benchmarks.length > MAX_BENCHMARKS) benchmarks.splice(0, benchmarks.length - MAX_BENCHMARKS);
-  return record.id;
+  activeBenchmarks.set(id, { profileId, baseData, record });
+  if (activeBenchmarks.size > MAX_BENCHMARKS) {
+    const oldest = activeBenchmarks.keys().next().value;
+    if (oldest) activeBenchmarks.delete(oldest);
+  }
+  if (profileId === state.currentProfile) {
+    const benchmarks = ensureBenchmarks();
+    benchmarks.push(record);
+    if (benchmarks.length > MAX_BENCHMARKS) benchmarks.splice(0, benchmarks.length - MAX_BENCHMARKS);
+  }
+  return id;
 }
 
 export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, options: BenchmarkPersistenceOptions = {}) {
-  const record = ensureBenchmarks().find(item => item.id === id);
+  const tracked = activeBenchmarks.get(id);
+  const sameProfile = !tracked || tracked.profileId === state.currentProfile;
+  const deletedInProfile = sameProfile && getDeletedImportBenchmarkIds().includes(id);
+  const liveRecord = sameProfile && !deletedInProfile ? ensureBenchmarks().find(item => item.id === id) : undefined;
+  const record = liveRecord || tracked?.record;
   if (!record) return null;
   const next = { ...patch };
   if (next.error) next.error = scrubError(next.error);
@@ -207,8 +232,11 @@ export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, op
       loadedAtStart: typeof loadedAtStart === 'boolean' ? loadedAtStart : null,
     };
   }
-  Object.assign(record, next, { updatedAt: Date.now() });
-  if (options.persist !== false) persistImportBenchmarks().catch(() => {});
+  const updatedAt = Date.now();
+  Object.assign(record, next, { updatedAt });
+  if (tracked && tracked.record !== record) Object.assign(tracked.record, next, { updatedAt });
+  if (deletedInProfile) return null;
+  if (options.persist !== false) persistImportBenchmarks(tracked?.profileId, id).catch(() => {});
   return record;
 }
 
@@ -216,9 +244,46 @@ export function finishImportBenchmark(id: string, status: string, patch: Benchma
   return updateImportBenchmark(id, { ...patch, status, finishedAt: Date.now() }, options);
 }
 
-export function persistImportBenchmarks() {
+export async function persistImportBenchmarks(profileId?: string, benchmarkId?: string) {
   // Benchmark history describes this browser's hardware/runtime and is
   // intentionally device-local. Do not wake cross-device sync for it.
+  const tracked = benchmarkId ? activeBenchmarks.get(benchmarkId) : undefined;
+  const targetProfile = profileId || tracked?.profileId || state.currentProfile;
+  if (tracked && targetProfile && targetProfile !== state.currentProfile) {
+    const draft = structuredClone(tracked.baseData);
+    if (!Array.isArray(draft.importBenchmarks)) draft.importBenchmarks = [];
+    upsertBenchmarkRecord(draft.importBenchmarks, structuredClone(tracked.record));
+    const saved = await saveImportedDataForProfile(
+      targetProfile,
+      draft as Parameters<typeof saveImportedDataForProfile>[1],
+      {
+        baseData: tracked.baseData as NonNullable<Parameters<typeof saveImportedDataForProfile>[2]>['baseData'],
+        forceProfileScope: true,
+        immediate: true,
+        skipSync: true,
+      },
+    );
+    if (saved && tracked.record.finishedAt != null) activeBenchmarks.delete(benchmarkId!);
+    return saved;
+  }
+  if (tracked && targetProfile === state.currentProfile) {
+    if (getDeletedImportBenchmarkIds().includes(String(tracked.record.id || ''))) {
+      return true;
+    }
+    const benchmarks = ensureBenchmarks();
+    if (!benchmarks.some(item => item.id === tracked.record.id)) {
+      upsertBenchmarkRecord(benchmarks, tracked.record);
+    }
+    const saved = await saveImportedDataForProfile(targetProfile, state.importedData, {
+      immediate: true,
+      skipSync: true,
+    });
+    if (saved && tracked.record.finishedAt != null) activeBenchmarks.delete(benchmarkId!);
+    return saved;
+  }
+  if (targetProfile && targetProfile !== state.currentProfile) {
+    return false;
+  }
   return saveImportedData({ immediate: true, skipSync: true });
 }
 
@@ -259,7 +324,7 @@ export function benchmarkResultPatch(result: ImportBenchmarkResult | null | unde
   const performance = result?.diagnostics?.performance || {};
   const localPlan = result?.diagnostics?.localPlan || {};
   const provider = result?.costInfo?.provider || result?.provider || getAIProvider();
-  const modelId = result?.costInfo?.modelId || getActiveModelId(provider);
+  const modelId = result?.costInfo?.modelId || result?.modelId || getActiveModelId(provider);
   return {
     inputHash: String(result?.importHash || result?.inputHash || ''),
     markerCount: Array.isArray(result?.markers) ? result.markers.length : 0,
@@ -423,7 +488,14 @@ export async function deleteImportBenchmarks(ids: unknown) {
     importedData.importBenchmarks = previousBenchmarks;
     if (hadDeletedIds) importedData.deletedImportBenchmarkIds = previousDeletedIds;
     else delete importedData.deletedImportBenchmarkIds;
+    for (const id of requestedIds) {
+      const tracked = activeBenchmarks.get(id);
+      if (tracked && tracked.profileId === state.currentProfile) {
+        upsertBenchmarkRecord(importedData.importBenchmarks, tracked.record);
+      }
+    }
     return 0;
   }
+  for (const id of requestedIds) activeBenchmarks.delete(id);
   return requestedIds.length;
 }

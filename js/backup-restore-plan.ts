@@ -18,8 +18,8 @@ export const GLOBAL_SETTINGS_KEYS = [
   'labcharts-nutrition-ai-route',
   ...VOICE_BACKUP_KEYS,
   'labcharts-routstr-node',
-  'labcharts-time-format', 'labcharts-theme', 'labcharts-sunset-mode', 'labcharts-crt-effects', 'labcharts-debug',
-  'labcharts-pii-review', 'labcharts-ollama-pii-enabled', 'labcharts-chat-sources',
+  'labcharts-time-format', 'labcharts-theme', 'labcharts-accent-override', 'labcharts-sunset-mode', 'labcharts-crt-effects', 'labcharts-debug',
+  'labcharts-pii-review', 'labcharts-ollama-pii-enabled', 'labcharts-chat-sources', 'labcharts-chat-websearch', 'labcharts-ai-paused',
   'labcharts-active-profile'
 ];
 

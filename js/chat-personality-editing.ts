@@ -2,6 +2,7 @@
 import type { PersonaEditorLocation } from './chat-personality-policy.js';
 import { state } from './state.js';
 import { showNotification, showConfirmDialog } from './utils.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 import { callAssistantFeatureAI, hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { renderThreadList } from './chat-threads.js';
 import { renderChatMessagesRuntime, notifyCustomPersonalitySavedRuntime, isChatRuntimeStreaming } from './chat-runtime.js';
@@ -158,6 +159,10 @@ export function autoResizePersonaTextarea() {
 }
 
 export async function saveCustomPersonality() {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Custom personalities');
+    return;
+  }
   const owner = _editorOwner; if (!editorIsCurrent(owner) || owner.saving || owner.uncertain) return;
   const metadataRequired = !!owner.targetId && state.currentChatPersonality === owner.targetId;
   const textarea = textareaBySelector('.chat-personality-custom-textarea');
@@ -263,6 +268,10 @@ let deletionReviewOwner: object | null = null;
 /** Opening returns immediately; only the native confirmation can resolve the private completion. */
 export async function openCustomPersonaDeletionReview(id: string, canOpen: () => boolean = () => true) {
   const rejected = (status: PersonaDeletionOutcome['status'] = 'conflict') => ({ opened: false, completion: Promise.resolve<PersonaDeletionOutcome>({ status, selection: 'unchanged' }) });
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Deleting custom personalities');
+    return rejected();
+  }
   if (!canOpen() || isPersonalityDirty() || document.querySelector('.confirm-overlay.show')) return rejected();
   const profileId = state.currentProfile, threadId = state.currentThreadId;
   const editor = _editorOwner, draft = JSON.stringify(_getPersonaCurrentState()), root = state.importedData, history = state.chatHistory;
@@ -320,6 +329,10 @@ export async function deleteCustomPersonality(id: string) {
 }
 
 export async function generateCustomPersonality() {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Generating custom personalities');
+    return;
+  }
   const owner = _editorOwner; if (!editorIsCurrent(owner) || owner.saving) return;
   if (!hasAssistantFeatureProvider()) {
     showNotification('AI provider not configured. Open Settings first.', 'info');
@@ -338,6 +351,7 @@ export async function generateCustomPersonality() {
   const previousText = textarea.value;
   let lastWritten = previousText;
   const generation = ++owner.generation, revision = owner.revision;
+  _generatedPersonaIcon = null;
   const ownsGeneration = () => editorIsCurrent(owner) && owner.generation === generation;
   const mayWrite = () => ownsGeneration() && !owner.saving && owner.revision === revision && nameInput.value.trim() === name && textarea.value === lastWritten;
   if (genBtn) { genBtn.disabled = true; genBtn.textContent = 'Generating\u2026'; }
@@ -386,6 +400,7 @@ IMPORTANT: On the very first line, output ONLY a single emoji that best captures
       const rest = lines.slice(1).join('\n').replace(/^\n+/, '');
       textarea.value = rest;
     } else {
+      _generatedPersonaIcon = null;
       (textarea as { value: unknown; }).value = text;
     }
     autoResizePersonaTextarea();

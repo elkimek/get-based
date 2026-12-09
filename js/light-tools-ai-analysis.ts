@@ -9,6 +9,7 @@ import type { ProfileData } from '../types/app-state.js';
 // `m.tool` for per-tool prompt context.
 
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { createAIVerdict, hashString } from './ai-verdict-engine.js';
 import { LIGHTING_HARDWARE_CAVEATS } from './lighting-hardware-caveats.js';
@@ -50,7 +51,7 @@ function getRoomNameFor(m: MeasurementContextInput) {
 }
 
 export function getMeasurementFingerprint(m: MeasurementContextInput | null | undefined) {
-  if (!m) return '';
+  if (!m || !isLightSunContextEnabled()) return '';
   const parts = [
     'v3-reported-measurement-facts',
     m.capturedAt ?? 'unknown-time',
@@ -60,6 +61,7 @@ export function getMeasurementFingerprint(m: MeasurementContextInput | null | un
     m.roomId || '',
     typeof m.confidence === 'number' && Number.isFinite(m.confidence) ? Math.round(m.confidence * 100) : 'unknown-confidence',
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   if (m.extra && typeof m.extra === 'object') {
     for (const k of Object.keys(m.extra).sort()) {
       const v = m.extra[k];
@@ -177,7 +179,7 @@ export function buildMeasurementFacts(m: MeasurementFactsInput) {
 }
 
 export function buildMeasurementContext(m: MeasurementContextInput | null | undefined) {
-  if (!m) return '';
+  if (!m || !isLightSunContextEnabled()) return '';
   const lines = ['### Measurement', ...(buildMeasurementFacts(m))];
   const desc = _TOOL_DESCRIPTIONS[m.tool as string];
   if (desc) lines.push(`Tool description: ${desc}`);
@@ -197,10 +199,27 @@ export function buildMeasurementContext(m: MeasurementContextInput | null | unde
   const room = getRoomNameFor(m);
   // Bound user-supplied room name to prevent prompt-injection.
   if (room) lines.push(`Room: ${String(room).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  const sleep = state.importedData?.sleepRest;
-  if (goals) lines.push(`User goals: ${_cleanPromptText(goals, 200)}`);
-  if (sleep?.qualityScore != null) lines.push(`Sleep quality score: ${sleep.qualityScore}`);
+  if (isInsightContextCardsEnabled()) {
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const sleep = state.importedData?.sleepRest;
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`User goals: ${_cleanPromptText(goals, 200)}`);
+    if (sleep && typeof sleep === 'object') {
+      if (sleep.duration) userContextLines.push(`Sleep duration: ${_cleanPromptText(sleep.duration, 80)}`);
+      if (sleep.quality) userContextLines.push(`Sleep quality: ${_cleanPromptText(sleep.quality, 80)}`);
+      if (sleep.schedule) userContextLines.push(`Sleep schedule: ${_cleanPromptText(sleep.schedule, 80)}`);
+      if (Array.isArray(sleep.issues) && sleep.issues.length) {
+        const issues = sleep.issues.map(i => _cleanPromptText(i, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleep.qualityScore != null) userContextLines.push(`Sleep quality score: ${sleep.qualityScore}`);
+    }
+    if (userContextLines.length) {
+      lines.push('');
+      lines.push('### User context');
+      lines.push(...userContextLines);
+    }
+  }
   return lines.join('\n');
 }
 
@@ -241,9 +260,10 @@ const engine = createAIVerdict<AILightMeasurement>({
   buildContext: buildMeasurementContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 350,
+  canAnalyze: () => isLightSunContextEnabled(),
   // Skip the audit aggregate row — its per-room lux entries get analyzed
   // on their own (saveMeasurement fires once per pause).
-  shouldAutoFire: (m) => !['audit', 'brightness-proxy'].includes(m?.tool as string),
+  shouldAutoFire: (m) => isLightSunContextEnabled() && !['audit', 'brightness-proxy'].includes(m?.tool as string),
   getAllTargets: getMeasurements,
   // Anchor the post-verdict rebuild to the row's room so the user
   // stays put when the verdict lands. Portable readings (no roomId)
@@ -259,7 +279,7 @@ export const maybeAnalyzeMeasurementAfterSave = engine.maybeAfterFinish;
 // ─── Render ────────────────────────────────────────────────────────────
 
 export function getMeasurementAIView(m: AILightMeasurement | null | undefined) {
-  if (!m) return null;
+  if (!m || !isLightSunContextEnabled()) return null;
   if (m.tool === 'audit') return null; // aggregate row carries no per-tool verdict
   if (!hasAssistantFeatureProvider() && !(m.aiAnalysis?.status === 'ok' && m.aiAnalysis?.dot)) return null;
   return captureLightAIView(projectEnvironmentAI({ kind: 'measurement', status: engine.getStatus(m), analysis: m.aiAnalysis,

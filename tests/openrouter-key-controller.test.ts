@@ -90,7 +90,7 @@ it('allows an accepted write to finish after close without starting follow-up re
   await vi.waitFor(() => expect(services.save).toHaveBeenCalledOnce()); state.current = false;
   const updates = vi.mocked(view.setSaveState).mock.calls.length;
   gate.resolve(); await operation;
-  expect(state.key).toBe('synthetic-key'); expect(services.loadModels).not.toHaveBeenCalled(); expect(services.clearOAuth).not.toHaveBeenCalled(); expect(services.committed).not.toHaveBeenCalled();
+  expect(state.key).toBe('synthetic-key'); expect(services.loadModels).not.toHaveBeenCalled(); expect(services.clearOAuth).toHaveBeenCalledOnce(); expect(services.committed).not.toHaveBeenCalled();
   expect(view.setSaveState).toHaveBeenCalledTimes(updates);
 });
 it('keeps a committed key when catalog loading fails and releases the retry state', async () => {

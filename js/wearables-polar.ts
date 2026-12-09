@@ -33,6 +33,7 @@ interface PolarSleep {
 interface PolarProfile { 'first-name'?: unknown; 'last-name'?: unknown }
 interface PolarTransaction {
   'transaction-id'?: string | number;
+  'resource-uri'?: string;
   'activity-log'?: string[];
   activities?: string[];
   exercises?: string[];
@@ -132,6 +133,47 @@ export async function fetchPolarPersonalInfo(accessToken: string, userId: string
   }
 }
 
+function isPolarApiUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    return new URL(url).origin === POLAR_API;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveTransactionItemUrls(
+  tx: PolarTransaction,
+  kind: 'activity' | 'exercise',
+  userId: string | number,
+  txId: string | number,
+  accessToken: string,
+): Promise<{ complete: boolean; urls: string[] }> {
+  const inlineUrls = kind === 'activity' ? (tx['activity-log'] || tx.activities) : tx.exercises;
+  if (Array.isArray(inlineUrls)) return { complete: true, urls: inlineUrls };
+  const path = kind === 'activity' ? 'activity-transactions' : 'exercise-transactions';
+  const fallbackListUrl = `${POLAR_API}/v3/users/${encodeURIComponent(userId)}/${path}/${encodeURIComponent(txId)}`;
+  const listUrl = tx['resource-uri'] != null
+    ? (isPolarApiUrl(tx['resource-uri']) ? tx['resource-uri'] : null)
+    : fallbackListUrl;
+  if (!listUrl) return { complete: false, urls: [] };
+  try {
+    const listing = await polarGET(listUrl, accessToken) as PolarTransaction | null;
+    const listedUrls = kind === 'activity' ? (listing?.['activity-log'] || listing?.activities) : listing?.exercises;
+    if (!Array.isArray(listedUrls)) return { complete: false, urls: [] };
+    return { complete: true, urls: listedUrls };
+  } catch (e) {
+    if (getErrorStatus(e) === 401) throw e;
+    logDebug(`${kind}-transaction-list`, e);
+    return { complete: false, urls: [] };
+  }
+}
+
+function handlePolarRequestError(where: string, err: unknown) {
+  logDebug(where, err);
+  if (getErrorStatus(err) === 401) throw err;
+}
+
 // ─────────────────────────────────────────────────────────
 // Transactions-backed range fetch
 // ─────────────────────────────────────────────────────────
@@ -165,7 +207,7 @@ export async function fetchPolarDailyRange(accessToken: string, startDate: strin
 
   // ── 1. Sleep (no transaction model — straight GET) ───────────────
   try {
-    const sleep = await requests.run(polarGET(`${POLAR_API}/v3/users/${encodeURIComponent(userId)}/nights/sleep`, accessToken), null, e => logDebug('nights/sleep', e)) as PolarSleep | null;
+    const sleep = await requests.run(polarGET(`${POLAR_API}/v3/users/${encodeURIComponent(userId)}/nights/sleep`, accessToken), null, e => handlePolarRequestError('nights/sleep', e)) as PolarSleep | null;
     for (const n of (sleep?.nights || [])) {
       const day = n?.date || n?.['calendar-date'];
       if (!day || !inRange(day)) continue;
@@ -173,17 +215,26 @@ export async function fetchPolarDailyRange(accessToken: string, startDate: strin
       if (typeof n['sleep-score'] === 'number') row.sleep_score = n['sleep-score'];
       if (row.rhr == null && typeof n['heart-rate-samples']?.min === 'number') row.rhr = n['heart-rate-samples'].min;
     }
-  } catch (e) { logDebug('nights/sleep', e); }
+  } catch (e) {
+    if (getErrorStatus(e) === 401) throw e;
+    logDebug('nights/sleep', e);
+  }
 
   // ── 2. Activity transactions (daily summaries) ───────────────────
   try {
     const actTx = await requests.run(polarSend(
       `${POLAR_API}/v3/users/${encodeURIComponent(userId)}/activity-transactions`,
       'POST', accessToken
-    ), null, e => logDebug('activity-transactions', e)) as PolarTransaction | null;
+    ), null, e => handlePolarRequestError('activity-transactions', e)) as PolarTransaction | null;
     if (actTx?.['transaction-id']) {
-      let transactionComplete = true;
-      for (const itemUrl of (actTx['activity-log'] || actTx?.activities || [])) {
+      const txId = actTx['transaction-id'];
+      const listed = await resolveTransactionItemUrls(actTx, 'activity', userId, txId, accessToken);
+      let transactionComplete = listed.complete;
+      for (const itemUrl of listed.urls) {
+        if (!isPolarApiUrl(itemUrl)) {
+          transactionComplete = false;
+          continue;
+        }
         try {
           const item = await polarGET(itemUrl, accessToken) as PolarActivity | null;
           const day = item?.date || item?.['created']?.slice(0, 10);
@@ -198,21 +249,34 @@ export async function fetchPolarDailyRange(accessToken: string, startDate: strin
           const row = ensureRow(day);
           if (row.steps == null && typeof item!['active-steps'] === 'number') row.steps = item!['active-steps'];
           if (row.hr_day == null && typeof item?.['heart-rate']?.average === 'number') row.hr_day = item['heart-rate'].average;
-        } catch (e) { transactionComplete = false; logDebug('activity-item', e); }
+        } catch (e) {
+          if (getErrorStatus(e) === 401) throw e;
+          transactionComplete = false;
+          logDebug('activity-item', e);
+        }
       }
-      if (transactionComplete) pendingTransactions.push({ kind: 'activity', userId, id: actTx['transaction-id'] });
+      if (transactionComplete) pendingTransactions.push({ kind: 'activity', userId, id: txId });
     }
-  } catch (e) { logDebug('activity-transactions', e); }
+  } catch (e) {
+    if (getErrorStatus(e) === 401) throw e;
+    logDebug('activity-transactions', e);
+  }
 
   // ── 3. Exercise transactions (workout-gated HRV) ─────────────────
   try {
     const exTx = await requests.run(polarSend(
       `${POLAR_API}/v3/users/${encodeURIComponent(userId)}/exercise-transactions`,
       'POST', accessToken
-    ), null, e => logDebug('exercise-transactions', e)) as PolarTransaction | null;
+    ), null, e => handlePolarRequestError('exercise-transactions', e)) as PolarTransaction | null;
     if (exTx?.['transaction-id']) {
-      let transactionComplete = true;
-      for (const itemUrl of (exTx?.exercises || [])) {
+      const txId = exTx['transaction-id'];
+      const listed = await resolveTransactionItemUrls(exTx, 'exercise', userId, txId, accessToken);
+      let transactionComplete = listed.complete;
+      for (const itemUrl of listed.urls) {
+        if (!isPolarApiUrl(itemUrl)) {
+          transactionComplete = false;
+          continue;
+        }
         try {
           const ex = await polarGET(itemUrl, accessToken) as PolarExercise | null;
           const day = (ex?.['start-time'] || '').slice(0, 10);
@@ -229,11 +293,18 @@ export async function fetchPolarDailyRange(accessToken: string, startDate: strin
           }
           // Workout HR average — daytime, route accordingly.
           if (row.hr_day == null && typeof ex?.['heart-rate']?.average === 'number') row.hr_day = ex['heart-rate'].average;
-        } catch (e) { transactionComplete = false; logDebug('exercise-item', e); }
+        } catch (e) {
+          if (getErrorStatus(e) === 401) throw e;
+          transactionComplete = false;
+          logDebug('exercise-item', e);
+        }
       }
-      if (transactionComplete) pendingTransactions.push({ kind: 'exercise', userId, id: exTx['transaction-id'] });
+      if (transactionComplete) pendingTransactions.push({ kind: 'exercise', userId, id: txId });
     }
-  } catch (e) { logDebug('exercise-transactions', e); }
+  } catch (e) {
+    if (getErrorStatus(e) === 401) throw e;
+    logDebug('exercise-transactions', e);
+  }
 
   requests.assertSuccessful();
   const rows = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));

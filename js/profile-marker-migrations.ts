@@ -7,17 +7,46 @@ import {
   MARKER_SCHEMA,
   normalizeClinicalUnit,
   normalizeToSI,
+  type ClinicalImportContext,
 } from './schema.js';
 import { SPECIALTY_MARKER_DEFS } from './specialty-marker-catalog.js';
 import { deleteLabEntryMarker, renameLabEntryMarker } from './lab-entry.js';
 import {
+  convertManualOriginalToSI,
+  finiteNumericValue,
+  isConvertibleUnitForStandardMarker,
   normalizeProfileMarkerLabel as _normalizeProfileMarkerLabel,
+  remapDateScopedMarkerMetadata,
   remapGlobalProfileMarkerMetadata,
+  remapImportSnapshotMarkerKey,
   preserveExactStandardCustomRanges,
   repairCanonicalMarkerAliases,
   repairNamedStandardMarkerAliases,
 } from './profile-marker-alias-migrations.js';
 import { ensureProductFattyAcidCustomMarker, repairSnapshotBackedProductFattyAcidMetadata } from './profile-fatty-acid-migrations.js';
+
+export { finiteNumericValue };
+
+const MARKER_KEY_UNIT_SUFFIXES: Readonly<Record<string, string>> = {
+  ukatl: 'µkat/l',
+  katl: 'kat/l',
+  mmoll: 'mmol/l',
+  umoll: 'µmol/l',
+  nmoll: 'nmol/l',
+  pmoll: 'pmol/l',
+  mgl: 'mg/l',
+  ugl: 'µg/l',
+  ngl: 'ng/l',
+  gl: 'g/l',
+  iul: 'IU/l',
+  ul: 'U/l',
+  percent: '%',
+};
+
+function _inferUnitFromMarkerSuffix(value: unknown): string | null {
+  const match = String(value || '').match(/(u?katl|mmoll|umoll|nmoll|pmoll|mgl|ugl|ngl|gl|iul|ul|percent)$/i);
+  return match ? (MARKER_KEY_UNIT_SUFFIXES[match[1]!.toLowerCase()] ?? null) : null;
+}
 
 function _stripProfileMarkerUnitSuffix(value: unknown) {
   return String(value || '').replace(/(?:u?katl|mmoll|umoll|nmoll|pmoll|mgl|ugl|ngl|gl|iul|ul|percent)$/i, '');
@@ -146,24 +175,43 @@ function _repairUnitSuffixedStandardMarkers(data: ProfileMarkerData) {
       || lookup.get(_normalizeProfileMarkerLabel(markerKey))
       || lookup.get(_normalizeProfileMarkerLabel(_stripProfileMarkerUnitSuffix(markerKey)));
     if (!target || target === fullKey) continue;
-    const targetCatKey = target.split('.')[0];
+    const [targetCatKey, targetMarkerKey] = target.split('.');
     if (catKey === 'urinalysis' && targetCatKey !== 'urinalysis') continue;
+    const standard = MARKER_SCHEMA[targetCatKey!]?.markers?.[targetMarkerKey!];
+    if (!standard) continue;
+
+    const hasExplicitUnit = Object.hasOwn(def, 'unit') && def.unit != null;
+    const rawUnit = hasExplicitUnit
+      ? String(def.unit)
+      : (_inferUnitFromMarkerSuffix(markerKey) ?? '');
+    const normSourceUnit = normalizeClinicalUnit(rawUnit);
+    const normStandardUnit = normalizeClinicalUnit(standard.unit);
+    const exactUnitMatch = normSourceUnit === normStandardUnit;
+    const needsConversion = !exactUnitMatch && Boolean(normSourceUnit) && isConvertibleUnitForStandardMarker(target, rawUnit, def?.name);
+    if (!exactUnitMatch && !needsConversion) continue;
+
+    const convertUnit = needsConversion ? rawUnit : null;
+    const convContext: ClinicalImportContext = {
+      unitConversionVersion: 2,
+      ...(typeof def?.name === 'string' && def.name ? { rawName: def.name } : {}),
+      ...(def?.refMax !== undefined ? { refMax: def.refMax } : {}),
+    };
     for (const entry of data.entries) {
+      if (convertUnit && entry.markers && Object.hasOwn(entry.markers, fullKey) && !Object.hasOwn(entry.markers, target)) {
+        const num = finiteNumericValue(entry.markers[fullKey]);
+        if (num !== null) {
+          const si = normalizeToSI(target, num, convertUnit, convContext);
+          if (si !== null && Number.isFinite(si)) entry.markers[fullKey] = si;
+        }
+        if (entry.manualOriginals && Object.hasOwn(entry.manualOriginals, fullKey) && !Object.hasOwn(entry.manualOriginals, target)) {
+          entry.manualOriginals[fullKey] = convertManualOriginalToSI(entry.manualOriginals[fullKey], target, convertUnit, convContext);
+        }
+      }
       renameLabEntryMarker(entry, fullKey, target, { stamp: false });
     }
-    const remapByPrefix = (obj: ProfileMarkerMetadata | null | undefined) => {
-      if (!obj) return;
-      const prefix = fullKey + ':';
-      for (const key of Object.keys(obj)) {
-        if (!key.startsWith(prefix)) continue;
-        const nextKey = target + key.slice(fullKey.length);
-        if (obj[nextKey] === undefined) obj[nextKey] = obj[key];
-        delete obj[key];
-      }
-    };
-    remapByPrefix(data.manualValues);
-    remapByPrefix(data.markerValueNotes);
-    remapGlobalProfileMarkerMetadata(data, fullKey, target);
+    remapImportSnapshotMarkerKey(data, fullKey, target);
+    remapDateScopedMarkerMetadata(data, fullKey, target, convertUnit, convContext);
+    remapGlobalProfileMarkerMetadata(data, fullKey, target, convertUnit, convContext);
     if (data.customMarkers?.[fullKey]) toDelete.push(fullKey);
   }
   for (const key of toDelete) delete data.customMarkers![key];
@@ -338,10 +386,10 @@ function _fattyAcidMarkerPart(key: string | null | undefined) {
 }
 
 function _profileMarkerValuesMatch(a: unknown, b: unknown) {
-  if (a === b) return true;
-  const aNum = Number(a);
-  const bNum = Number(b);
-  return Number.isFinite(aNum) && Number.isFinite(bNum) && Math.abs(aNum - bNum) < 1e-9;
+  const aNum = finiteNumericValue(a);
+  const bNum = finiteNumericValue(b);
+  if (aNum !== null && bNum !== null) return Math.abs(aNum - bNum) < 1e-9;
+  return a !== null && a !== undefined && a === b;
 }
 
 /**
@@ -428,18 +476,20 @@ function _repairSnapshotBackedReferenceUnits(data: ProfileMarkerData) {
   if (!Array.isArray(data.importSnapshots) || !data.refOverrides) return;
   for (const snapshot of data.importSnapshots) {
     if (!Array.isArray(snapshot?.markers)) continue;
-    for (const marker of snapshot.markers) {
-      const key = marker?.mappedKey || marker?.suggestedKey || '';
+    for (const [index, marker] of snapshot.markers.entries()) {
+      if (!marker || snapshot.excludedIndices?.includes(index)) continue;
+      const key = marker.mappedKey || marker.suggestedKey || '';
       const override = data.refOverrides[key];
-      if (!key || !override || !marker?.unit) continue;
+      if (!key || !override || !marker.unit) continue;
+      if (override.labRefSnapshotId && snapshot.id && override.labRefSnapshotId !== snapshot.id) continue;
       const rangeFields: [string, string][] = profileRangeFields();
       for (const [overrideField, markerField] of rangeFields) {
         const activeReferenceField = overrideField === 'refMin' || overrideField === 'refMax';
         if (activeReferenceField && override.refSource !== 'import') continue;
-        const rawRange = Number(marker[markerField]);
-        if (!Number.isFinite(rawRange) || !_profileMarkerValuesMatch(override[overrideField], rawRange)) continue;
+        const rawRange = finiteNumericValue(marker[markerField]);
+        if (rawRange === null || !_profileMarkerValuesMatch(override[overrideField], rawRange)) continue;
         const canonicalRange = normalizeToSI(key, rawRange, marker.unit, marker);
-        if (Number.isFinite(canonicalRange) && !_profileMarkerValuesMatch(canonicalRange, rawRange)) {
+        if (canonicalRange !== null && Number.isFinite(canonicalRange) && !_profileMarkerValuesMatch(canonicalRange, rawRange)) {
           override[overrideField] = canonicalRange;
         }
       }
@@ -451,13 +501,13 @@ function _fractionStoredPercentSnapshotMarker(marker: ProfileImportMarker | null
   const key = marker?.mappedKey || marker?.suggestedKey || '';
   if (marker?.unitConversionVersion === 2 || !FRACTION_STORED_PERCENT_MARKERS.has(key)) return null;
   if (!_isProfilePercentUnit(marker?.unit)) return null;
-  const value = Number(marker?.value);
-  if (!Number.isFinite(value) || value < 0 || value > 100) return null;
+  const value = finiteNumericValue(marker?.value);
+  if (value === null || value < 0 || value > 100) return null;
   const [catKey, markerKey] = key.split('.');
-  const schemaRefMax = Number(MARKER_SCHEMA[catKey!]?.markers?.[markerKey!]?.refMax);
-  const markerRefMax = Number(marker?.refMax);
-  const snapshotRangeUsesWholePercent = Number.isFinite(markerRefMax) && markerRefMax > 1;
-  const valueLooksCanonical = Number.isFinite(schemaRefMax) && value <= schemaRefMax;
+  const schemaRefMax = finiteNumericValue(MARKER_SCHEMA[catKey!]?.markers?.[markerKey!]?.refMax);
+  const markerRefMax = finiteNumericValue(marker?.refMax);
+  const snapshotRangeUsesWholePercent = markerRefMax !== null && markerRefMax > 1;
+  const valueLooksCanonical = schemaRefMax !== null && value <= schemaRefMax;
   const valueUsesWholePercent = value > 1 || (snapshotRangeUsesWholePercent && !valueLooksCanonical);
   const canonicalValue = valueUsesWholePercent ? parseFloat((value / 100).toPrecision(6)) : value;
   return {
@@ -468,68 +518,85 @@ function _fractionStoredPercentSnapshotMarker(marker: ProfileImportMarker | null
   };
 }
 
-function _repairFractionStoredPercentRefOverride(data: ProfileMarkerData, key: string, marker: ProfileImportMarker | null | undefined) {
+function _repairFractionStoredPercentRefOverride(
+  data: ProfileMarkerData,
+  key: string,
+  marker: ProfileImportMarker | null | undefined,
+  snapshotId?: unknown,
+) {
   const override = data.refOverrides?.[key];
   if (!override || !_isProfilePercentUnit(marker?.unit)) return;
+  if (override.labRefSnapshotId && snapshotId && override.labRefSnapshotId !== snapshotId) return;
   const pairs: [string, string][] = profileRangeFields();
-  const markerRefMax = Number(marker?.refMax);
-  const snapshotRangeUsesWholePercent = Number.isFinite(markerRefMax) && markerRefMax > 1;
-  const [catKey, markerKey] = key.split('.');
-  const schemaRefMax = Number(MARKER_SCHEMA[catKey!]?.markers?.[markerKey!]?.refMax);
+  const markerRefMax = finiteNumericValue(marker?.refMax);
+  const snapshotRangeUsesWholePercent = markerRefMax !== null && markerRefMax > 1;
   for (const [overrideField, markerField] of pairs) {
-    const raw = Number(marker?.[markerField]);
-    if (!Number.isFinite(raw) || raw < 0 || raw > 100) continue;
-    const rawLooksCanonical = Number.isFinite(schemaRefMax) && raw <= schemaRefMax;
-    const rawUsesWholePercent = raw > 1 || (snapshotRangeUsesWholePercent && !rawLooksCanonical);
+    const activeReferenceField = overrideField === 'refMin' || overrideField === 'refMax';
+    if (activeReferenceField && override.refSource === 'manual') continue;
+    const raw = finiteNumericValue(marker?.[markerField]);
+    if (raw === null || raw < 0 || raw > 100) continue;
+    const rawUsesWholePercent = raw > 1 || snapshotRangeUsesWholePercent;
     const canonical = rawUsesWholePercent ? parseFloat((raw / 100).toPrecision(6)) : raw;
     const divided = rawUsesWholePercent ? null : parseFloat((raw / 100).toPrecision(6));
-    if (divided != null && _profileMarkerValuesMatch(override[overrideField], divided)) {
+    if (divided !== null && _profileMarkerValuesMatch(override[overrideField], divided)) {
       override[overrideField] = raw;
-    } else if (raw > 1 && _profileMarkerValuesMatch(override[overrideField], raw)) {
+    } else if (rawUsesWholePercent && _profileMarkerValuesMatch(override[overrideField], raw)) {
       override[overrideField] = canonical;
     }
   }
 }
 
-function _repairFractionStoredPercentImports(data: ProfileMarkerData) {
-  if (!Array.isArray(data.importSnapshots) || !Array.isArray(data.entries)) return;
-  for (const snap of data.importSnapshots) {
-    if (!Array.isArray(snap?.markers)) continue;
-    for (const marker of snap.markers) {
-      const percentMarker = _fractionStoredPercentSnapshotMarker(marker);
-      if (!percentMarker) continue;
-      const { key, canonicalValue, dividedValue, wholePercentValue } = percentMarker;
-      if (!marker.mappedKey && marker.suggestedKey === key) {
-        marker.mappedKey = key;
-        marker.suggestedKey = null;
-        marker.matched = true;
-      }
-      for (const entry of data.entries) {
-        if (!entry?.markers || !Object.prototype.hasOwnProperty.call(entry.markers, key)) continue;
-        const source = entry.markerSources?.[key];
-        const sourceMatches = (snap?.id && source?.snapshotId === snap.id)
-          || (snap?.date && entry.date === snap.date && (
-            (dividedValue != null && _profileMarkerValuesMatch(entry.markers[key], dividedValue))
-            || (wholePercentValue != null && _profileMarkerValuesMatch(entry.markers[key], wholePercentValue))
-          ));
-        if (!sourceMatches) continue;
-        if (dividedValue != null && _profileMarkerValuesMatch(entry.markers[key], dividedValue)) entry.markers[key] = canonicalValue;
-        if (wholePercentValue != null && _profileMarkerValuesMatch(entry.markers[key], wholePercentValue)) entry.markers[key] = canonicalValue;
-      }
-      _repairFractionStoredPercentRefOverride(data, key, marker);
-      if (data.customMarkers?.[key] && MARKER_SCHEMA[key.split('.')[0]!]?.markers?.[key.split('.')[1]!]) {
-        delete data.customMarkers![key];
-      }
-    }
+function _markHandledEntry(map: Map<string, Set<LabEntryDraft>>, key: string, entry: LabEntryDraft) {
+  let set = map.get(key);
+  if (!set) { set = new Set(); map.set(key, set); }
+  set.add(entry);
+}
+
+function _pruneMigratedCustomMarkers(data: ProfileMarkerData, keys: Iterable<string>, handledByKey: Map<string, Set<LabEntryDraft>>) {
+  for (const key of keys) {
+    const handled = handledByKey.get(key);
+    const hasUnconverted = (data.entries || []).some(e => e?.markers && Object.prototype.hasOwnProperty.call(e.markers, key) && !handled?.has(e));
+    if (!hasUnconverted) delete data.customMarkers![key];
   }
 }
 
-/**
- * Repair values imported while a marker key was still custom, before that same
- * key became part of the standard schema. Import snapshots retain the original
- * value and unit, so only exact raw-value matches are safe to canonicalize.
- *
- */
+function _repairFractionStoredPercentImports(data: ProfileMarkerData) {
+  if (!Array.isArray(data.importSnapshots) || !Array.isArray(data.entries)) return;
+  const touchedCustomKeys = new Set<string>();
+  const handledEntriesByKey = new Map<string, Set<LabEntryDraft>>();
+  for (const snap of data.importSnapshots) {
+    if (!Array.isArray(snap?.markers)) continue;
+    for (const [index, marker] of snap.markers.entries()) {
+      if (!marker || snap.excludedIndices?.includes(index)) continue;
+      const percentMarker = _fractionStoredPercentSnapshotMarker(marker);
+      if (!percentMarker) continue;
+      const { key, canonicalValue, dividedValue, wholePercentValue } = percentMarker;
+      if (!marker.mappedKey && marker.suggestedKey === key) { marker.mappedKey = key; marker.suggestedKey = null; marker.matched = true; }
+      for (const entry of data.entries) {
+        if (!entry?.markers || !Object.prototype.hasOwnProperty.call(entry.markers, key)) continue;
+        const source = entry.markerSources?.[key];
+        if (source?.manuallyEdited) continue;
+        const sourceMatches = (Boolean(snap?.id) && source?.snapshotId === snap.id)
+          || (!source?.snapshotId && Boolean(snap?.date) && entry.date === snap.date && (
+            (dividedValue !== null && _profileMarkerValuesMatch(entry.markers[key], dividedValue))
+            || (wholePercentValue !== null && _profileMarkerValuesMatch(entry.markers[key], wholePercentValue))
+          ));
+        if (!sourceMatches) continue;
+        if ((dividedValue !== null && _profileMarkerValuesMatch(entry.markers[key], dividedValue))
+          || (wholePercentValue !== null && _profileMarkerValuesMatch(entry.markers[key], wholePercentValue))) {
+          entry.markers[key] = canonicalValue;
+          _markHandledEntry(handledEntriesByKey, key, entry);
+        } else if (_profileMarkerValuesMatch(entry.markers[key], canonicalValue)) {
+          _markHandledEntry(handledEntriesByKey, key, entry);
+        }
+      }
+      _repairFractionStoredPercentRefOverride(data, key, marker, snap?.id);
+      if (data.customMarkers?.[key] && MARKER_SCHEMA[key.split('.')[0]!]?.markers?.[key.split('.')[1]!]) touchedCustomKeys.add(key);
+    }
+  }
+  _pruneMigratedCustomMarkers(data, touchedCustomKeys, handledEntriesByKey);
+}
+
 function _repairNewlyStandardizedImports(data: ProfileMarkerData) {
   if (!Array.isArray(data.importSnapshots) || !Array.isArray(data.entries)) return;
   const legacyCustomKeys = new Set(Object.keys(data.customMarkers || {}).filter(key => {
@@ -538,55 +605,56 @@ function _repairNewlyStandardizedImports(data: ProfileMarkerData) {
   }));
   if (legacyCustomKeys.size === 0) return;
   const snapshotBackedKeys = new Set<string>();
-
+  const handledEntriesByKey = new Map<string, Set<LabEntryDraft>>();
   for (const snap of data.importSnapshots) {
     if (!Array.isArray(snap?.markers)) continue;
-    for (const marker of snap.markers) {
-      const key = marker?.mappedKey || marker?.suggestedKey || '';
+    for (const [index, marker] of snap.markers.entries()) {
+      if (!marker || snap.excludedIndices?.includes(index)) continue;
+      const key = marker.mappedKey || marker.suggestedKey || '';
       if (!legacyCustomKeys.has(key) || FRACTION_STORED_PERCENT_MARKERS.has(key)) continue;
-      const rawValue = Number(marker?.value);
-      if (!Number.isFinite(rawValue)) continue;
-      const canonicalValue = normalizeToSI(key, rawValue, marker?.unit, marker);
-      if (!Number.isFinite(canonicalValue)) continue;
+      const rawValue = finiteNumericValue(marker.value);
+      if (rawValue === null) continue;
+      const canonicalValue = normalizeToSI(key, rawValue, marker.unit, marker);
+      if (canonicalValue === null || !Number.isFinite(canonicalValue)) continue;
       snapshotBackedKeys.add(key);
-
-      if (!marker.mappedKey && marker.suggestedKey === key) {
-        marker.mappedKey = key;
-        marker.suggestedKey = null;
-        marker.matched = true;
-      }
-
+      if (!marker.mappedKey && marker.suggestedKey === key) { marker.mappedKey = key; marker.suggestedKey = null; marker.matched = true; }
       for (const entry of data.entries) {
         if (!entry?.markers || !Object.prototype.hasOwnProperty.call(entry.markers, key)) continue;
-        const storedValue = entry.markers[key];
-        if (!_profileMarkerValuesMatch(storedValue, rawValue)) continue;
         const source = entry.markerSources?.[key];
-        const sourceMatches = (snap?.id && source?.snapshotId === snap.id)
-          || (snap?.date && entry.date === snap.date);
-        if (sourceMatches) entry.markers[key] = canonicalValue;
+        if (source?.manuallyEdited) continue;
+        const sourceMatches = (Boolean(snap?.id) && source?.snapshotId === snap.id)
+          || (!source?.snapshotId && Boolean(snap?.date) && entry.date === snap.date);
+        if (!sourceMatches) continue;
+        const storedValue = entry.markers[key];
+        if (_profileMarkerValuesMatch(storedValue, rawValue)) {
+          entry.markers[key] = canonicalValue;
+          _markHandledEntry(handledEntriesByKey, key, entry);
+        } else if (_profileMarkerValuesMatch(storedValue, canonicalValue)) {
+          _markHandledEntry(handledEntriesByKey, key, entry);
+        }
       }
-
       const override = data.refOverrides?.[key];
-      if (override) {
-        const rangeFields: [string, string][] = profileRangeFields();
-        for (const [overrideField, markerField] of rangeFields) {
-          const rawRange = Number(marker?.[markerField]);
-          if (!Number.isFinite(rawRange) || !_profileMarkerValuesMatch(override[overrideField], rawRange)) continue;
-          const canonicalRange = normalizeToSI(key, rawRange, marker?.unit, marker);
-          if (Number.isFinite(canonicalRange)) override[overrideField] = canonicalRange;
+      if (override && !(override.labRefSnapshotId && snap?.id && override.labRefSnapshotId !== snap.id)) {
+        for (const [overrideField, markerField] of profileRangeFields()) {
+          if ((overrideField === 'refMin' || overrideField === 'refMax') && override.refSource === 'manual') continue;
+          const rawRange = finiteNumericValue(marker[markerField]);
+          if (rawRange === null || !_profileMarkerValuesMatch(override[overrideField], rawRange)) continue;
+          const canonicalRange = normalizeToSI(key, rawRange, marker.unit, marker);
+          if (canonicalRange !== null && Number.isFinite(canonicalRange)) override[overrideField] = canonicalRange;
         }
       }
     }
   }
-
-  for (const key of snapshotBackedKeys) delete data.customMarkers![key];
+  _pruneMigratedCustomMarkers(data, snapshotBackedKeys, handledEntriesByKey);
 }
 
 function _entryMatchesSpadiaSnapshotMarker(entry: LabEntryDraft, snap: ProfileImportSnapshot, oldKey: string, marker: ProfileImportMarker) {
   if (!entry?.markers || !Object.prototype.hasOwnProperty.call(entry.markers, oldKey)) return false;
-  if (snap?.id && entry.markerSources?.[oldKey]?.snapshotId === snap.id) return true;
+  const source = entry.markerSources?.[oldKey];
+  if (snap?.id && source?.snapshotId === snap.id) return true;
   if (_isSpadiaFattyAcidSource(_entrySourceText(entry))) return true;
   if (!_profileMarkerValuesMatch(entry.markers[oldKey], marker?.value)) return false;
+  if (source?.snapshotId || source?.manuallyEdited) return false;
   if (snap?.date && entry.date) return entry.date === snap.date;
   if (!entry.date && _entrySourceText(entry)) return false;
   return !entry.date;
@@ -623,12 +691,13 @@ function _repairSpadiaFattyAcidKeys(data: ProfileMarkerData) {
   for (const snap of data.importSnapshots || []) {
     if (!_isSpadiaFattyAcidSnapshot(snap)) continue;
     if (!Array.isArray(snap.markers)) continue;
-    for (const marker of snap.markers) {
-      const oldKey = marker?.mappedKey?.startsWith('fattyAcids.') ? marker.mappedKey
-        : marker?.suggestedKey?.startsWith('fattyAcids.') ? marker.suggestedKey
+    for (const [index, marker] of snap.markers.entries()) {
+      if (!marker || snap.excludedIndices?.includes(index)) continue;
+      const oldKey = marker.mappedKey?.startsWith('fattyAcids.') ? marker.mappedKey
+        : marker.suggestedKey?.startsWith('fattyAcids.') ? marker.suggestedKey
           : null;
-      const productKey = marker?.mappedKey?.startsWith('spadiaFA.') ? marker.mappedKey
-        : marker?.suggestedKey?.startsWith('spadiaFA.') ? marker.suggestedKey
+      const productKey = marker.mappedKey?.startsWith('spadiaFA.') ? marker.mappedKey
+        : marker.suggestedKey?.startsWith('spadiaFA.') ? marker.suggestedKey
           : null;
       const nextKey = oldKey ? remapKey(oldKey) : productKey;
       if (!nextKey) continue;

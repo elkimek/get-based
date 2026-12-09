@@ -317,15 +317,16 @@ export class HermesGatewayClient {
     return this.modelCatalogPromise;
   }
 
-  async createSession(externalSessionId: string, model: string, effort: string) {
+  async createSession(externalSessionId: string, model: string, effort: string, signal?: AbortSignal) {
     const selected = splitHermesModel(model);
-    const created = await this.request<HermesReply | null | undefined>('session.create', {
+    const params = {
       source: 'tool', close_on_disconnect: false, profile: this.profile,
       title: 'getbased',
       ...(selected.model ? { model: selected.model } : {}),
       ...(selected.provider ? { provider: selected.provider } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
-    });
+    };
+    const created = await (signal ? this.request<HermesReply | null | undefined>('session.create', params, REQUEST_TIMEOUT_MS, signal) : this.request<HermesReply | null | undefined>('session.create', params));
     const runtimeSessionId = cleanText(created?.session_id, 200);
     if (!runtimeSessionId) throw new Error(`${this.label} did not create a Hermes session.`);
     const state = { runtimeSessionId, model, effort };
@@ -337,11 +338,11 @@ export class HermesGatewayClient {
     return state;
   }
 
-  async configureSession(state: HermesSession, model: string, effort: string) {
+  async configureSession(state: HermesSession, model: string, effort: string, signal?: AbortSignal) {
+    const req = <T,>(method: string, params: Record<string, unknown>) =>
+      signal ? this.request<T>(method, params, REQUEST_TIMEOUT_MS, signal) : this.request<T>(method, params);
     if (model && model !== state.model) {
-      const result = await this.request<HermesReply | null | undefined>('config.set', {
-        key: 'model', value: model, session_id: state.runtimeSessionId,
-      });
+      const result = await req<HermesReply | null | undefined>('config.set', { key: 'model', value: model, session_id: state.runtimeSessionId });
       if (result?.confirm_required) {
         throw new Error((result.confirm_message || result.warning || 'Confirm this Hermes model change in Hermes Desktop, then retry in getbased.') as string);
       }
@@ -350,12 +351,10 @@ export class HermesGatewayClient {
     if (effort !== state.effort) {
       let effectiveEffort = effort;
       if (!effectiveEffort) {
-        const inherited = await this.request<HermesReply | null | undefined>('config.get', { key: 'reasoning', profile: this.profile });
+        const inherited = await req<HermesReply | null | undefined>('config.get', { key: 'reasoning', profile: this.profile });
         effectiveEffort = cleanText(inherited?.value, 40) || 'medium';
       }
-      await this.request('config.set', {
-        key: 'reasoning', value: effectiveEffort, session_id: state.runtimeSessionId,
-      });
+      await req('config.set', { key: 'reasoning', value: effectiveEffort, session_id: state.runtimeSessionId });
       state.effort = effort;
     }
   }
@@ -377,9 +376,9 @@ export class HermesGatewayClient {
     const selectedModel = cleanText(options.model, 160);
     const selectedEffort = cleanText(options.effort, 40).toLowerCase();
     const state = this.sessions.get(externalSessionId)
-      || await this.createSession(externalSessionId, selectedModel, selectedEffort);
+      || await this.createSession(externalSessionId, selectedModel, selectedEffort, options.signal);
     options.signal?.throwIfAborted();
-    await this.configureSession(state, selectedModel, selectedEffort);
+    await this.configureSession(state, selectedModel, selectedEffort, options.signal);
     options.signal?.throwIfAborted();
     const runtimeSessionId = state.runtimeSessionId;
     options.onEvent({ type: 'session', sessionId: externalSessionId, model: options.model || 'Hermes' });
@@ -414,7 +413,9 @@ export class HermesGatewayClient {
     this.listeners.add(listener);
     this.turnFailures.add(rejectTurn);
     const abort = () => {
-      void this.request('session.interrupt', { session_id: runtimeSessionId }, 5_000).catch(() => {});
+      if (this.socket?.readyState === 1) {
+        try { this.socket.send(JSON.stringify({ jsonrpc: '2.0', id: `gb${this.nextId++}`, method: 'session.interrupt', params: { session_id: runtimeSessionId } })); } catch {}
+      }
       rejectTurn(Object.assign(new Error('Hermes gateway request cancelled.'), { name: 'AbortError' }));
     };
     options.signal?.addEventListener('abort', abort, { once: true });

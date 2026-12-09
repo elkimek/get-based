@@ -3,7 +3,7 @@
 import type { ReferenceMarkerReader, ReferenceDocumentReader, ReferenceManifest, ReferenceIssue, ReferenceDiscrepancy, ReferenceNormalizer, ReferenceFileConstructor } from '../types/import-reference-benchmark.js';
 
 import { getErrorMessage } from './caught-error.js';
-import { getAIProvider, getActiveModelId, hasAIProvider } from './api.js';
+import { getAssistantFeatureIdentity, hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { loadPdfImport } from './import-loader.js';
 import {
   benchmarkResultPatch,
@@ -16,6 +16,7 @@ import {
 import { normalizeToSI } from './pdf-import-marker-mapping.js';
 import { getUsageTokens } from './pdf-import-ai-utils.js';
 import { calculateCost, trackUsage } from './schema.js';
+import { state } from './state.js';
 
 export const IMPORT_REFERENCE_MANIFEST_PATH = '/data/import-benchmark-reference-us-v2.gold.json';
 export const IMPORT_REFERENCE_FIXTURE = Object.freeze({
@@ -141,9 +142,19 @@ function nearlyEqual(actual: number | null, expected: number | null) {
   return Math.abs((actual as number) - (expected as number)) <= Math.max(1e-6, Math.abs(expected as number) * 1e-6);
 }
 
+function parseMarkerNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    if (value.trim() === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 function normalizedMarkerNumber(marker: ReferenceMarkerReader | null | undefined, key: unknown, field: string) {
-  const raw = Number(marker?.[field]);
-  if (!Number.isFinite(raw)) return null;
+  const raw = parseMarkerNumber(marker?.[field]);
+  if (raw === null) return null;
   const normalized = (normalizeToSI as ReferenceNormalizer)(key, raw, marker?.unit || null, marker);
   return Number.isFinite(normalized) ? normalized : raw;
 }
@@ -152,6 +163,7 @@ function markerNumberMatches(actual: ReferenceMarkerReader | null | undefined, e
   const expectedValue = expected?.[field];
   const actualValue = actual?.[field];
   if (expectedValue == null || actualValue == null) return expectedValue == null && actualValue == null;
+  if (parseMarkerNumber(actualValue) === null || parseMarkerNumber(expectedValue) === null) return false;
   const key = expected.mappedKey;
   return nearlyEqual(
     normalizedMarkerNumber(actual, key, field),
@@ -400,9 +412,12 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
   if (referenceBenchmarkRunning) throw new Error('A sample-report model test is already running.');
   referenceBenchmarkRunning = true;
   try {
-    if (!hasAIProvider()) throw new Error('Choose an AI provider before testing a model.');
-    const providerAtStart = getAIProvider();
-    const modelIdAtStart = getActiveModelId(providerAtStart);
+    if (!hasAssistantFeatureProvider()) throw new Error('Choose an AI provider before testing a model.');
+    const identityAtStart = getAssistantFeatureIdentity();
+    const providerAtStart = identityAtStart.provider;
+    const modelIdAtStart = identityAtStart.modelId;
+    const profileId = state.currentProfile;
+    const baseData = structuredClone(state.importedData) as unknown as NonNullable<NonNullable<Parameters<typeof startImportBenchmark>[0]>['baseData']>;
     onProgress?.(2, 'Opening sample report');
     const manifest = await loadImportReferenceManifest();
     const sourceResponse = await (fetch as (request: unknown, init: Parameters<typeof fetch>[1]) => ReturnType<typeof fetch>)(manifest.sourcePath, { cache: 'no-store' });
@@ -415,6 +430,8 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
       inputHash: REFERENCE_INPUT_HASH,
       provider: providerAtStart,
       modelId: modelIdAtStart,
+      profileId,
+      baseData,
       importMode: 'reference',
       pageCount: Number(manifest.pageCount) || 3,
     });
@@ -447,7 +464,7 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
       }, { captureRawModelOutput: true, deterministicBenchmark: true });
       const analysisMs = Math.max(0, Math.round(performance.now() - analysisStartedAt));
       const provider = result?.provider || providerAtStart;
-      const modelId = modelIdAtStart;
+      const modelId = (typeof result?.modelId === 'string' && result.modelId) ? result.modelId : modelIdAtStart;
       const tokens = getUsageTokens(result?.usage);
       result.privacyMethod = 'bundled-synthetic-reference';
       result.importHash = REFERENCE_INPUT_HASH;
@@ -469,6 +486,8 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
       finishImportBenchmark(benchmarkId, score.referenceExactMatch ? 'reference-passed' : 'reference-scored', {
         ...benchmarkResultPatch(result, performance.now() - startedAt),
         ...score,
+        provider,
+        modelId,
         benchmarkKind: 'reference',
         referenceFixtureId: manifest.id,
         referenceFixtureVersion: manifest.version,
@@ -476,7 +495,7 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
         referenceLabel: manifest.label,
         stage: 'complete',
       }, { persist: false });
-      if (!await persistImportBenchmarks()) throw new Error('The model test completed but could not be saved.');
+      if (!await persistImportBenchmarks(profileId, benchmarkId)) throw new Error('The model test completed but could not be saved.');
       onProgress?.(100, 'Model test complete');
       return { benchmarkId, manifest, score };
     } catch (err) {
@@ -490,7 +509,7 @@ export async function runBundledImportReferenceBenchmark({ onProgress }: { onPro
         totalMs: Math.max(0, Math.round(performance.now() - startedAt)),
         error: getErrorMessage(err, String(err)),
       }, { persist: false });
-      await persistImportBenchmarks();
+      await persistImportBenchmarks(profileId, benchmarkId);
       throw err;
     }
   } finally {

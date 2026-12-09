@@ -55,9 +55,16 @@ type GoogleReconciledMetricBatch = readonly [
   field: typeof CANONICAL_FIELDS[number], readValue: (data: GoogleMetricData | null) => number | null,
 ];
 
+const MAX_PAGES_PER_RANGE = 100;
+
 function asNumber(value: unknown) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    if (value.trim() === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  return null;
 }
 
 function addDaysIso(date: string, days: number) {
@@ -155,7 +162,11 @@ async function fetchDailyRollups(type: string, accessToken: string, startDate: s
   const out: GooglePoint[] = [];
   for (const range of chunks(startDate, endDate, limitDays)) {
     let pageToken = '';
+    const seenTokens = new Set<string>();
+    let pages = 0;
     do {
+      if (pages >= MAX_PAGES_PER_RANGE) break;
+      pages += 1;
       const body = {
         range: {
           start: { date: civilDate(range.start) },
@@ -172,7 +183,10 @@ async function fetchDailyRollups(type: string, accessToken: string, startDate: s
         { method: 'POST', body },
       );
       out.push(...(payload?.rollupDataPoints || []));
-      pageToken = payload?.nextPageToken || '';
+      const nextToken = typeof payload?.nextPageToken === 'string' ? payload.nextPageToken : '';
+      if (!nextToken || seenTokens.has(nextToken)) break;
+      seenTokens.add(nextToken);
+      pageToken = nextToken;
     } while (pageToken);
   }
   return out;
@@ -182,7 +196,11 @@ async function fetchReconciled(type: string, filterForRange: (start: string, end
   const out: GooglePoint[] = [];
   for (const range of chunks(startDate, endDate, 90)) {
     let pageToken = '';
+    const seenTokens = new Set<string>();
+    let pages = 0;
     do {
+      if (pages >= MAX_PAGES_PER_RANGE) break;
+      pages += 1;
       const params = new URLSearchParams({
         filter: filterForRange(range.start, range.end),
         pageSize: String(pageSize),
@@ -194,7 +212,10 @@ async function fetchReconciled(type: string, filterForRange: (start: string, end
         accessToken,
       );
       out.push(...(payload?.dataPoints || []));
-      pageToken = payload?.nextPageToken || '';
+      const nextToken = typeof payload?.nextPageToken === 'string' ? payload.nextPageToken : '';
+      if (!nextToken || seenTokens.has(nextToken)) break;
+      seenTokens.add(nextToken);
+      pageToken = nextToken;
     } while (pageToken);
   }
   return out;

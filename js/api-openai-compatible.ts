@@ -204,10 +204,23 @@ function stripWebSearchFromRequestBody(requestBody: RequestBody): boolean {
   return stripped;
 }
 
-function webSearchControlRejected(res: Response, errorText: string, hasClientTools: boolean) {
+const THINK_OPEN_TAGS = ['<think>', '<thinking>', '<thought>'] as const;
+
+function isPartialLeadingThinkTag(trimmedStart: string): boolean {
+  if (!trimmedStart) return true;
+  const lower = trimmedStart.toLowerCase();
+  return THINK_OPEN_TAGS.some(tag => lower.length < tag.length && tag.startsWith(lower));
+}
+
+function hasServerToolsInRequestBody(requestBody: RequestBody): boolean {
+  return Array.isArray(requestBody.tools)
+    && requestBody.tools.some(entry => !(entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'function'));
+}
+
+function webSearchControlRejected(res: Response, errorText: string, hasClientTools: boolean, hasServerTools = false) {
   return (res.status === 400 || res.status === 422) && (
     /web[_ -]?(?:search|citations)|include_search_results_in_stream|venice_parameters|\bplugins\b/i.test(errorText)
-    || (!hasClientTools && /tools?|tool_choice/i.test(errorText))
+    || ((hasServerTools || !hasClientTools) && /tools?|tool_choice/i.test(errorText))
   );
 }
 
@@ -316,7 +329,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
           continue;
         }
       }
-      if (webSearchControlRejected(res, errorText, Boolean(tools?.length)) && stripWebSearchFromRequestBody(requestBody)) {
+      if (webSearchControlRejected(res, errorText, Boolean(tools?.length), hasServerToolsInRequestBody(requestBody)) && stripWebSearchFromRequestBody(requestBody)) {
         webSearchFallback = true;
         continue;
       }
@@ -411,6 +424,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     let outputTokens = 0;
     let performance: PerformanceDiagnostics | null = null;
     let receivedFirstToken = false;
+    let hasStreamedToolCalls = false;
+    let emittedStreamText = '';
     const toolAccumulator = createAIToolCallAccumulator();
     const reasoningDetails: unknown[] = [];
     let reasoningDetailsBytes = 2;
@@ -428,7 +443,11 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         const delta = choice?.delta;
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         else if (choice?.native_finish_reason) finishReason = choice.native_finish_reason;
-        if (delta?.tool_calls !== undefined) { receivedFirstToken = true; toolAccumulator.append(delta.tool_calls); }
+        if (delta?.tool_calls !== undefined) {
+          receivedFirstToken = true;
+          if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) hasStreamedToolCalls = true;
+          toolAccumulator.append(delta.tool_calls);
+        }
         if (Array.isArray(delta?.reasoning_details)) {
           for (const item of delta.reasoning_details) {
             const itemSize = (JSON.stringify(item) ?? 'null').length + (reasoningDetails.length > 0 ? 1 : 0);
@@ -441,10 +460,20 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
           receivedFirstToken = true;
           if (!hasContent) hasContent = true;
           fullText += delta.content;
-          if (providerName === 'Local AI' && !jsonMode && !tools?.length && /^<(?:think|thinking|thought)>/i.test(fullText.trimStart())) {
-            const cleaned = stripLeadingThinkTags(fullText);
-            if (cleaned.text) onStream!(cleaned.text);
+          if (providerName === 'Local AI' && !jsonMode && !hasStreamedToolCalls) {
+            const trimmedStart = fullText.trimStart();
+            if (/^<(?:think|thinking|thought)>/i.test(trimmedStart)) {
+              const cleaned = stripLeadingThinkTags(fullText);
+              if (cleaned.text && !isPartialLeadingThinkTag(cleaned.text.trimStart())) {
+                emittedStreamText = cleaned.text;
+                onStream!(cleaned.text);
+              }
+            } else if (!isPartialLeadingThinkTag(trimmedStart)) {
+              emittedStreamText = fullText;
+              onStream!(fullText);
+            }
           } else {
+            emittedStreamText = fullText;
             onStream!(fullText);
           }
         } else if (delta?.reasoning_content || delta?.reasoning) {
@@ -505,8 +534,14 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       if (stripped.stripped) {
         if (stripped.thinking) reasoningBuf = reasoningBuf || stripped.thinking;
         fullText = stripped.text;
-        if (fullText) onStream!(fullText);
+        if (fullText && emittedStreamText !== fullText) {
+          emittedStreamText = fullText;
+          onStream!(fullText);
+        }
       }
+    } else if (fullText.trim() && emittedStreamText !== fullText && !toolCalls.length) {
+      emittedStreamText = fullText;
+      onStream!(fullText);
     }
     if (!fullText && reasoningBuf && !toolCalls.length) {
       if (providerName === 'Local AI') {

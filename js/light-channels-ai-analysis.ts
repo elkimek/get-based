@@ -9,6 +9,7 @@ import type { ProfileData } from '../types/app-state.js';
 // owner-scoped attempt for idle or stale data; manual refresh remains available.
 
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { projectReviewAI, type ReviewAIVariant } from './light-review-ai-presentation.js';
 import { renderHTML } from './components/LightReviewAI.svelte.html.js';
@@ -158,9 +159,11 @@ function _hasWeeklyReviewData() {
 }
 
 export function getChannelMixFingerprint() {
+  if (!isLightSunContextEnabled()) return '';
   const t = _channelTotals();
   const windows = _weeklyWindows();
   const parts = ['weekly-light-pattern-v2'];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   for (const k of Object.keys(_CHANNEL_DEF).sort()) {
     parts.push(`${k}:sun${((t.sun7[k] || 0) as number) > 0 ? 1 : 0}:dev${((t.dev7[k] || 0) as number) > 0 ? 1 : 0}`);
   }
@@ -173,6 +176,7 @@ export function getChannelMixFingerprint() {
 }
 
 export function buildChannelMixContext() {
+  if (!isLightSunContextEnabled()) return '';
   const t = _channelTotals();
   const windows = _weeklyWindows();
   const currentSun = _summarizeSessions(windows.currentSun);
@@ -205,8 +209,10 @@ export function buildChannelMixContext() {
 
   // Goals can make a timing observation more useful, but they never turn
   // this review into a diagnosis, treatment recommendation, or target score.
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+  if (isInsightContextCardsEnabled()) {
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+  }
 
   return lines.join('\n');
 }
@@ -251,6 +257,7 @@ const engine = createAIVerdict({
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 500,
   canAnalyze: () => {
+    if (!isLightSunContextEnabled()) return false;
     const now = Date.now();
     const cutoff = now - 14 * _DAY_MS;
     const sun = _getSessions();
@@ -258,6 +265,7 @@ const engine = createAIVerdict({
     return sun.some(s => _sessionTime(s) >= cutoff && _sessionTime(s) < now)
       || dev.some(s => _sessionTime(s) >= cutoff && _sessionTime(s) < now);
   },
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: data => (data ? [SINGLETON] : []),
 });
 
@@ -281,6 +289,7 @@ const _autoFiredChannelKeys = new Set();
 
 type MixSelection<F>={readonly kind:'fallback';readonly value:F|''}|{readonly kind:'ai';readonly variant:ReviewAIVariant;readonly status:import('./ai-verdict-engine.js').AIVerdictStatus;readonly analysis:MixRead|null;readonly fallback:F|undefined};
 function selectChannelMixVerdict<F>(staticFallback:F):MixSelection<F>{
+  if (!isLightSunContextEnabled()) return {kind:'fallback',value:staticFallback||''};
   const analysis = _getMix();
   const fingerprint = getChannelMixFingerprint();
   if (!hasAssistantFeatureProvider()) {

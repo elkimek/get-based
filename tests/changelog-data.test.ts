@@ -41,12 +41,12 @@ function archiveLiteral(source:string):string {
 }
 // Appending a new release must preserve the previous current entries and the
 // independently qualified 1.22-and-earlier archive; never replace their pins.
-function previousCurrentLiteral(source:string,version:'1.27.0'|'1.26.0'|'1.25.0'|'1.24.0'|'1.23.0'='1.24.0'):string {
+function previousCurrentLiteral(source:string,version:'1.28.0'|'1.27.0'|'1.26.0'|'1.25.0'|'1.24.0'|'1.23.0'='1.24.0'):string {
  return withParsedSource(source,'js/changelog-data.ts',file=>{
   const statement=file.statements[2];assert(statement&&ts.isVariableStatement(statement));
   const value=statement.declarationList.declarations[0]?.initializer;
   assert(value&&ts.isArrayLiteralExpression(value));
-  const previous=value.elements[version==='1.27.0'?1:version==='1.26.0'?2:version==='1.25.0'?3:version==='1.24.0'?4:5];assert(previous&&ts.isObjectLiteralExpression(previous));
+  const previous=value.elements[version==='1.28.0'?1:version==='1.27.0'?2:version==='1.26.0'?3:version==='1.25.0'?4:version==='1.24.0'?5:6];assert(previous&&ts.isObjectLiteralExpression(previous));
   const property=previous.properties[0];assert(property&&ts.isPropertyAssignment(property));
   assert(ts.isIdentifier(property.name)&&property.name.text==='version');
   assert(ts.isStringLiteral(property.initializer)&&property.initializer.text===version);
@@ -55,6 +55,11 @@ function previousCurrentLiteral(source:string,version:'1.27.0'|'1.26.0'|'1.25.0'
 }
 function qualifiedOriginalArchive(source:string):string {
  archiveLiteral(source); // Validate the complete current declaration first.
+ const selfHostMigration=previousCurrentLiteral(source,'1.28.0');
+ assert.equal(Buffer.byteLength(selfHostMigration),960);
+ assert.equal(sha(selfHostMigration),'e176e947eff6bd359b3602c537aafbb29ed69a8d4e0c7370b3c34d8e956ee61b');
+ const selfHostInsertion='  '+selfHostMigration+',\n';
+ assert.equal(source.split(selfHostInsertion).length,2,'Exactly one self-hosted migration release entry');
  const chatUpdates=previousCurrentLiteral(source,'1.27.0');
  assert.equal(Buffer.byteLength(chatUpdates),473);
  assert.equal(sha(chatUpdates),'d166083e379a180dcb749abfc4d1b2a4c1bcedeca1feaa4a8b9d365e45dcb7aa');
@@ -80,9 +85,12 @@ function qualifiedOriginalArchive(source:string):string {
  assert.equal(source.split(insertion).length,2,'Exactly one previous release entry');
  const typescriptInsertion='  '+typescript+',\n';
  assert.equal(source.split(typescriptInsertion).length,2,'Exactly one TypeScript release entry');
- return archiveLiteral(source.replace(chatInsertion,'').replace(baselinesInsertion,'').replace(bodyMeasurementsInsertion,'').replace(insertion,'').replace(typescriptInsertion,''));
+ return archiveLiteral(source.replace(selfHostInsertion,'').replace(chatInsertion,'').replace(baselinesInsertion,'').replace(bodyMeasurementsInsertion,'').replace(insertion,'').replace(typescriptInsertion,''));
 }
-it('keeps previous releases byte-exact beside the self-hosted migration release',()=>{
+it('keeps previous releases byte-exact beside the 1.29.0 release',()=>{
+ const selfHostMigration=previousCurrentLiteral(dataSource,'1.28.0');
+ expect(Buffer.byteLength(selfHostMigration)).toBe(960);
+ expect(sha(selfHostMigration)).toBe('e176e947eff6bd359b3602c537aafbb29ed69a8d4e0c7370b3c34d8e956ee61b');
  const baselines=previousCurrentLiteral(dataSource,'1.26.0');
  expect(Buffer.byteLength(baselines)).toBe(724);
  expect(sha(baselines)).toBe('f6a99c4139d274de0644b2c3d6a56012df679aeef4a29828161263ea4bf83fa7');
@@ -97,10 +105,10 @@ it('keeps previous releases byte-exact beside the self-hosted migration release'
  expect(sha(typescript)).toBe('d5eb37abdea9fd02d4f6518c230143c75367a4de877a5a9c68aad3ffb81bdd1a');
  const versionSource=readFileSync('version.ts','utf8');
  expect(versionSource.match(/self\.APP_VERSION = '([^']+)';/)?.[1]).toBe(CURRENT_RELEASE.version);
- expect(CURRENT_RELEASE.version).toBe('1.28.0');
- expect(CURRENT_RELEASE.date).toBe('2026-11-12');
- expect(CURRENT_RELEASE.title).toBe('Move getbased to your own devices');
- expect(CURRENT_RELEASE.items).toHaveLength(4);
+ expect(CURRENT_RELEASE.version).toBe('1.29.0');
+ expect(CURRENT_RELEASE.date).toBe('2026-12-09');
+ expect(CURRENT_RELEASE.title).toBe('Conversational onboarding, web search citations, and a full app-wide audit');
+ expect(CURRENT_RELEASE.items).toHaveLength(7);
 });
 it('moves the exact original 82166-byte archive and leaves every controller statement unchanged',()=>{
  const literal=qualifiedOriginalArchive(dataSource);
@@ -110,10 +118,16 @@ it('moves the exact original 82166-byte archive and leaves every controller stat
  const imported="import { CHANGELOG } from './changelog-data.js';\n";
  const stateImport="import { getMajorMinor, getSeenVersion, markChangelogSeen, _semverGt } from './changelog-state.js';\n";
  const delegates='const changelogDelegateRoots = new WeakSet<HTMLElement>();\n';
- for(const coordinate of [imported,stateImport,delegates])expect(controller.split(coordinate)).toHaveLength(2);
+ const downgradeGuard='  // Never auto-open release notes on a version downgrade (seen > appVersion)\n  if (appVersion && _semverGt(seen, appVersion)) return;\n';
+ const majorMinorUpgrade='  if (appVersion && getMajorMinor(seen) !== getMajorMinor(appVersion) && _semverGt(appVersion, seen)) {\n';
+ const forceShowBound='    e => e && e.forceShow && _semverGt(e.version, seen) && (!appVersion || !_semverGt(e.version, appVersion))\n';
+ for(const coordinate of [imported,stateImport,delegates,downgradeGuard,majorMinorUpgrade,forceShowBound])expect(controller.split(coordinate)).toHaveLength(2);
  const restored=controller.replace(imported,"import type { ChangelogEntry } from './changelog-current.js';\n")
   .replace(stateImport,"import { CURRENT_RELEASE } from './changelog-current.js';\n"+stateImport)
-  .replace(delegates,delegates+'const CHANGELOG: ChangelogEntry[] = '+literal+';\n');
+  .replace(delegates,delegates+'const CHANGELOG: ChangelogEntry[] = '+literal+';\n')
+  .replace(downgradeGuard,'')
+  .replace(majorMinorUpgrade,'  if (appVersion && getMajorMinor(seen) !== getMajorMinor(appVersion)) {\n')
+  .replace(forceShowBound,'    e => e && e.forceShow && _semverGt(e.version, seen)\n');
  expect(sha(restored)).toBe('a0446292c0e8ad39ccedfa6a7cf298c8229a6fe86670ce07b65d9b4a78107234');
 });
 it('keeps native ESM retry controller evaluation distinct and shares the canonical authored data/current release',()=>{

@@ -29,6 +29,17 @@ let activeModel = '';
 let activeBackend = '';
 let activeFallbackReason = '';
 let kokoroModule: KokoroModule | null = null;
+let workQueue: Promise<void> = Promise.resolve();
+let loadGeneration = 0;
+let consoleFilterDepth = 0;
+let originalConsoleWarn: typeof console.warn | null = null;
+let originalConsoleError: typeof console.error | null = null;
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = workQueue.then(task, task);
+  workQueue = run.then(() => {}, () => {});
+  return run;
+}
 
 function isMockMode() {
   return new URLSearchParams(self.location.search || '').has('mock');
@@ -52,24 +63,34 @@ async function ensureKokoro() {
 }
 
 async function withoutUnknownLengthWarning<T>(operation: () => Promise<T>) {
-  const previous = console.warn;
-  const previousError = console.error;
-  const expected = (args: unknown[]) => args.map(value => String(value)).join(' ');
-  console.warn = (...args) => {
-    const message = expected(args);
-    if (message.includes('Unable to determine content-length from response headers')) return;
-    previous(...args);
-  };
-  console.error = (...args) => {
-    const message = expected(args);
-    if (message.includes('VerifyEachNodeIsAssignedToAnEp')) return;
-    previousError(...args);
-  };
+  if (consoleFilterDepth === 0) {
+    const previous = console.warn;
+    const previousError = console.error;
+    originalConsoleWarn = previous;
+    originalConsoleError = previousError;
+    const expected = (args: unknown[]) => args.map(value => String(value)).join(' ');
+    console.warn = (...args) => {
+      const message = expected(args);
+      if (message.includes('Unable to determine content-length from response headers')) return;
+      previous(...args);
+    };
+    console.error = (...args) => {
+      const message = expected(args);
+      if (message.includes('VerifyEachNodeIsAssignedToAnEp')) return;
+      previousError(...args);
+    };
+  }
+  consoleFilterDepth += 1;
   try {
     return await operation();
   } finally {
-    console.warn = previous;
-    console.error = previousError;
+    consoleFilterDepth -= 1;
+    if (consoleFilterDepth === 0) {
+      if (originalConsoleWarn) console.warn = originalConsoleWarn;
+      if (originalConsoleError) console.error = originalConsoleError;
+      originalConsoleWarn = null;
+      originalConsoleError = null;
+    }
   }
 }
 
@@ -100,12 +121,14 @@ async function loadSynthesizer(
   backendPreference = 'auto',
   preferredBackend = 'wasm',
   allowWebGpuFallback = true,
+  generation = loadGeneration,
 ): Promise<VoiceReady> {
   const requestedModel = String(model || DEFAULT_MODEL);
   const requestedBackend = normalizeBackend(backendPreference);
   const autoPreference = ['webgpu', 'wasm'].includes(preferredBackend) ? preferredBackend : 'wasm';
+  const effectivePreference = allowWebGpuFallback ? autoPreference : 'wasm';
   const activeMatches = requestedBackend === 'auto'
-    ? activeBackend === autoPreference || !!activeFallbackReason
+    ? activeBackend === effectivePreference || (allowWebGpuFallback && !!activeFallbackReason)
     : activeBackend === requestedBackend;
   if (synthesizer && activeModel === requestedModel && activeMatches) {
     return {
@@ -114,11 +137,13 @@ async function loadSynthesizer(
       fallbackReason: activeFallbackReason || undefined,
     };
   }
-  await synthesizer?.model?.dispose?.().catch?.(() => {});
+  const previous = synthesizer;
   synthesizer = null;
   activeModel = '';
   activeBackend = '';
   activeFallbackReason = '';
+  await previous?.model?.dispose?.().catch?.(() => {});
+  if (loadGeneration !== generation) throw new Error('Speech model loading was cancelled.');
 
   if (isMockMode()) {
     activeModel = requestedModel;
@@ -128,6 +153,7 @@ async function loadSynthesizer(
   }
 
   const { KokoroTTS } = await ensureKokoro();
+  if (loadGeneration !== generation) throw new Error('Speech model loading was cancelled.');
   const candidates = requestedBackend === 'auto'
     ? allowWebGpuFallback
       ? [autoPreference, autoPreference === 'webgpu' ? 'wasm' : 'webgpu']
@@ -135,8 +161,14 @@ async function loadSynthesizer(
     : [requestedBackend];
   let fallbackReason = '';
   for (const backend of candidates) {
+    let created: Synthesizer | null = null;
     try {
-      synthesizer = await createSynthesizer(KokoroTTS, requestedModel, backend, id);
+      created = await createSynthesizer(KokoroTTS, requestedModel, backend, id);
+      if (loadGeneration !== generation) {
+        await created.model?.dispose?.().catch?.(() => {});
+        throw new Error('Speech model loading was cancelled.');
+      }
+      synthesizer = created;
       activeModel = requestedModel;
       activeBackend = backend;
       activeFallbackReason = fallbackReason;
@@ -146,9 +178,10 @@ async function loadSynthesizer(
         fallbackReason: fallbackReason || undefined,
       };
     } catch (error) {
+      if (loadGeneration !== generation) throw error;
       if (requestedBackend !== 'auto' || backend === candidates.at(-1)) throw error;
       fallbackReason = getErrorMessage(error, 'Graphics initialization failed');
-      await synthesizer?.model?.dispose?.().catch?.(() => {});
+      await created?.model?.dispose?.().catch?.(() => {});
       synthesizer = null;
     }
   }
@@ -166,13 +199,14 @@ function concatenateAudio(parts: readonly Float32Array<ArrayBuffer>[]) {
   return output;
 }
 
-async function synthesize(message: VoiceRequest): Promise<SpeechResult> {
+async function synthesize(message: VoiceRequest, generation: number): Promise<SpeechResult> {
   const ready = await loadSynthesizer(
     message.model,
     message.id,
     message.backend,
     message.preferredBackend,
     message.allowWebGpuFallback,
+    generation,
   );
   if (isMockMode()) {
     const sampleRate = 24_000;
@@ -195,6 +229,10 @@ async function synthesize(message: VoiceRequest): Promise<SpeechResult> {
 
   const startedAt = performance.now();
   const { TextSplitterStream } = await ensureKokoro();
+  const activeSynthesizer = synthesizer;
+  if (!activeSynthesizer || loadGeneration !== generation) {
+    throw new Error('Local speech generation was cancelled.');
+  }
   const splitter = new TextSplitterStream();
   splitter.push(String(message.text || ''));
   splitter.close();
@@ -202,15 +240,22 @@ async function synthesize(message: VoiceRequest): Promise<SpeechResult> {
   let emittedParts = 0;
   let emittedSamples = 0;
   let sampleRate = 24_000;
-  for await (const chunk of synthesizer!.stream(splitter, {
+  const requestedRate = Number(message.rate);
+  const speed = Number.isFinite(requestedRate) && requestedRate > 0 ? requestedRate : 1;
+  for await (const chunk of activeSynthesizer.stream(splitter, {
     voice: message.voice || 'af_heart',
-    speed: Number(message.rate) || 1,
+    speed,
   })) {
+    if (loadGeneration !== generation) {
+      throw new Error('Local speech generation was cancelled.');
+    }
     const raw = chunk?.audio;
     const samples = raw?.audio || raw?.data;
-    sampleRate = Number(raw?.sampling_rate || raw?.sampleRate) || sampleRate;
+    const candidateRate = Number(raw?.sampling_rate || raw?.sampleRate);
+    if (Number.isFinite(candidateRate) && candidateRate > 0) sampleRate = candidateRate;
     if (!samples) continue;
     const part = samples instanceof Float32Array ? samples : new Float32Array(samples);
+    if (part.length === 0) continue;
     emittedSamples += part.length;
     if (message.streaming) {
       const transferable = part.slice();
@@ -252,18 +297,19 @@ self.addEventListener('message', async event => {
   const id = message.id;
   try {
     if (message.type === 'init') {
-      const ready = await loadSynthesizer(
+      const ready = await enqueue(() => loadSynthesizer(
         message.model,
         id,
         message.backend,
         message.preferredBackend,
         message.allowWebGpuFallback,
-      );
+        loadGeneration,
+      ));
       self.postMessage({ type: 'ready', id, kind: 'tts', ...ready });
       return;
     }
     if (message.type === 'synthesize') {
-      const result = await synthesize(message);
+      const result = await enqueue(() => synthesize(message, loadGeneration));
       if (!('samples' in result)) {
         self.postMessage({
           type: 'audio-done',
@@ -285,11 +331,15 @@ self.addEventListener('message', async event => {
       return;
     }
     if (message.type === 'dispose') {
-      const previousSynthesizer = synthesizer;
-      synthesizer = null;
-      activeModel = '';
-      activeBackend = '';
-      activeFallbackReason = '';
+      loadGeneration += 1;
+      const previousSynthesizer = await enqueue(async () => {
+        const previous = synthesizer;
+        synthesizer = null;
+        activeModel = '';
+        activeBackend = '';
+        activeFallbackReason = '';
+        return previous;
+      });
       await previousSynthesizer?.model?.dispose?.();
       self.postMessage({ type: 'disposed', id, kind: 'tts' });
       return;

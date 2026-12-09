@@ -44,6 +44,8 @@ export const DELTA_MAPS = [
   'markerNotes',
   'markerValueNotes',
   'customMarkers',
+  // Identity-scoped custom marker removal/restoration history.
+  'customMarkerLifecycle',
   'markerPlacements',
   'labOrdering',
   'manualValues',
@@ -94,7 +96,7 @@ export const DELTA_SCALARS = [
   // credential scalar so changing 7/30/90 days cannot republish stale tokens.
   'agentAccessWearableSeriesDays',
   'sunCorrelations', 'lifelightProfile', 'sunDefaults',
-  'channelMixAI', 'biologyScoreContextAI',
+  'channelMixAI', 'biologyScoreContextAI', 'biologyScoreContextSettings',
   'wearableSummary', 'wearableCardOrder',
   'nutritionContextDays',
   'nutritionTargets',

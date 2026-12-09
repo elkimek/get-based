@@ -121,4 +121,8 @@ export const DELTA_MAP_CONFIG: Record<string, MapIdentityConfig> = {
   contextSourceSettings: {
     keyIdFn: (rawKey) => unsafeMapKeyToHexId(rawKey, 'ctxu_'),
   },
+  // Custom marker lifecycle keys are stable IDs (`custom:<id>`), which contain `:`.
+  customMarkerLifecycle: {
+    keyIdFn: (rawKey) => unsafeMapKeyToHexId(rawKey, 'cml_'),
+  },
 };

@@ -146,13 +146,17 @@ export function mountPublicDemoBanner(): void {
     return link;
   };
 
+  const migrationHref = typeof location !== 'undefined' && isPublicDemoOrigin(location.origin)
+    ? 'https://app.getbased.health/app/migration.html'
+    : '/app/migration.html';
+
   banner.append(
     text,
     switcher,
     makeLink(VERCEL_DEPLOY_URL, 'Deploy with Vercel'),
     makeLink(CLOUDFLARE_DEPLOY_URL, 'Deploy to Cloudflare'),
     makeLink('https://docs.getbased.health/guides/self-hosting', 'Self-host guide'),
-    makeLink('/app/migration.html', 'Move hosted data', true),
+    makeLink(migrationHref, 'Move hosted data', true),
   );
   document.body.prepend(banner);
   if (!profileSwitchListenerBound) {

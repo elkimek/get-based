@@ -40,10 +40,11 @@ export const AI_SETTINGS_KEYS = [
   'labcharts-routstr-session-updated-at', // LWW clock for shared node session/balance refresh
   'labcharts-lens-config',            // Custom Knowledge Source config (name, url, enabled, topK)
   'labcharts-lens-key',               // Custom Knowledge Source API key (encrypted)
+  'labcharts-chat-websearch',         // Chat web-search toggle
   ...VOICE_SYNC_KEYS,
 ];
 
-export const DISPLAY_PREF_SUFFIXES = ['units', 'rangeMode', 'suppOverlay', 'noteOverlay', 'phaseOverlay'];
+export const DISPLAY_PREF_SUFFIXES = ['units', 'showAltUnits', 'rangeMode', 'suppOverlay', 'noteOverlay', 'phaseOverlay'];
 
 export function chatDeletedThreadsKey(profileId: string) {
   return `labcharts-${profileId}-chat-deleted-threads`;

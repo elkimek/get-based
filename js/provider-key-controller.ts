@@ -18,6 +18,7 @@ export interface ProviderKeyServices<Snapshot> {
   save(key: string): Promise<unknown>;
   loadModels(key: string): Promise<unknown>;
   snapshot(): Snapshot;
+  afterSave?(): void;
   beforeLoad?(): void;
   committed(): void;
 }
@@ -51,6 +52,7 @@ export function createProviderKeyController<Snapshot>(provider: string): {
       if (!current()) return;
       await services.save(key);
       expectedKey = key;
+      if (services.currentKey() === key) services.afterSave?.();
       // The accepted durable write can finish after close. Only its current view
       // and still-matching credential may continue with provider follow-up, model reads or UI.
       if (!view.isCurrent() || services.currentProvider() !== provider || services.currentKey() !== key) return;
