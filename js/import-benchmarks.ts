@@ -217,15 +217,7 @@ export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, op
   const sameProfile = !tracked || tracked.profileId === state.currentProfile;
   const deletedInProfile = sameProfile && getDeletedImportBenchmarkIds().includes(id);
   const liveRecord = sameProfile && !deletedInProfile ? ensureBenchmarks().find(item => item.id === id) : undefined;
-  const record = liveRecord || (!deletedInProfile ? tracked?.record : undefined);
-  if (deletedInProfile && tracked) {
-    // Keep updating tracked.record in case an in-flight deleteImportBenchmarks rolls back on storage failure,
-    // but do not touch live state or persist while marked deleted.
-    const next = { ...patch };
-    if (next.error) next.error = scrubError(next.error);
-    Object.assign(tracked.record, next, { updatedAt: Date.now() });
-    return null;
-  }
+  const record = liveRecord || tracked?.record;
   if (!record) return null;
   const next = { ...patch };
   if (next.error) next.error = scrubError(next.error);
@@ -243,6 +235,7 @@ export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, op
   const updatedAt = Date.now();
   Object.assign(record, next, { updatedAt });
   if (tracked && tracked.record !== record) Object.assign(tracked.record, next, { updatedAt });
+  if (deletedInProfile) return null;
   if (options.persist !== false) persistImportBenchmarks(tracked?.profileId, id).catch(() => {});
   return record;
 }
