@@ -1217,6 +1217,58 @@ describe('AI provider request contracts', () => {
     })).rejects.toMatchObject({ code: 'ai_tools_unsupported' });
   });
 
+  it('trims output instead of rejecting ordinary Ollama chat at maxContextLength and strips empty think tags', async () => {
+    const requestBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith('/api/v1/models') || href.endsWith('/v1/models')) return jsonResponse({}, { status: 404 });
+      if (href.endsWith('/api/tags')) return jsonResponse({ models: [{ name: 'qwen3:4b', size: 3e9 }] });
+      if (href.endsWith('/api/ps')) return jsonResponse({ models: [{ name: 'qwen3:4b', context_length: 4096 }] });
+      if (href.endsWith('/api/show')) return jsonResponse({
+        capabilities: ['completion', 'thinking'],
+        model_info: { 'qwen3.context_length': 4096 },
+      });
+      if (href.endsWith('/v1/chat/completions')) {
+        const body = JSON.parse(String(init.body || '{}'));
+        requestBodies.push(body);
+        if (body.stream) {
+          return new Response([
+            'data: {"choices":[{"delta":{"content":"<think></think>Streamed answer"}}]}',
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5}}',
+            'data: [DONE]',
+          ].join('\n') + '\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        return jsonResponse({
+          choices: [{ message: { content: '<think></think>Direct answer' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 20, completion_tokens: 5 },
+        });
+      }
+      throw new Error(`Unexpected URL: ${href}`);
+    });
+
+    await saveOllamaConfig({ url: 'http://localhost:11434', mode: 'ollama', model: 'qwen3:4b', apiKey: '' });
+    setOllamaMainModel('qwen3:4b');
+    await discoverLocalAI('http://localhost:11434', '', { force: true, probeCapabilities: true });
+
+    const direct = await callOpenAICompatibleLocalAPI({
+      messages: [{ role: 'user', content: 'Summarize my glucose.' }],
+      maxTokens: 4096,
+      reasoningEffort: 'none',
+    });
+    expect(direct.text).toBe('Direct answer');
+    expect(Number(requestBodies[0]!.max_tokens)).toBeLessThan(4096);
+
+    const streamedChunks: string[] = [];
+    const streamed = await callOpenAICompatibleLocalAPI({
+      messages: [{ role: 'user', content: 'Summarize my glucose.' }],
+      maxTokens: 4096,
+      reasoningEffort: 'none',
+      onStream: chunk => streamedChunks.push(chunk),
+    });
+    expect(streamed.text).toBe('Streamed answer');
+    expect(streamedChunks.at(-1)).toBe('Streamed answer');
+  });
+
   it('filters Unsloth non-chat models, reads resident GPU VRAM, and supports Unsloth unload', async () => {
     const calls: Array<{ url: string; method?: string; body?: string }> = [];
     globalThis.fetch = vi.fn(async (url, init = {}) => {

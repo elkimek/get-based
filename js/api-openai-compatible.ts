@@ -502,8 +502,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     if (toolCalls.length && !tools?.length) throw new Error('The provider returned unrequested tool calls.');
     if (providerName === 'Local AI' && !jsonMode && !toolCalls.length && /^<(?:think|thinking|thought)>/i.test(fullText.trimStart())) {
       const stripped = stripLeadingThinkTags(fullText);
-      if (stripped.thinking) {
-        reasoningBuf = reasoningBuf || stripped.thinking;
+      if (stripped.stripped) {
+        if (stripped.thinking) reasoningBuf = reasoningBuf || stripped.thinking;
         fullText = stripped.text;
         if (fullText) onStream!(fullText);
       }
@@ -543,8 +543,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
   let reasoningText = msg?.reasoning_content || msg?.reasoning || '';
   if (providerName === 'Local AI' && !jsonMode && !toolCalls.length && /^<(?:think|thinking|thought)>/i.test(text.trimStart())) {
     const stripped = stripLeadingThinkTags(text);
-    if (stripped.thinking) {
-      reasoningText = reasoningText || stripped.thinking;
+    if (stripped.stripped) {
+      if (stripped.thinking) reasoningText = reasoningText || stripped.thinking;
       text = stripped.text;
     }
   }

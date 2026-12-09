@@ -248,7 +248,17 @@ export function prepareOllamaNativeRequest({ opts, modelDetail, requiredContext,
   const needsContextExpansion = !opts.tools?.length && requiredContext > defaultLimit;
   if (!opts.preferNativeContext && !needsContextExpansion) return null;
   if (maxContext > 0 && requiredContext > maxContext) {
-    throw new Error(`Local AI context is too small for this request: about ${requiredContext.toLocaleString()} tokens are required, but ${modelDetail.name || 'the model'} supports up to ${maxContext.toLocaleString()}. Use a smaller or chunked input.`);
+    if (opts.preferNativeContext) {
+      throw new Error(`Local AI context is too small for this request: about ${requiredContext.toLocaleString()} tokens are required, but ${modelDetail.name || 'the model'} supports up to ${maxContext.toLocaleString()}. Use a smaller or chunked input.`);
+    }
+    // Ordinary non-tool chat: expand up to maxContext when Ollama is below it,
+    // then let planLocalAiRequest trim output tokens rather than rejecting.
+    if (defaultLimit >= maxContext) return null;
+    return {
+      contextLength: maxContext,
+      nativeContextOverride: currentContext !== maxContext,
+      modelDetail: { ...modelDetail, contextLength: maxContext },
+    };
   }
   const contextLength = currentContext > 0 && currentContext >= requiredContext
     ? currentContext

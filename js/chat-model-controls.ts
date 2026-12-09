@@ -4,7 +4,6 @@ import { fetchCustomApiModels, fetchOpenRouterModels, fetchPpqModels, fetchRouts
   getCustomApiKey, getCustomApiUrl, getOllamaConfig, getOpenRouterKey, getPpqKey, getPpqPrivateMode,
   getRoutstrKey, getRoutstrNodeUrl, getVeniceKey, getVeniceE2EE, isRoutstrPrivateModeActive,
   supportsVision } from './api.js';
-import { discoverLocalAI } from './local-ai-discovery.js';
 import { cacheLocalAiModelDetails } from './provider-local-ai-runtime.js';
 import { connectDetectedAgent, getAgentHostEndpoint, getAgentHostToken } from './agent-chat-settings.js';
 import { listAgentModels } from './agent-chat-client.js';
@@ -150,6 +149,8 @@ async function refreshModels() {
       await fetchCustomApiModels(getCustomApiUrl(), getCustomApiKey(), { isCurrent: request.current });
     } else if (state.provider === 'ollama') {
       const config = getOllamaConfig();
+      const { discoverLocalAI } = await import('./local-ai-discovery.js');
+      if (!request.current()) return;
       const result = await discoverLocalAI(config.url, config.apiKey, { force: true, probeCapabilities: true });
       if (request.current()) cacheLocalAiModelDetails(result.modelDetails || [], result.provider === 'ollama');
     }

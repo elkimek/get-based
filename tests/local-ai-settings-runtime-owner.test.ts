@@ -8,6 +8,7 @@ vi.mock('../js/hardware.js', async original => ({ ...await original<typeof impor
 import { hydrateLocalAiSettings, initSettingsOllamaCheck, renderModelAdvisor } from '../js/provider-local-ai-controls.js';
 import { disposeLocalAiSettings, getLocalAiSettingsView } from '../js/local-ai-settings-component.js';
 import { getCachedLocalAiModelDetails, clearCachedLocalAiModelDetails } from '../js/provider-local-ai-runtime.js';
+import { updateKeyCache } from '../js/crypto-key-cache.js';
 const hardware = { gpu: { name: 'GPU', vram: 16, unified: false, renderer: null, source: 'manual' }, ram: { gb: 32, source: 'manual' }, cpuThreads: 8 };
 const deferred = <T>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; };
 function host() { const element = document.createElement('div'); document.body.append(element); hydrateLocalAiSettings(element); return getLocalAiSettingsView()!; }
@@ -28,9 +29,13 @@ it('retains full domain vision/reasoning/runtime metadata while projecting check
   expect(state.selected).toBe('new'); expect(getCachedLocalAiModelDetails().modelDetails[0]).toMatchObject({ vision: true, nativeModelKey: 'NATIVE', loadedInstanceId: 'INSTANCE', reasoning: { allowedOptions: ['high'] } });
   expect(JSON.stringify(view.getSnapshot())).not.toContain('NATIVE'); expect(JSON.stringify(view.getSnapshot())).not.toContain('KEY');
   const persistedRaw = localStorage.getItem('labcharts-ollama-models') || '';
-  expect(persistedRaw).toContain('"vision":true'); expect(persistedRaw).not.toContain('NATIVE'); expect(persistedRaw).not.toContain('INSTANCE'); expect(persistedRaw).not.toContain('KEY');
+  expect(persistedRaw).toContain('"vision":true'); expect(persistedRaw).not.toContain('NATIVE'); expect(persistedRaw).not.toContain('INSTANCE'); expect(persistedRaw).not.toContain('KEY'); expect(persistedRaw).not.toContain('localhost:11434');
   delete (window as { _lastOllamaModelDetails?: unknown })._lastOllamaModelDetails;
   expect(getCachedLocalAiModelDetails().modelDetails[0]).toMatchObject({ name: 'new', vision: true, loaded: null, reasoning: { allowedOptions: ['high'] } });
+  // Switching the saved server URL (for example via Sync) must invalidate the persisted catalog.
+  updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'http://other-box.test:8000', apiKey: '', mode: 'vllm', model: 'other' }));
+  expect(getCachedLocalAiModelDetails().modelDetails).toEqual([]);
+  updateKeyCache('labcharts-ollama', null);
 });
 it('cannot apply delayed hardware advice to another mounted owner or changed model', async () => {
   const view = host(), detection = deferred<typeof hardware>(); state.hardware.mockReturnValueOnce(detection.promise);

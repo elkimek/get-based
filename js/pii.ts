@@ -336,7 +336,8 @@ async function fetchPiiCompletionWithFallback(
   payload: Record<string, unknown>,
   timeoutMs: number,
   signal?: AbortSignal | null,
-): Promise<Response> {
+  keepTimeoutForBody = false,
+): Promise<{ resp: Response; cleanup: () => void }> {
   const body: Record<string, unknown> = { ...payload };
   for (let attempt = 0; attempt < 2; attempt++) {
     const requestState = createInitialResponseTimeout({
@@ -349,18 +350,28 @@ async function fetchPiiCompletionWithFallback(
     let resp: Response;
     try {
       resp = await fetch(endpoint, requestState.fetchOptions);
-    } finally {
+    } catch (error) {
       requestState.clearRequestTimeout();
+      throw error;
     }
-    if (resp.ok) return resp;
+    if (resp.ok) {
+      if (!keepTimeoutForBody) {
+        requestState.clearRequestTimeout();
+        return { resp, cleanup: () => {} };
+      }
+      return { resp, cleanup: requestState.clearRequestTimeout };
+    }
     if (attempt === 0 && Object.prototype.hasOwnProperty.call(body, 'reasoning_effort')) {
       const errorText = await resp.clone().text().catch(() => '');
+      requestState.clearRequestTimeout();
       if (piiReasoningControlRejected(resp, errorText)) {
         delete body.reasoning_effort;
         continue;
       }
+      return { resp, cleanup: () => {} };
     }
-    return resp;
+    requestState.clearRequestTimeout();
+    return { resp, cleanup: () => {} };
   }
   throw new Error('Local PII request ended without a response.');
 }
@@ -427,7 +438,7 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
 
   if (state.currentProfile !== originatingProfile) throw new Error('The report profile changed.');
   await approveReportScrubbing(piiUrl, piiModel, apiKey, signal);
-  const resp = await fetchPiiCompletionWithFallback(
+  const { resp } = await fetchPiiCompletionWithFallback(
     `${baseUrl}/v1/chat/completions`,
     headers,
     {
@@ -521,12 +532,12 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
   return finalizePIIResult(cleaned, pdfText, redaction);
 }
 
-export async function sanitizeWithOllama(pdfText: string) {
+export async function sanitizeWithOllama(pdfText: string, signal?: AbortSignal | null) {
   const piiUrl = getOllamaPIIUrl();
   const piiModel = getOllamaPIIModel();
   ensurePIIModelEligible(piiModel);
   const apiKey = getOllamaPIIApiKey();
-  await approveReportScrubbing(piiUrl, piiModel, apiKey);
+  await approveReportScrubbing(piiUrl, piiModel, apiKey, signal);
   // Deterministic redaction first so the local model only handles leftovers and
   // repeated identifiers stay consistent throughout this report and its final pass.
   const redaction = preparePIIRedaction(pdfText);
@@ -535,7 +546,7 @@ export async function sanitizeWithOllama(pdfText: string) {
     const baseUrl = piiUrl.replace(/\/+$/, '');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    const resp = await fetchPiiCompletionWithFallback(
+    const { resp, cleanup } = await fetchPiiCompletionWithFallback(
       `${baseUrl}/v1/chat/completions`,
       headers,
       {
@@ -546,9 +557,16 @@ export async function sanitizeWithOllama(pdfText: string) {
         reasoning_effort: 'none',
       },
       PII_NON_STREAM_TIMEOUT_MS,
+      signal,
+      true,
     );
-    if (!resp.ok) throw new Error(`Local server error: ${resp.status}`);
-    const data = await resp.json() as PrivacyCompletion;
+    let data: PrivacyCompletion;
+    try {
+      if (!resp.ok) throw new Error(`Local server error: ${resp.status}`);
+      data = await resp.json() as PrivacyCompletion;
+    } finally {
+      cleanup();
+    }
     const rawContent = data.choices?.[0]?.message?.content || '';
     const reasoningOnly = data.choices?.[0]?.message?.reasoning_content || data.choices?.[0]?.message?.reasoning || '';
     const result = stripThinkingTags(rawContent);

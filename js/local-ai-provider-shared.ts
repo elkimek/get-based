@@ -336,7 +336,7 @@ export function llamaCppPerformanceDiagnostics(timings: LlamaCppTimingsView | nu
   };
 }
 
-export function stripLeadingThinkTags(text: string): { text: string; thinking: string } {
+export function stripLeadingThinkTags(text: string): { text: string; thinking: string; stripped: boolean } {
   const raw = String(text || '');
   let remaining = raw.trimStart();
   const thinkingParts: string[] = [];
@@ -346,12 +346,12 @@ export function stripLeadingThinkTags(text: string): { text: string; thinking: s
     const closeIdx = remaining.toLowerCase().indexOf(closeTag.toLowerCase(), openMatch[0].length);
     if (closeIdx === -1) {
       thinkingParts.push(remaining.slice(openMatch[0].length));
-      return { text: '', thinking: thinkingParts.join('\n') };
+      return { text: '', thinking: thinkingParts.join('\n'), stripped: true };
     }
     thinkingParts.push(remaining.slice(openMatch[0].length, closeIdx));
     remaining = remaining.slice(closeIdx + closeTag.length).trimStart();
   }
-  return { text: thinkingParts.length ? remaining : raw, thinking: thinkingParts.join('\n') };
+  return { text: thinkingParts.length ? remaining : raw, thinking: thinkingParts.join('\n'), stripped: thinkingParts.length > 0 };
 }
 
 export function ollamaPerformanceDiagnostics(event: OllamaMetricsView | null | undefined) {
