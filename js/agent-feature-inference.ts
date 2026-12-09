@@ -90,6 +90,50 @@ export function strictOutputSchema(schema: JsonSchema | undefined): JsonSchema |
   return clone;
 }
 
+interface FeatureMessage { role?: unknown; content?: unknown }
+interface FeatureContent { type?: unknown; text?: unknown; image_url?: { url?: unknown } }
+
+function textContent(content: unknown) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) throw new Error('This feature includes content the selected CLI adapter cannot process.');
+  const texts = (content as FeatureContent[]).filter(item => item?.type === 'text' && typeof item.text === 'string').map(item => (item as { text: string }).text);
+  return texts.join('\n\n');
+}
+
+function dataUrlBlob(value: unknown) {
+  // 20 MiB of image bytes expands to under 28 MiB as base64. Reject larger
+  // values before decoding so a pasted data URL cannot create an unbounded
+  // intermediate string in the browser.
+  if (typeof value !== 'string' || value.length > 28_000_000) {
+    throw new Error('The selected image is too large for the CLI companion.');
+  }
+  const match = String(value || '').match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/i);
+  if (!match) throw new Error('The selected CLI adapter only accepts embedded JPEG, PNG, WebP, or GIF images.');
+  const binary = atob(match[2]!);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: match[1]!.toLowerCase() });
+}
+
+export function prepareCodexFeatureRequest(messages: unknown, inputModalities?: string[]) {
+  const list = Array.isArray(messages) ? messages as FeatureMessage[] : [];
+  const prompt = list.map(message => {
+    const role = message?.role === 'assistant' ? 'Previous assistant response' : 'User request';
+    return `${role}:\n${textContent(message?.content)}`;
+  }).join('\n\n').trim();
+  const files = list.flatMap(message => Array.isArray(message?.content)
+    ? (message.content as FeatureContent[]).flatMap(item => {
+      const url = item?.type === 'image_url' ? item?.image_url?.url : '';
+      return url ? [dataUrlBlob(url)] : [];
+    })
+    : []);
+  if (!prompt) throw new Error('The feature request is empty.');
+  if (files.length && !inputModalities?.includes('image')) {
+    throw new Error('The selected CLI model does not report image support.');
+  }
+  return { prompt, files };
+}
+
 export async function callCodexFeature(options: CodexFeatureOptions) {
   if (!options.prompt?.trim()) throw new Error('The AI request is empty. Please retry.');
   if (options.prompt.trim().length > AGENT_HOST_MAX_PROMPT_CHARS) throw new Error('This AI request exceeds the Companion’s size limit. Split the assessment into smaller groups and retry.');
@@ -97,6 +141,9 @@ export async function callCodexFeature(options: CodexFeatureOptions) {
   if (files.length > 4) throw new Error('The CLI companion can analyze up to 4 images or rendered PDF pages at once. Split this import into smaller files.');
   const target = options.execution?.target ?? getAgentHostTarget();
   const agent = options.execution?.agent ?? getAgentHostAgent();
+  if (agent === 'antigravity') {
+    throw new Error('Antigravity supports interactive chat only. Choose another provider for background features.');
+  }
   const assertCurrent = () => { options.signal?.throwIfAborted(); if (options.requestCurrent?.() === false) throw new DOMException('The feature request recipient or owner changed.', 'AbortError'); };
   assertCurrent();
   const models = getCachedAgentModelCatalog(agent, target);

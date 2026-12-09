@@ -74,6 +74,14 @@ export async function buildSvelteKit({ outputRoot = DEFAULT_OUTPUT, buildTag = '
       '  Cache-Control: no-store',
       '  Content-Type: text/javascript; charset=utf-8',
       '',
+      '/install-companion.sh',
+      '  Cache-Control: no-store',
+      '  Content-Type: text/plain; charset=utf-8',
+      '',
+      '/install-companion.ps1',
+      '  Cache-Control: no-store',
+      '  Content-Type: text/plain; charset=utf-8',
+      '',
     ].join('\n'));
     await fs.writeFile(path.join(staticRoot, '_redirects'), '/app /index.html 200\n/app/ /index.html 200\n/app/migration /app/migration.html 200\n');
     const [index, worker, workerAssets] = await Promise.all([

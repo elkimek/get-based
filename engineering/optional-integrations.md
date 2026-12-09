@@ -670,20 +670,28 @@ identities across tabs. Exact context reads also preserve older text-only medica
 diet, exercise and sleep cards using their ordinary migration, with no pre-approval
 storage change. The raw stored card remains the conflict baseline.
 
-Settings supplies an OS-specific bootstrap command for temporary use. It downloads
-the auditable single-file `getbased-companion.mjs` emitted by the production
-build. Temporary mode stops with its terminal session. In a second terminal run
-`node /path/to/getbased-companion.mjs pair`, then enter the private chat code under
-**Settings → AI → CLI agents → Pair this browser with Companion**. A checkout
+Settings supplies an OS-specific bootstrap command (`install-companion.sh` on Linux/macOS
+and `install-companion.ps1` on Windows) that ensures a compatible Node.js 20+ runtime is
+available (automatically installing a SHA-256-verified user-local Node.js 24 LTS runtime
+without root/admin privileges if missing or outdated), downloads the auditable single-file
+`getbased-companion.mjs` emitted by the production build, and runs the requested action.
+Temporary mode stops with its terminal session. In a second terminal run the Companion
+`pair` command shown under **Settings → AI → CLI agents → Pair this browser with Companion**
+(or `node "$HOME/.local/share/getbased-companion/getbased-companion.mjs" pair` after
+installing), then enter the private chat code. A checkout
 can use `node bin/getbased-companion.js pair` after compilation. The browser
 verifies the paired loopback endpoint and exchanges its chat credential for an
 origin-bound session. Re-pair after moving the listener to another port.
 
 To enable automatic startup, pause, resume, update or uninstall, run the same
 command with `pair --manage`. Enter the short-lived management code in the
-Companion control panel. Installed mode uses a systemd user service, macOS
-LaunchAgent or current-user Windows scheduled task. Sources for the entry point, host, installers,
-protocol and bundle are in [`bin/`](../bin/), [`server/`](../server/),
+Companion control panel. Installed mode uses a systemd user service on Linux
+(falling back to a private runner, XDG autostart entry, and PID-managed daemon
+when `systemd --user` is unavailable), a macOS LaunchAgent (with retry and
+`user/<uid>` fallback), or a current-user Windows scheduled task (with hidden
+PowerShell fallback when `wscript.exe` is unavailable and a Startup-folder
+fallback when task creation is denied). Sources for the entry point, host,
+installers, protocol and bundle are in [`bin/`](../bin/), [`server/`](../server/),
 [`lib/`](../lib/), [`shared/`](../shared/) and [`scripts/`](../scripts/).
 
 The Companion reports failed Codex turns as errors, with specific messages for
@@ -699,6 +707,11 @@ without Anthropic's prior approval. Operators using Anthropic Console/API billin
 may expose **Claude Agent** by starting/installing the Companion with
 `GETBASED_ENABLE_CLAUDE_AGENT=api-console`, then signing in with
 `claude auth login --console`. This does not authorize consumer-subscription use.
+
+The **Antigravity** adapter (`agy acp --stdio --disable-telemetry --include-default-customizations=false --sandbox --process-per-session`)
+is available for self-hosted deployments only (hidden on official hosted pages) and is
+strictly restricted to interactive chat (`supportsFeatureJobs: false`) so `getbased`
+never uses the CLI as a background raw-model proxy. Sign in locally with `agy acp --login`.
 
 ### Operator and provider metadata
 

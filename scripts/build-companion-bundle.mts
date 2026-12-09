@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { build } from 'rolldown';
+import { renderPosixCompanionInstaller, renderWindowsCompanionInstaller } from './companion-bootstrap-scripts.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_COMPANION_BUNDLE_BYTES = 250_000;
@@ -46,6 +47,11 @@ export async function buildCompanionBundle({ outputRoot = ROOT }: { outputRoot?:
     throw new Error(`Companion bundle ${bundle.byteLength} bytes exceeds ${MAX_COMPANION_BUNDLE_BYTES}.`);
   }
   await fs.chmod(outputPath, 0o755);
+  const posixInstallerPath = path.join(outputRoot, 'install-companion.sh');
+  const windowsInstallerPath = path.join(outputRoot, 'install-companion.ps1');
+  await fs.writeFile(posixInstallerPath, renderPosixCompanionInstaller(), 'utf8');
+  await fs.chmod(posixInstallerPath, 0o755);
+  await fs.writeFile(windowsInstallerPath, renderWindowsCompanionInstaller(), 'utf8');
   const signaturePath = outputPath + '.sig';
   if (signingKey) {
     const signature = sign(null, bundle, signingKey);

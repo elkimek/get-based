@@ -29,6 +29,7 @@ interface HostAgentMetadata {
   status?: string;
   message?: string | undefined;
   compatible?: boolean;
+  supportsFeatureJobs?: boolean;
   routes?: HostRoute[];
   routeProvider?: { listRoutes(): Promise<HostRoute[]>; resolve(id: string): Promise<HostRoute | null | undefined> };
 }

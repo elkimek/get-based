@@ -233,3 +233,34 @@ it('rejects absent replies and ignores malformed catalog entries', () => {
   expect(normalizeOpenClawModelCatalog({models:[{key:'',name:'No model identity'}]})).toEqual([]);
   expect(extractOpenClawResult({ok:true,status:'ok',payloads:[{text:'first'},{text:''},{text:'second'}]}).text).toBe('first\n\nsecond');
 });
+
+it('parses the nested OpenClaw gateway JSON envelope and rejects aborted turns', () => {
+  expect(extractOpenClawResult({
+    runId: 'run-123',
+    status: 'ok',
+    summary: 'completed',
+    result: {
+      payloads: [{ text: 'Gateway hello' }],
+      meta: {
+        aborted: false,
+        finalAssistantVisibleText: 'Gateway hello',
+        agentMeta: {
+          sessionId: 'gw-session-1',
+          provider: 'openai',
+          model: 'gpt-5.6-luna',
+          usage: { input: 300, output: 12 },
+        },
+      },
+    },
+  })).toEqual({
+    text: 'Gateway hello',
+    model: 'gpt-5.6-luna',
+    provider: 'openai',
+    sessionId: 'gw-session-1',
+    usage: { inputTokens: 300, outputTokens: 12 },
+  });
+  expect(() => extractOpenClawResult({
+    status: 'ok',
+    result: { payloads: [{ text: 'partial' }], meta: { aborted: true } },
+  })).toThrow('could not complete');
+});

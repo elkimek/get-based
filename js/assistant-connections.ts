@@ -20,8 +20,8 @@ import { captureManagedConnection, type ManagedConnectionBinding } from './app-e
 export { readAssistantSelection } from './assistant-selection.js';
 
 const directProviders = ['ollama', 'venice', 'openrouter', 'routstr', 'ppq', 'custom'] as const;
-const agents = ['codex', 'claude', 'opencode', 'hermes', 'grok', 'openclaw'] as const;
-const labels: Record<string, string> = { ollama: 'Local AI', venice: 'Venice', openrouter: 'OpenRouter', routstr: 'Routstr', ppq: 'PPQ', custom: 'Custom API', codex: 'Codex CLI', claude: 'Claude Agent', opencode: 'OpenCode', hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw' };
+const agents = ['codex', 'claude', 'opencode', 'hermes', 'grok', 'openclaw', 'antigravity'] as const;
+const labels: Record<string, string> = { ollama: 'Local AI', venice: 'Venice', openrouter: 'OpenRouter', routstr: 'Routstr', ppq: 'PPQ', custom: 'Custom API', codex: 'Codex CLI', claude: 'Claude Agent', opencode: 'OpenCode', hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw', antigravity: 'Antigravity' };
 const conflict = (message: string): never => { throw new AssistantSelectionConflict(message); };
 const same = assistantConfigurationsEqual;
 function parseConnection(id: string): Pick<AssistantSelection, 'backend' | 'provider' | 'target'> {

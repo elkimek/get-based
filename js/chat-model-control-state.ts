@@ -29,6 +29,7 @@ const PROVIDER_LABELS = Object.freeze({
   hermes: 'Hermes Agent',
   grok: 'Grok Build',
   openclaw: 'OpenClaw',
+  antigravity: 'Antigravity',
 });
 
 function titleCase(value: unknown) {
@@ -116,6 +117,11 @@ function cliModelIsRecommended(agent: string, modelId: unknown) {
   return isRecommendedModel('custom', id);
 }
 
+function rankModels<T extends { id?: unknown }>(recommended: T[], catalog: T[]) {
+  const recommendedIds = new Set(recommended.map(model => model.id));
+  return { recommendedIds, models: [...recommended, ...catalog.filter(model => !recommendedIds.has(model.id))] };
+}
+
 function orderCliModels(agent: string, target: string, catalog: AgentModel[]) {
   // A personal gateway is the authority for its own profile. Do not apply
   // getbased's cross-provider recommendations to that catalog: they can make
@@ -123,20 +129,14 @@ function orderCliModels(agent: string, target: string, catalog: AgentModel[]) {
   const recommended = target === 'local'
     ? (selectLatestModelFamilies as (models:AgentModel[])=>AgentModel[])(catalog.filter(model => cliModelIsRecommended(agent, model.id)))
     : catalog.filter(model => model.isDefault);
-  const recommendedIds = new Set(recommended.map(model => model.id));
-  return {
-    recommendedIds,
-    models: [...recommended, ...catalog.filter(model => !recommendedIds.has(model.id))],
-  };
+  return rankModels(recommended, catalog);
 }
 
 function orderDirectModels(provider: string, catalog: DirectModel[]) {
-  const recommended = (selectLatestRecommendedModels as (provider:Parameters<typeof selectLatestRecommendedModels>[0],models:DirectModel[])=>DirectModel[])(provider, catalog);
-  const recommendedIds = new Set(recommended.map(model => model.id));
-  return {
-    recommendedIds,
-    models: [...recommended, ...catalog.filter(model => !recommendedIds.has(model.id))],
-  };
+  return rankModels(
+    (selectLatestRecommendedModels as (provider:Parameters<typeof selectLatestRecommendedModels>[0],models:DirectModel[])=>DirectModel[])(provider, catalog),
+    catalog,
+  );
 }
 
 export function getChatModelControlState(): ControlState {
@@ -259,12 +259,13 @@ export function readChatModelCatalogMetadata(options: { query?: string; offset?:
   const project = (choice: typeof capabilities[number]) => ({ id: choice.id, name: clean(choice.name, 300), availability: 'listed in saved catalog',
     inputModalities: boundedList(choice.inputModalities), reasoningChoices: boundedList(choice.reasoningChoices), defaultEffort: clean(choice.defaultEffort, 40), toolSupport: choice.toolSupport });
   const selectedChoice = capabilities.find(choice => choice.id === selected.model);
+  const defaultChoice = capabilities.find(choice => choice.id === '');
   return { source: 'saved native model picker catalog', liveAvailabilityVerified: false,
     backend: selected.backend, provider: clean(selected.provider, 80), target: selected.backend === 'cli' ? clean(selected.target, 160) : 'saved direct connection',
     selectedModel: clean(selected.model, 300), selectedName: clean(selectedChoice?.name ?? selected.model, 300),
     reasoningEffort: clean(selected.effort, 40), reasoningChoices: boundedList(selectedChoice?.reasoningChoices ?? []),
     total: matches.length, offset, models: matches.slice(offset, offset + limit).map(project),
-    ...(selected.backend === 'cli' ? { defaultSelection: capabilities.find(choice => choice.id === '') ? project(capabilities.find(choice => choice.id === '')!) : null } : {}),
+    ...(selected.backend === 'cli' ? { defaultSelection: defaultChoice ? project(defaultChoice) : null } : {}),
     nextOffset: offset + limit < matches.length ? offset + limit : null,
     catalogEmpty: catalog.length === 0, nativePath: 'Chat header → model picker; Refresh models updates the catalog',
   };

@@ -6,6 +6,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CompanionServiceExecutor, CompanionServiceCommand } from '../lib/companion-install-support.js';
+import { isCompanionProcess, stopCompanionPid } from '../lib/companion-install-support.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installLinuxCompanion, LINUX_COMPANION_SERVICE, resolveLinuxCompanionPaths,
@@ -161,5 +162,50 @@ describe('Linux companion installer', () => {
       ['--user', 'restart', LINUX_COMPANION_SERVICE],
       ['--user', 'status', '--no-pager', LINUX_COMPANION_SERVICE],
     ]);
+  });
+
+  it('captures systemctl stderr and falls back to private runner when user bus is unavailable', () => {
+    const setup = fixture();
+    const noBus = vi.fn<CompanionServiceExecutor>((_cmd, _args, opts) => {
+      expect(opts.stdio).toEqual(['ignore', 'pipe', 'pipe']);
+      throw Object.assign(new Error('Command failed: systemctl --user daemon-reload'), {
+        stderr: 'Failed to connect to bus: No medium found\n',
+      });
+    });
+    const result = installLinuxCompanion({
+      ...setup, nodePath: process.execPath, platform: 'linux', startService: false, execFileSyncImpl: noBus,
+    });
+    expect(result.installed).toBe(true);
+    expect(existsSync(result.runnerScript)).toBe(true);
+    expect(readFileSync(result.runnerScript, 'utf8')).toContain('GETBASED_COMPANION_PID_FILE');
+    expect(existsSync(result.autostartFile)).toBe(true);
+    expect(readFileSync(result.autostartFile, 'utf8')).toContain(`Exec=${result.runnerScript}`);
+
+    uninstallLinuxCompanion({ ...setup, execFileSyncImpl: noBus });
+    expect(existsSync(result.autostartFile)).toBe(false);
+    expect(existsSync(result.runtimeDirectory)).toBe(false);
+  });
+
+  it('verifies process identity before signaling and discards stale PID files without signaling unrelated processes', () => {
+    const setup = fixture();
+    const pidFile = join(setup.root, 'companion.pid');
+    writeFileSync(pidFile, `${process.ppid}\n`);
+    expect(isCompanionProcess(process.ppid, {
+      platform: 'linux',
+      readFileSyncImpl: () => '/usr/bin/unrelated-app\0--serve\0',
+    })).toBe(false);
+    expect(isCompanionProcess(12345, {
+      platform: 'linux',
+      readFileSyncImpl: () => '/usr/bin/node\0/home/alex/.local/share/getbased-companion/getbased-companion.mjs\0run\0',
+    })).toBe(true);
+    expect(stopCompanionPid(pidFile, {
+      platform: 'linux',
+      readFileSyncImpl: () => '/usr/bin/unrelated-app\0--serve\0',
+    })).toBe(false);
+    expect(existsSync(pidFile)).toBe(false);
+
+    // Never signal our own PID synchronously.
+    writeFileSync(pidFile, `${process.pid}\n`);
+    expect(stopCompanionPid(pidFile)).toBe(false);
   });
 });

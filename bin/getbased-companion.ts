@@ -29,12 +29,16 @@ Usage:
 
 export async function main(args: string[], options: { bundlePath?: string } = {}) {
   const command = args[0] || 'help';
-  if (command === 'mcp-bridge') {
-    await runAgentMCPBridge();
-    return;
-  }
   if (command === 'help' || command === '--help' || command === '-h') {
     process.stdout.write(HELP);
+    return;
+  }
+  const majorNode = Number(String(process.versions?.node || '').split('.')[0]);
+  if (Number.isFinite(majorNode) && majorNode > 0 && majorNode < 20) {
+    throw new Error(`getbased Companion requires Node.js 20 or newer (found v${process.versions.node}). Run the getbased Companion installer to install a local Node.js runtime automatically.`);
+  }
+  if (command === 'mcp-bridge') {
+    await runAgentMCPBridge();
     return;
   }
   if (command === 'pair') {

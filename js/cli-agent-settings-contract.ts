@@ -13,7 +13,7 @@ export interface CompanionPresentation {
 // Only nonsecret presentation. Discovery endpoint/token pairs remain in services.
 export interface CliAgentSettingsSnapshot {
   phase: 'scanning' | 'ready' | 'error'; error: string; rows: CliAgentRow[]; showSetup: boolean;
-  platform: CompanionPlatform; runCommand: string; startCommand: string; companion: CompanionPresentation | null;
+  platform: CompanionPlatform; runCommand: string; startCommand: string; pairCommand?: string; companion: CompanionPresentation | null;
 }
 export interface CliAgentSettingsActions {
   pair?(code: string): unknown;

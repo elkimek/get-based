@@ -284,7 +284,7 @@ function formattedTokenRate(value: number) {
 }
 
 export function nutritionModelPricing(provider: string, modelId: string) {
-  if (['codex', 'claude', 'hermes', 'opencode', 'grok', 'openclaw'].includes(provider)) return { priceLabel: 'Uses CLI account', priceScore: 0 };
+  if (['codex', 'claude', 'hermes', 'opencode', 'grok', 'openclaw', 'antigravity'].includes(provider)) return { priceLabel: 'Uses CLI account', priceScore: 0 };
   if (provider === 'ollama') return { priceLabel: 'Local · no token charge', priceScore: 0 };
   if (provider === 'custom') return { priceLabel: 'Endpoint pricing', priceScore: Number.POSITIVE_INFINITY };
   try {

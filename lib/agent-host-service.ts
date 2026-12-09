@@ -70,7 +70,7 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
   async function listExecutionTargets(agent: HostAgent) {
     const local = {
       id: 'local', label: 'Local CLI', description: 'Run a separate, restricted getbased session on this computer.',
-      kind: 'local', status: 'available', supportsLocalTools: true, supportsFeatureJobs: true,
+      kind: 'local', status: 'available', supportsLocalTools: true, supportsFeatureJobs: agent.supportsFeatureJobs !== false,
       client: agent.client, protocol: agent.protocol,
     };
     const staticRoutes = Array.isArray(agent.routes) ? agent.routes : [];
@@ -82,7 +82,7 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
 
   async function resolveExecutionTarget(agent: HostAgent, targetId: string): Promise<HostAgent> {
     if (!targetId || targetId === 'local') return {
-      ...agent, target: { id: 'local', kind: 'local', supportsLocalTools: true, supportsFeatureJobs: true },
+      ...agent, target: { id: 'local', kind: 'local', supportsLocalTools: true, supportsFeatureJobs: agent.supportsFeatureJobs !== false },
     };
     let route: HostRoute | null | undefined = (Array.isArray(agent.routes) ? agent.routes : []).find(item => item?.id === targetId);
     if (!route && agent.routeProvider) route = await agent.routeProvider.resolve(targetId);
@@ -556,7 +556,11 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     if (purpose === 'chat' && requestedSession && (requestedSession.chatControlsEnabled !== false) !== (dynamicTools.length > 0)) return jsonResponse({ error: 'invalid_thread_session' }, 400, cors);
     if (purpose === 'feature' && routedAgent.target?.supportsFeatureJobs === false
       && !(routedAgent.target?.supportsTextFeatureJobs === true && !(body.imageUploadIds as { length?: unknown } | null | undefined)?.length && dynamicTools.length === 0)) {
-      return jsonResponse({ error: 'This gateway supports text explanations only. Choose Local CLI for image imports or tool-enabled feature jobs.' }, 400, cors);
+      return jsonResponse({
+        error: routedAgent.target?.kind === 'gateway'
+          ? 'This gateway supports text explanations only. Choose Local CLI for image imports or tool-enabled feature jobs.'
+          : `${routedAgent.name || agentId} supports interactive chat only. Choose another provider for background feature jobs.`,
+      }, 400, cors);
     }
     let outputSchema;
     try { outputSchema = sanitizeOutputSchema(body.outputSchema); } catch (error) {

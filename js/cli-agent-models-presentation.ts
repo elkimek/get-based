@@ -78,8 +78,10 @@ export function buildCliAgentModelsSnapshot(models: AgentModel[], agentTargets: 
   if (selectedModel && !models.some(model => model.id === selectedModel || model.model === selectedModel)) {
     modelOptions.splice(1, 0, { value: selectedModel, label: `${selectedModel} · unavailable` });
   }
-  const efforts = current?.supportedReasoningEfforts || [];
-  const defaultEffort = current?.defaultReasoningEffort || '';
+  const rawEfforts = current?.supportedReasoningEfforts || [];
+  const efforts = rawEfforts.filter(item => item.reasoningEffort.toLowerCase() !== 'default');
+  const rawDefaultEffort = current?.defaultReasoningEffort || '';
+  const defaultEffort = rawDefaultEffort.toLowerCase() === 'default' ? '' : rawDefaultEffort;
   const effortOptions = [
     { value: '', label: efforts.length ? `Default${defaultEffort ? ` · ${defaultEffort}` : ''}`
       : agentId === 'hermes' ? 'Uses Hermes setting' : 'Not offered by this model' },
@@ -88,9 +90,11 @@ export function buildCliAgentModelsSnapshot(models: AgentModel[], agentTargets: 
   if (selectedEffort && !efforts.some(item => item.reasoningEffort === selectedEffort)) {
     effortOptions.push({ value: selectedEffort, label: `${selectedEffort} · unavailable` });
   }
-  const agentName = ({ codex: 'Codex CLI', claude: 'Claude Agent', opencode: 'OpenCode', hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw' } as Record<string, string>)[agentId] || 'the selected CLI';
+  const agentName = ({ codex: 'Codex CLI', claude: 'Claude Agent', opencode: 'OpenCode', hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw', antigravity: 'Antigravity' } as Record<string, string>)[agentId] || 'the selected CLI';
   const reasoningNote = !efforts.length && agentId === 'hermes'
     ? ' Hermes ACP does not expose a separate reasoning control yet, so getbased uses your Hermes setting.' : '';
+  const chatOnlyNote = agentId === 'antigravity'
+    ? ' Antigravity is used for interactive chat only; background feature jobs require another provider.' : '';
   const targetOptions = agentTargets.map(target => ({
     value: target.id,
     label: `${target.label}${target.status === 'unavailable' ? ' · offline' : ''}`,
@@ -104,5 +108,5 @@ export function buildCliAgentModelsSnapshot(models: AgentModel[], agentTargets: 
   pickers.push({ id: 'cli-agent-effort', label: 'Reasoning effort', value: selectedEffort, options: effortOptions, action: 'set-cli-agent-effort', disabled: !efforts.length });
   return { context: `${agentId}:${selectedTarget}`, providerFilter, pickers, loading: '', error: '', note: personalTarget
     ? 'Personal gateway uses that profile’s identity, memory, sessions, and configured tools. getbased sends the approved chat context, but its local health-data tools and background feature jobs are not available on this route.'
-    : `Catalog supplied by ${agentName}. Your choices apply only to getbased sessions and do not change the CLI’s own default settings.${reasoningNote}` };
+    : `Catalog supplied by ${agentName}. Your choices apply only to getbased sessions and do not change the CLI’s own default settings.${reasoningNote}${chatOnlyNote}` };
 }

@@ -58,7 +58,7 @@ function isOfficialAgentHostPage(locationLike: {hostname?: string} = globalThis.
 }
 
 export function isAgentAllowedForDeployment(agentId: string, locationLike: {hostname?: string} = globalThis.location) {
-  return !(agentId === 'claude' && isOfficialAgentHostPage(locationLike));
+  return !((agentId === 'claude' || agentId === 'antigravity') && isOfficialAgentHostPage(locationLike));
 }
 
 export function normalizeDiscoveredAgent(agent: Record<string, unknown> | null | undefined) {

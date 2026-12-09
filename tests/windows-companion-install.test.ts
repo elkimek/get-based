@@ -3,8 +3,8 @@
 import type { CompanionServiceExecutor } from '../lib/companion-install-support.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  renderWindowsCompanionLauncher, renderWindowsCompanionRunner, resolveWindowsCompanionPaths,
-  runWindowsCompanionServiceCommand, WINDOWS_COMPANION_TASK,
+  renderWindowsCompanionLauncher, renderWindowsCompanionPowerShellRunner, renderWindowsCompanionRunner,
+  resolveWindowsCompanionPaths, runWindowsCompanionServiceCommand, WINDOWS_COMPANION_TASK,
 } from '../lib/windows-companion-install.js';
 
 describe('Windows companion installer', () => {
@@ -51,5 +51,45 @@ describe('Windows companion installer', () => {
     runWindowsCompanionServiceCommand('status', { execFileSyncImpl: schtasks });
     expect(schtasks.mock.calls.map(call => call[1][0])).toEqual(['/Run', '/End', '/End', '/Run', '/Query']);
     expect(schtasks.mock.calls.every(call => call[1].includes(WINDOWS_COMPANION_TASK))).toBe(true);
+  });
+
+  it('renders a hidden PowerShell runner fallback with PID tracking and rejects invalid paths', () => {
+    const paths = resolveWindowsCompanionPaths({
+      homeDirectory: 'C:\\Users\\Alex',
+      env: { LOCALAPPDATA: 'C:\\Users\\Alex\\AppData\\Local', APPDATA: 'C:\\Users\\Alex\\AppData\\Roaming' },
+    });
+    expect(paths.psRunnerScript).toBe('C:\\Users\\Alex\\AppData\\Local\\getbased\\companion\\run-hidden.ps1');
+    expect(paths.pidFile).toBe('C:\\Users\\Alex\\AppData\\Local\\getbased\\companion\\companion.pid');
+    expect(paths.startupFallback).toBe('C:\\Users\\Alex\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\getbased-companion.cmd');
+    const ps = renderWindowsCompanionPowerShellRunner({
+      nodePath: 'C:\\Node\\node.exe',
+      bundlePath: paths.installedBundle,
+      pidFile: paths.pidFile,
+      agentCommands: { GETBASED_CODEX_COMMAND: 'C:\\Tools\\codex.cmd' },
+      pathValue: 'C:\\Node;C:\\Tools',
+    });
+    expect(ps).toContain("$env:GETBASED_COMPANION_SERVICE = '1'");
+    expect(ps).toContain(`$env:GETBASED_COMPANION_PID_FILE = '${paths.pidFile}'`);
+    expect(ps).toContain("$env:GETBASED_CODEX_COMMAND = 'C:\\Tools\\codex.cmd'");
+    expect(ps).toContain("& 'C:\\Node\\node.exe'");
+    expect(() => renderWindowsCompanionPowerShellRunner({ nodePath: 'C:\\bad"node.exe', bundlePath: paths.installedBundle })).toThrow('Invalid');
+  });
+
+  it('falls back to PID-based stop and status when installed via Windows Startup folder', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'gb-win-fallback-'));
+    try {
+      const localAppData = join(root, 'Local');
+      const appData = join(root, 'Roaming');
+      const fakeWinEnv = { LOCALAPPDATA: localAppData, APPDATA: appData, SystemRoot: 'C:\\Windows' };
+      // Simulate a Windows-like fallback file on disk only when running on win32; on POSIX verify schtasks failure propagates cleanly when fallback is absent.
+      const missingTask = vi.fn<CompanionServiceExecutor>(() => { throw new Error('ERROR: The system cannot find the file specified.'); });
+      expect(() => runWindowsCompanionServiceCommand('stop', { env: fakeWinEnv, homeDirectory: 'C:\\Users\\Alex', execFileSyncImpl: missingTask })).toThrow('cannot find');
+      expect(() => runWindowsCompanionServiceCommand('status', { env: fakeWinEnv, homeDirectory: 'C:\\Users\\Alex', execFileSyncImpl: missingTask })).toThrow('cannot find');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

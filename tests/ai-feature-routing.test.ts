@@ -18,7 +18,10 @@ vi.mock('../js/api.js', () => ({
   isAIPaused: () => false,
   supportsVision: () => true,
 }));
-vi.mock('../js/agent-feature-inference.js', () => ({ callCodexFeature: mocks.callCodexFeature }));
+vi.mock('../js/agent-feature-inference.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../js/agent-feature-inference.js')>(),
+  callCodexFeature: mocks.callCodexFeature,
+}));
 vi.mock('../js/ai-execution-routing.js', () => ({ getAssistantExecutionRoute: mocks.getAssistantExecutionRoute }));
 vi.mock('../js/agent-chat-settings.js', () => ({
   getAgentHostEffort: () => 'high',
@@ -82,5 +85,16 @@ describe('assistant feature routing', () => {
       { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
       { type: 'text', text: 'Read' },
     ] }] })).rejects.toThrow('does not report image support');
+  });
+
+  it('keeps Antigravity interactive-chat-only by excluding it from feature routing', async () => {
+    mocks.getAssistantExecutionRoute.mockReturnValue({
+      adapter: 'codex', provider: 'antigravity', available: true, model: 'gemini-4-neon', inputModalities: ['text', 'image'],
+    });
+    expect(hasAssistantFeatureProvider()).toBe(false);
+    expect(assistantFeatureSupports('text')).toBe(false);
+    expect(assistantFeatureSupports('image')).toBe(false);
+    await expect(callAssistantFeatureAI({ messages: [{ role: 'user', content: 'Summarize' }] }))
+      .rejects.toThrow('interactive chat only');
   });
 });

@@ -64,6 +64,8 @@ export function cleanError(value: unknown) {
   const message = value instanceof Error ? value.message : '';
   for (const safe of ['invalid_request', 'request_too_large', 'output_schema_too_large',
     'The agent did not finish loading getbased editing tools. Check the Companion connection and retry.',
+    'Grok requires sign-in. Run `grok login` once, then check the connection again.',
+    'Antigravity requires sign-in. Run `agy acp --login` once, then check the connection again.',
     'This execution target is no longer available.', 'Agent turn cancelled.']) {
     if (message === safe) return safe;
   }

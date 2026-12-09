@@ -5,7 +5,7 @@ import type { DetectedLocalAgent } from '../lib/local-agent-registry.js';
 
 import { createServer } from 'node:http';
 import { createCompanionRequestHandler } from '../lib/companion-http.js';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAppServerClient } from '../lib/codex-app-server-client.js';
@@ -66,7 +66,7 @@ const hermesRouteProvider = detectedAgents.some(agent => agent.id === 'hermes')
   ? createHermesGatewayRouteProvider({ env: process.env }) : null;
 if (!detectedAgents.length) {
   rmSync(workspaceRoot, { recursive: true, force: true });
-  process.stderr.write('getbased Companion did not find Codex, OpenCode, Hermes, Grok, or OpenClaw on this computer.\n');
+  process.stderr.write('getbased Companion did not find Codex, OpenCode, Hermes, Grok, OpenClaw, or Antigravity on this computer.\n');
   process.exit(1);
 }
 let appServer: CodexAppServerClient | null = null;
@@ -117,6 +117,7 @@ const agentAdapters = detectedAgents.map<CompanionAdapter>(agent => {
   }] : [];
   return {
     ...agent, status, message, client, routes,
+    ...(agent.id === 'antigravity' ? { supportsFeatureJobs: false } : {}),
     ...(agent.protocol === 'acp' && usesOpenCodeV2Configuration(agent) ? {
       createTurnClient: createOpenCodeTurnClientFactory({
         id: agent.id, command: agent.command, args: agent.args, cwd: adapterCwd,
@@ -184,7 +185,18 @@ function listen() {
   server.listen(port, host);
 }
 
+const pidFile = String(process.env.GETBASED_COMPANION_PID_FILE || '').trim();
+const writePidFile = () => {
+  if (!pidFile) return;
+  try { writeFileSync(pidFile, `${process.pid}\n`, { mode: 0o600 }); } catch { /* best-effort */ }
+};
+const removePidFile = () => {
+  if (!pidFile) return;
+  try { rmSync(pidFile, { force: true }); } catch { /* best-effort */ }
+};
+
 server.on('listening', () => {
+  writePidFile();
   process.stdout.write(`getbased Companion listening at http://${host}:${port}\n`);
   process.stdout.write('Run the Companion pair command to connect a browser. Use pair --manage for local management.\n');
   process.stdout.write(`Private agent state: ${agentStorage.dataDirectory}\n`);
@@ -223,6 +235,7 @@ async function shutdown() {
       await Promise.allSettled(runtimeClients.map(async client => { await client.close?.(); }));
       await listenerClosed;
     } finally {
+      removePidFile();
       rmSync(workspaceRoot, { recursive: true, force: true });
     }
   })();

@@ -46,6 +46,8 @@ test-data.json
 !er-mask.png
 # Build artifacts
 /getbased-companion.mjs
+/install-companion.sh
+/install-companion.ps1
 artifacts/
 dist/
 out/
@@ -309,6 +311,7 @@ deploy/profile-share/data/
 /server/agent-host-server.js
 /bin/getbased-companion.js
 /scripts/build-companion-bundle.mjs
+/scripts/companion-bootstrap-scripts.mjs
 
 # Native AI transport and runtime foundations
 /js/api-transport.js

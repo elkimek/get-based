@@ -39,10 +39,10 @@ describe('CLI companion setup UI', () => {
 
     const list = document.getElementById('local-agent-list')!;
     expect(list.textContent).toContain('Connect your installed CLI agents');
-    expect(list.textContent).toContain("curl -fsSL 'http://localhost:3000/getbased-companion.mjs'");
-    expect(list.textContent).toContain('getbased-companion.mjs" run');
+    expect(list.textContent).toContain("curl -fsSL 'http://localhost:3000/install-companion.sh'");
+    expect(list.textContent).toContain('sh "$f" run --origin \'http://localhost:3000\'');
     expect(list.querySelector('[data-settings-action="copy-cli-companion-start"]')?.getAttribute('data-command'))
-      .toContain('getbased-companion.mjs" start');
+      .toContain('sh "$f" start --origin \'http://localhost:3000\'');
     expect(list.querySelectorAll('[data-settings-action="set-cli-companion-platform"]')).toHaveLength(3);
     expect(list.querySelector('[data-settings-action="copy-cli-companion-run"]')).not.toBeNull();
     expect(list.querySelector('[data-settings-action="copy-cli-companion-install"]')).toBeNull();

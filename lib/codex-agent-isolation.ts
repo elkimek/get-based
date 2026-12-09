@@ -39,9 +39,12 @@ export function buildIsolatedCodexArgs() {
 }
 
 export function buildIsolatedCodexEnvironment(source: NodeJS.ProcessEnv = process.env, codexHome = '') {
+  const canonical = new Map(SAFE_ENVIRONMENT_KEYS.map(key => [key.toLowerCase(), key]));
   const result: NodeJS.ProcessEnv = {};
-  for (const key of SAFE_ENVIRONMENT_KEYS) {
-    if (typeof source[key] === 'string') result[key] = source[key];
+  for (const [name, value] of Object.entries(source)) {
+    if (typeof value !== 'string') continue;
+    const mapped = canonical.get(name.toLowerCase());
+    if (mapped && (result[mapped] === undefined || name === mapped)) result[mapped] = value;
   }
   if (codexHome) result.CODEX_HOME = codexHome;
   return result;

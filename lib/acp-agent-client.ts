@@ -44,7 +44,12 @@ interface ACPWireResult extends Record<string, unknown> {
 }
 interface ACPPermissionParams {
   sessionId?: string;
-  toolCall?: { rawInput?: { variant?: unknown; tool_name?: string } | null } | null;
+  toolCall?: {
+    name?: unknown;
+    kind?: unknown;
+    title?: unknown;
+    rawInput?: { variant?: unknown; tool_name?: string; serverName?: string; toolName?: string; ServerName?: string; ToolName?: string } | null;
+  } | null;
   options?: ({ kind?: unknown; optionId?: unknown } | null)[] | null;
 }
 interface ACPNotification extends Record<string, unknown> {
@@ -107,7 +112,7 @@ export function normalizeACPModelCatalog(result: ACPWireResult | null | undefine
     : isRecord(result?._meta?.modelState)
       ? result._meta.modelState
       : null;
-  if (modelState) {
+  if (modelState && !models.length) {
     models = flattenOptions(modelState.availableModels);
     currentModel = cleanText(modelState.currentModelId, 160);
   }
@@ -218,8 +223,16 @@ export class ACPAgentClient extends EventEmitter {
       if (!pending) return;
       this.pending.delete(Number(message.id));
       clearTimeout(pending.timer);
-      if (isRecord(message.error)) pending.reject(new Error(cleanText(message.error.message, 500) || `${this.id} ACP request failed.`));
-      else pending.resolve(message.result);
+      if (isRecord(message.error)) {
+        const rawMessage = cleanText(message.error.message, 500);
+        if (this.id === 'grok' && /\bauthentication required\b|\bnot authenticated\b/i.test(rawMessage)) {
+          pending.reject(new Error('Grok requires sign-in. Run `grok login` once, then check the connection again.'));
+        } else if (this.id === 'antigravity' && /\bauthentication required\b|\bnot authenticated\b|\bplease sign in\b/i.test(rawMessage)) {
+          pending.reject(new Error('Antigravity requires sign-in. Run `agy acp --login` once, then check the connection again.'));
+        } else {
+          pending.reject(new Error(rawMessage || `${this.id} ACP request failed.`));
+        }
+      } else pending.resolve(message.result);
       return;
     }
     if (typeof message.method !== 'string') return;
@@ -228,10 +241,23 @@ export class ACPAgentClient extends EventEmitter {
       if (message.method === 'session/request_permission') {
         const params = message.params as ACPPermissionParams | null | undefined;
         const input = params?.toolCall?.rawInput;
-        // Grok asks for permission around MCP calls. Authorize only this
-        // turn's declared tools, never a display title or an always-allow grant.
-        const allowed = this.id === 'grok' && input?.variant === 'UseTool'
-          && this.turnToolPermissions.get(params?.sessionId)?.has(input?.tool_name);
+        const allowedTools = this.turnToolPermissions.get(params?.sessionId);
+        // Authorize only this turn's declared getbased MCP tools once, never
+        // built-in shell/file/browser tools or an always-allow grant.
+        let allowed = false;
+        if (this.id === 'grok') {
+          allowed = input?.variant === 'UseTool' && Boolean(allowedTools?.has(input?.tool_name));
+        } else if (this.id === 'antigravity' && allowedTools?.size) {
+          const toolCallName = typeof params?.toolCall?.name === 'string' ? params.toolCall.name : '';
+          const serverName = typeof input?.ServerName === 'string' ? input.ServerName : typeof input?.serverName === 'string' ? input.serverName : '';
+          const toolName = typeof input?.ToolName === 'string' ? input.ToolName : typeof input?.toolName === 'string' ? input.toolName : '';
+          const structuredTool = (!toolCallName || toolCallName === 'call_mcp_tool') && serverName === 'getbased' && toolName
+            ? `getbased__${toolName}`
+            : typeof input?.tool_name === 'string'
+              ? input.tool_name.replace(/^mcp__/, '')
+              : '';
+          allowed = Boolean(structuredTool && allowedTools.has(structuredTool));
+        }
         const option = allowed && Array.isArray(params?.options)
           ? params.options.find(item => item?.kind === 'allow_once' && typeof item.optionId === 'string') : null;
         result = { outcome: option
@@ -364,13 +390,15 @@ export class ACPAgentClient extends EventEmitter {
 
   async configureSession(sessionId: string, configOptions: SessionOptions, model: string, effort: string, modelState: ACPModelState | null = null) {
     let modelOption = configOptions.find(item => item?.category === 'model' || item?.id === 'model');
-    if (model && modelOption?.id && modelOption.currentValue !== model) {
-      const result = await this.request<ACPWireResult | null | undefined>('session/set_config_option', {
-        sessionId, configId: modelOption.id, value: model,
-      });
-      if (Array.isArray(result?.configOptions)) {
-        configOptions = result.configOptions;
-        this.sessionCatalogs.set(sessionId, configOptions);
+    if (model && modelOption?.id) {
+      if (modelOption.currentValue !== model) {
+        const result = await this.request<ACPWireResult | null | undefined>('session/set_config_option', {
+          sessionId, configId: modelOption.id, value: model,
+        });
+        if (Array.isArray(result?.configOptions)) {
+          configOptions = result.configOptions;
+          this.sessionCatalogs.set(sessionId, configOptions);
+        }
       }
     } else if (model && isRecord(modelState)) {
       const currentModel = cleanText(modelState.currentModelId, 160);

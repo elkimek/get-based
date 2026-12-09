@@ -39,6 +39,7 @@ export const LOCAL_AGENT_SPECS: readonly Readonly<LocalAgentSpec>[] = Object.fre
   Object.freeze({ id: 'hermes', command: 'hermes', env: 'GETBASED_HERMES_COMMAND', name: 'Hermes Agent', description: 'Nous Research agent CLI', protocol: 'acp', args: Object.freeze(['acp']) }),
   Object.freeze({ id: 'grok', command: 'grok', env: 'GETBASED_GROK_COMMAND', name: 'Grok Build', description: 'SpaceXAI coding agent CLI', protocol: 'acp', args: Object.freeze(['agent', 'stdio']) }),
   Object.freeze({ id: 'openclaw', command: 'openclaw', env: 'GETBASED_OPENCLAW_COMMAND', name: 'OpenClaw', description: 'Open-source personal AI assistant', protocol: 'openclaw' }),
+  Object.freeze({ id: 'antigravity', command: 'agy', env: 'GETBASED_ANTIGRAVITY_COMMAND', name: 'Antigravity', description: 'Google Antigravity CLI · interactive chat only', protocol: 'acp', args: Object.freeze(['acp', '--stdio', '--disable-telemetry', '--include-default-customizations=false', '--sandbox', '--process-per-session']) }),
 ]);
 
 // Claude remains dormant unless a self-hosting operator opts into API/Console billing.
@@ -79,15 +80,30 @@ export function localAgentArguments(spec: Pick<LocalAgentSpec, 'id' | 'args'>, v
   return usesOpenCodeV2Configuration({ id: spec.id, version }) ? args.filter(arg => arg !== '--pure') : args;
 }
 
+export function readEnvValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.Platform = process.platform) {
+  const direct = env[name];
+  if (typeof direct === 'string') return direct;
+  if (platform !== 'win32') return '';
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === 'string' && key.toLowerCase() === target) return value;
+  }
+  return '';
+}
+
+export function isGrokUnauthenticatedOutput(value: unknown) {
+  return /\bnot authenticated\b|\bauthentication required\b|\bplease run[^\n]*grok login\b/i.test(String(value || ''));
+}
+
 export function findAgentExecutable(command: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
   const absolute = platform === 'win32' ? win32.isAbsolute(command) : isAbsolute(command);
   if (absolute) {
     try { accessSync(command, constants.X_OK); return command; } catch { return ''; }
   }
   const extensions = platform === 'win32'
-    ? ['', ...String(env.PATHEXT || '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
+    ? ['', ...String(readEnvValue(env, 'PATHEXT', platform) || '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
   const pathDelimiter = platform === 'win32' ? ';' : delimiter;
-  for (const directory of String(env.PATH || '').split(pathDelimiter).filter(Boolean)) {
+  for (const directory of String(readEnvValue(env, 'PATH', platform) || '').split(pathDelimiter).filter(Boolean)) {
     for (const extension of extensions) {
       const candidate = `${directory}${platform === 'win32' ? '\\' : '/'}${command}${extension}`;
       if (!existsSync(candidate)) continue;
@@ -211,6 +227,24 @@ export function detectLocalAgents(options: LocalAgentDiscoveryOptions = {}): Det
         status = 'login_required';
         message = 'Claude Agent is installed, but its API/Console sign-in could not be verified.';
       }
+    } else if (spec.id === 'grok') {
+      try {
+        const modelsOutput = run(launch.command, [...launch.args, 'models'], {
+          encoding: 'utf8', env: childEnv, timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        if (isGrokUnauthenticatedOutput(modelsOutput)) {
+          status = 'login_required';
+          message = 'Run `grok login` once, then check the connection again.';
+        }
+      } catch (error) {
+        const output = error && typeof error === 'object'
+          ? `${'stdout' in error ? String(error.stdout || '') : ''}\n${'stderr' in error ? String(error.stderr || '') : ''}`
+          : '';
+        if (isGrokUnauthenticatedOutput(output)) {
+          status = 'login_required';
+          message = 'Run `grok login` once, then check the connection again.';
+        }
+      }
     }
     return [{
       ...spec, args: [...launch.args, ...localAgentArguments(spec, version)], command: launch.command,
@@ -251,17 +285,26 @@ export function publicAgentDescriptors(agents: DetectedLocalAgent[]) {
 
 // Preserve login/config discovery without exposing unrelated process secrets.
 export function buildLocalAgentEnvironment(source: NodeJS.ProcessEnv = process.env, agent?: Pick<DetectedLocalAgent, 'id' | 'version'>) {
-  const exact = new Set([
+  const canonicalKeys = new Map<string, string>([
     'HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TMPDIR', 'TEMP', 'TMP',
     'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATHEXT',
-    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR',
+    'DBUS_SESSION_BUS_ADDRESS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
     'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
     'OPENCLAW_HOME', 'OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCLAW_PROFILE',
     'OPENCLAW_PREFIX', 'OPENCLAW_INCLUDE_ROOTS',
-  ]);
-  const env = Object.fromEntries(Object.entries(source).filter(([name, value]) => (
-    value !== undefined && (exact.has(name) || name.startsWith('LC_'))
-  )));
+  ].map(name => [name.toLowerCase(), name]));
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    const canonical = canonicalKeys.get(name.toLowerCase());
+    if (canonical) {
+      // Preserve canonical uppercase/standard casing (e.g. Windows `Path` -> `PATH`).
+      if (env[canonical] === undefined || name === canonical) env[canonical] = value;
+    } else if (name.startsWith('LC_')) {
+      env[name] = value;
+    }
+  }
   const base: NodeJS.ProcessEnv = { ...env, CI: '1', NO_COLOR: '1', TERM: 'dumb' };
   if (agent && usesOpenCodeV2Configuration(agent)) {
     // This is process-local, never a write to the user's OpenCode config.

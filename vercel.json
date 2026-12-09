@@ -23,6 +23,14 @@
       "continue": true
     },
     {
+      "src": "^/install-companion\\.(?:sh|ps1)$",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "text/plain; charset=utf-8"
+      },
+      "continue": true
+    },
+    {
       "src": "^/(?:version|service-worker)\\.js$",
       "headers": {
         "Cache-Control": "no-cache"
