@@ -64,3 +64,36 @@ export function createAIToolCallAccumulator() {
 }
 
 export class AIToolsUnsupportedError extends Error { readonly code = 'ai_tools_unsupported'; }
+
+export interface WebCitation { url: string; title?: string; content?: string }
+function appendWebCitation(target: WebCitation[], rawUrl: unknown, rawTitle?: unknown, rawContent?: unknown) {
+  if (typeof rawUrl !== 'string') return;
+  const raw = rawUrl.trim();
+  if (!raw || raw.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(raw)) return;
+  let url = '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+    url = parsed.href;
+  } catch { return; }
+  const clean = (v: unknown, max: number, re: RegExp) => typeof v === 'string' ? v.replace(re, '').trim().slice(0, max) : '';
+  const title = clean(rawTitle, 300, /[\u0000-\u001f\u007f]/g);
+  const content = clean(rawContent, 1000, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g);
+  const existing = target.find(item => item.url === url);
+  if (existing) {
+    if (!existing.title && title) existing.title = title;
+    if (!existing.content && content) existing.content = content;
+    return;
+  }
+  if (target.length < 25) target.push({ url, ...(title ? { title } : {}), ...(content ? { content } : {}) });
+}
+export function mergeWebCitations(target: WebCitation[], incoming: unknown) {
+  if (!Array.isArray(incoming)) return;
+  for (const item of incoming) {
+    if (typeof item === 'string') { appendWebCitation(target, item); continue; }
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { url?: unknown; title?: unknown; content?: unknown; snippet?: unknown; url_citation?: { url?: unknown; title?: unknown; content?: unknown } };
+    const nested = rec.url_citation && typeof rec.url_citation === 'object' ? rec.url_citation : rec;
+    appendWebCitation(target, nested.url, nested.title, nested.content ?? rec.snippet);
+  }
+}

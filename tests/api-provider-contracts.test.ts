@@ -309,8 +309,9 @@ const providerContracts: ProviderContract[] = [
       expect(request.body).toMatchObject({
         model: 'openai/gpt-5.5',
         max_completion_tokens: 32,
-        plugins: [{ id: 'web' }],
+        tools: [{ type: 'openrouter:web_search' }],
       });
+      expect(request.body).not.toHaveProperty('plugins');
       expect(request.body).not.toHaveProperty('max_tokens');
     },
   },
@@ -336,7 +337,11 @@ const providerContracts: ProviderContract[] = [
       expect(request.body).toMatchObject({
         model: 'llama-3.3-70b',
         max_tokens: 32,
-        venice_parameters: { enable_web_search: 'on' },
+        venice_parameters: {
+          enable_web_search: 'auto',
+          enable_web_citations: true,
+          include_search_results_in_stream: true,
+        },
       });
     },
   },
@@ -2182,5 +2187,140 @@ describe('AI provider request contracts', () => {
     await expect(callClaudeAPI(baseChatOptions())).rejects.toThrow(/not authorized/i);
     expect(callProvider).not.toHaveBeenCalled();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('merges OpenRouter server web_search with client tools, extracts citations, and falls back when unsupported', async () => {
+    setAIProvider('openrouter');
+    updateKeyCache('labcharts-openrouter-key', 'sk-or-web-tools');
+    setOpenRouterModel('openai/gpt-5.5');
+    const clientTool = {
+      type: 'function' as const,
+      function: { name: 'getbased_read_labs', description: 'Read labs', parameters: { type: 'object', properties: {} } },
+    };
+    const sse = [
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'Vitamin D guidance ', annotations: [{ type: 'url_citation', url_citation: { url: 'https://endocrine.org/guidelines', title: 'Endocrine Society', content: '2024 guideline excerpt' } }, { type: 'url_citation', url_citation: { url: 'javascript:alert(1)', title: 'Bad' } }] } }] })}`,
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'is updated.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6 } })}`,
+      'data: [DONE]',
+    ].join('\n');
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(sse));
+          controller.close();
+        },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    });
+
+    const streamed: string[] = [];
+    const result = await callClaudeAPI({
+      ...baseChatOptions({ webSearch: true, tools: [clientTool], forceNonStream: false, onStream: (text: string) => streamed.push(text) }),
+    });
+    expect(result).toMatchObject({
+      text: 'Vitamin D guidance is updated.',
+      webCitations: [{ url: 'https://endocrine.org/guidelines', title: 'Endocrine Society', content: '2024 guideline excerpt' }],
+    });
+    expect(bodies[0]).toMatchObject({
+      tools: [clientTool, { type: 'openrouter:web_search' }],
+      tool_choice: 'auto',
+    });
+
+    // When an OpenRouter endpoint rejects web_search via parameter-routing 404,
+    // strip only the server web_search tool and retain client function tools.
+    const fallbackBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async (_url, init) => {
+        fallbackBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ error: { message: 'No endpoints found that can handle the requested parameters' } }), { status: 404 });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        fallbackBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'Answered without web search.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 4, completion_tokens: 5 } }), { status: 200 });
+      });
+
+    const fallback = await callClaudeAPI(baseChatOptions({ webSearch: true, tools: [clientTool] }));
+    expect(fallback).toMatchObject({
+      text: 'Answered without web search.',
+      diagnostics: expect.objectContaining({ webSearchFallback: true }),
+    });
+    expect(fallbackBodies).toHaveLength(2);
+    expect(fallbackBodies[0]!.tools).toEqual([clientTool, { type: 'openrouter:web_search' }]);
+    expect(fallbackBodies[1]!.tools).toEqual([clientTool]);
+  });
+
+  it('extracts Venice web_search_citations and strips venice web search on 400 rejection', async () => {
+    setAIProvider('venice');
+    updateKeyCache('labcharts-venice-key', 'sk-venice-web');
+    setVeniceE2EE(false);
+    setVeniceModel('llama-3.3-70b');
+    localStorage.setItem('labcharts-venice-models', JSON.stringify([{ id: 'llama-3.3-70b' }]));
+    localStorage.setItem('labcharts-venice-e2ee-models', '[]');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: 'Cited answer^1^' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 10, completion_tokens: 4 },
+      venice_parameters: {
+        web_search_citations: [
+          { url: 'https://pubmed.ncbi.nlm.nih.gov/12345/', title: 'PubMed Study', content: 'Abstract snippet' },
+          { url: 'https://pubmed.ncbi.nlm.nih.gov/12345/', title: 'Duplicate' },
+        ],
+      },
+    }), { status: 200 }));
+
+    const cited = await callClaudeAPI(baseChatOptions({ webSearch: true }));
+    expect(cited).toMatchObject({
+      text: 'Cited answer^1^',
+      webCitations: [{ url: 'https://pubmed.ncbi.nlm.nih.gov/12345/', title: 'PubMed Study', content: 'Abstract snippet' }],
+    });
+
+    const retryBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async (_url, init) => {
+        retryBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ error: { message: 'enable_web_search is not supported for this model' } }), { status: 400 });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        retryBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'Fallback ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 4, completion_tokens: 3 } }), { status: 200 });
+      });
+
+    const retried = await callClaudeAPI(baseChatOptions({ webSearch: true }));
+    expect(retried).toMatchObject({
+      text: 'Fallback ok',
+      diagnostics: expect.objectContaining({ webSearchFallback: true }),
+    });
+    expect(retryBodies[1]).not.toHaveProperty('venice_parameters');
+  });
+
+  it('passes normalized webSearch: false to both edition authorization and callProvider in jsonMode', async () => {
+    const authorizeRequest = vi.fn(async () => true);
+    const callProvider = vi.fn(async () => ({
+      text: '{"ok":true}',
+      usage: { inputTokens: 3, outputTokens: 2 },
+      finishReason: 'stop',
+      truncated: false,
+    }));
+    configureAppExtension({
+      id: 'json-mode-websearch-sync-test',
+      ai: {
+        isCredentialOwned: provider => provider === 'openrouter',
+        requestProcessingApproval: async () => true,
+        authorizeRequest,
+        isProviderCallOwned: ({ provider }) => provider === 'openrouter',
+        callProvider,
+      },
+    });
+    setAIProvider('openrouter');
+    setOpenRouterModel('reviewed/model');
+
+    await expect(callClaudeAPI(baseChatOptions({ jsonMode: true, webSearch: true }))).resolves.toMatchObject({ text: '{"ok":true}' });
+    expect(authorizeRequest).toHaveBeenCalledWith(expect.objectContaining({
+      webSearch: false,
+      request: expect.objectContaining({ webSearch: false }),
+    }));
+    expect(callProvider).toHaveBeenCalledWith(expect.objectContaining({
+      request: expect.objectContaining({ webSearch: false }),
+    }));
   });
 });

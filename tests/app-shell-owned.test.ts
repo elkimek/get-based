@@ -57,6 +57,11 @@ it('preserves every native element, ordered attribute, text, control default and
    ['aria-live','off'],['aria-busy','false'],['aria-label','Conversation'],
   ] as const)messages.setAttribute(name,value);
   expect(current.querySelector('#chat-messages')?.getAttribute('tabindex')).toBe('0');
+  // Reviewed web-search audit delta: generalized auto-search header tooltip.
+  const webSearchLabel = native.querySelector('.chat-websearch-toggle-label')!;
+  expect(webSearchLabel.getAttribute('title')).toBe('Let AI search the web for current information (Venice & OpenRouter)');
+  webSearchLabel.setAttribute('title', 'Let AI search the web automatically when needed');
+  expect(current.querySelector('.chat-websearch-toggle-label')?.getAttribute('title')).toBe('Let AI search the web automatically when needed');
   // Components add inert compiler comments; constrain every candidate annotation
  // while retaining complete native elements, ordered attributes and text.
  const comments=document.createTreeWalker(current,NodeFilter.SHOW_COMMENT);while(comments.nextNode())tree(comments.currentNode);

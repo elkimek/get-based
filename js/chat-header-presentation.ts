@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { getActivePersonality } from './chat-personality-models.js';
-import { getAIProvider, isVeniceE2EEActive, isPpqPrivateModeActive, isRoutstrPrivateModeActive, supportsWebSearch } from './api.js';
+import { getAIProvider, isVeniceE2EEActive, isPpqPrivateModeActive, isRoutstrPrivateModeActive, supportsAutoWebSearch, supportsWebSearch } from './api.js';
 import { getChatBackendDisplay, hasChatResponseBackend, isCodexChatBackend } from './chat-backend-selection.js';
 import { getChatProviderAttestation } from './chat-runtime.js';
 import { getChatContextView } from './chat-context-status.js';
@@ -10,7 +10,16 @@ export function updateSummaryButton() {
   renderChatHeader(projectChatSummary(state.chatHistory, state.chatThreads.find(thread => thread.id === state.currentThreadId)?.summary));
 }
 export function refreshChatHeaderWebSearch() {
-  renderChatHeader({ webSearchVisible: !isCodexChatBackend() && supportsWebSearch(), webSearchEnabled: localStorage.getItem('labcharts-chat-websearch') === 'on' });
+  const provider = getAIProvider();
+  const webSearchVisible = !isCodexChatBackend() && supportsWebSearch(provider);
+  const saved = localStorage.getItem('labcharts-chat-websearch');
+  renderChatHeader({
+    webSearchVisible,
+    webSearchEnabled: saved === 'on' ? true : saved === 'off' ? false : webSearchVisible && supportsAutoWebSearch(provider),
+    webSearchTitle: supportsAutoWebSearch(provider)
+      ? 'Let AI search the web automatically when needed'
+      : 'Search the web with each message (PPQ)',
+  });
 }
 export function updateChatHeaderModel() {
   const available = hasChatResponseBackend(), provider = getAIProvider();

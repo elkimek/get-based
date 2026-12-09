@@ -29,7 +29,7 @@ function enqueueEncryptedWrite(storageKey: string, task: () => Promise<void>): P
 export interface StoredProviderModel extends Record<string, unknown> {
   id: string; name?: string;
   reasoning?: { mandatory?: unknown; supported_efforts?: unknown };
-  model_spec?: { capabilities?: { supportsE2EE?: unknown; supportsVision?: unknown } };
+  model_spec?: { capabilities?: { supportsE2EE?: unknown; supportsVision?: unknown; supportsWebSearch?: unknown } };
 }
 interface StoredLocalAiConfig extends Record<string, unknown> { url: string; model: unknown; mode: unknown; apiKey: unknown }
 

@@ -10,7 +10,7 @@ import { trackUsage } from './schema.js';
 import { showNotification } from './utils.js';
 import {
   getActiveModelDisplay, getActiveModelId, getAIProvider,
-  isPpqPrivateModeActive, isRoutstrPrivateModeActive, isVeniceE2EEActive, supportsWebSearch,
+  isPpqPrivateModeActive, isRoutstrPrivateModeActive, isVeniceE2EEActive, supportsAutoWebSearch, supportsWebSearch,
 } from './api.js';
 import { buildVisionContent, formatImageBlock } from './image-utils.js';
 import {
@@ -424,7 +424,7 @@ export async function sendChatMessage({ prepareRetry = null, retry = null, submi
     || (_msgProvider === 'ppq' && isPpqPrivateModeActive())
     || (_msgProvider === 'routstr' && isRoutstrPrivateModeActive()));
   const _msgAttestation = useCodexAgent ? null : getChatSendProviderAttestation(_msgProvider);
-  const webSearchSupported = !useCodexAgent && supportsWebSearch(_msgProvider);
+  const webSearchSupported = !useCodexAgent && supportsWebSearch(_msgProvider, String(_msgModelId || ''));
   const webSearchEnabled = getChatWebSearchEnabled() && webSearchSupported;
   let aiMsgEl: HTMLElement|null = null;
   let liveMessage: ChatLiveMessageHandle | null = null;
@@ -606,7 +606,13 @@ export async function sendChatMessage({ prepareRetry = null, retry = null, submi
       assistantMsg.truncated = true;
       assistantMsg.finishReason = aiResult.finishReason || 'length';
     }
-    if (webSearchEnabled || (useCodexAgent && ((aiResult as Awaited<ReturnType<typeof callCodexAgent>>)).webSearches?.length)) assistantMsg.webSearch = true;
+    const directRes = useCodexAgent ? null : aiResult as { webCitations?: unknown[]; webSearchExecuted?: boolean };
+    if (directRes?.webCitations?.length) assistantMsg.webSources = directRes.webCitations;
+    if (directRes?.webCitations?.length
+      || (useCodexAgent && (aiResult as Awaited<ReturnType<typeof callCodexAgent>>).webSearches?.length)
+      || (directRes?.webSearchExecuted && !supportsAutoWebSearch(_msgProvider, String(_msgModelId || '')))) {
+      assistantMsg.webSearch = true;
+    }
     if (_msgE2EE) { assistantMsg.e2ee = true; assistantMsg.attestation = getChatSendProviderAttestation(_msgProvider) || _msgAttestation || null; }
     attachLensSources(assistantMsg, _lensResultForMsg);
     if (usage && (usage.inputTokens || usage.outputTokens)) {

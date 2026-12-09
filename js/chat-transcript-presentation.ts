@@ -8,11 +8,21 @@ import { getAIOutputAttribution } from './cli-agent-brand-assets.js';
 import { shouldShowChatPersonaLabel, projectChatMessageAvatar } from './chat-message-avatars.js';
 import { projectChatMessageActions } from './chat-message-actions-contract.js';
 import { projectChatCitations, projectChatStoredImages } from './chat-message-content-contract.js';
+import { normalizeWebSources } from './chat-storage-safety.js';
 import './chat-attestation.js'; // Preserve the shared tooltip installation side effect.
 import { projectAttestationBadge, type AttestationBadgeView } from './chat-attestation-presentation.js';
 import { isChatRenderProductRecsEnabled, getChatRecommendationSectionViews } from './chat-render-runtime.js';
 import type {TipsSectionView} from './tips-presentation.js';
 type ChatMessage = (typeof state.chatHistory)[number];
+
+export interface ChatWebSource { url: string; title: string; host: string; snippet: string | null; }
+export function projectChatWebSources(sources: unknown): ChatWebSource[] | null {
+  const list = normalizeWebSources(sources);
+  return list?.length ? list.map(s => {
+    const u = new URL(s.url), host = u.hostname.replace(/^www\./i, '') || u.host;
+    return { url: s.url, title: s.title || host, host, snippet: s.content ? s.content.slice(0, 300) : null };
+  }) : null;
+}
 
 export interface ChatTranscriptReceipt { readonly badge: AttestationBadgeView | null; }
 export interface ChatTranscriptMessage {
@@ -31,6 +41,7 @@ export interface ChatTranscriptMessage {
   actions: ReturnType<typeof projectChatMessageActions>;
   images: ReturnType<typeof projectChatStoredImages>;
   citations: ReturnType<typeof projectChatCitations>;
+  webSources?: ChatWebSource[];
   usage: { readonly text: string; readonly receipt: ChatTranscriptReceipt | null } | null;
   attribution: string | null;
   emfHint: boolean;
@@ -63,6 +74,7 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
     }
   }
   const sections = role === 'assistant' ? getChatRecommendationSectionViews(message.recSlots) : [];
+  const webSources = role === 'assistant' && Object.hasOwn(message, 'webSources') ? projectChatWebSources(message.webSources) : null;
   return {
     key: message, index, role, label: role === 'user' ? 'You' : message.personalityName || 'AI response',
     body: message.error ? '' : renderMarkdown(message.content), error: message.error ? String(message.content || '') : null,
@@ -74,6 +86,7 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
     ...(role === 'assistant' && Object.hasOwn(message, 'toolActivity') && Array.isArray(message.toolActivity) ? { toolActivity: normalizeChatToolActivity(message.toolActivity) } : {}),
     actions: projectChatMessageActions(state.chatHistory, index), images: projectChatStoredImages(message),
     citations: role === 'assistant' ? projectChatCitations(message.lensSources, message.lensSourceName) : null,
+    ...(webSources ? { webSources } : {}),
     usage, attribution: getAIOutputAttribution(message) === 'Written with Grok' ? 'Written with Grok' : null,
     emfHint: role === 'assistant' && !!message.emfHint && isChatRenderProductRecsEnabled(),
     recommendationAttention: attention,

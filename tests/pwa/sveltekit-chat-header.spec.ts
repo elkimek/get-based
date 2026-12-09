@@ -47,13 +47,14 @@ test('shared static header retains summaries, perspectives and search preference
     await page.goto(server.origin + '/app?dev-sw=1'); await ready(page); await openChat(page); await inspectReceipt(page);
     await expect(page.locator('.chat-header-title')).toContainText('Analyst + 1 perspective');
     await expect(page.locator('.chat-summary-btn')).toHaveAttribute('aria-label', 'View summary');
+    await expect(page.locator('#chat-websearch-checkbox')).toBeChecked();
     await page.locator('#chat-websearch-checkbox').focus(); await page.keyboard.press('Space');
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('labcharts-chat-websearch'))).toBe('on');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('labcharts-chat-websearch'))).toBe('off');
     if (!isMobile) { await page.locator('.chat-fullscreen-btn').click(); await expect(page.locator('.chat-fullscreen-btn')).toHaveAttribute('aria-pressed', 'true'); }
     await page.locator('.chat-summary-btn').click(); await expect(page.locator('#summary-modal-overlay')).toContainText('A persisted summary.'); await page.keyboard.press('Escape');
     server.state.offline = true; await page.close(); const cold = await context.newPage();
     await cold.goto(server.origin + '/app?dev-sw=1'); await ready(cold); await openChat(cold); await inspectReceipt(cold);
-    await expect(cold.locator('#chat-websearch-checkbox')).toBeChecked(); await expect(cold.locator('.chat-header-title')).toContainText('Analyst + 1 perspective');
+    await expect(cold.locator('#chat-websearch-checkbox')).not.toBeChecked(); await expect(cold.locator('.chat-header-title')).toContainText('Analyst + 1 perspective');
     await expect(cold.locator('.chat-summary-btn')).toHaveAttribute('aria-label', 'View summary');
     if (!isMobile) await expect(cold.locator('.chat-fullscreen-btn')).toHaveAttribute('aria-pressed', 'true');
     await cold.locator('.chat-more-menu > summary').click(); await cold.keyboard.press('Escape'); await expect(cold.locator('.chat-more-menu > summary')).toBeFocused(); await expect(cold.locator('#chat-panel')).toHaveClass(/open/);

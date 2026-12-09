@@ -10,6 +10,7 @@
   import ChatRecommendations from './ChatRecommendations.svelte';
   import { ownChatMessageEditorHost, type ChatMessageEditorView } from '../chat-message-editor-component.js';
   import { MESSAGE_BUBBLE, NORMAL_BUBBLE, AUTO_BUBBLE, USER_BUBBLE, ASSISTANT_BUBBLE } from '../chat-transcript-classes.js';
+  import { CITATION_BODY, CITATION_CARD, CITATION_DETAILS, CITATION_LIST, CITATION_SUMMARY_ROW, CITATION_TITLE } from '../chat-message-content-classes.js';
   import type { ChatTranscriptMessage } from '../chat-transcript-presentation.js';
   let { view, liveText = null, activity = [] }: { view: ChatTranscriptMessage; liveText?: string | null; activity?: Activity[] } = $props();
   let editor = $state<ChatMessageEditorView | null>(null);
@@ -46,6 +47,22 @@
     {#if view.usage}<div class="chat-cost-footnote gb:transcript:mt-1.5 gb:transcript:text-[11px] gb:transcript:text-secondary">{view.usage.text}{#if view.usage.receipt}<ChatAttestationBadge view={view.usage.receipt.badge} footnote/>{/if}</div>{/if}
     {#if view.attribution}<div class="chat-provider-attribution gb:transcript:font-[650] gb:transcript:mt-1.5 gb:transcript:text-[11px] gb:transcript:text-secondary">{view.attribution}</div>{/if}
     {#if view.actions}<ChatMessageActions view={view.actions}/>{/if}
+    {#if view.webSources}
+      <details class="chat-web-sources {CITATION_DETAILS}" data-chat-message-content data-chat-message-action="contain-click">
+        <summary class="chat-web-sources-summary {CITATION_SUMMARY_ROW}">🌐 {view.webSources.length} web source{view.webSources.length !== 1 ? 's' : ''}</summary>
+        <div class="chat-web-sources-list {CITATION_LIST}">
+          {#each view.webSources as source}
+            <div class="chat-web-source {CITATION_CARD}">
+              <a href={source.url} target="_blank" rel="noopener noreferrer" class="chat-web-source-link gb:message-content:flex gb:message-content:items-center gb:message-content:gap-2 gb:message-content:px-2.5 gb:message-content:py-1.5 gb:message-content:min-w-0 gb:transcript:text-accent">
+                <span class="{CITATION_TITLE} gb:transcript:font-medium">{source.title}</span>
+                <span class="gb:message-content:shrink-0 gb:message-content:font-mono gb:message-content:text-[10px] gb:message-content:text-secondary">{source.host}</span>
+              </a>
+              {#if source.snippet}<div class={CITATION_BODY}>{source.snippet}</div>{/if}
+            </div>
+          {/each}
+        </div>
+      </details>
+    {/if}
     {#if view.citations}<ChatCitations view={view.citations}/>{/if}
     {#if view.emfHint}<div class="chat-emf-hint gb:transcript:text-xs gb:transcript:text-secondary gb:transcript:mt-2.5 gb:transcript:py-1.5 gb:transcript:px-2.5 gb:transcript:bg-accent-fill gb:transcript:border-l-[3px] gb:transcript:border-accent gb:transcript:rounded-r gb:transcript:leading-normal"><span aria-hidden="true">💡</span> Curious about your EMF environment? <button type="button" class="gb:transcript:border-0 gb:transcript:bg-transparent gb:transcript:p-0 gb:transcript:text-accent gb:transcript:font-medium gb:transcript:cursor-pointer gb:transcript:underline gb:transcript:focus-visible:outline-2 gb:transcript:focus-visible:outline-accent" data-chat-message-action="open-emf-assessment" data-umami-event="emf-nudge-chat">Open the assessment →</button></div>{/if}
     {#if view.recommendations}<ChatRecommendations view={view.recommendations} index={view.index} attention={view.recommendationAttention}/>{/if}

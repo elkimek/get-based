@@ -16,7 +16,7 @@ test('api provider browser coverage exercises OAuth and provider call wrappers',
     const storageRuntime = await import('/js/api-provider-storage-runtime.js');
     const previousStorageRuntime = storageRuntime.configureApiProviderStorageRuntimeDeps({ encryptedSetItem: cryptoMod.encryptedSetCredentialItem });
     const outcomes:Record<string,unknown> = {};
-    type RequestBodyRead={model?:unknown;messages?:{role?:unknown;images?:unknown[]|null}[]|null;options?:{num_predict?:unknown}|null;venice_parameters?:{enable_web_search?:unknown}|null;plugins?:{id?:unknown}[]|null;max_completion_tokens?:unknown;initial_balance_token?:unknown};
+    type RequestBodyRead={model?:unknown;messages?:{role?:unknown;images?:unknown[]|null}[]|null;options?:{num_predict?:unknown}|null;venice_parameters?:{enable_web_search?:unknown;enable_web_citations?:unknown}|null;plugins?:{id?:unknown}[]|null;tools?:{type?:unknown}[]|null;max_completion_tokens?:unknown;initial_balance_token?:unknown};
     const fetchCalls: {url:string;options:RequestInit;body:RequestBodyRead|null}[] = [];
     const savedFetch = window.fetch;
     const savedGetOllamaConfig = (window as unknown as {getOllamaConfig?:unknown}).getOllamaConfig;
@@ -201,8 +201,9 @@ test('api provider browser coverage exercises OAuth and provider call wrappers',
         && customResult.text.includes('localhost:9999/v1/chat/completions')
         && veniceResult.usage.inputTokens === 7
         && customResult.usage.outputTokens === 9
-        && callFor('venice.ai/api/v1/chat/completions')?.body?.venice_parameters?.enable_web_search === 'on'
-        && callFor('openrouter.ai/api/v1/chat/completions')?.body?.plugins?.[0]?.id === 'web'
+        && callFor('venice.ai/api/v1/chat/completions')?.body?.venice_parameters?.enable_web_search === 'auto'
+        && callFor('venice.ai/api/v1/chat/completions')?.body?.venice_parameters?.enable_web_citations === true
+        && callFor('openrouter.ai/api/v1/chat/completions')?.body?.tools?.[0]?.type === 'openrouter:web_search'
         && callFor('openrouter.ai/api/v1/chat/completions')?.body?.max_completion_tokens === 21
         && callFor('api.ppq.ai/chat/completions')?.body?.plugins?.[0]?.id === 'web'
         && callFor('localhost:9999/v1/chat/completions')?.body?.model === 'custom-model';

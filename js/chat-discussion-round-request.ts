@@ -4,7 +4,7 @@ import { callDirectChatWithTools } from './direct-chat-tools.js';
 import { CHAT_SYSTEM_PROMPT } from './chat-system-prompt.js';
 import { trackUsage } from './schema.js';
 import {
-  getAIProvider, getActiveModelId, getActiveModelDisplay, supportsWebSearch,
+  getAIProvider, getActiveModelId, getActiveModelDisplay, supportsAutoWebSearch, supportsWebSearch,
   isPpqPrivateModeActive, isRoutstrPrivateModeActive, isVeniceE2EEActive,
 } from './api.js';
 import { injectLensChunks } from './lab-context-output.js';
@@ -52,14 +52,14 @@ export interface DiscussionAssistantMessage extends Partial<SerializedLensSource
   role: 'assistant'; discussion: true; content: unknown; context: DiscussionRoundRequest['context'];
   personalityName: DiscussionRoundRequest['personality']['name']; personalityIcon: DiscussionRoundRequest['personality']['icon'];
   provider: DiscussionRoundRequest['provider']; agentId: string; modelId: unknown; modelDisplay: unknown;
-  truncated?: boolean; finishReason?: unknown; webSearch?: boolean; agentDrafts?: unknown;
+  truncated?: boolean; finishReason?: unknown; webSearch?: boolean; webSources?: unknown; agentDrafts?: unknown;
   e2ee?: boolean; attestation?: unknown; stopped?: boolean;
   usage?: { inputTokens: unknown; outputTokens: unknown };
 }
 interface AssistantMessageInput {
   fullText: unknown; request: DiscussionRoundRequest; aiResult: unknown; responseTruncated: unknown; attestation: unknown;
 }
-type RoundAIResultReader = { finishReason?: unknown; drafts?: unknown };
+type RoundAIResultReader = { finishReason?: unknown; drafts?: unknown; webCitations?: unknown };
 
 export async function buildDiscussionRoundRequest({ msgText, roundHistory, signal, personalityId }: RoundRequestInput) {
   signal?.throwIfAborted();
@@ -85,7 +85,7 @@ export async function buildDiscussionRoundRequest({ msgText, roundHistory, signa
   const e2ee = !useCodexAgent && ((provider === 'venice' && isVeniceE2EEActive())
     || (provider === 'ppq' && isPpqPrivateModeActive())
     || (provider === 'routstr' && isRoutstrPrivateModeActive()));
-  const webSearchSupported = !useCodexAgent && supportsWebSearch(provider);
+  const webSearchSupported = !useCodexAgent && supportsWebSearch(provider, String(modelId || ''));
   const webSearch = getChatWebSearchEnabled() && webSearchSupported;
 
   const apiMessages = buildTaggedChatMessages(roundHistory, personality.name);
@@ -101,7 +101,6 @@ export async function buildDiscussionRoundRequest({ msgText, roundHistory, signa
     isE2EE: e2ee,
     webSearchEnabled: webSearch,
     webSearchSupported,
-    includeActiveSearchHints: false,
   });
   const systemPrompt = buildChatSystemPrompt({
     basePrompt: CHAT_SYSTEM_PROMPT,
@@ -155,6 +154,8 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
       delete thread.agentPersonaId;
     }
     request.context = mergeAgentContextReceipts(result.toolCalls, request.context);
+    const directRes = result as { webCitations?: unknown[]; webSearchExecuted?: boolean };
+    request.webSearch = Boolean(directRes.webCitations?.length) || (directRes.webSearchExecuted === true && !supportsAutoWebSearch(request.provider, String(request.modelId || '')));
     return result;
   }
 
@@ -239,7 +240,9 @@ export function buildDiscussionAssistantMessage({
     assistantMsg.truncated = true;
     assistantMsg.finishReason = (aiResult as RoundAIResultReader).finishReason || 'length';
   }
-  if (request.webSearch) assistantMsg.webSearch = true;
+  const webCitations = (aiResult as RoundAIResultReader).webCitations;
+  if (Array.isArray(webCitations) && webCitations.length) { assistantMsg.webSources = webCitations; assistantMsg.webSearch = true; }
+  else if (request.webSearch) assistantMsg.webSearch = true;
   if (Array.isArray((aiResult as RoundAIResultReader).drafts) && ((aiResult as RoundAIResultReader).drafts as { length: unknown }).length) {
     assistantMsg.agentDrafts = (aiResult as RoundAIResultReader).drafts;
   }

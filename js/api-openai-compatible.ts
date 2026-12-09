@@ -1,7 +1,8 @@
 // api-openai-compatible.js - shared OpenAI-compatible provider transport.
 
-import { createAIToolCallAccumulator, normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
-import type { AIChatMessage, AIFunctionTool } from '../shared/ai-tool-protocol.js';
+import { createAIToolCallAccumulator, mergeWebCitations, normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
+import type { AIChatMessage, AIFunctionTool, WebCitation } from '../shared/ai-tool-protocol.js';
+export type { WebCitation };
 import { getErrorMessage, getErrorName } from './caught-error.js';
 import { isDebugMode } from './utils.js';
 import {
@@ -76,15 +77,39 @@ export interface ProviderRequestOptions extends OpenAICompatibleOptions {
 }
 export interface OpenAICompatibleTransportOptions {
   useProxy?: boolean; extraBody?: Record<string, unknown>; fetchImpl?: typeof fetch | null;
-  firstReadStallMs?: number;
+  firstReadStallMs?: number; serverTools?: Array<Record<string, unknown>> | undefined;
 }
 interface RequestBody extends Record<string, unknown> { response_format?: ReturnType<typeof jsonResponseFormat> }
-interface CompletionChoice { delta?: { content?: string; reasoning_content?: string; reasoning?: string; tool_calls?: unknown; reasoning_details?: unknown[] }; finish_reason?: unknown;
-  native_finish_reason?: unknown; message?: { content?: string; reasoning_content?: string; reasoning?: string; tool_calls?: unknown; reasoning_details?: unknown[] } }
-interface CompletionResponse { choices?: CompletionChoice[]; error?: { type?: unknown; message?: unknown };
+interface RawAnnotation {
+  type?: unknown;
+  url?: unknown;
+  title?: unknown;
+  content?: unknown;
+  url_citation?: { url?: unknown; title?: unknown; content?: unknown };
+}
+interface CompletionChoice {
+  delta?: { content?: string; reasoning_content?: string; reasoning?: string; tool_calls?: unknown; reasoning_details?: unknown[]; annotations?: RawAnnotation[] };
+  finish_reason?: unknown;
+  native_finish_reason?: unknown;
+  message?: { content?: string; reasoning_content?: string; reasoning?: string; tool_calls?: unknown; reasoning_details?: unknown[]; annotations?: RawAnnotation[] };
+}
+interface CompletionResponse {
+  choices?: CompletionChoice[];
+  error?: { type?: unknown; message?: unknown };
   usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: unknown } };
-  stats?: Record<string, unknown> }
+  stats?: Record<string, unknown>;
+  citations?: unknown[];
+  search_results?: Array<{ url?: unknown; title?: unknown; snippet?: unknown; content?: unknown }>;
+  venice_parameters?: { web_search_citations?: Array<{ url?: unknown; title?: unknown; content?: unknown }> };
+}
 interface PerformanceDiagnostics { tokensPerSecond: number; timeToFirstTokenMs: number; modelLoadMs: number; reasoningTokens: number }
+
+function collectWebCitationsFromResponse(target: WebCitation[], response: CompletionResponse) {
+  const choice = response.choices?.[0];
+  for (const list of [choice?.delta?.annotations, choice?.message?.annotations, response.venice_parameters?.web_search_citations, response.search_results, response.citations]) {
+    mergeWebCitations(target, list);
+  }
+}
 
 export async function fetchWithApiRetry(url: RequestInfo | URL, options: RequestInit, retries = 2, useProxy = false, requestTimeoutMs = FETCH_REQUEST_TIMEOUT_MS) {
   return fetchWithRetry(url, options, {
@@ -147,7 +172,40 @@ function temperatureControlRejected(res: Response, errorText: string) {
     && /temperature[^\n]{0,120}(?:not supported|unsupported|not permitted|not allowed|invalid|fixed)|(?:not supported|unsupported|invalid)[^\n]{0,120}temperature/i.test(errorText);
 }
 
-export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = false, extraBody = {}, fetchImpl = null, firstReadStallMs = 0 } : OpenAICompatibleTransportOptions = {}) {
+function stripWebSearchFromRequestBody(requestBody: RequestBody): boolean {
+  let stripped = false;
+  if (Array.isArray(requestBody.tools)) {
+    const clientTools = requestBody.tools.filter(entry => entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'function');
+    if (clientTools.length !== requestBody.tools.length) {
+      stripped = true;
+      if (clientTools.length) requestBody.tools = clientTools;
+      else { delete requestBody.tools; delete requestBody.tool_choice; }
+    }
+  }
+  if (Array.isArray(requestBody.plugins)) {
+    const rest = requestBody.plugins.filter(entry => !(entry && typeof entry === 'object' && (entry as { id?: unknown }).id === 'web'));
+    if (rest.length !== requestBody.plugins.length) {
+      stripped = true;
+      if (rest.length) requestBody.plugins = rest; else delete requestBody.plugins;
+    }
+  }
+  const params = requestBody.venice_parameters;
+  if (params && typeof params === 'object' && !Array.isArray(params) && 'enable_web_search' in params) {
+    stripped = true;
+    const { enable_web_search: _a, enable_web_citations: _b, include_search_results_in_stream: _c, ...rest } = params as Record<string, unknown>;
+    if (Object.keys(rest).length) requestBody.venice_parameters = rest; else delete requestBody.venice_parameters;
+  }
+  return stripped;
+}
+
+function webSearchControlRejected(res: Response, errorText: string, hasClientTools: boolean) {
+  return (res.status === 400 || res.status === 422) && (
+    /web[_ -]?(?:search|citations)|include_search_results_in_stream|venice_parameters|\bplugins\b/i.test(errorText)
+    || (!hasClientTools && /tools?|tool_choice/i.test(errorText))
+  );
+}
+
+export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = false, extraBody = {}, fetchImpl = null, firstReadStallMs = 0, serverTools = [] } : OpenAICompatibleTransportOptions = {}) {
   const directOpenAIGpt62 = endpoint === 'https://api.openai.com/v1/chat/completions' && !!gpt62BaseModelId(model);
   // OpenAI requires Responses for native tools on these models. Chat can use
   // its structured tool protocol on the same Chat Completions endpoint.
@@ -170,7 +228,11 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     : (maxTokens || 4096);
   const tokenLimitField = needsMaxCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens';
   const body: RequestBody = { model, messages: apiMessages, [tokenLimitField]: effectiveMaxTokens || 4096, ...extraBody };
-  if (tools?.length) { body.tools = tools; body.tool_choice = 'auto'; }
+  const requestTools = [...(tools || []), ...(serverTools || [])];
+  if (requestTools.length) {
+    body.tools = requestTools;
+    if (tools?.length) body.tool_choice = 'auto';
+  }
   if (typeof reasoningEffort === 'string' && reasoningEffort) {
     body.reasoning_effort = directOpenAIGpt62 && (reasoningEffort === 'none' || reasoningEffort === 'minimal') ? 'low' : reasoningEffort;
   }
@@ -219,13 +281,18 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
   let structuredOutputFallback = false;
   let reasoningControlFallback = false;
   let temperatureControlFallback = false;
+  let webSearchFallback = false;
   try {
     let requestBody = { ...body };
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       res = await fetchRequest(requestBody);
       if (res.ok) break;
       const errorText = await res.clone().text();
       if (isOpenRouterParameterRouting404(res, errorText, providerName)) {
+        if (stripWebSearchFromRequestBody(requestBody)) {
+          webSearchFallback = true;
+          continue;
+        }
         if (requestBody.temperature !== undefined) {
           delete requestBody.temperature;
           temperatureControlFallback = true;
@@ -242,6 +309,10 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
           structuredOutputFallback = true;
           continue;
         }
+      }
+      if (webSearchControlRejected(res, errorText, Boolean(tools?.length)) && stripWebSearchFromRequestBody(requestBody)) {
+        webSearchFallback = true;
+        continue;
       }
       if ((requestBody.reasoning_effort || requestBody.reasoning) && reasoningControlRejected(res, errorText)) {
         delete requestBody.reasoning_effort;
@@ -314,6 +385,10 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     throw new Error(errMsg);
   }
 
+  const buildDiagnostics = (performance: PerformanceDiagnostics | null) =>
+    (structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || webSearchFallback || performance)
+      ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(webSearchFallback ? { webSearchFallback } : {}), ...(performance ? { performance } : {}) } }
+      : {};
   if (useStream) {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
@@ -329,6 +404,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     const toolAccumulator = createAIToolCallAccumulator();
     const reasoningDetails: unknown[] = [];
     let reasoningDetailsBytes = 2;
+    const webCitations: WebCitation[] = [];
     const handleSSELine = (line: string, boundary: boolean) => {
       const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
       if (!cleanLine.startsWith('data:')) return;
@@ -337,6 +413,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       try {
         const event = JSON.parse(data) as CompletionResponse;
         if (event.error) throw new Error(redactApiSecretText(event.error.message || JSON.stringify(event.error), [key]));
+        collectWebCitationsFromResponse(webCitations, event);
         const choice = event.choices?.[0];
         const delta = choice?.delta;
         if (choice?.finish_reason) finishReason = choice.finish_reason;
@@ -420,14 +497,17 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       text: fullText,
       ...(toolCalls.length ? { toolCalls, assistantMessage: { role: 'assistant', content: fullText || null, tool_calls: toolCalls,
         ...(reasoningBuf ? { reasoning_content: reasoningBuf } : {}), ...(reasoningDetails.length ? { reasoning_details: reasoningDetails } : {}) } } : {}),
+      ...(webCitations.length ? { webCitations } : {}),
       usage: { inputTokens, outputTokens },
       finishReason,
       truncated: isTokenLimitFinish(finishReason),
-      ...((structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || performance) ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(performance ? { performance } : {}) } } : {}),
+      ...buildDiagnostics(performance),
     };
   }
 
   const data = await res.json() as CompletionResponse;
+  const webCitations: WebCitation[] = [];
+  collectWebCitationsFromResponse(webCitations, data);
   const usage = data.usage || {};
   const choice = data.choices?.[0];
   const msg = choice?.message;
@@ -459,9 +539,10 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     text,
     ...(toolCalls.length ? { toolCalls, assistantMessage: { role: 'assistant', content: text || null, tool_calls: toolCalls,
       ...(msg?.reasoning_content ? { reasoning_content: msg.reasoning_content } : {}), ...(msg?.reasoning_details ? { reasoning_details: msg.reasoning_details } : {}) } } : {}),
+    ...(webCitations.length ? { webCitations } : {}),
     usage: { inputTokens: usage.prompt_tokens || 0, outputTokens: usage.completion_tokens || 0 },
     finishReason,
     truncated: isTokenLimitFinish(finishReason),
-    ...((structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || performance) ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(performance ? { performance } : {}) } } : {}),
+    ...buildDiagnostics(performance),
   };
 }

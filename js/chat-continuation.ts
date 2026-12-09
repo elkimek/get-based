@@ -87,7 +87,7 @@ export async function callChatAPIWithContinuation({ system, messages, maxTokens,
       onStream(partial) {
         if (onStream) onStream(priorText + partial);
       },
-      webSearch,
+      webSearch: false,
       reasoningEffort,
       modelOverride,
     }, provider) as ChatResponse;

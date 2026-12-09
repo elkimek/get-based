@@ -576,15 +576,24 @@ export async function validateVeniceKey(key: string) {
   }
 }
 
-export function supportsWebSearch(provider = getAIProvider()) {
-  if (provider === 'venice') return !isVeniceE2EEActive();
-  if (provider === 'routstr') return false;
+export function supportsWebSearch(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
+  if (provider === 'venice') {
+    if (isVeniceE2EEActive()) return false;
+    try {
+      const models: unknown = modelId && JSON.parse(localStorage.getItem('labcharts-venice-models') || '[]');
+      if (Array.isArray(models) && (models as StoredProviderModel[]).some(m => typeof m?.id === 'string' && visionIdMatches(modelId, m.id, /-\d{8}$/) && m.model_spec?.capabilities?.supportsWebSearch === false)) return false;
+    } catch {}
+    return true;
+  }
   if (provider === 'ppq') return !isPpqPrivateModeActive();
   if (provider === 'custom') return false;
-  if (provider === 'openrouter') {
-    return getAppExtensionAIModelPolicy({ provider })?.allowWebSearch !== false;
-  }
+  if (provider === 'openrouter') return getAppExtensionAIModelPolicy({ provider })?.allowWebSearch !== false;
   return false;
+}
+
+/** True when the active provider supports model-decided ("auto") web search safe to enable by default. */
+export function supportsAutoWebSearch(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
+  return (provider === 'openrouter' || provider === 'venice') && supportsWebSearch(provider, modelId);
 }
 
 function visionIdMatches(modelId: string, vid: string, suffixPattern: RegExp) {

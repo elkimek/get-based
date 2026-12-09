@@ -469,6 +469,7 @@ test('chat panel browser coverage toggles web search and panel chrome', async ({
       document.body.classList.remove('chat-open', 'chat-fullscreen', 'chat-autostart-reserved');
       fab?.classList.remove('hidden');
 
+      await chatPanel.setChatWebSearchEnabled(false);
       await chatPanel.setChatWebSearchEnabled(true);
       outcomes.webSearchTogglePersistsOnAndShowsForProvider =
         chatPanel.getChatWebSearchEnabled() === true
@@ -704,6 +705,7 @@ test('chat summaries cover saved summary modal actions without network calls', a
         downloads.push({ href: this.href, download: this.download });
       };
       summaries.downloadSummary();
+      await new Promise((resolve) => setTimeout(resolve, 1050));
       outcomes.downloadSummaryBuildsMarkdownFile = downloads[0]?.download === 'Wellness__Plan__summary.md'
         && downloads[0]?.href === 'blob:summary-test'
         && revoked.includes('blob:summary-test');

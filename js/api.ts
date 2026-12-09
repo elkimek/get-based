@@ -71,6 +71,7 @@ export {
   renderModelPricingHint,
   selectLatestModelFamilies,
   selectLatestRecommendedModels,
+  supportsAutoWebSearch,
   supportsVision,
   supportsWebSearch,
   validateOpenRouterKey,

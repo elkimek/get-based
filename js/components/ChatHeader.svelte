@@ -28,7 +28,7 @@
     </div>
   </div>
   <div class="chat-header-actions gb:header:flex gb:header:shrink-0 gb:header:items-center gb:header:gap-1.5 gb:header:max-[768px]:gap-1">
-    <label class="chat-websearch-toggle-label gb:header:relative gb:header:flex gb:header:gap-1.5 gb:header:items-center gb:header:min-h-[30px] gb:header:pointer-coarse:min-h-11 gb:header:text-[11px] gb:header:text-secondary gb:header:cursor-pointer gb:header:select-none gb:header:[&[hidden]]:hidden" hidden={!view.webSearchVisible} title="Let AI search the web for current information (Venice &amp; OpenRouter)">
+    <label class="chat-websearch-toggle-label gb:header:relative gb:header:flex gb:header:gap-1.5 gb:header:items-center gb:header:min-h-[30px] gb:header:pointer-coarse:min-h-11 gb:header:text-[11px] gb:header:text-secondary gb:header:cursor-pointer gb:header:select-none gb:header:[&[hidden]]:hidden" hidden={!view.webSearchVisible} title={view.webSearchTitle}>
       <span class="chat-toggle-icon gb:header:hidden gb:header:max-[768px]:inline-flex" aria-hidden="true">
         <svg class={HEADER_ICON} viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="10"/>

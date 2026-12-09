@@ -65,11 +65,15 @@ export async function callOpenRouterAPI(opts: ProviderRequestOptions) {
     if (mandatoryReasoning.effort) requestOpts.reasoningEffort = mandatoryReasoning.effort;
     else delete requestOpts.reasoningEffort;
   }
+  const enableWebSearch = requestOpts.webSearch === true && !requestOpts.jsonMode;
+  if (requestOpts.webSearch !== enableWebSearch && (requestOpts.webSearch !== undefined || enableWebSearch)) {
+    requestOpts = { ...requestOpts, webSearch: enableWebSearch };
+  }
   if (isAppExtensionAICredentialOwned('openrouter')) {
     const authorized = await authorizeAppExtensionAIRequest({
       provider: 'openrouter',
       model: modelId,
-      webSearch: requestOpts.webSearch === true,
+      webSearch: enableWebSearch,
       request: requestOpts,
     });
     if (!authorized) throw new Error('This hosted AI request is not authorized. No data was sent.');
@@ -93,9 +97,9 @@ export async function callOpenRouterAPI(opts: ProviderRequestOptions) {
     ...(requireParameters ? {
       provider: { ...extensionProviderRouting, require_parameters: true },
     } : {}),
-    ...(requestOpts.webSearch ? { plugins: [{ id: 'web' }] } : {}),
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
   };
+  const serverTools = enableWebSearch ? [{ type: 'openrouter:web_search' }] : undefined;
   try {
     const extensionCall = await callAppExtensionAIProvider({
       provider: 'openrouter',
@@ -119,7 +123,7 @@ export async function callOpenRouterAPI(opts: ProviderRequestOptions) {
       'OpenRouter',
       transportOpts,
       { 'HTTP-Referer': getApiLocationOriginRuntime(), 'X-Title': 'getbased' },
-      { extraBody }
+      { extraBody, ...(serverTools ? { serverTools } : {}) }
     );
   } catch (error) {
     const mapped = mapAppExtensionAIProviderError({ provider: 'openrouter', error });

@@ -5,6 +5,7 @@ interface ChatMessageMetadata {
   context?: Array<{ label: unknown; detail?: string }>;
   personality?: string;
   lensSources?: Array<{ source: string; text: string; score?: number }>;
+  webSources?: Array<{ url: string; title?: string; content?: string }>;
   agentDrafts?: Array<{ id: string; profileId: string; kind: string; status: string; summary?: string; payload: Record<string, unknown>; appliedAt?: string }>;
   appControls?: import('../shared/agent-control-contract.js').AppControlRecord[];
 

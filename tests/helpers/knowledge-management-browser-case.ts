@@ -8,7 +8,13 @@ export async function runKnowledgeManagementBrowserCase({ page, context }: { pag
   page.on('request', request => { if (/\/js\/knowledge-(?:file-(?:review|preview)|import-records)\.js(?:[?#]|$)/.test(request.url())) managementReads.push(request.url()); });
   page.on('pageerror', error => errors.push(error.message)); page.on('filechooser', () => choosers++);
   await routeJavaScript(page, '**/js/cloud-ai-consent.js', `export * from '/js/cloud-ai-consent.js?kb-management-native-only'; export async function requestAIProcessingApproval(){return true;} export async function requireAIProcessingApproval(){}`);
-  await context.addInitScript(() => { for (const key of ['tour', 'emptyTour']) localStorage.setItem('labcharts-default-' + key, 'completed'); });
+  await context.addInitScript(() => {
+    for (const key of ['tour', 'emptyTour']) localStorage.setItem('labcharts-default-' + key, 'completed');
+    localStorage.setItem('labcharts-encryption-nudge-dismissed', 'true');
+    if (!localStorage.getItem('labcharts-last-manual-backup') && !localStorage.getItem('labcharts-backup-nudge-snoozed-until')) {
+      localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
+    }
+  });
   await seedDashboardControlProfile(page);
   await page.evaluate(async provider => {
     const api = await import('/js/api.js');
@@ -22,7 +28,7 @@ export async function runKnowledgeManagementBrowserCase({ page, context }: { pag
     const body = route.request().postDataJSON();
     if (body.tools) {
       expect(JSON.stringify(body.tools)).not.toContain('getbased_read_knowledge');
-      for (const tool of body.tools) if (['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) expect(tool.function.parameters.properties.resource.enum).not.toContain('knowledgeImports');
+      for (const tool of body.tools) if (tool.type === 'function' && ['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) expect(tool.function.parameters.properties.resource.enum).not.toContain('knowledgeImports');
     }
     if (protocol === 'structured' && body.tools) { await route.fulfill({ status: 400, json: { error: { message: 'tools not supported by this model' } } }); return; }
     if (round) {
