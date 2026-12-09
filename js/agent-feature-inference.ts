@@ -97,6 +97,9 @@ export async function callCodexFeature(options: CodexFeatureOptions) {
   if (files.length > 4) throw new Error('The CLI companion can analyze up to 4 images or rendered PDF pages at once. Split this import into smaller files.');
   const target = options.execution?.target ?? getAgentHostTarget();
   const agent = options.execution?.agent ?? getAgentHostAgent();
+  if (agent === 'antigravity') {
+    throw new Error('Antigravity supports interactive chat only. Choose another provider in AI settings for background feature jobs.');
+  }
   const assertCurrent = () => { options.signal?.throwIfAborted(); if (options.requestCurrent?.() === false) throw new DOMException('The feature request recipient or owner changed.', 'AbortError'); };
   assertCurrent();
   const models = getCachedAgentModelCatalog(agent, target);

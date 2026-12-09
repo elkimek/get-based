@@ -162,4 +162,23 @@ describe('Linux companion installer', () => {
       ['--user', 'status', '--no-pager', LINUX_COMPANION_SERVICE],
     ]);
   });
+
+  it('falls back to a private runner and XDG autostart when systemd --user is unavailable', () => {
+    const setup = fixture();
+    const noSystemd = vi.fn<CompanionServiceExecutor>(() => {
+      throw Object.assign(new Error('Failed to connect to bus: No medium found'), { code: 'ENOENT' });
+    });
+    const result = installLinuxCompanion({
+      ...setup, nodePath: process.execPath, platform: 'linux', startService: false, execFileSyncImpl: noSystemd,
+    });
+    expect(result.installed).toBe(true);
+    expect(existsSync(result.runnerScript)).toBe(true);
+    expect(readFileSync(result.runnerScript, 'utf8')).toContain('GETBASED_COMPANION_PID_FILE');
+    expect(existsSync(result.autostartFile)).toBe(true);
+    expect(readFileSync(result.autostartFile, 'utf8')).toContain(`Exec=${result.runnerScript}`);
+
+    uninstallLinuxCompanion({ ...setup, execFileSyncImpl: noSystemd });
+    expect(existsSync(result.autostartFile)).toBe(false);
+    expect(existsSync(result.runtimeDirectory)).toBe(false);
+  });
 });

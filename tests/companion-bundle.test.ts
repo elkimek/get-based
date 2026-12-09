@@ -29,5 +29,12 @@ describe('companion distribution bundle', () => {
     expect(() => execFileSync(process.execPath, ['--check', result.outputPath], { encoding: 'utf8' })).not.toThrow();
     const help = execFileSync(process.execPath, [result.outputPath, '--help'], { encoding: 'utf8' });
     expect(help).toBe(execFileSync(process.execPath, ['bin/getbased-companion.js', '--help'], { encoding: 'utf8' }));
+    const posixInstaller = readFileSync(join(outputRoot, 'install-companion.sh'), 'utf8');
+    const windowsInstaller = readFileSync(join(outputRoot, 'install-companion.ps1'), 'utf8');
+    expect(posixInstaller.startsWith('#!/bin/sh\n')).toBe(true);
+    expect(posixInstaller).toContain('SHASUMS256.txt');
+    expect(windowsInstaller).toContain('Get-FileHash');
+    expect(windowsInstaller).toContain('SHASUMS256.txt');
+    expect(() => execFileSync('sh', ['-n', join(outputRoot, 'install-companion.sh')], { encoding: 'utf8' })).not.toThrow();
   });
 });

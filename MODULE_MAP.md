@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7332 |
+| Internal import edges | 7333 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -5976,7 +5976,7 @@ Node-only policy and transport code shared by hosted runtimes.
 
 <details><summary><code>windows</code> family — 1 module</summary>
 
-- [`lib/windows-companion-install.ts`](lib/windows-companion-install.ts) → [`lib/companion-install-support.ts`](lib/companion-install-support.ts)
+- [`lib/windows-companion-install.ts`](lib/windows-companion-install.ts) → [`lib/companion-install-support.ts`](lib/companion-install-support.ts), [`lib/local-agent-registry.ts`](lib/local-agent-registry.ts)
 
 </details>
 

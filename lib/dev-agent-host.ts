@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { prepareAgentHostStorage } from './agent-host-storage.js';
 import { AGENT_TOOL_CONTRACT_VERSION } from '../shared/agent-tool-contract.js';
 import {
-  buildLocalAgentEnvironment, detectLocalAgents, findBundledOpenClawExecutable, isLocalAgentSpecEnabled, publicAgentDescriptors,
-  normalizeAgentVersion, readCommandJson, LOCAL_AGENT_SPECS,
+  buildLocalAgentEnvironment, detectLocalAgents, findBundledOpenClawExecutable,
+  isGrokUnauthenticatedOutput, isLocalAgentSpecEnabled, publicAgentDescriptors, normalizeAgentVersion,
+  readCommandJson, LOCAL_AGENT_SPECS,
 } from './local-agent-registry.js';
 import {
   AGENT_HOST_CAPABILITY_LIST, AGENT_HOST_PROTOCOL_VERSION, GETBASED_COMPANION_VERSION,
@@ -77,6 +78,24 @@ function detectLocalClis(execImpl: typeof execFileSync, env: NodeJS.ProcessEnv, 
         } catch {
           status = 'login_required';
           message = 'Claude Agent is installed, but its API/Console sign-in could not be verified.';
+        }
+      } else if (spec.id === 'grok') {
+        try {
+          const modelsOutput = execImpl(command, ['models'], {
+            encoding: 'utf8', env: childEnv, timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'],
+          });
+          if (isGrokUnauthenticatedOutput(modelsOutput)) {
+            status = 'login_required';
+            message = 'Run `grok login` once, then check the connection again.';
+          }
+        } catch (error) {
+          const output = error && typeof error === 'object'
+            ? `${'stdout' in error ? String(error.stdout || '') : ''}\n${'stderr' in error ? String(error.stderr || '') : ''}`
+            : '';
+          if (isGrokUnauthenticatedOutput(output)) {
+            status = 'login_required';
+            message = 'Run `grok login` once, then check the connection again.';
+          }
         }
       }
       return [{ ...spec, version, status, ...(message ? { message } : {}) }];

@@ -36,8 +36,10 @@ describe('local agent selection UI', () => {
     expect(source).toContain('copy-cli-companion-run');
     expect(source).toContain('copy-cli-companion-start');
     expect(source).toContain('Connect your installed CLI agents');
-    expect(source).toContain('getbased-companion.mjs');
+    expect(source).toContain('install-companion.sh');
+    expect(source).toContain('install-companion.ps1');
     expect(source).toContain('Review the source on GitHub');
+    expect(source).toContain('bin/getbased-companion.ts');
     expect(settings).not.toContain('controlCLICompanion');
     expect(settings).not.toContain('copyCLICompanionRunCommand');
     expect(source).toContain('cliController.control(action)');
@@ -52,7 +54,7 @@ describe('local agent selection UI', () => {
 
   it('maps every supported CLI to a local vendor mark', () => {
     const serviceWorker = readServiceWorkerSource(relative => read(relative));
-    for (const agent of ['codex', 'claude', 'opencode', 'hermes', 'grok', 'openclaw']) {
+    for (const agent of ['codex', 'claude', 'opencode', 'hermes', 'grok', 'openclaw', 'antigravity']) {
       expect(getCLIAgentBrandAsset(agent)).toBe(`/brands/cli-agent-${agent}.svg`);
       expect(renderCLIAgentBrandIcon(agent)).toContain(`src="/brands/cli-agent-${agent}.svg"`);
       expect(read(`brands/cli-agent-${agent}.svg`)).toContain('<svg');
@@ -62,6 +64,7 @@ describe('local agent selection UI', () => {
     expect(renderCLIAgentBrandIcon('unknown')).toContain('local-agent-icon-fallback');
     expect(read('brands/cli-agent-grok.svg')).not.toContain('data:image');
     expect(read('brands/cli-agent-claude.svg')).not.toContain('data:image');
+    expect(read('brands/cli-agent-antigravity.svg')).not.toContain('data:image');
     expect(read('brands/CLI_AGENTS.md')).toContain('do not represent a partnership, sponsorship, or');
   });
 
@@ -99,21 +102,21 @@ describe('local agent selection UI', () => {
     expect(source).toContain("provider === 'cli'");
   });
 
-  it('offers self-contained download commands for Linux, macOS, and Windows', () => {
+  it('offers self-contained prerequisite-installing bootstrap commands for Linux, macOS, and Windows', () => {
     expect(getLinuxCompanionRunCommand({ hostname: 'localhost', origin: 'http://localhost:8000' }))
-      .toContain("curl -fsSL 'http://localhost:8000/getbased-companion.mjs'");
+      .toContain("curl -fsSL 'http://localhost:8000/install-companion.sh'");
     expect(getLinuxCompanionInstallCommand({ hostname: 'localhost', origin: 'http://localhost:8000' }))
-      .toContain('getbased-companion.mjs" install');
+      .toContain('sh "$f" install --origin \'http://localhost:8000\'');
     expect(getLinuxCompanionRunCommand({
       hostname: 'app.getbased.health', origin: 'https://app.getbased.health',
-    })).toContain("curl -fsSL 'https://app.getbased.health/getbased-companion.mjs'");
+    })).toContain("curl -fsSL 'https://app.getbased.health/install-companion.sh'");
     expect(getLinuxCompanionInstallCommand({
       hostname: 'app.getbased.health', origin: 'https://app.getbased.health',
-    })).toContain('getbased-companion.mjs" install');
+    })).toContain('sh "$f" install --origin \'https://app.getbased.health\'');
     expect(getCompanionCommand('macos', 'run', { origin: 'https://app.getbased.health' }))
-      .toContain('${TMPDIR:-/tmp}/getbased-companion.mjs" run');
+      .toContain('sh "$f" run --origin \'https://app.getbased.health\'');
     expect(getCompanionCommand('windows', 'install', { origin: 'https://app.getbased.health' }))
-      .toContain("Invoke-WebRequest 'https://app.getbased.health/getbased-companion.mjs' -OutFile $p; node $p install");
+      .toContain("Invoke-WebRequest -UseBasicParsing 'https://app.getbased.health/install-companion.ps1' -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -Action install -Origin 'https://app.getbased.health'");
     expect(detectCompanionPlatform({ platform: 'Win32' })).toBe('windows');
     expect(detectCompanionPlatform({ platform: 'MacIntel' })).toBe('macos');
     expect(detectCompanionPlatform({ platform: 'Linux x86_64' })).toBe('linux');

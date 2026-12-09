@@ -1,6 +1,6 @@
 // Shared installation operations; platform launchers and service commands stay explicit.
 import { randomBytes } from 'node:crypto';
-import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { LOCAL_AGENT_SPECS, isLocalAgentSpecEnabled, resolveLocalAgentCommand } from './local-agent-registry.js';
 
@@ -24,6 +24,7 @@ export interface CompanionServiceSource extends CompanionLaunch {
   codexCommand?: string;
   sourceCodexHome?: string;
   agentCommands?: Record<string, string>;
+  pidFile?: string;
 }
 export interface PosixCompanionPaths { runtimeDirectory: string; installedBundle: string; serviceFile: string; launcher: string }
 export interface CompanionRuntimeOptions {
@@ -58,15 +59,66 @@ export function prepareCompanionAgentCommands(env: NodeJS.ProcessEnv, platform: 
     const command = resolveLocalAgentCommand(spec, { env, platform, homeDirectory });
     return command ? [[spec.env, command]] : [];
   }));
-  if (!Object.keys(agentCommands).length) throw new Error('No supported CLI agent was found. Install Codex, OpenCode, Hermes, Grok, or OpenClaw first.');
+  if (!Object.keys(agentCommands).length) throw new Error('No supported CLI agent was found. Install Codex, OpenCode, Hermes, Grok, OpenClaw, or Antigravity first.');
   if (String(env.GETBASED_ENABLE_CLAUDE_AGENT || '').trim().toLowerCase() === 'api-console') {
     agentCommands.GETBASED_ENABLE_CLAUDE_AGENT = 'api-console';
   }
   return agentCommands;
 }
 
-function shellQuote(value: string) {
+export function shellQuote(value: string) {
   return `'${String(value).replaceAll("'", "'\\''").replace(/[\r\n\0]/g, '')}'`;
+}
+
+export function mergeServicePath(existingPath: string, extraDirectories: readonly string[], separator: string) {
+  const seen = new Set<string>();
+  const entries: string[] = [];
+  const normalize = separator === ';' ? (v: string) => v.toLowerCase() : (v: string) => v;
+  const add = (value: string) => {
+    const trimmed = String(value || '').trim();
+    if (!trimmed || trimmed === '.') return;
+    const key = normalize(trimmed);
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push(trimmed);
+  };
+  for (const dir of String(existingPath || '').split(separator)) add(dir);
+  for (const dir of extraDirectories) add(dir);
+  return entries.join(separator);
+}
+
+export function readCompanionPid(pidFile: string): number | null {
+  try {
+    if (!pidFile || !existsSync(pidFile)) return null;
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    return Number.isInteger(pid) && pid > 1 ? pid : null;
+  } catch { return null; }
+}
+
+export function isProcessAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException)?.code === 'EPERM'; }
+}
+
+export function sleepSync(ms: number) {
+  if (ms <= 0) return;
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* fallback no-op */ }
+}
+
+export function stopCompanionPid(pidFile: string): boolean {
+  const pid = readCompanionPid(pidFile);
+  if (!pid) return false;
+  if (!isProcessAlive(pid)) {
+    try { rmSync(pidFile, { force: true }); } catch {}
+    return false;
+  }
+  try { process.kill(pid, 'SIGTERM'); } catch {}
+  for (let i = 0; i < 15 && isProcessAlive(pid); i += 1) sleepSync(100);
+  if (isProcessAlive(pid)) {
+    try { process.kill(pid, 'SIGKILL'); } catch {}
+  }
+  try { rmSync(pidFile, { force: true }); } catch {}
+  return true;
 }
 
 function replaceFileAtomically(destination: string, mode: number, writeTemp: (tempPath: string) => void) {

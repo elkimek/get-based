@@ -48,7 +48,8 @@ function scopedAgentModelEffortKey(agentId: string, targetId: string, modelId: s
 }
 
 export function getChatBackend() {
-  const blocked = getAgentHostAgent() === 'claude' && isOfficialAgentChatPage();
+  const agent = getAgentHostAgent();
+  const blocked = (agent === 'claude' || agent === 'antigravity') && isOfficialAgentChatPage();
   return localStorage.getItem(BACKEND_KEY) === 'codex' && !blocked ? 'codex' : 'direct';
 }
 

@@ -88,4 +88,20 @@ describe('macOS companion installer', () => {
     expect(paths.runtimeDirectory).toBe('/Users/alex/Library/Application Support/getbased/companion');
     expect(paths.serviceFile).toBe(`/Users/alex/Library/LaunchAgents/${MACOS_COMPANION_LABEL}.plist`);
   });
+
+  it('retries launchctl bootstrap after transient bootout race and falls back to user domain when gui domain fails', () => {
+    const setup = fixture();
+    let bootstrapAttempts = 0;
+    const launchctl = vi.fn<CompanionServiceExecutor>((_cmd, args) => {
+      if (args[0] === 'bootstrap' && args[1] === 'gui/501') {
+        bootstrapAttempts += 1;
+        throw new Error('Bootstrap failed: 5: Input/output error');
+      }
+    });
+    const result = installMacOSCompanion({ ...setup, execFileSyncImpl: launchctl });
+    expect(result.installed).toBe(true);
+    expect(bootstrapAttempts).toBe(3);
+    expect(launchctl).toHaveBeenCalledWith('launchctl', ['bootstrap', 'user/501', result.serviceFile], expect.anything());
+    expect(launchctl).toHaveBeenCalledWith('launchctl', ['kickstart', '-k', `user/501/${MACOS_COMPANION_LABEL}`], expect.anything());
+  });
 });

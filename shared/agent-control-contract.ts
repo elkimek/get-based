@@ -128,7 +128,7 @@ export function parseAssistantConnectionPatch(value: unknown): AssistantConnecti
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
   if (Object.keys(input).some(key => !['connectionId', 'model', 'effort'].includes(key)) || typeof input.connectionId !== 'string'
-    || !/^(?:direct:(?:ollama|venice|openrouter|routstr|ppq|custom)|cli:(?:codex|claude|opencode|hermes|grok|openclaw):[a-z0-9-]{1,80})$/.test(input.connectionId)
+    || !/^(?:direct:(?:ollama|venice|openrouter|routstr|ppq|custom)|cli:(?:codex|claude|opencode|hermes|grok|openclaw|antigravity):[a-z0-9-]{1,80})$/.test(input.connectionId)
     || !Object.hasOwn(input, 'model') || !parseAssistantSelectionPatch({ model: input.model, ...(Object.hasOwn(input, 'effort') ? { effort: input.effort } : {}) })) return null;
   return { ...input } as unknown as AssistantConnectionPatch;
 }

@@ -17,6 +17,19 @@ interface OpenClawPayload extends Record<string, unknown> {
   models?: (Record<string, unknown> | null)[] | null;
   payloads?: ({ text?: unknown } | null)[] | null;
   usage?: { input?: unknown; output?: unknown } | null;
+  result?: {
+    payloads?: ({ text?: unknown } | null)[] | null;
+    meta?: {
+      aborted?: unknown;
+      finalAssistantVisibleText?: unknown;
+      agentMeta?: {
+        sessionId?: unknown;
+        provider?: unknown;
+        model?: unknown;
+        usage?: { input?: unknown; output?: unknown } | null;
+      } | null;
+    } | null;
+  } | null;
 }
 interface OpenClawClientOptions extends ProcessAdapterOptions<FileAgentSpawner> {
   mode?: 'isolated' | 'gateway';
@@ -63,19 +76,37 @@ export function normalizeOpenClawModelCatalog(payload: OpenClawPayload | null | 
 
 export function extractOpenClawResult(payload: OpenClawPayload | null | undefined) {
   if (!payload || typeof payload !== 'object') throw new Error('OpenClaw returned an invalid response.');
-  if (payload.ok !== true || payload.status !== 'ok') {
+  // `openclaw agent exec --json` returns `{ ok: true, status: 'ok', final, payloads, model, provider, sessionId, usage }`.
+  // `openclaw agent --json` (gateway mode) omits `ok` and nests data under `result.payloads` / `result.meta.agentMeta`.
+  const gatewayResult = payload.result && typeof payload.result === 'object' ? payload.result : null;
+  const gatewayMeta = gatewayResult?.meta && typeof gatewayResult.meta === 'object' ? gatewayResult.meta : null;
+  const agentMeta = gatewayMeta?.agentMeta && typeof gatewayMeta.agentMeta === 'object' ? gatewayMeta.agentMeta : null;
+  const isGatewayOk = payload.ok === undefined && payload.status === 'ok' && Boolean(gatewayResult);
+  const isExecOk = payload.ok === true && payload.status === 'ok';
+  if ((!isExecOk && !isGatewayOk) || gatewayMeta?.aborted === true) {
     throw new Error(cleanText((payload.error as { message?: unknown } | null | undefined)?.message || payload.error, 1_000) || 'OpenClaw could not complete the request.');
   }
-  const payloadText = Array.isArray(payload.payloads)
-    ? payload.payloads.map(item => cleanText(item?.text, MAX_OUTPUT_BYTES)).filter(Boolean).join('\n\n') : '';
+  const payloads = Array.isArray(payload.payloads)
+    ? payload.payloads
+    : Array.isArray(gatewayResult?.payloads)
+      ? gatewayResult.payloads
+      : [];
+  const payloadText = payloads.map(item => cleanText(item?.text, MAX_OUTPUT_BYTES)).filter(Boolean).join('\n\n');
+  const rawUsage = payload.usage && typeof payload.usage === 'object'
+    ? payload.usage
+    : agentMeta?.usage && typeof agentMeta.usage === 'object'
+      ? agentMeta.usage
+      : null;
   return {
-    text: cleanText(payload.final, MAX_OUTPUT_BYTES) || payloadText,
-    model: cleanText(payload.model, 160),
-    provider: cleanText(payload.provider, 80),
-    sessionId: cleanText(payload.sessionId, 200),
-    usage: payload.usage && typeof payload.usage === 'object' ? {
-      inputTokens: Number(payload.usage.input || 0),
-      outputTokens: Number(payload.usage.output || 0),
+    text: cleanText(payload.final, MAX_OUTPUT_BYTES)
+      || cleanText(gatewayMeta?.finalAssistantVisibleText, MAX_OUTPUT_BYTES)
+      || payloadText,
+    model: cleanText(payload.model, 160) || cleanText(agentMeta?.model, 160),
+    provider: cleanText(payload.provider, 80) || cleanText(agentMeta?.provider, 80),
+    sessionId: cleanText(payload.sessionId, 200) || cleanText(agentMeta?.sessionId, 200),
+    usage: rawUsage ? {
+      inputTokens: Number(rawUsage.input || 0),
+      outputTokens: Number(rawUsage.output || 0),
     } : null,
   };
 }

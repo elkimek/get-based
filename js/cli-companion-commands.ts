@@ -13,11 +13,13 @@ function getCompanionDownloadOrigin(location: CompanionLocation = {}) {
 }
 
 export function getCompanionCommand(platform: CompanionPlatform, action: 'run' | 'install' | 'start', location: CompanionLocation = {}) {
-  const url = `${getCompanionDownloadOrigin(location)}/getbased-companion.mjs`;
+  const origin = getCompanionDownloadOrigin(location);
   if (platform === 'windows') {
-    return `$ErrorActionPreference='Stop'; $p=Join-Path $env:TEMP 'getbased-companion.mjs'; Invoke-WebRequest '${url}' -OutFile $p; node $p ${action}`;
+    const url = `${origin}/install-companion.ps1`;
+    return `$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; $p=Join-Path $env:TEMP 'getbased-install-companion.ps1'; Invoke-WebRequest -UseBasicParsing '${url}' -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -Action ${action} -Origin '${origin}'`;
   }
-  return `curl -fsSL '${url}' -o "\${TMPDIR:-/tmp}/getbased-companion.mjs" && node "\${TMPDIR:-/tmp}/getbased-companion.mjs" ${action}`;
+  const url = `${origin}/install-companion.sh`;
+  return `f="\${TMPDIR:-/tmp}/getbased-install-companion.sh"; if command -v curl >/dev/null; then curl -fsSL '${url}' -o "$f"; else wget -qO "$f" '${url}'; fi && sh "$f" ${action} --origin '${origin}'`;
 }
 
 export function getLinuxCompanionInstallCommand(location: CompanionLocation = {}) {

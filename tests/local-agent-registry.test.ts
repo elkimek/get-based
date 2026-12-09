@@ -1,8 +1,11 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
-  buildLocalAgentEnvironment, findBundledOpenClawExecutable, normalizeAgentVersion, readCommandJson,
+  buildLocalAgentEnvironment, detectLocalAgents, findBundledOpenClawExecutable, normalizeAgentVersion, readCommandJson,
   resolveAgentLaunch, resolveWindowsNodeShim, localAgentArguments, usesOpenCodeV2Configuration,
 } from '../lib/local-agent-registry.js';
 
@@ -35,12 +38,14 @@ describe('local CLI process resolution', () => {
   it('keeps network configuration but excludes provider keys and companion credentials', () => {
     const environment = buildLocalAgentEnvironment({
       HOME: '/home/test', PATH: '/usr/bin', HTTPS_PROXY: 'http://proxy.test', NO_PROXY: 'localhost',
+      XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
       OPENCLAW_PROFILE: 'work', OPENCLAW_STATE_DIR: '/home/test/.openclaw-work',
       OPENCLAW_PREFIX: '/opt/openclaw', OPENCLAW_INCLUDE_ROOTS: '/home/test/config',
       OPENAI_API_KEY: 'secret', ANTHROPIC_API_KEY: 'secret', GETBASED_AGENT_HOST_TOKEN: 'secret',
     });
     expect(environment).toMatchObject({
       HOME: '/home/test', PATH: '/usr/bin', HTTPS_PROXY: 'http://proxy.test', NO_PROXY: 'localhost',
+      XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
       OPENCLAW_PROFILE: 'work', OPENCLAW_STATE_DIR: '/home/test/.openclaw-work',
       OPENCLAW_PREFIX: '/opt/openclaw', OPENCLAW_INCLUDE_ROOTS: '/home/test/config',
       CI: '1', NO_COLOR: '1', TERM: 'dumb',
@@ -92,4 +97,81 @@ it('isolates modern OpenCode plugins and native tools without forwarding config 
  expect(config.plugins).toEqual(['-*','opencode.*']);expect(config.permissions).toEqual([{action:'*',resource:'*',effect:'deny'},{action:'getbased_*',resource:'*',effect:'allow'}]);
  expect(JSON.stringify(env)).not.toContain('private-');expect(source.OPENCODE_CONFIG_CONTENT).toBe('private-config');
  expect(buildLocalAgentEnvironment(source,{id:'opencode',version:'1.18.23'})).not.toHaveProperty('OPENCODE_CONFIG_CONTENT');
+});
+
+it('preserves mixed-case Windows Path/PathExt/SystemRoot keys in sanitized child environments', () => {
+  const env = buildLocalAgentEnvironment({
+    Path: 'C:\\Windows\\System32;C:\\Node',
+    PathExt: '.EXE;.CMD;.BAT',
+    SYSTEMROOT: 'C:\\Windows',
+    COMSPEC: 'C:\\Windows\\System32\\cmd.exe',
+    OPENAI_API_KEY: 'should-stay-private',
+  });
+  expect(env.PATH).toBe('C:\\Windows\\System32;C:\\Node');
+  expect(env.PATHEXT).toBe('.EXE;.CMD;.BAT');
+  expect(env.SystemRoot).toBe('C:\\Windows');
+  expect(env.ComSpec).toBe('C:\\Windows\\System32\\cmd.exe');
+  expect(env).not.toHaveProperty('OPENAI_API_KEY');
+});
+
+it('detects unauthenticated Grok CLI as login_required instead of ready', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gb-grok-auth-'));
+  try {
+    const binDir = join(dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const grokBin = join(binDir, 'grok');
+    writeFileSync(grokBin, '#!/bin/sh\nexit 0\n');
+    chmodSync(grokBin, 0o755);
+    const detected = detectLocalAgents({
+      platform: 'linux',
+      env: { PATH: binDir, HOME: dir },
+      execFileSyncImpl: ((_cmd: string, args: readonly string[]) => {
+        if (args.includes('--version')) return 'grok 1.0.106 [stable]\n';
+        if (args.includes('models')) return 'You are not authenticated.\n\nDefault model: grok-4.6\n';
+        return '';
+      }) as typeof import('node:child_process').execFileSync,
+    });
+    expect(detected).toHaveLength(1);
+    expect(detected[0]).toMatchObject({
+      id: 'grok',
+      status: 'login_required',
+      compatible: true,
+      message: 'Run `grok login` once, then check the connection again.',
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('detects Antigravity CLI (agy) with isolated ACP flags without running agy models', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gb-agy-auth-'));
+  try {
+    const binDir = join(dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const agyBin = join(binDir, 'agy');
+    writeFileSync(agyBin, '#!/bin/sh\nexit 0\n');
+    chmodSync(agyBin, 0o755);
+    const seenArgs: string[][] = [];
+    const detected = detectLocalAgents({
+      platform: 'linux',
+      env: { PATH: binDir, HOME: dir },
+      execFileSyncImpl: ((_cmd: string, args: readonly string[]) => {
+        seenArgs.push([...args]);
+        if (args.includes('--version')) return '1.5.27\n';
+        return '';
+      }) as typeof import('node:child_process').execFileSync,
+    });
+    expect(detected).toHaveLength(1);
+    expect(seenArgs).toEqual([['--version']]);
+    expect(detected[0]).toMatchObject({
+      id: 'antigravity',
+      name: 'Antigravity',
+      protocol: 'acp',
+      args: ['acp', '--stdio', '--disable-telemetry', '--include-default-customizations=false', '--sandbox', '--process-per-session'],
+      status: 'available',
+      compatible: true,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

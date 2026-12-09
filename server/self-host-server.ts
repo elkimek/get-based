@@ -17,6 +17,7 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp',
   '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.pdf': 'application/pdf',
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8',
   '.xml': 'application/xml', '.webmanifest': 'application/manifest+json',
 };
 

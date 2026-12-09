@@ -109,6 +109,7 @@ export const _isAllowedProxyUrl = isAllowedProxyUrl;
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
   '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8',
   '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
   '.pdf': 'application/pdf', '.txt': 'text/plain', '.xml': 'application/xml', '.wasm': 'application/wasm',
@@ -200,7 +201,7 @@ const APP_ASSETS = new Set([
   '/icon.svg', '/icon-192.png', '/icon-512.png', '/avatar.svg', '/banner.svg',
   '/dashboard.png', '/anti-tpo-unavailable.png', '/er.svg', '/er-mask.png',
   '/robots.txt', '/sitemap.xml', '/getbased-companion.mjs',
-  '/getbased-companion.mjs.sig',
+  '/getbased-companion.mjs.sig', '/install-companion.sh', '/install-companion.ps1',
   '/.well-known/mcp.json', '/.well-known/agent-skills/index.json',
   '/.well-known/agent-skills/getbased-health-data/SKILL.md',
   '/data/demo-female.json', '/data/demo-male.json', '/data/emf-assessment-template.html',

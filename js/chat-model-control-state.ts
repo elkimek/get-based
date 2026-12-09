@@ -29,6 +29,7 @@ const PROVIDER_LABELS = Object.freeze({
   hermes: 'Hermes Agent',
   grok: 'Grok Build',
   openclaw: 'OpenClaw',
+  antigravity: 'Antigravity',
 });
 
 function titleCase(value: unknown) {

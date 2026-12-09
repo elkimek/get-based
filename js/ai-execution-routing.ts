@@ -30,7 +30,7 @@ export type AssistantExecutionRoute = DirectExecutionRoute | CodexExecutionRoute
 
 const CLI_PROVIDER_NAMES: Readonly<Record<string, string>> = Object.freeze({
   codex: 'Codex CLI', claude: 'Claude Agent', opencode: 'OpenCode',
-  hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw',
+  hermes: 'Hermes Agent', grok: 'Grok Build', openclaw: 'OpenClaw', antigravity: 'Antigravity',
 });
 
 export function getAssistantExecutionRoute(): AssistantExecutionRoute {

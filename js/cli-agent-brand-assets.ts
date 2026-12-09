@@ -10,6 +10,7 @@ const CLI_AGENT_BRAND_ASSETS: Readonly<Record<string, string>> = Object.freeze({
   hermes: '/brands/cli-agent-hermes.svg',
   grok: '/brands/cli-agent-grok.svg',
   openclaw: '/brands/cli-agent-openclaw.svg',
+  antigravity: '/brands/cli-agent-antigravity.svg',
 });
 
 export function getCLIAgentBrandAsset(agentId: string): string {

@@ -7,7 +7,10 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { CompanionInstallOptions, CompanionLocationOptions, CompanionServiceOptions, CompanionServiceCommand, CompanionServiceSource } from './companion-install-support.js';
-import { prepareCompanionAgentCommands, requireSafeAbsolutePath, installPosixCompanionFiles, findExecutable } from './companion-install-support.js';
+import {
+  findExecutable, installPosixCompanionFiles, mergeServicePath,
+  prepareCompanionAgentCommands, requireSafeAbsolutePath, sleepSync,
+} from './companion-install-support.js';
 
 export const MACOS_COMPANION_LABEL = 'health.getbased.companion';
 
@@ -71,9 +74,15 @@ export function installMacOSCompanion(options: CompanionInstallOptions) {
   const codexCommand = agentCommands.GETBASED_CODEX_COMMAND || '';
   const sourceCodexHome = requireSafeAbsolutePath(env.GETBASED_SOURCE_CODEX_HOME || env.CODEX_HOME || join(homeDirectory, '.codex'), 'Codex home');
   const paths = resolveMacOSCompanionPaths({ env, homeDirectory });
+  const pathValue = mergeServicePath(env.PATH || '', [
+    dirname(nodePath),
+    ...Object.entries(agentCommands).filter(([name]) => name.endsWith('_COMMAND')).map(([, value]) => dirname(value)),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+  ], ':');
   const serviceSource = renderMacOSCompanionService({
     nodePath, bundlePath: paths.installedBundle, codexCommand, sourceCodexHome, agentCommands,
-    pathValue: env.PATH || dirname(Object.values(agentCommands)[0]!), logFile: paths.logFile,
+    pathValue, logFile: paths.logFile,
   });
   if (options.dryRun) return { ...paths, nodePath, codexCommand, serviceSource, installed: false };
 
@@ -81,10 +90,34 @@ export function installMacOSCompanion(options: CompanionInstallOptions) {
 
   const run = options.execFileSyncImpl || execFileSync;
   if (options.startService !== false) {
-    const target = `gui/${options.uid ?? process.getuid?.() ?? 0}`;
-    try { run('launchctl', ['bootout', `${target}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
-    run('launchctl', ['bootstrap', target, paths.serviceFile], { stdio: 'inherit', env });
-    run('launchctl', ['kickstart', '-k', `${target}/${MACOS_COMPANION_LABEL}`], { stdio: 'inherit', env });
+    const uid = options.uid ?? process.getuid?.() ?? 0;
+    let domain = `gui/${uid}`;
+    try { run('launchctl', ['bootout', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+    // macOS `bootout` tears down asynchronously; retry briefly on transient bootstrap errors
+    // and fall back to `user/<uid>` for headless SSH sessions without a GUI domain.
+    let bootstrapped = false;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3 && !bootstrapped; attempt += 1) {
+      try {
+        run('launchctl', ['bootstrap', domain, paths.serviceFile], { stdio: 'inherit', env });
+        bootstrapped = true;
+      } catch (error) {
+        lastError = error;
+        try { run('launchctl', ['enable', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+        if (attempt < 2) sleepSync(200);
+      }
+    }
+    if (!bootstrapped) {
+      domain = `user/${uid}`;
+      try { run('launchctl', ['bootout', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+      try { run('launchctl', ['enable', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+      try {
+        run('launchctl', ['bootstrap', domain, paths.serviceFile], { stdio: 'inherit', env });
+      } catch {
+        throw lastError;
+      }
+    }
+    run('launchctl', ['kickstart', '-k', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'inherit', env });
   }
   return { ...paths, nodePath, codexCommand, serviceSource, installed: true };
 }

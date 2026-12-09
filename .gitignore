@@ -46,6 +46,8 @@ test-data.json
 !er-mask.png
 # Build artifacts
 /getbased-companion.mjs
+/install-companion.sh
+/install-companion.ps1
 artifacts/
 dist/
 out/
@@ -309,6 +311,7 @@ deploy/profile-share/data/
 /server/agent-host-server.js
 /bin/getbased-companion.js
 /scripts/build-companion-bundle.mjs
+/scripts/companion-bootstrap-scripts.mjs
 
 # Native AI transport and runtime foundations
 /js/api-transport.js
@@ -4194,7 +4197,9 @@ tests/pwa/sveltekit-island-ownership.spec.js.map
 /js/portable-profile-data.js
 /js/withings-measurement-version.js
 /tests/helpers/synthetic-openrouter.js
-/getbased-companion.mjs.sig
+/getbased-companion.mjs
+/install-companion.sh
+/install-companion.ps1.sig
 /tests/backup-replacement.test.js
 /js/profile-share-history.js
 /tests/measurement-audit-regressions.test.js

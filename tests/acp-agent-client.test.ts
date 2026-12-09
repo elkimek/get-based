@@ -188,3 +188,84 @@ it('resumes a saved session before considering a new session', async () => {
   expect(request).toHaveBeenCalledExactlyOnceWith('session/resume',{sessionId:'saved',cwd:'/tmp',mcpServers:[]});
   expect(client.sessions.has('saved')).toBe(true);
 });
+
+it('surfaces an actionable Grok sign-in error when ACP rejects unauthenticated sessions', async () => {
+  const client = new ACPAgentClient({ id: 'grok', command: 'grok', args: ['agent', 'stdio'], cwd: '/tmp' });
+  const write = vi.fn();
+  client.child = { stdin: { write } } as unknown as ChildProcessWithoutNullStreams;
+  const promise = client.request('session/new', { cwd: '/tmp', mcpServers: [] });
+  client.handleLine(JSON.stringify({
+    jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Authentication required' },
+  }));
+  await expect(promise).rejects.toThrow('Grok requires sign-in. Run `grok login` once, then check the connection again.');
+});
+
+it('normalizes Antigravity auth errors and denies non-getbased tools on session/request_permission', async () => {
+  const client = new ACPAgentClient({ id: 'antigravity', command: 'agy', args: ['acp', '--stdio'], cwd: '/tmp' });
+  const write = vi.fn();
+  client.child = { stdin: { write } } as unknown as ChildProcessWithoutNullStreams;
+
+  const authPromise = client.request('session/new', { cwd: '/tmp', mcpServers: [] });
+  client.handleLine(JSON.stringify({
+    jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Authentication required' },
+  }));
+  await expect(authPromise).rejects.toThrow('Antigravity requires sign-in. Run `agy acp --login` once, then check the connection again.');
+
+  const permission = (rawInput: Record<string, unknown>, name = 'call_mcp_tool', sessionId = 'agy-turn') => {
+    client.handleLine(JSON.stringify({
+      id: 2, method: 'session/request_permission', params: {
+        sessionId,
+        toolCall: { name, rawInput },
+        options: [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }],
+      },
+    }));
+    return JSON.parse(write.mock.lastCall![0]).result.outcome;
+  };
+  client.request = vi.fn(async () => {
+    expect(permission({ ServerName: 'getbased', ToolName: 'getbased_lab_context' })).toEqual({ outcome: 'selected', optionId: 'once' });
+    expect(permission({ serverName: 'getbased', toolName: 'getbased_lab_context' })).toEqual({ outcome: 'selected', optionId: 'once' });
+    expect(permission({ tool_name: 'mcp__getbased__getbased_lab_context' }, '')).toEqual({ outcome: 'selected', optionId: 'once' });
+    expect(permission({ ServerName: 'getbased', ToolName: 'getbased_lab_context' }, 'run_command')).toEqual({ outcome: 'cancelled' });
+    expect(permission({ ServerName: 'other', ToolName: 'getbased_lab_context' })).toEqual({ outcome: 'cancelled' });
+    expect(permission({ command: 'rm -rf /' }, 'run_command')).toEqual({ outcome: 'cancelled' });
+    expect(permission({ ServerName: 'getbased', ToolName: 'undeclared_tool' })).toEqual({ outcome: 'cancelled' });
+    return { stopReason: 'end_turn' };
+  }) as typeof client.request;
+  await client.prompt({
+    sessionId: 'agy-turn', prompt: [], allowedToolNames: ['getbased_lab_context'],
+    signal: new AbortController().signal, onNotification() {},
+  });
+
+  // Prefer configOptions (matching session/set_config_option) over effort-suffixed legacy models list.
+  expect(normalizeACPModelCatalog({
+    models: {
+      currentModelId: 'gemini-4-neon-high',
+      availableModels: [{ modelId: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' }],
+    },
+    configOptions: [
+      { id: 'model', category: 'model', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+      { id: 'thought_level', category: 'thought_level', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+    ],
+  })).toEqual([expect.objectContaining({
+    id: 'gemini-4-neon',
+    displayName: 'Gemini 4 Neon',
+    isDefault: true,
+    defaultReasoningEffort: 'high',
+    supportedReasoningEfforts: [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'high', description: '' }],
+  })]);
+
+  // Reusing a session whose configOptions model already matches must not fall back to legacy modelState.
+  const cfgRequest = vi.fn(async () => ({ configOptions: [] }));
+  client.request = cfgRequest as typeof client.request;
+  await client.configureSession(
+    'agy-resume',
+    [
+      { id: 'model', category: 'model', currentValue: 'gemini-4-hydrogen', options: [{ value: 'gemini-4-hydrogen' }] },
+      { id: 'thought_level', category: 'thought_level', currentValue: 'low', options: [{ value: 'low' }] },
+    ],
+    'gemini-4-hydrogen',
+    'low',
+    { currentModelId: 'gemini-4-neon-high', availableModels: [{ modelId: 'gemini-4-neon-high' }] },
+  );
+  expect(cfgRequest).not.toHaveBeenCalled();
+});
