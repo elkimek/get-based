@@ -683,9 +683,11 @@ can use `node bin/getbased-companion.js pair` after compilation. The browser
 verifies the paired loopback endpoint and exchanges its chat credential for an
 origin-bound session. Re-pair after moving the listener to another port.
 
-To enable automatic startup, pause, resume, update or uninstall, run the same
-command with `pair --manage`. Enter the short-lived management code in the
-Companion control panel. Installed mode uses a systemd user service on Linux
+To enable automatic startup, pause, resume, update, reconnect CLIs, or uninstall,
+use the native Companion controls directly in **Settings → AI → CLI agents** once
+paired (the origin-bound paired session authorizes `/v1/control` without requiring
+a second code, while the standalone local `/manage` page remains available with
+`pair --manage` for direct terminal management or older Companions). Installed mode uses a systemd user service on Linux
 (falling back to a private runner, XDG autostart entry, and PID-managed daemon
 when `systemd --user` is unavailable), a macOS LaunchAgent (with retry and
 `user/<uid>` fallback), or a current-user Windows scheduled task (with hidden

@@ -58,8 +58,9 @@ test('local management runs controls while hosted discovery stays chat-only', as
   expect(actions).toEqual(['install', 'update', 'restart', 'restart-companion', 'uninstall']);
   const discovery = await page.request.get(endpoint + '/v1/discovery', { headers: { Origin: 'https://app.getbased.health', Authorization:`Bearer ${companionChatPairingCode('private-installation-secret',endpoint)}` } });
   const data = await discovery.json();
-  expect(data.controlAuthorized).toBe(false);
-  expect((await page.request.post(endpoint + '/v1/control', { headers: { Origin: 'https://app.getbased.health', Authorization: `Bearer ${data.token}` }, data: { action: 'install' } })).status()).toBe(403);
+  expect(data.controlAuthorized).toBe(true);
+  expect((await page.request.post(endpoint + '/v1/control', { headers: { Origin: 'https://app.getbased.health', Authorization: `Bearer ${data.token}` }, data: { action: 'install' } })).status()).toBe(200);
+  expect((await page.request.post(endpoint + '/v1/control', { headers: { Origin: 'http://localhost:8000', Authorization: `Bearer ${data.token}` }, data: { action: 'uninstall' } })).status()).toBe(401);
   expect((await page.request.get(endpoint + '/manage', { headers: { Origin: 'https://app.getbased.health' } })).status()).toBe(403);
 });
 
@@ -77,5 +78,5 @@ test('pairs a browser to a locally authenticated Companion and keeps its chat cr
     return {before:before.length, paired:host?.endpoint === endpoint, newSession:!!host?.token && host.token !== code,
       controls:host?.controlAuthorized, encrypted:/^(d1:|v1:)/.test(stored) && !stored.includes(code)};
   }, {endpoint, code:companionChatPairingCode('private-installation-secret', endpoint)});
-  expect(results).toEqual({before:0, paired:true, newSession:true, controls:false, encrypted:true});
+  expect(results).toEqual({before:0, paired:true, newSession:true, controls:true, encrypted:true});
 });

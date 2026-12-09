@@ -28,6 +28,7 @@ export interface AgentConnectionOptions {
 }
 interface DiscoveryPayload extends Record<string, unknown> {
   endpoint?: string;
+  controlAuthorized?: boolean;
   agents?: Record<string, unknown>[];
 }
 
@@ -83,6 +84,8 @@ export function normalizeDiscoveredAgent(agent: Record<string, unknown> | null |
     message: isClaudeAgent ? message.replaceAll('Claude Code', 'Claude Agent') : message,
     companionVersion: String(agent?.companionVersion || '').slice(0, 40),
     runtimeMode: ['installed', 'temporary'].includes(String(agent?.runtimeMode)) ? String(agent!.runtimeMode) : '',
+    ...(['service', 'terminal'].includes(String(agent?.processMode)) ? { processMode: String(agent!.processMode) } : {}),
+    ...(agent?.restartRequired === true ? { restartRequired: true } : {}),
     platform: String(agent?.platform || '').slice(0, 24),
     paused: agent?.paused === true || agent?.status === 'paused',
     controlAuthorized: agent?.controlAuthorized !== false,
@@ -139,11 +142,13 @@ async function probeLoopbackAgentHost(endpoint: string, code: string, parentSign
       ...row, endpoint: normalizedEndpoint, token,
       companionVersion: row?.companionVersion || payload.companionVersion,
       runtimeMode: row?.runtimeMode || payload.runtimeMode,
+      processMode: row?.processMode || payload.processMode,
+      restartRequired: row?.restartRequired === true || payload.restartRequired === true,
       platform: row?.platform || payload.platform,
       paused: row?.paused === true || payload.paused === true,
-      // Discovery never conveys the installation credential, including on
-      // older companions that omitted the explicit authority field.
-      controlAuthorized: false,
+      // Paired discovery authorizes controls only when the Companion explicitly
+      // advertises controlAuthorized: true; older companions fall back to /manage.
+      controlAuthorized: payload.controlAuthorized === true,
       protocolVersion: row?.protocolVersion || protocolVersion,
       toolContractVersion: row?.toolContractVersion || payload.toolContractVersion,
       capabilities: row?.capabilities || capabilities,

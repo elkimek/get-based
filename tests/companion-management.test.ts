@@ -39,6 +39,14 @@ describe('local Companion management', () => {
     expect(response!.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
     expect(response!.headers.has('Access-Control-Allow-Origin')).toBe(false);
     expect(html).toContain('Automatic startup');
+    expect(html).toContain('id="overview" hidden');
+    expect(html).toContain('id="advanced" hidden');
+    expect(html).toContain('getbased-companion pair --manage');
+    expect(html).toContain('id="copy-manage"');
+    const tempHandle = createCompanionManagement({ authorizePairing, status: () => ({ runtimeMode: 'temporary' }), control });
+    const tempHtml = await (await tempHandle(new Request(origin + '/manage', { headers: navigation })))!.text();
+    expect(tempHtml).not.toContain('getbased-companion pair --manage');
+    expect(tempHtml).toContain('bootstrap command with <code>pair --manage</code>');
     const result = await handle(new Request(origin + '/manage/control', { method: 'POST', headers: { ...local, Authorization: `Bearer ${token}` }, body: '{"action":"pause"}' }));
     expect(result!.status).toBe(200);
     expect(result!.headers.has('Access-Control-Allow-Origin')).toBe(false);

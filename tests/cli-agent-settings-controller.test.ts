@@ -26,6 +26,9 @@ it('blocks concurrent actions across remount until the accepted action settles',
   await f.controller.toggle(true,'claude'); expect(f.ports.connect).toHaveBeenCalledOnce(); expect(f.controller.isBusy()).toBe(true);
   pending.resolve(); await testing; expect(f.ports.models).not.toHaveBeenCalled(); expect(f.ports.notify).not.toHaveBeenCalled(); expect(f.controller.isBusy()).toBe(false);
   await f.controller.copy('start'); expect(f.ports.clipboard).toHaveBeenCalledOnce();
+  await f.controller.copy('pair'); expect(f.ports.clipboard).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(f.ports.clipboard).mock.calls[1]![0]).toContain('pair --origin');
+  expect(f.ports.notify).toHaveBeenLastCalledWith(expect.stringContaining('Pairing command copied'), 'success', 7000);
 });
 it('guards connection publication against closed views and replaced credentials', async () => {
   const f=fixture(),pending=deferred<void>(); let guard: (() => boolean) | undefined;
@@ -93,6 +96,22 @@ it('discards failed test feedback after private credentials change', async () =>
 it('refuses a fresh discovery that replaces the companion the displayed controls belong to', async () => {
   const f=fixture();vi.mocked(f.ports.discover).mockResolvedValue([normalizeDiscoveredAgent({ ...f.companion,endpoint:'http://127.0.0.1:8326',token:'ANOTHER-PRIVATE-TOKEN' })]);
   await f.controller.control('pause');expect(f.ports.control).not.toHaveBeenCalled();expect(f.context.backend).toBe('codex');expect(f.ports.notify).toHaveBeenCalledWith('Companion controls changed. Check the connection again.','error',9000);
+});
+
+it('dispatches controls when paired discovery rotates its session token on the same endpoint', async () => {
+  const f=fixture();vi.mocked(f.ports.discover).mockResolvedValue([normalizeDiscoveredAgent({ ...f.companion,token:'ROTATED-SESSION-TOKEN' })]);
+  await f.controller.control('pause');expect(f.ports.control).toHaveBeenCalledExactlyOnceWith({ endpoint:f.connection.endpoint,token:'ROTATED-SESSION-TOKEN',action:'pause' });expect(f.context.backend).toBe('direct');
+});
+
+it('prompts to restart into the background service when install runs from a terminal session', async () => {
+  const f=fixture();
+  const temporary=normalizeDiscoveredAgent({ ...f.companion,runtimeMode:'temporary',processMode:'terminal' });
+  const snapshot=buildCliAgentSettingsSnapshot([temporary],{ selectedAgent:'codex',backend:'codex',collapsed:new Set(),platform:'linux',origin:'http://localhost:8000',theme:'dark' });
+  f.view.getSnapshot=() => snapshot;
+  vi.mocked(f.ports.discover).mockResolvedValue([temporary]);
+  vi.mocked(f.ports.control).mockResolvedValue({ runtimeMode:'installed',processMode:'terminal' });
+  await f.controller.control('install');
+  expect(f.ports.notify).toHaveBeenCalledWith('Automatic startup enabled. Select Restart companion to switch to the background service.','success',8000);
 });
 
 it('loads and publishes the selected agent image capabilities before announcing backend readiness', async () => {
