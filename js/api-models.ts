@@ -580,37 +580,22 @@ function veniceModelExplicitlyDisablesWebSearch(modelId: string) {
   if (!modelId) return false;
   try {
     const models: unknown = JSON.parse(localStorage.getItem('labcharts-venice-models') || '[]');
-    if (!Array.isArray(models)) return false;
-    const matched = (models as StoredProviderModel[]).find(model =>
-      typeof model?.id === 'string' && visionIdMatches(modelId, model.id, /-\d{8}$/),
+    return Array.isArray(models) && (models as StoredProviderModel[]).some(m =>
+      typeof m?.id === 'string' && visionIdMatches(modelId, m.id, /-\d{8}$/) && m.model_spec?.capabilities?.supportsWebSearch === false,
     );
-    return matched?.model_spec?.capabilities?.supportsWebSearch === false;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 export function supportsWebSearch(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
   if (provider === 'venice') return !isVeniceE2EEActive() && !veniceModelExplicitlyDisablesWebSearch(modelId);
-  if (provider === 'routstr') return false;
   if (provider === 'ppq') return !isPpqPrivateModeActive();
-  if (provider === 'custom') return false;
-  if (provider === 'openrouter') {
-    return getAppExtensionAIModelPolicy({ provider })?.allowWebSearch !== false;
-  }
+  if (provider === 'openrouter') return getAppExtensionAIModelPolicy({ provider })?.allowWebSearch !== false;
   return false;
 }
 
 /** True when the active provider supports model-decided ("auto") web search safe to enable by default. */
 export function supportsAutoWebSearch(provider = getAIProvider(), modelId: string = getActiveModelId(provider) as string) {
   return (provider === 'openrouter' || provider === 'venice') && supportsWebSearch(provider, modelId);
-}
-
-export function isWebSearchPreferenceEnabled(available = supportsWebSearch(getAIProvider()), provider = getAIProvider()) {
-  const saved = localStorage.getItem('labcharts-chat-websearch');
-  if (saved === 'on') return true;
-  if (saved === 'off') return false;
-  return available && supportsAutoWebSearch(provider);
 }
 
 function visionIdMatches(modelId: string, vid: string, suffixPattern: RegExp) {

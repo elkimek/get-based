@@ -157,32 +157,24 @@ function normalizeLensSources(value: unknown) {
   }));
 }
 
-function normalizeWebSources(value: unknown) {
+export function normalizeWebSources(value: unknown) {
   if (!Array.isArray(value)) return undefined;
-  const seen = new Set<string>();
-  const sources: Array<{ url: string; title?: string; content?: string }> = [];
+  const seen = new Set<string>(), out: Array<{ url: string; title?: string; content?: string }> = [];
   for (const item of value) {
     if (!isRecord(item) || typeof item.url !== 'string') continue;
-    const rawUrl = item.url.trim();
-    if (!rawUrl || rawUrl.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(rawUrl)) continue;
-    let url = '';
+    const raw = item.url.trim();
+    if (!raw || raw.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(raw)) continue;
     try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
-      url = parsed.href;
-    } catch { continue; }
-    if (seen.has(url)) continue;
-    seen.add(url);
-    const title = boundedString(item.title, 300).replace(/[\u0000-\u001f\u007f]/g, '').trim();
-    const content = boundedString(item.content, 1000).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
-    sources.push({
-      url,
-      ...(title ? { title } : {}),
-      ...(content ? { content } : {}),
-    });
-    if (sources.length >= 25) break;
+      const { protocol, href } = new URL(raw);
+      if ((protocol !== 'https:' && protocol !== 'http:') || seen.has(href)) continue;
+      seen.add(href);
+      const title = boundedString(item.title, 300).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+      const content = boundedString(item.content, 1000).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+      out.push({ url: href, ...(title ? { title } : {}), ...(content ? { content } : {}) });
+      if (out.length >= 25) break;
+    } catch {}
   }
-  return sources.length ? sources : undefined;
+  return out.length ? out : undefined;
 }
 
 function normalizeAgentDraftPayload(kind: unknown, value: unknown) {

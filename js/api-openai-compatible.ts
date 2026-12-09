@@ -1,7 +1,8 @@
 // api-openai-compatible.js - shared OpenAI-compatible provider transport.
 
-import { createAIToolCallAccumulator, normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
-import type { AIChatMessage, AIFunctionTool } from '../shared/ai-tool-protocol.js';
+import { createAIToolCallAccumulator, mergeWebCitations, normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
+import type { AIChatMessage, AIFunctionTool, WebCitation } from '../shared/ai-tool-protocol.js';
+export type { WebCitation };
 import { getErrorMessage, getErrorName } from './caught-error.js';
 import { isDebugMode } from './utils.js';
 import {
@@ -60,11 +61,6 @@ export function useCustomApiProxy() {
 
 const proxyFetch = createProxyFetch(useCustomApiProxy);
 
-export interface WebCitation {
-  url: string;
-  title?: string;
-  content?: string;
-}
 export interface OpenAICompatibleOptions {
   system?: unknown; messages: AIChatMessage[];
   tools?: AIFunctionTool[] | undefined;
@@ -108,79 +104,10 @@ interface CompletionResponse {
 }
 interface PerformanceDiagnostics { tokensPerSecond: number; timeToFirstTokenMs: number; modelLoadMs: number; reasoningTokens: number }
 
-const MAX_WEB_CITATIONS = 25;
-
-export function sanitizeWebCitationUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const candidate = raw.trim();
-  if (!candidate || candidate.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(candidate)) return null;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-    return parsed.href;
-  } catch {
-    return null;
-  }
-}
-
-function normalizeCitationText(value: unknown, maxLength: number): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
-  return cleaned ? cleaned.slice(0, maxLength) : undefined;
-}
-
-function appendWebCitation(target: WebCitation[], rawUrl: unknown, rawTitle?: unknown, rawContent?: unknown) {
-  const url = sanitizeWebCitationUrl(rawUrl);
-  if (!url) return;
-  const title = normalizeCitationText(rawTitle, 300);
-  const content = normalizeCitationText(rawContent, 1000);
-  const existing = target.find(item => item.url === url);
-  if (existing) {
-    if (!existing.title && title) existing.title = title;
-    if (!existing.content && content) existing.content = content;
-    return;
-  }
-  if (target.length >= MAX_WEB_CITATIONS) return;
-  target.push({
-    url,
-    ...(title ? { title } : {}),
-    ...(content ? { content } : {}),
-  });
-}
-
 function collectWebCitationsFromResponse(target: WebCitation[], response: CompletionResponse) {
   const choice = response.choices?.[0];
-  const annotationLists = [choice?.delta?.annotations, choice?.message?.annotations];
-  for (const list of annotationLists) {
-    if (!Array.isArray(list)) continue;
-    for (const item of list) {
-      if (!item || typeof item !== 'object') continue;
-      if (item.url_citation && typeof item.url_citation === 'object') {
-        appendWebCitation(target, item.url_citation.url, item.url_citation.title, item.url_citation.content);
-      } else if (item.type === 'url_citation' || typeof item.url === 'string') {
-        appendWebCitation(target, item.url, item.title, item.content);
-      }
-    }
-  }
-  const veniceCitations = response.venice_parameters?.web_search_citations;
-  if (Array.isArray(veniceCitations)) {
-    for (const item of veniceCitations) {
-      if (item && typeof item === 'object') appendWebCitation(target, item.url, item.title, item.content);
-    }
-  }
-  if (Array.isArray(response.search_results)) {
-    for (const item of response.search_results) {
-      if (item && typeof item === 'object') appendWebCitation(target, item.url, item.title, item.content ?? item.snippet);
-    }
-  }
-  if (Array.isArray(response.citations)) {
-    for (const item of response.citations) {
-      if (typeof item === 'string') appendWebCitation(target, item);
-      else if (item && typeof item === 'object') {
-        const entry = item as { url?: unknown; title?: unknown; content?: unknown };
-        appendWebCitation(target, entry.url, entry.title, entry.content);
-      }
-    }
+  for (const list of [choice?.delta?.annotations, choice?.message?.annotations, response.venice_parameters?.web_search_citations, response.search_results, response.citations]) {
+    mergeWebCitations(target, list);
   }
 }
 
@@ -245,55 +172,37 @@ function temperatureControlRejected(res: Response, errorText: string) {
     && /temperature[^\n]{0,120}(?:not supported|unsupported|not permitted|not allowed|invalid|fixed)|(?:not supported|unsupported|invalid)[^\n]{0,120}temperature/i.test(errorText);
 }
 
-function hasServerWebSearchTools(requestBody: RequestBody) {
-  return Array.isArray(requestBody.tools)
-    && requestBody.tools.some(entry => entry && typeof entry === 'object' && (entry as { type?: unknown }).type !== 'function');
-}
-
-function hasWebSearchPlugin(requestBody: RequestBody) {
-  return Array.isArray(requestBody.plugins)
-    && requestBody.plugins.some(entry => entry && typeof entry === 'object' && (entry as { id?: unknown }).id === 'web');
-}
-
-function hasVeniceWebSearch(requestBody: RequestBody) {
-  const params = requestBody.venice_parameters;
-  return Boolean(params && typeof params === 'object' && !Array.isArray(params) && 'enable_web_search' in params);
-}
-
-function hasWebSearchInRequestBody(requestBody: RequestBody) {
-  return hasServerWebSearchTools(requestBody) || hasWebSearchPlugin(requestBody) || hasVeniceWebSearch(requestBody);
-}
-
-function stripWebSearchFromRequestBody(requestBody: RequestBody) {
+function stripWebSearchFromRequestBody(requestBody: RequestBody): boolean {
+  let stripped = false;
   if (Array.isArray(requestBody.tools)) {
     const clientTools = requestBody.tools.filter(entry => entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'function');
-    if (clientTools.length) requestBody.tools = clientTools;
-    else {
-      delete requestBody.tools;
-      delete requestBody.tool_choice;
+    if (clientTools.length !== requestBody.tools.length) {
+      stripped = true;
+      if (clientTools.length) requestBody.tools = clientTools;
+      else { delete requestBody.tools; delete requestBody.tool_choice; }
     }
   }
   if (Array.isArray(requestBody.plugins)) {
-    const remainingPlugins = requestBody.plugins.filter(entry => !(entry && typeof entry === 'object' && (entry as { id?: unknown }).id === 'web'));
-    if (remainingPlugins.length) requestBody.plugins = remainingPlugins;
-    else delete requestBody.plugins;
+    const rest = requestBody.plugins.filter(entry => !(entry && typeof entry === 'object' && (entry as { id?: unknown }).id === 'web'));
+    if (rest.length !== requestBody.plugins.length) {
+      stripped = true;
+      if (rest.length) requestBody.plugins = rest; else delete requestBody.plugins;
+    }
   }
-  if (requestBody.venice_parameters && typeof requestBody.venice_parameters === 'object' && !Array.isArray(requestBody.venice_parameters)) {
-    const nextParams = { ...(requestBody.venice_parameters as Record<string, unknown>) };
-    delete nextParams.enable_web_search;
-    delete nextParams.enable_web_citations;
-    delete nextParams.include_search_results_in_stream;
-    if (Object.keys(nextParams).length) requestBody.venice_parameters = nextParams;
-    else delete requestBody.venice_parameters;
+  const params = requestBody.venice_parameters;
+  if (params && typeof params === 'object' && !Array.isArray(params) && 'enable_web_search' in params) {
+    stripped = true;
+    const { enable_web_search: _a, enable_web_citations: _b, include_search_results_in_stream: _c, ...rest } = params as Record<string, unknown>;
+    if (Object.keys(rest).length) requestBody.venice_parameters = rest; else delete requestBody.venice_parameters;
   }
+  return stripped;
 }
 
 function webSearchControlRejected(res: Response, errorText: string, hasClientTools: boolean) {
-  if (res.status !== 400 && res.status !== 422) return false;
-  if (/web[_ -]?search|openrouter:web_search|enable_web_search|enable_web_citations|include_search_results_in_stream|venice_parameters|\bplugins\b/i.test(errorText)) {
-    return true;
-  }
-  return !hasClientTools && /tools?|tool_choice/i.test(errorText);
+  return (res.status === 400 || res.status === 422) && (
+    /web[_ -]?(?:search|citations)|include_search_results_in_stream|venice_parameters|\bplugins\b/i.test(errorText)
+    || (!hasClientTools && /tools?|tool_choice/i.test(errorText))
+  );
 }
 
 export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = false, extraBody = {}, fetchImpl = null, firstReadStallMs = 0, serverTools = [] } : OpenAICompatibleTransportOptions = {}) {
@@ -380,8 +289,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       if (res.ok) break;
       const errorText = await res.clone().text();
       if (isOpenRouterParameterRouting404(res, errorText, providerName)) {
-        if (hasWebSearchInRequestBody(requestBody)) {
-          stripWebSearchFromRequestBody(requestBody);
+        if (stripWebSearchFromRequestBody(requestBody)) {
           webSearchFallback = true;
           continue;
         }
@@ -402,8 +310,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
           continue;
         }
       }
-      if (hasWebSearchInRequestBody(requestBody) && webSearchControlRejected(res, errorText, Boolean(tools?.length))) {
-        stripWebSearchFromRequestBody(requestBody);
+      if (webSearchControlRejected(res, errorText, Boolean(tools?.length)) && stripWebSearchFromRequestBody(requestBody)) {
         webSearchFallback = true;
         continue;
       }
@@ -478,6 +385,10 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     throw new Error(errMsg);
   }
 
+  const buildDiagnostics = (performance: PerformanceDiagnostics | null) =>
+    (structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || webSearchFallback || performance)
+      ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(webSearchFallback ? { webSearchFallback } : {}), ...(performance ? { performance } : {}) } }
+      : {};
   if (useStream) {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
@@ -590,7 +501,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
       usage: { inputTokens, outputTokens },
       finishReason,
       truncated: isTokenLimitFinish(finishReason),
-      ...((structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || webSearchFallback || performance) ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(webSearchFallback ? { webSearchFallback } : {}), ...(performance ? { performance } : {}) } } : {}),
+      ...buildDiagnostics(performance),
     };
   }
 
@@ -632,6 +543,6 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     usage: { inputTokens: usage.prompt_tokens || 0, outputTokens: usage.completion_tokens || 0 },
     finishReason,
     truncated: isTokenLimitFinish(finishReason),
-    ...((structuredOutputFallback || reasoningControlFallback || temperatureControlFallback || webSearchFallback || performance) ? { diagnostics: { structuredOutputFallback, reasoningControlFallback, temperatureControlFallback, ...(webSearchFallback ? { webSearchFallback } : {}), ...(performance ? { performance } : {}) } } : {}),
+    ...buildDiagnostics(performance),
   };
 }

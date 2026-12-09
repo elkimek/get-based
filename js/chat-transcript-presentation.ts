@@ -8,6 +8,7 @@ import { getAIOutputAttribution } from './cli-agent-brand-assets.js';
 import { shouldShowChatPersonaLabel, projectChatMessageAvatar } from './chat-message-avatars.js';
 import { projectChatMessageActions } from './chat-message-actions-contract.js';
 import { projectChatCitations, projectChatStoredImages } from './chat-message-content-contract.js';
+import { normalizeWebSources } from './chat-storage-safety.js';
 import './chat-attestation.js'; // Preserve the shared tooltip installation side effect.
 import { projectAttestationBadge, type AttestationBadgeView } from './chat-attestation-presentation.js';
 import { isChatRenderProductRecsEnabled, getChatRecommendationSectionViews } from './chat-render-runtime.js';
@@ -16,27 +17,11 @@ type ChatMessage = (typeof state.chatHistory)[number];
 
 export interface ChatWebSource { url: string; title: string; host: string; snippet: string | null; }
 export function projectChatWebSources(sources: unknown): ChatWebSource[] | null {
-  if (!Array.isArray(sources) || !sources.length) return null;
-  const seen = new Set<string>();
-  const projected: ChatWebSource[] = [];
-  for (const raw of sources as Array<{ url?: unknown; title?: unknown; content?: unknown }>) {
-    if (!raw || typeof raw !== 'object' || typeof raw.url !== 'string') continue;
-    const candidate = raw.url.trim();
-    if (!candidate || candidate.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(candidate)) continue;
-    let parsed: URL;
-    try {
-      parsed = new URL(candidate);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
-    } catch { continue; }
-    if (seen.has(parsed.href)) continue;
-    seen.add(parsed.href);
-    const host = parsed.hostname.replace(/^www\./i, '') || parsed.host;
-    const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 300) : host;
-    const snippet = typeof raw.content === 'string' && raw.content.trim() ? raw.content.trim().slice(0, 300) : null;
-    projected.push({ url: parsed.href, title, host, snippet });
-    if (projected.length >= 25) break;
-  }
-  return projected.length ? projected : null;
+  const list = normalizeWebSources(sources);
+  return list?.length ? list.map(s => {
+    const u = new URL(s.url), host = u.hostname.replace(/^www\./i, '') || u.host;
+    return { url: s.url, title: s.title || host, host, snippet: s.content ? s.content.slice(0, 300) : null };
+  }) : null;
 }
 
 export interface ChatTranscriptReceipt { readonly badge: AttestationBadgeView | null; }
@@ -89,6 +74,7 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
     }
   }
   const sections = role === 'assistant' ? getChatRecommendationSectionViews(message.recSlots) : [];
+  const webSources = role === 'assistant' && Object.hasOwn(message, 'webSources') ? projectChatWebSources(message.webSources) : null;
   return {
     key: message, index, role, label: role === 'user' ? 'You' : message.personalityName || 'AI response',
     body: message.error ? '' : renderMarkdown(message.content), error: message.error ? String(message.content || '') : null,
@@ -100,9 +86,7 @@ export function projectChatTranscriptMessage(message: ChatMessage, index: number
     ...(role === 'assistant' && Object.hasOwn(message, 'toolActivity') && Array.isArray(message.toolActivity) ? { toolActivity: normalizeChatToolActivity(message.toolActivity) } : {}),
     actions: projectChatMessageActions(state.chatHistory, index), images: projectChatStoredImages(message),
     citations: role === 'assistant' ? projectChatCitations(message.lensSources, message.lensSourceName) : null,
-    ...(role === 'assistant' && Object.hasOwn(message, 'webSources') && Array.isArray(message.webSources)
-      ? (() => { const webSources = projectChatWebSources(message.webSources); return webSources ? { webSources } : {}; })()
-      : {}),
+    ...(webSources ? { webSources } : {}),
     usage, attribution: getAIOutputAttribution(message) === 'Written with Grok' ? 'Written with Grok' : null,
     emfHint: role === 'assistant' && !!message.emfHint && isChatRenderProductRecsEnabled(),
     recommendationAttention: attention,

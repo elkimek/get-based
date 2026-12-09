@@ -1,5 +1,5 @@
 // Native browser preferences shared by Settings, chat chrome and reviewed tools.
-import { getAIProvider, isAIPaused, isWebSearchPreferenceEnabled, setAIPaused, supportsWebSearch } from './api.js';
+import { getAIProvider, isAIPaused, setAIPaused, supportsAutoWebSearch, supportsWebSearch } from './api.js';
 import { getChatBackend } from './agent-chat-settings.js';
 import { refreshChatWebSearchToggleRuntime, updateChatHeaderModelRuntime, isChatRuntimeStreaming } from './chat-runtime.js';
 import { state } from './state.js';
@@ -8,7 +8,9 @@ import { runNativeCommandWithLocks } from './native-command-locks.js';
 
 export class AssistantPreferenceConflict extends Error { readonly noChangeApplied = true; }
 export function readAssistantPreferences() {
-  return { paused: isAIPaused(), webSearch: isWebSearchPreferenceEnabled(assistantWebSearchAvailable(), getAIProvider()) };
+  const saved = localStorage.getItem('labcharts-chat-websearch');
+  const webSearch = saved === 'on' ? true : saved === 'off' ? false : assistantWebSearchAvailable() && supportsAutoWebSearch(getAIProvider());
+  return { paused: isAIPaused(), webSearch };
 }
 export function assistantWebSearchAvailable() {
   try { return getChatBackend() !== 'codex' && supportsWebSearch(getAIProvider()) === true; } catch { return false; }

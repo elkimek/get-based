@@ -10,6 +10,7 @@
   import ChatRecommendations from './ChatRecommendations.svelte';
   import { ownChatMessageEditorHost, type ChatMessageEditorView } from '../chat-message-editor-component.js';
   import { MESSAGE_BUBBLE, NORMAL_BUBBLE, AUTO_BUBBLE, USER_BUBBLE, ASSISTANT_BUBBLE } from '../chat-transcript-classes.js';
+  import { CITATION_BODY, CITATION_CARD, CITATION_DETAILS, CITATION_LIST, CITATION_SUMMARY_ROW } from '../chat-message-content-classes.js';
   import type { ChatTranscriptMessage } from '../chat-transcript-presentation.js';
   let { view, liveText = null, activity = [] }: { view: ChatTranscriptMessage; liveText?: string | null; activity?: Activity[] } = $props();
   let editor = $state<ChatMessageEditorView | null>(null);
@@ -47,19 +48,19 @@
     {#if view.attribution}<div class="chat-provider-attribution gb:transcript:font-[650] gb:transcript:mt-1.5 gb:transcript:text-[11px] gb:transcript:text-secondary">{view.attribution}</div>{/if}
     {#if view.actions}<ChatMessageActions view={view.actions}/>{/if}
     {#if view.webSources}
-      <details class="chat-web-sources gb:transcript:mt-2 gb:transcript:border-t gb:transcript:border-line gb:transcript:pt-2" data-chat-message-action="contain-click">
-        <summary class="chat-web-sources-summary gb:transcript:list-none gb:transcript:cursor-pointer gb:transcript:select-none gb:transcript:flex gb:transcript:items-center gb:transcript:gap-1.5 gb:transcript:py-0.5 gb:transcript:text-[11px] gb:transcript:text-secondary gb:transcript:hover:text-ink gb:transcript:[&::-webkit-details-marker]:hidden gb:transcript:pointer-coarse:min-h-11 gb:transcript:focus-visible:outline-2 gb:transcript:focus-visible:outline-accent gb:transcript:focus-visible:outline-offset-2"><span aria-hidden="true">🌐</span> {view.webSources.length} web source{view.webSources.length !== 1 ? 's' : ''}</summary>
-        <ul class="chat-web-sources-list gb:transcript:mt-1.5 gb:transcript:mb-0 gb:transcript:pl-0 gb:transcript:list-none gb:transcript:flex gb:transcript:flex-col gb:transcript:gap-1">
+      <details class="chat-web-sources {CITATION_DETAILS}" data-chat-message-content data-chat-message-action="contain-click">
+        <summary class="chat-web-sources-summary {CITATION_SUMMARY_ROW}">🌐 {view.webSources.length} web source{view.webSources.length !== 1 ? 's' : ''}</summary>
+        <div class="chat-web-sources-list {CITATION_LIST}">
           {#each view.webSources as source}
-            <li class="chat-web-source gb:transcript:border gb:transcript:border-line gb:transcript:rounded-sm gb:transcript:bg-secondary-surface gb:transcript:px-2.5 gb:transcript:py-1.5 gb:transcript:text-[11px] gb:transcript:min-w-0">
-              <a href={source.url} target="_blank" rel="noopener noreferrer" class="chat-web-source-link gb:transcript:flex gb:transcript:items-center gb:transcript:gap-2 gb:transcript:text-accent gb:transcript:no-underline gb:transcript:hover:underline gb:transcript:min-w-0">
-                <span class="gb:transcript:flex-1 gb:transcript:min-w-0 gb:transcript:truncate gb:transcript:font-medium">{source.title}</span>
-                <span class="gb:transcript:shrink-0 gb:transcript:font-mono gb:transcript:text-[10px] gb:transcript:text-secondary">{source.host}</span>
+            <div class="chat-web-source {CITATION_CARD}">
+              <a href={source.url} target="_blank" rel="noopener noreferrer" class="chat-web-source-link gb:message-content:flex gb:message-content:items-center gb:message-content:gap-2 gb:message-content:px-2.5 gb:message-content:py-1.5 gb:message-content:min-w-0 gb:transcript:text-accent">
+                <span class="gb:message-content:flex-1 gb:message-content:min-w-0 gb:message-content:truncate gb:transcript:font-medium">{source.title}</span>
+                <span class="gb:message-content:shrink-0 gb:message-content:font-mono gb:message-content:text-[10px] gb:message-content:text-secondary">{source.host}</span>
               </a>
-              {#if source.snippet}<p class="gb:transcript:mt-1 gb:transcript:mb-0 gb:transcript:text-secondary gb:transcript:leading-normal gb:transcript:line-clamp-2">{source.snippet}</p>{/if}
-            </li>
+              {#if source.snippet}<div class={CITATION_BODY}>{source.snippet}</div>{/if}
+            </div>
           {/each}
-        </ul>
+        </div>
       </details>
     {/if}
     {#if view.citations}<ChatCitations view={view.citations}/>{/if}

@@ -606,13 +606,13 @@ export async function sendChatMessage({ prepareRetry = null, retry = null, submi
       assistantMsg.truncated = true;
       assistantMsg.finishReason = aiResult.finishReason || 'length';
     }
-    const webCitations = !useCodexAgent && 'webCitations' in aiResult && Array.isArray(aiResult.webCitations) ? aiResult.webCitations : [];
-    const webSearchExecuted = !useCodexAgent && 'webSearchExecuted' in aiResult && aiResult.webSearchExecuted === true;
-    if (webCitations.length) assistantMsg.webSources = webCitations;
-    const usedWebSearch = webCitations.length > 0
-      || (useCodexAgent && Boolean((aiResult as Awaited<ReturnType<typeof callCodexAgent>>).webSearches?.length))
-      || (webSearchExecuted && !supportsAutoWebSearch(_msgProvider, String(_msgModelId || '')));
-    if (usedWebSearch) assistantMsg.webSearch = true;
+    const directRes = useCodexAgent ? null : aiResult as { webCitations?: unknown[]; webSearchExecuted?: boolean };
+    if (directRes?.webCitations?.length) assistantMsg.webSources = directRes.webCitations;
+    if (directRes?.webCitations?.length
+      || (useCodexAgent && (aiResult as Awaited<ReturnType<typeof callCodexAgent>>).webSearches?.length)
+      || (directRes?.webSearchExecuted && !supportsAutoWebSearch(_msgProvider, String(_msgModelId || '')))) {
+      assistantMsg.webSearch = true;
+    }
     if (_msgE2EE) { assistantMsg.e2ee = true; assistantMsg.attestation = getChatSendProviderAttestation(_msgProvider) || _msgAttestation || null; }
     attachLensSources(assistantMsg, _lensResultForMsg);
     if (usage && (usage.inputTokens || usage.outputTokens)) {

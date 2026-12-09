@@ -2,9 +2,9 @@ import { CHAT_PROPOSAL_REPAIR } from '../shared/chat-tool-instructions.js';
 import { needsChatReviewRepair, chatReviewCompletionText, chatPreparedReviewNotice } from '../shared/chat-review-contract.js';
 import type { ChatReviewReference } from '../shared/chat-turn-outcome.js';
 // Bounded provider-neutral orchestration. Tools can read or prepare drafts, never Apply.
-import { normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
-import type { AIToolCall, AIChatMessage, AIFunctionTool } from '../shared/ai-tool-protocol.js';
-import type { OpenAICompatibleOptions, WebCitation } from './api-openai-compatible.js';
+import { mergeWebCitations, normalizeAIToolCalls, AIToolsUnsupportedError } from '../shared/ai-tool-protocol.js';
+import type { AIToolCall, AIChatMessage, AIFunctionTool, WebCitation } from '../shared/ai-tool-protocol.js';
+import type { OpenAICompatibleOptions } from './api-openai-compatible.js';
 import type { AgentToolReceipt } from './agent-tool-runtime.js';
 import { shouldAutoContinueResponse } from './chat-continuation.js';
 
@@ -122,21 +122,6 @@ function isParallelSafeReadTool(name: string): boolean {
     || name === 'getbased_search_conversations';
 }
 
-function mergeLoopWebCitations(target: WebCitation[], incoming: readonly WebCitation[] | undefined) {
-  if (!Array.isArray(incoming) || !incoming.length) return;
-  for (const citation of incoming) {
-    if (!citation?.url) continue;
-    const existing = target.find(item => item.url === citation.url);
-    if (existing) {
-      if (!existing.title && citation.title) existing.title = citation.title;
-      if (!existing.content && citation.content) existing.content = citation.content;
-      continue;
-    }
-    if (target.length >= 25) break;
-    target.push({ ...citation });
-  }
-}
-
 export async function runChatToolLoop(options: ToolLoopOptions) {
   const { complete, execute, isCurrent, tools, system, messages: input, protocol: initialProtocol = 'native', onStream, getPreparedReviews, canRepair, reviewRequested = false, modelCacheKey = '', webSearch, webSearchAuto = true, ...request } = options;
   const messages = structuredClone(input), historyCount = messages.length, seen = new Set<string>(), toolCalls: AgentToolReceipt[] = [];
@@ -205,7 +190,7 @@ export async function runChatToolLoop(options: ToolLoopOptions) {
     check();
     if (!tools.length && result.toolCalls?.length) throw new Error('The provider requested disabled chat controls. No action was taken.');
     if (roundWebSearch && result.diagnostics?.webSearchFallback !== true) webSearchExecuted = true;
-    mergeLoopWebCitations(webCitations, result.webCitations);
+    mergeWebCitations(webCitations, result.webCitations);
     usage.inputTokens += result.usage?.inputTokens || 0;
     usage.outputTokens += result.usage?.outputTokens || 0;
     responseChars += result.text.length;

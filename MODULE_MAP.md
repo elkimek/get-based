@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7330 |
+| Internal import edges | 7332 |
 | Dynamic internal edges | 232 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -987,7 +987,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-tool-loop.ts`](js/chat-tool-loop.ts) → [`js/chat-continuation.ts`](js/chat-continuation.ts), [`shared/ai-tool-protocol.ts`](shared/ai-tool-protocol.ts), [`shared/chat-review-contract.ts`](shared/chat-review-contract.ts), [`shared/chat-tool-instructions.ts`](shared/chat-tool-instructions.ts)
 - [`js/chat-transcript-classes.ts`](js/chat-transcript-classes.ts) → no in-scope imports
 - [`js/chat-transcript-component.ts`](js/chat-transcript-component.ts) → [`js/components/ChatTranscript.svelte`](js/components/ChatTranscript.svelte), [`js/state.ts`](js/state.ts)
-- [`js/chat-transcript-presentation.ts`](js/chat-transcript-presentation.ts) → [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-attestation-presentation.ts`](js/chat-attestation-presentation.ts), [`js/chat-attestation.ts`](js/chat-attestation.ts), [`js/chat-message-actions-contract.ts`](js/chat-message-actions-contract.ts), [`js/chat-message-avatars.ts`](js/chat-message-avatars.ts), [`js/chat-message-content-contract.ts`](js/chat-message-content-contract.ts), [`js/chat-render-runtime.ts`](js/chat-render-runtime.ts), [`js/cli-agent-brand-assets.ts`](js/cli-agent-brand-assets.ts), [`js/markdown.ts`](js/markdown.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`shared/chat-tool-activity.ts`](shared/chat-tool-activity.ts)
+- [`js/chat-transcript-presentation.ts`](js/chat-transcript-presentation.ts) → [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-attestation-presentation.ts`](js/chat-attestation-presentation.ts), [`js/chat-attestation.ts`](js/chat-attestation.ts), [`js/chat-message-actions-contract.ts`](js/chat-message-actions-contract.ts), [`js/chat-message-avatars.ts`](js/chat-message-avatars.ts), [`js/chat-message-content-contract.ts`](js/chat-message-content-contract.ts), [`js/chat-render-runtime.ts`](js/chat-render-runtime.ts), [`js/chat-storage-safety.ts`](js/chat-storage-safety.ts), [`js/cli-agent-brand-assets.ts`](js/cli-agent-brand-assets.ts), [`js/markdown.ts`](js/markdown.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts), [`shared/chat-tool-activity.ts`](shared/chat-tool-activity.ts)
 - [`js/chat-turn-recovery.ts`](js/chat-turn-recovery.ts) → [`js/chat-storage-safety.ts`](js/chat-storage-safety.ts), [`shared/chat-turn-outcome.ts`](shared/chat-turn-outcome.ts)
 - [`js/chat-turn-scope.ts`](js/chat-turn-scope.ts) → [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/state.ts`](js/state.ts)
 - [`js/chat-voice-contract.ts`](js/chat-voice-contract.ts) → no in-scope imports
@@ -1077,7 +1077,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>ChatMessage.svelte</code> family — 1 module</summary>
 
-- [`js/components/ChatMessage.svelte`](js/components/ChatMessage.svelte) → [`js/chat-message-editor-component.ts`](js/chat-message-editor-component.ts), [`js/chat-transcript-classes.ts`](js/chat-transcript-classes.ts), [`js/components/ChatAttestationBadge.svelte`](js/components/ChatAttestationBadge.svelte), [`js/components/ChatCitations.svelte`](js/components/ChatCitations.svelte), [`js/components/ChatMessageActions.svelte`](js/components/ChatMessageActions.svelte), [`js/components/ChatMessageEditor.svelte`](js/components/ChatMessageEditor.svelte), [`js/components/ChatRecommendations.svelte`](js/components/ChatRecommendations.svelte), [`js/components/ChatStoredImages.svelte`](js/components/ChatStoredImages.svelte), [`js/components/ChatToolActivity.svelte`](js/components/ChatToolActivity.svelte)
+- [`js/components/ChatMessage.svelte`](js/components/ChatMessage.svelte) → [`js/chat-message-content-classes.ts`](js/chat-message-content-classes.ts), [`js/chat-message-editor-component.ts`](js/chat-message-editor-component.ts), [`js/chat-transcript-classes.ts`](js/chat-transcript-classes.ts), [`js/components/ChatAttestationBadge.svelte`](js/components/ChatAttestationBadge.svelte), [`js/components/ChatCitations.svelte`](js/components/ChatCitations.svelte), [`js/components/ChatMessageActions.svelte`](js/components/ChatMessageActions.svelte), [`js/components/ChatMessageEditor.svelte`](js/components/ChatMessageEditor.svelte), [`js/components/ChatRecommendations.svelte`](js/components/ChatRecommendations.svelte), [`js/components/ChatStoredImages.svelte`](js/components/ChatStoredImages.svelte), [`js/components/ChatToolActivity.svelte`](js/components/ChatToolActivity.svelte)
 
 </details>
 

@@ -154,9 +154,8 @@ export async function callDiscussionRoundAssistant({ request, thread, profileId,
       delete thread.agentPersonaId;
     }
     request.context = mergeAgentContextReceipts(result.toolCalls, request.context);
-    const webCitations = 'webCitations' in result && Array.isArray(result.webCitations) ? result.webCitations : [];
-    const webSearchExecuted = 'webSearchExecuted' in result && result.webSearchExecuted === true;
-    request.webSearch = webCitations.length > 0 || (webSearchExecuted && !supportsAutoWebSearch(request.provider, String(request.modelId || '')));
+    const directRes = result as { webCitations?: unknown[]; webSearchExecuted?: boolean };
+    request.webSearch = Boolean(directRes.webCitations?.length) || (directRes.webSearchExecuted === true && !supportsAutoWebSearch(request.provider, String(request.modelId || '')));
     return result;
   }
 
@@ -241,11 +240,9 @@ export function buildDiscussionAssistantMessage({
     assistantMsg.truncated = true;
     assistantMsg.finishReason = (aiResult as RoundAIResultReader).finishReason || 'length';
   }
-  const webCitations = Array.isArray((aiResult as RoundAIResultReader).webCitations)
-    ? (aiResult as RoundAIResultReader).webCitations as unknown[]
-    : [];
-  if (webCitations.length) assistantMsg.webSources = webCitations;
-  if (request.webSearch || webCitations.length) assistantMsg.webSearch = true;
+  const webCitations = (aiResult as RoundAIResultReader).webCitations;
+  if (Array.isArray(webCitations) && webCitations.length) { assistantMsg.webSources = webCitations; assistantMsg.webSearch = true; }
+  else if (request.webSearch) assistantMsg.webSearch = true;
   if (Array.isArray((aiResult as RoundAIResultReader).drafts) && ((aiResult as RoundAIResultReader).drafts as { length: unknown }).length) {
     assistantMsg.agentDrafts = (aiResult as RoundAIResultReader).drafts;
   }
