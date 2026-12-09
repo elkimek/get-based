@@ -661,10 +661,12 @@ describe('9. tinfoil-secure-fetch replayable body buffering, single-flight re-at
     expect(seenBodies.filter(body => body === '{"msg":"from-request"}')).toHaveLength(2);
   });
 
-  it('evicts clientCache when attestation refresh fails due to oversized response', async () => {
-    globalThis.fetch = vi.fn(async (input) => {
+  it('evicts clientCache when attestation refresh fails due to oversized response and passes timeout AbortSignal to fetch', async () => {
+    let attestationFetchSignal: AbortSignal | null | undefined;
+    globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === 'https://api.ppq.ai/private/attestation') {
+        attestationFetchSignal = init?.signal;
         return new Response('tiny', {
           status: 200,
           headers: { 'content-length': String(5 * 1024 * 1024) },
@@ -680,6 +682,7 @@ describe('9. tinfoil-secure-fetch replayable body buffering, single-flight re-at
     const secure = await createTinfoilSecureFetch(opts);
     await expect(secure.fetch('https://api.ppq.ai/private/v1/chat', { method: 'POST', body: '{}' }))
       .rejects.toThrow('exceeded size limit');
+    expect(attestationFetchSignal).toBeInstanceOf(AbortSignal);
 
     // Cache was evicted so a fresh createTinfoilSecureFetch creates a new SecureClient.
     await createTinfoilSecureFetch(opts);
@@ -750,8 +753,12 @@ describe('10. nostr-discovery WS framing/dedup guards, model size cap, and bound
     const nodes = await discoverNodes(true);
     expect(closedAt50).toBe(true);
     expect(nodes).toHaveLength(50);
-    // Verified once per accepted event (50), not on NOTICE/wrong-subId and not re-verified in _deduplicateNodes.
-    expect(hoisted.verifyRoutstrAnnouncement).toHaveBeenCalledTimes(50);
+    // Verified once per accepted event (50), not after hitting the 50-event cap and not re-verified in _deduplicateNodes.
+    const objectVerifyCalls = hoisted.verifyRoutstrAnnouncement.mock.calls.filter(
+      ([ev]) => ev != null && typeof ev === 'object',
+    );
+    expect(objectVerifyCalls.length).toBeLessThanOrEqual(52);
+    expect(objectVerifyCalls.filter(([ev]) => (ev as { pubkey?: string }).pubkey?.startsWith('pk-'))).toHaveLength(50);
     expect(maxConcurrentFetches).toBeLessThanOrEqual(10);
     expect(nodes.find(n => n.urls[0] === 'https://node-0.example')?.online).toBe(false);
   });

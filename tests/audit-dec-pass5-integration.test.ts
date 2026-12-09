@@ -26,6 +26,8 @@ import { buildSingleSessionContext, getSessionFingerprint, getSunSessionAIView }
 import { buildDeviceSessionContext, getDeviceSessionAIView, getDeviceSessionFingerprint } from '../js/light-device-ai-analysis.js';
 import { buildOnboardingContext, getDefaultsFingerprint, getOnboardingAIView } from '../js/sun-onboarding-ai.js';
 import { maybeShowChangelog } from '../js/changelog-impl.js';
+import { applyDisplayPrefs } from '../js/sync-apply.js';
+import { refreshActiveProfileAfterPull } from '../js/sync-pull-active-refresh.js';
 import { ITEM_ROW_QUERY, PROFILE_ID, makeEvolu } from './helpers/sync-runtime-fixture.js';
 import type { DeltaItemRow } from '../js/sync-delta-row-codec.js';
 import type { ImportedDataOperations } from '../types/export-import.js';
@@ -441,5 +443,21 @@ describe('Pass 5.7, 5.9, 5.10: Touch tooltip aria-describedby, grouped draft Rem
     localStorage.setItem('labcharts-changelog-seen', '1.27.0');
     maybeShowChangelog();
     expect(modal.innerHTML.length).toBeGreaterThan(0);
+  });
+
+  it('syncs showAltUnits into active state.showAltUnits immediately on pull refresh', () => {
+    state.currentProfile = PROFILE_ID;
+    state.showAltUnits = false;
+    const changed = applyDisplayPrefs(PROFILE_ID, { showAltUnits: 'on' });
+    expect(changed).toBe(true);
+    refreshActiveProfileAfterPull({
+      profileId: PROFILE_ID,
+      merged: state.importedData,
+      displayPrefsChanged: changed,
+      dataAlreadyApplied: true,
+      localDataChanged: false,
+    });
+    expect(state.showAltUnits).toBe(true);
+    expect(applyDisplayPrefs(PROFILE_ID, { showAltUnits: 'on' })).toBe(false);
   });
 });

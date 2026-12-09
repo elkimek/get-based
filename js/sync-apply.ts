@@ -191,11 +191,15 @@ async function applyAISettingsUnlocked(settings: Record<string, unknown> | null 
   if (routstrSessionChanged) refreshSyncedRoutstrBalanceRuntime();
 }
 
-export function applyDisplayPrefs(profileId: string, prefs: Record<string, string> | null | undefined) {
-  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return;
+export function applyDisplayPrefs(profileId: string, prefs: Record<string, string> | null | undefined): boolean {
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return false;
+  let changed = false;
   for (const suffix of DISPLAY_PREF_SUFFIXES) {
     if (Object.hasOwn(prefs, suffix) && typeof prefs[suffix] === 'string' && prefs[suffix]!.length <= 128) {
-      localStorage.setItem(`labcharts-${profileId}-${suffix}`, prefs[suffix]!);
+      const key = `labcharts-${profileId}-${suffix}`;
+      if (localStorage.getItem(key) !== prefs[suffix]!) changed = true;
+      localStorage.setItem(key, prefs[suffix]!);
     }
   }
+  return changed;
 }

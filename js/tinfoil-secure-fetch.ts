@@ -97,9 +97,7 @@ async function refreshAttestationBundleCache(options: TinfoilSecureOptions, sign
   });
   try {
     const work = (async () => {
-      const fetchInit: RequestInit = signal
-        ? { cache: 'reload', redirect: 'error', signal: timeoutController.signal }
-        : { cache: 'reload', redirect: 'error' };
+      const fetchInit: RequestInit = { cache: 'reload', redirect: 'error', signal: timeoutController.signal };
       const response = await fetch(attestationURL, fetchInit);
       if (!response.ok) {
         throw new Error(`Failed to refresh Tinfoil attestation bundle: HTTP ${response.status}`);

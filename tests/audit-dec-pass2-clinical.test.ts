@@ -549,4 +549,49 @@ describe('Pass 2 clinical backbone audit regressions', () => {
       expect(normalizeToSI('hematology.hematocrit', 0.415, 'l/l', { unitConversionVersion: 2 })).toBe(41.5);
     });
   });
+
+  describe('9. manualOriginals { value, source } conversion on unit-suffixed & alias migrations', () => {
+    it('converts nested numeric value in { value, source } originals while preserving source and true/null states', () => {
+      const data = {
+        customMarkers: {
+          'custom.altUl': { name: 'ALT (U/L)', unit: 'U/L' },
+          'custom.lpa': { name: 'Lp(a)', unit: 'mg/L' },
+        },
+        entries: [
+          {
+            date: '2026-04-01',
+            markers: { 'custom.altUl': 60, 'custom.lpa': 450 },
+            manualOriginals: {
+              'custom.altUl': { value: 30, source: 'import' },
+              'custom.lpa': { value: 300, source: 'import' },
+            },
+          },
+          {
+            date: '2026-04-02',
+            markers: { 'custom.altUl': 42 },
+            manualOriginals: { 'custom.altUl': true },
+          },
+          {
+            date: '2026-04-03',
+            markers: { 'custom.altUl': 48 },
+            manualOriginals: { 'custom.altUl': null },
+          },
+        ],
+      };
+
+      migrateProfileData(data as never);
+
+      // 30 U/L -> 0.5 µkat/L, preserving source: 'import'
+      const altOrig = (data.entries[0]!.manualOriginals as Record<string, unknown>)['biochemistry.alt'] as { value: number; source: string };
+      expect(altOrig.source).toBe('import');
+      expect(altOrig.value).toBeCloseTo(0.5, 3);
+      // 300 mg/L -> 30 mg/dL, preserving source: 'import'
+      const lpaOrig = (data.entries[0]!.manualOriginals as Record<string, unknown>)['lipids.lpAMass'] as { value: number; source: string };
+      expect(lpaOrig.source).toBe('import');
+      expect(lpaOrig.value).toBeCloseTo(30, 3);
+      // true and null sentinels stay unchanged
+      expect((data.entries[1]!.manualOriginals as Record<string, unknown>)['biochemistry.alt']).toBe(true);
+      expect((data.entries[2]!.manualOriginals as Record<string, unknown>)['biochemistry.alt']).toBeNull();
+    });
+  });
 });

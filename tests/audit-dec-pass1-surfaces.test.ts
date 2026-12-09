@@ -99,8 +99,8 @@ describe('Pass 1 audit #1: Antigravity ACP permission gating', () => {
       expect(permission({ tool_name: 'mcp__getbased__getbased_lab_context' }, { name: 'run_command' }))
         .toEqual({ outcome: 'cancelled' });
 
-      // Non-MCP toolCall.kind values must be rejected regardless of name or rawInput fields.
-      for (const kind of ['execute', 'edit', 'delete', 'move', 'fetch', 'write', 'command', 'EXECUTE']) {
+      // Non-MCP toolCall.kind values (including terminal/search/loadSchema/other) must be rejected by fail-closed allowlist.
+      for (const kind of ['execute', 'edit', 'delete', 'move', 'fetch', 'write', 'command', 'EXECUTE', 'terminal', 'search', 'loadSchema', 'other']) {
         expect(permission({ ServerName: 'getbased', ToolName: 'getbased_lab_context' }, { name: 'call_mcp_tool', kind }))
           .toEqual({ outcome: 'cancelled' });
         expect(permission({ tool_name: 'mcp__getbased__getbased_lab_context' }, { name: '', kind }))
@@ -111,9 +111,12 @@ describe('Pass 1 audit #1: Antigravity ACP permission gating', () => {
       expect(permission({ ServerName: 'other', ToolName: 'x', tool_name: 'getbased__getbased_lab_context' }))
         .toEqual({ outcome: 'cancelled' });
 
-      // Legitimate MCP tool calls remain approved once.
-      expect(permission({ ServerName: 'getbased', ToolName: 'getbased_lab_context' }, { name: 'call_mcp_tool', kind: 'other' }))
-        .toEqual({ outcome: 'selected', optionId: 'once' });
+      // Legitimate MCP tool calls (absent/empty/mcp/tool/call_mcp_tool kind) remain approved once.
+      for (const kind of [undefined, '', 'mcp', 'tool', 'call_mcp_tool']) {
+        const opts = kind === undefined ? { name: 'call_mcp_tool' } : { name: 'call_mcp_tool', kind };
+        expect(permission({ ServerName: 'getbased', ToolName: 'getbased_lab_context' }, opts))
+          .toEqual({ outcome: 'selected', optionId: 'once' });
+      }
       expect(permission({ tool_name: 'mcp__getbased__getbased_lab_context' }, { name: '' }))
         .toEqual({ outcome: 'selected', optionId: 'once' });
       return { stopReason: 'end_turn' };

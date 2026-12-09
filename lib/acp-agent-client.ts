@@ -251,7 +251,7 @@ export class ACPAgentClient extends EventEmitter {
           const tName = params?.toolCall?.name;
           const tKind = params?.toolCall?.kind;
           const okName = tName == null || (typeof tName === 'string' && (!tName || tName === 'call_mcp_tool'));
-          const okKind = tKind == null || (typeof tKind === 'string' && !/^(execute|edit|delete|move|fetch|write|command)$/i.test(tKind.trim()));
+          const okKind = tKind == null || (typeof tKind === 'string' && /^(|mcp|tool|call_mcp_tool)$/i.test(tKind.trim()));
           if (okName && okKind) {
             const srv = typeof input?.ServerName === 'string' ? input.ServerName : typeof input?.serverName === 'string' ? input.serverName : '';
             const tool = typeof input?.ToolName === 'string' ? input.ToolName : typeof input?.toolName === 'string' ? input.toolName : '';

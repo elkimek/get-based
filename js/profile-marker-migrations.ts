@@ -12,6 +12,7 @@ import {
 import { SPECIALTY_MARKER_DEFS } from './specialty-marker-catalog.js';
 import { deleteLabEntryMarker, renameLabEntryMarker } from './lab-entry.js';
 import {
+  convertManualOriginalToSI,
   finiteNumericValue,
   isConvertibleUnitForStandardMarker,
   normalizeProfileMarkerLabel as _normalizeProfileMarkerLabel,
@@ -203,11 +204,7 @@ function _repairUnitSuffixedStandardMarkers(data: ProfileMarkerData) {
           if (si !== null && Number.isFinite(si)) entry.markers[fullKey] = si;
         }
         if (entry.manualOriginals && Object.hasOwn(entry.manualOriginals, fullKey) && !Object.hasOwn(entry.manualOriginals, target)) {
-          const origNum = finiteNumericValue(entry.manualOriginals[fullKey]);
-          if (origNum !== null) {
-            const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
-            if (origSi !== null && Number.isFinite(origSi)) entry.manualOriginals[fullKey] = origSi;
-          }
+          entry.manualOriginals[fullKey] = convertManualOriginalToSI(entry.manualOriginals[fullKey], target, convertUnit, convContext);
         }
       }
       renameLabEntryMarker(entry, fullKey, target, { stamp: false });

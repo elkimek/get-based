@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7364 |
+| Internal import edges | 7365 |
 | Dynamic internal edges | 233 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -75,7 +75,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts) | 64 | [`js/export.ts`](js/export.ts) | 31 |
 | [`js/profile-data-writes.ts`](js/profile-data-writes.ts) | 63 | [`js/pdf-import.ts`](js/pdf-import.ts) | 31 |
 | [`js/api.ts`](js/api.ts) | 58 | [`js/sync-configure.ts`](js/sync-configure.ts) | 31 |
-| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 55 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
+| [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 56 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
 | [`js/crypto.ts`](js/crypto.ts) | 51 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 29 |
 | [`js/data-merge.ts`](js/data-merge.ts) | 46 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 28 |
 | [`js/schema.ts`](js/schema.ts) | 45 | [`js/export-import.ts`](js/export-import.ts) | 28 |
@@ -181,7 +181,7 @@ Native browser modules shipped with the static application.
 - [`js/ai-settings-contract.ts`](js/ai-settings-contract.ts) → no in-scope imports
 - [`js/ai-settings-presentation.ts`](js/ai-settings-presentation.ts) → no in-scope imports
 - [`js/ai-verdict-engine-runtime.ts`](js/ai-verdict-engine-runtime.ts) → [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts)
-- [`js/ai-verdict-engine.ts`](js/ai-verdict-engine.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/ai-verdict-engine-runtime.ts`](js/ai-verdict-engine-runtime.ts), [`js/ai-verdict-owner.ts`](js/ai-verdict-owner.ts), [`js/ai-verdict-write.ts`](js/ai-verdict-write.ts), [`js/sync-actions.ts`](js/sync-actions.ts), [`js/sync-settings-state.ts`](js/sync-settings-state.ts)
+- [`js/ai-verdict-engine.ts`](js/ai-verdict-engine.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/ai-verdict-engine-runtime.ts`](js/ai-verdict-engine-runtime.ts), [`js/ai-verdict-owner.ts`](js/ai-verdict-owner.ts), [`js/ai-verdict-write.ts`](js/ai-verdict-write.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/sync-actions.ts`](js/sync-actions.ts), [`js/sync-settings-state.ts`](js/sync-settings-state.ts)
 - [`js/ai-verdict-owner.ts`](js/ai-verdict-owner.ts) → [`js/state.ts`](js/state.ts)
 - [`js/ai-verdict-write.ts`](js/ai-verdict-write.ts) → [`js/data.ts`](js/data.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/profile-load-safety.ts`](js/profile-load-safety.ts), [`js/state.ts`](js/state.ts)
 

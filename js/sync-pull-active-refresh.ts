@@ -38,6 +38,7 @@ interface ActiveProfilePullRefreshOptions {
   profileId?: string | undefined;
   merged?: typeof state.importedData | undefined;
   chatApplied?: boolean | undefined;
+  displayPrefsChanged?: boolean | undefined;
   dataAlreadyApplied?: boolean | undefined;
   remoteBroughtNewRows?: boolean | undefined;
   localDataChanged?: boolean | undefined;
@@ -49,6 +50,7 @@ export function refreshActiveProfileAfterPull({
   profileId,
   merged,
   chatApplied,
+  displayPrefsChanged = false,
   dataAlreadyApplied = false,
   remoteBroughtNewRows,
   localDataChanged,
@@ -57,9 +59,15 @@ export function refreshActiveProfileAfterPull({
 }: ActiveProfilePullRefreshOptions = {}) {
   if (profileId !== state.currentProfile) return false;
 
-  const shouldRefreshVisibleData = typeof localDataChanged === 'boolean'
+  const storedShowAltUnits = typeof localStorage !== 'undefined'
+    ? localStorage.getItem(`labcharts-${profileId}-showAltUnits`)
+    : null;
+  const showAltUnitsChanged = storedShowAltUnits !== null && state.showAltUnits !== (storedShowAltUnits === 'on');
+  if (showAltUnitsChanged) state.showAltUnits = storedShowAltUnits === 'on';
+
+  const shouldRefreshVisibleData = (typeof localDataChanged === 'boolean'
     ? localDataChanged
-    : !!remoteBroughtNewRows;
+    : !!remoteBroughtNewRows) || displayPrefsChanged || showAltUnitsChanged;
 
   if (!dataAlreadyApplied) {
     state.importedData = merged as typeof state.importedData;

@@ -193,6 +193,25 @@ export function remapGlobalProfileMarkerMetadata(
   if (data.markerLabels) delete data.markerLabels[oldKey];
 }
 
+export function convertManualOriginalToSI(
+  orig: unknown,
+  target: string,
+  convertUnit: string,
+  convContext: ClinicalImportContext,
+): unknown {
+  if (orig && typeof orig === 'object' && !Array.isArray(orig) && Object.hasOwn(orig, 'value')) {
+    const record = orig as { value?: unknown; [k: string]: unknown };
+    const origNum = finiteNumericValue(record.value);
+    if (origNum === null) return orig;
+    const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
+    return origSi !== null && Number.isFinite(origSi) ? { ...record, value: origSi } : orig;
+  }
+  const origNum = finiteNumericValue(orig);
+  if (origNum === null) return orig;
+  const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
+  return origSi !== null && Number.isFinite(origSi) ? origSi : orig;
+}
+
 export function repairCanonicalMarkerAliases(data: ProfileMarkerData) {
   for (const [oldKey, nextKey] of Object.entries(BUILTIN_MARKER_DOT_KEY_ALIASES)) {
     for (const entry of data.entries || []) {
@@ -266,11 +285,7 @@ export function repairNamedStandardMarkerAliases(data: ProfileMarkerData) {
           if (si !== null && Number.isFinite(si)) entry.markers[fullKey] = si;
         }
         if (entry.manualOriginals && Object.hasOwn(entry.manualOriginals, fullKey) && !Object.hasOwn(entry.manualOriginals, target)) {
-          const origNum = finiteNumericValue(entry.manualOriginals[fullKey]);
-          if (origNum !== null) {
-            const origSi = normalizeToSI(target, origNum, convertUnit, convContext);
-            if (origSi !== null && Number.isFinite(origSi)) entry.manualOriginals[fullKey] = origSi;
-          }
+          entry.manualOriginals[fullKey] = convertManualOriginalToSI(entry.manualOriginals[fullKey], target, convertUnit, convContext);
         }
       }
       renameLabEntryMarker(entry, fullKey, target, { stamp: false });

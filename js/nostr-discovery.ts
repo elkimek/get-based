@@ -91,16 +91,16 @@ function _queryRelay(relayUrl: string) {
 
       ws.onmessage = (msg) => {
         try {
+          if (settled || events.length >= MAX_RELAY_EVENTS) return;
           if (typeof msg.data !== 'string' || msg.data.length > MAX_RELAY_MESSAGE_BYTES) return;
           const data = JSON.parse(msg.data);
           if (!Array.isArray(data)) return;
-          if (data[0] === 'EVENT' && data[1] === subId) {
-            if (events.length < MAX_RELAY_EVENTS && verifyRoutstrAnnouncement(data[2])) {
-              if (data[2] && typeof data[2] === 'object') _verifiedAnnouncements.add(data[2] as object);
-              events.push(data[2]);
-              if (events.length >= MAX_RELAY_EVENTS) {
-                finish(true);
-              }
+          const verified = verifyRoutstrAnnouncement(data[2]);
+          if (data[0] === 'EVENT' && data[1] === subId && verified) {
+            if (data[2] && typeof data[2] === 'object') _verifiedAnnouncements.add(data[2] as object);
+            events.push(data[2]);
+            if (events.length >= MAX_RELAY_EVENTS) {
+              finish(true);
             }
           } else if (data[0] === 'EOSE' && data[1] === subId) {
             // End of stored events — close connection

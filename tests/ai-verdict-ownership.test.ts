@@ -138,3 +138,24 @@ it('applies a row verdict to its current record and never revives a deleted targ
   row = null; fixture.state.importedData.rows = []; fixture.save.mockClear(); deletedResponse.resolve(verdict()); expect(await deleted).toBeNull();
   expect(fixture.save).not.toHaveBeenCalled();
 });
+it('cancels a queued request when canAnalyze becomes false while waiting for an AI slot', async () => {
+  const first = gate<string>(); fixture.call.mockReturnValueOnce(first.promise);
+  let allowed = true;
+  const singleton = { id: 'default' };
+  const one = engine();
+  const two = createAIVerdict({
+    getTarget: () => singleton, getId: target => target.id,
+    getAIAnalysis: (_, data) => root(data).analysis,
+    setAIAnalysis: (_, value, data) => { root(data).analysis = value; },
+    getFingerprint: () => 'fp', buildContext: () => 'Secret health context',
+    canAnalyze: () => allowed, systemPrompt: 'Return a verdict',
+  });
+  const active = one.engine.analyze(one.singleton);
+  await vi.waitFor(() => expect(fixture.call).toHaveBeenCalledTimes(1));
+  const queued = two.analyze(singleton);
+  allowed = false;
+  first.resolve(verdict());
+  await active;
+  expect(await queued).toBeNull();
+  expect(fixture.call).toHaveBeenCalledTimes(1);
+});

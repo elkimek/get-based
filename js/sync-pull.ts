@@ -449,12 +449,13 @@ async function receiveSync() {
         if (chatData) {
           scheduleChatPullRetry(profileId, getChatDataLocalLockRemainingMs(profileId));
         }
-        if (displayPrefs) (await loadSyncApply()).applyDisplayPrefs(profileId, displayPrefs as Record<string, string>);
+        const displayPrefsChanged = displayPrefs ? (await loadSyncApply()).applyDisplayPrefs(profileId, displayPrefs as Record<string, string>) : false;
 
         if (!refreshActiveProfileAfterPull({
           profileId,
           merged,
           chatApplied,
+          displayPrefsChanged,
           remoteBroughtNewRows,
           localDataChanged,
           localCommitEcho,
