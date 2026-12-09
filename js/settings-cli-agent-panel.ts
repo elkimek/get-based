@@ -64,7 +64,7 @@ export function hydrateCliAgentSettings(host = document.querySelector<HTMLElemen
   const initial = { ...buildCliAgentSettingsSnapshot([],presentationContext()),phase:'scanning' as const,showSetup:false };
   const view = mountCliAgentSettings(host,initial,{
     pair:code => cliController.pair(code),
-    scan:() => refreshDetectedAgentList({ refresh:true }),platform:setCLICompanionPlatform,copy:action => action === 'run' ? copyCLICompanionRunCommand() : action === 'start' ? copyCLICompanionStartCommand() : copyCLICompanionUpdateCommand(),
+    scan:() => refreshDetectedAgentList({ refresh:true }),platform:setCLICompanionPlatform,copy:action => action === 'run' ? copyCLICompanionRunCommand() : action === 'start' ? copyCLICompanionStartCommand() : action === 'pair' ? copyCLICompanionPairCommand() : copyCLICompanionUpdateCommand(),
     login:copyCLIAgentLoginCommand,test:testLocalCodex,toggle:toggleLocalCodex,disclose:toggleCLIAgentOptions,control:controlCLICompanion,
   }); view.setBusy(cliController.isBusy()); void refreshDetectedAgentList({ refresh:true });
 }
@@ -77,10 +77,11 @@ export function setCLICompanionPlatform(platform: string): void {
   companionPlatformOverride = platform as CompanionPlatform;
   const view = getCliAgentSettingsView(); if (!view) return;
   const origin = presentationContext().origin;
-  view.refresh({ ...view.getSnapshot(),platform:companionPlatformOverride,runCommand:getCompanionCommand(companionPlatformOverride,'run',{ origin }),startCommand:getCompanionCommand(companionPlatformOverride,'start',{ origin }) });
+  view.refresh({ ...view.getSnapshot(),platform:companionPlatformOverride,runCommand:getCompanionCommand(companionPlatformOverride,'run',{ origin }),startCommand:getCompanionCommand(companionPlatformOverride,'start',{ origin }),pairCommand:getCompanionCommand(companionPlatformOverride,'pair',{ origin }) });
 }
 export const copyCLICompanionRunCommand = () => cliController.copy('run');
 export const copyCLICompanionStartCommand = () => cliController.copy('start');
+export const copyCLICompanionPairCommand = () => cliController.copy('pair');
 export const copyCLICompanionUpdateCommand = () => cliController.copy('install');
 export const copyCLIAgentLoginCommand = (agent: string) => cliController.login(agent);
 

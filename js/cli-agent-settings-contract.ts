@@ -1,14 +1,14 @@
 import type { CompanionPlatform } from './cli-companion-commands.js';
 export type CompanionAction = 'pause' | 'resume' | 'install' | 'restart' | 'restart-companion' | 'update' | 'uninstall';
-export type CliCopyAction = 'run' | 'start' | 'install';
+export type CliCopyAction = 'run' | 'start' | 'install' | 'pair';
 export interface CliAgentRow {
   id: string; name: string; metadata: string; icon: string; ready: boolean; compatible: boolean;
   selected: boolean; expandable: boolean; collapsed: boolean; status: string; testReason: string; login: boolean;
 }
-export interface CompanionControl { action: CompanionAction; label: string; disabled: boolean; title: string; danger?: boolean }
+export interface CompanionControl { action: CompanionAction; label: string; disabled: boolean; title: string; primary?: boolean; danger?: boolean }
 export interface CompanionPresentation {
   mode: 'direct' | 'outdated' | 'linked' | 'embedded'; title: string; description: string; guidance: string;
-  managementHref: string; controls: CompanionControl[];
+  managementHref: string; paused?: boolean; controls: CompanionControl[];
 }
 // Only nonsecret presentation. Discovery endpoint/token pairs remain in services.
 export interface CliAgentSettingsSnapshot {

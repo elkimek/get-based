@@ -74,8 +74,9 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         await ports.clipboard(getCompanionCommand(platform, action));
         if (!current()) return;
         const terminal = platform === 'windows' ? 'PowerShell' : 'Terminal';
-        const message = action === 'run' ? `Run-once command copied. Paste it into ${terminal}, then check the connection.`
+        const message = action === 'run' ? `Run-once command copied. Paste it into ${terminal}, then pair this browser.`
           : action === 'start' ? `Start command copied. Paste it into ${terminal}.`
+          : action === 'pair' ? `Pairing command copied. Run it in a second ${terminal}, then paste the code here.`
           : `Update command copied. Run it in ${terminal}, then check the connection.`;
         ports.notify(message, 'success', action === 'install' ? 8000 : 7000);
       } catch { if (current()) ports.notify('Could not access the clipboard', 'error'); }
@@ -165,7 +166,7 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         if (!scope.current() || !scope.connectionCurrent() || !scope.companionCurrent()) return;
         const companion = selectCliCompanion(agents, scope.context.agent);
         if (!companion?.endpoint || !companion.token) throw new Error('The getbased Companion is not running. Use the connection command first.');
-        if (companion.id !== scope.companion?.id || companion.endpoint !== scope.companion.endpoint || companion.token !== scope.companion.token
+        if (companion.id !== scope.companion?.id || companion.endpoint !== scope.companion.endpoint
           || !getDirectCompanionControls(companion).some(control => control.action === action && !control.disabled)) {
           throw new Error('Companion controls changed. Check the connection again.');
         }
@@ -180,11 +181,12 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         if (!feedbackCurrent()) return result;
         const messages: Record<CompanionAction, string> = {
           pause: 'Companion paused. getbased switched to direct AI.', resume: 'Companion resumed', restart: 'CLI connections reopened',
-          'restart-companion': 'Companion is restarting. It will reconnect in a moment.', install: 'Companion will now start automatically at login',
+          'restart-companion': 'Companion is restarting. It will reconnect in a moment.',
+          install: result.processMode === 'terminal' ? 'Automatic startup enabled. Select Restart companion to switch to the background service.' : 'Companion will now start automatically at login',
           uninstall: 'Companion removed from automatic startup',
           update: result.restartRequired ? 'Update installed. Select Restart companion to use it now.' : 'Companion is up to date',
         };
-        ports.notify(messages[action], 'success', action === 'update' ? 8000 : 7000);
+        ports.notify(messages[action], 'success', action === 'update' || (action === 'install' && result.processMode === 'terminal') ? 8000 : 7000);
         if (action === 'restart-companion') setTimeout(() => { if (feedbackCurrent()) void ports.refresh({ refresh: true }); }, 1800);
         else await ports.refresh({ refresh: true });
         return result;

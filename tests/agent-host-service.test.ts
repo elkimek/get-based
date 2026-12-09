@@ -22,26 +22,37 @@ import { companionChatPairingCode, companionManagementCode } from '../lib/agent-
 const TOKEN = 'test-pairing-token';
 const discoveryAuthorization = `Bearer ${companionChatPairingCode(TOKEN, 'http://127.0.0.1:8324')}`;
 
-it('never grants lifecycle authority to browser discovery sessions', async () => {
-  const controlHandler = vi.fn();
+it('grants origin-bound lifecycle authority to paired browser sessions while rejecting cross-origin replay', async () => {
+  const controlHandler = vi.fn(async (action: unknown) => ({ action }));
   const service = (createAgentHostService as unknown as (options: ServiceFixtureOptions) => ReturnType<typeof createAgentHostService>)({ appServer: new FakeAppServer(), token: TOKEN, workspaceRoot: '/tmp/agent-test', controlHandler });
   for (const origin of ['http://localhost:9876', 'https://app.getbased.health']) {
     const discovery = await service.handleRequest(new Request('http://127.0.0.1:8324/v1/discovery', { headers: { Authorization: discoveryAuthorization, Origin: origin } }));
     const payload = await (discovery.json as () => Promise<{controlAuthorized?: unknown; token?: unknown}>)();
-    expect(payload.controlAuthorized).toBe(false);
+    expect(payload.controlAuthorized).toBe(true);
+    const wrongOrigin = origin === 'https://app.getbased.health' ? 'http://localhost:9876' : 'https://app.getbased.health';
+    const replayed = await service.handleRequest(new Request('http://127.0.0.1:8324/v1/control', {
+      method: 'POST', headers: { Origin: wrongOrigin, Authorization: `Bearer ${payload.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'pause' }),
+    }));
+    expect(replayed.status).toBe(401);
+    const unauthenticated = await service.handleRequest(new Request('http://127.0.0.1:8324/v1/control', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'pause' }),
+    }));
+    expect(unauthenticated.status).toBe(401);
     for (const action of ['pause', 'resume', 'install', 'update', 'restart', 'restart-companion', 'uninstall']) {
       const result = await service.handleRequest(new Request('http://127.0.0.1:8324/v1/control', {
         method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${payload.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       }));
-      expect(result.status).toBe(403);
+      expect(result.status).toBe(200);
     }
     const chatStatus = await service.handleRequest(new Request('http://127.0.0.1:8324/v1/status', {
       headers: { Origin: origin, Authorization: `Bearer ${payload.token}` },
     }));
     expect(chatStatus.status).toBe(200);
   }
-  expect(controlHandler).not.toHaveBeenCalled();
+  expect(controlHandler).toHaveBeenCalledTimes(10);
 });
 
 it('keeps configured chat origins out of embedded management', async () => {

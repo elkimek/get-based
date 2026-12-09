@@ -81,7 +81,7 @@ export async function startTestCompanion(appOrigin: string, {includeHermes = fal
       const reply = await service.handleRequest(new Request(url, {method: req.method!, headers, ...(body ? {body} : {})}));
       calls.push({
         path: url.pathname, method: req.method!, status: reply.status, authenticated: headers.has('Authorization'),
-        ...(url.pathname === '/manage/control' && body ? {action: JSON.parse(body).action} : {}),
+        ...((url.pathname === '/v1/control' || url.pathname === '/manage/control') && body ? {action: JSON.parse(body).action} : {}),
       });
       res.writeHead(reply.status, Object.fromEntries(reply.headers));
       if (outdated && url.pathname === '/v1/discovery' && reply.ok && req.method === 'GET') {
