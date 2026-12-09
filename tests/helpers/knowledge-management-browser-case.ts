@@ -22,7 +22,7 @@ export async function runKnowledgeManagementBrowserCase({ page, context }: { pag
     const body = route.request().postDataJSON();
     if (body.tools) {
       expect(JSON.stringify(body.tools)).not.toContain('getbased_read_knowledge');
-      for (const tool of body.tools) if (['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) expect(tool.function.parameters.properties.resource.enum).not.toContain('knowledgeImports');
+      for (const tool of body.tools) if (tool.type === 'function' && ['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) expect(tool.function.parameters.properties.resource.enum).not.toContain('knowledgeImports');
     }
     if (protocol === 'structured' && body.tools) { await route.fulfill({ status: 400, json: { error: { message: 'tools not supported by this model' } } }); return; }
     if (round) {

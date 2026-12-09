@@ -58,7 +58,7 @@ export async function runRetiredKnowledgeStaticCase(target: RetiredKnowledgeTarg
     await installSyntheticOpenRouter(context, body => {
       if (!body.tools) return { contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '{}' } }] }) };
       expect(JSON.stringify(body.tools)).not.toContain('getbased_read_knowledge');
-      for (const tool of body.tools) if (['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) for (const resource of ['knowledgeSettings','knowledgeLibraries','knowledgeDocuments','knowledgeImports']) expect(tool.function.parameters.properties.resource.enum).not.toContain(resource);
+      for (const tool of body.tools) if (tool.type === 'function' && ['getbased_read_data', 'getbased_draft_data'].includes(tool.function.name)) for (const resource of ['knowledgeSettings','knowledgeLibraries','knowledgeDocuments','knowledgeImports']) expect(tool.function.parameters.properties.resource.enum).not.toContain(resource);
       const step = target === 'inventory' ? (round++, 0) : round++ % 2;
       if (step) { const result = JSON.parse(body.messages.at(-1).content); expect(result.success).toBe(false); expect(JSON.stringify(result)).not.toMatch(/synthetic-notes|synthetic-report|private-corpus/); }
       const resource = target === 'settings' ? 'knowledgeSettings' : target === 'libraries' ? 'knowledgeLibraries' : target === 'documents' ? 'knowledgeDocuments' : 'knowledgeImports';

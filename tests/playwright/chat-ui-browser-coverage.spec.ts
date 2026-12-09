@@ -705,6 +705,7 @@ test('chat summaries cover saved summary modal actions without network calls', a
         downloads.push({ href: this.href, download: this.download });
       };
       summaries.downloadSummary();
+      await new Promise((resolve) => setTimeout(resolve, 1050));
       outcomes.downloadSummaryBuildsMarkdownFile = downloads[0]?.download === 'Wellness__Plan__summary.md'
         && downloads[0]?.href === 'blob:summary-test'
         && revoked.includes('blob:summary-test');

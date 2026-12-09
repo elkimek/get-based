@@ -12,8 +12,8 @@ test('real discussion requests advertise only tools with handlers in that turn',
     const rounds = await import('/js/chat-discussion-round-request.js');
     const request = await rounds.buildDiscussionRoundRequest({ msgText: 'Explain healthy sleep in general.', roundHistory: [{ role: 'user', content: 'Explain healthy sleep in general.' }] });
     const result = await rounds.callDiscussionRoundAssistant({ request, profileId: state.currentProfile, onStream: () => {} });
-    const wire = (window as unknown as { discussionRequests: { tools?: { function: { name: string } }[] }[] }).discussionRequests;
-    return { text: result.text, catalogs: wire.filter(body => body.tools).map(body => body.tools!.map(tool => tool.function.name)), unchanged: JSON.stringify(state.importedData) === before };
+    const wire = (window as unknown as { discussionRequests: { tools?: { type?: string; function?: { name: string } }[] }[] }).discussionRequests;
+    return { text: result.text, catalogs: wire.filter(body => body.tools).map(body => body.tools!.filter(tool => tool.type === 'function' && tool.function).map(tool => tool.function!.name)), unchanged: JSON.stringify(state.importedData) === before };
   });
   expect(observed.text).toBe('Synthetic discussion reply.'); expect(observed.unchanged).toBe(true);
   expect(observed.catalogs).toEqual([[

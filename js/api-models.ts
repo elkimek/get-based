@@ -606,6 +606,13 @@ export function supportsAutoWebSearch(provider = getAIProvider(), modelId: strin
   return (provider === 'openrouter' || provider === 'venice') && supportsWebSearch(provider, modelId);
 }
 
+export function isWebSearchPreferenceEnabled(available = supportsWebSearch(getAIProvider()), provider = getAIProvider()) {
+  const saved = localStorage.getItem('labcharts-chat-websearch');
+  if (saved === 'on') return true;
+  if (saved === 'off') return false;
+  return available && supportsAutoWebSearch(provider);
+}
+
 function visionIdMatches(modelId: string, vid: string, suffixPattern: RegExp) {
   if (modelId === vid) return true;
   const modelBase = modelId.replace(suffixPattern, '');

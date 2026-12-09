@@ -1,7 +1,6 @@
 import { state } from './state.js';
 import { getActivePersonality } from './chat-personality-models.js';
-import { getAIProvider, isVeniceE2EEActive, isPpqPrivateModeActive, isRoutstrPrivateModeActive, supportsAutoWebSearch, supportsWebSearch } from './api.js';
-import { readAssistantPreferences } from './assistant-preferences.js';
+import { getAIProvider, isVeniceE2EEActive, isPpqPrivateModeActive, isRoutstrPrivateModeActive, isWebSearchPreferenceEnabled, supportsAutoWebSearch, supportsWebSearch } from './api.js';
 import { getChatBackendDisplay, hasChatResponseBackend, isCodexChatBackend } from './chat-backend-selection.js';
 import { getChatProviderAttestation } from './chat-runtime.js';
 import { getChatContextView } from './chat-context-status.js';
@@ -18,7 +17,7 @@ export function refreshChatHeaderWebSearch() {
     : 'Search the web with each message (PPQ)';
   renderChatHeader({
     webSearchVisible,
-    webSearchEnabled: readAssistantPreferences().webSearch,
+    webSearchEnabled: isWebSearchPreferenceEnabled(webSearchVisible, provider),
     webSearchTitle,
   });
 }
