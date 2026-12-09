@@ -5,7 +5,7 @@ import { stubPairedCompanion } from './helpers/companion-pairing-fixture.js';
 import { clearKeyCache } from '../js/crypto-key-cache.js';
 import { cliSettingsFixture } from './helpers/cli-settings-fixture.js';
 import { disposeCliAgentSettings } from '../js/cli-agent-settings-component.js';
-import { refreshDetectedAgentList, renderCLIAgentProviderPanel, resizeCLICompanionPanel, toggleCLIAgentOptions } from '../js/settings-cli-agent-panel.js';
+import { refreshDetectedAgentList, renderCLIAgentProviderPanel, resizeCLICompanionPanel, setCLICompanionPlatform, toggleCLIAgentOptions } from '../js/settings-cli-agent-panel.js';
 
 describe('CLI companion setup UI', () => {
   it('collapses agent settings without changing the selected provider or controls', () => {
@@ -45,12 +45,16 @@ describe('CLI companion setup UI', () => {
       .toContain('sh "$f" start --origin \'http://localhost:3000\'');
     expect(list.querySelectorAll('[data-settings-action="set-cli-companion-platform"]')).toHaveLength(3);
     expect(list.querySelector('[data-settings-action="copy-cli-companion-run"]')).not.toBeNull();
+    expect(list.querySelector('[data-settings-action="copy-cli-companion-pair"]')).not.toBeNull();
     expect(list.querySelector('[data-settings-action="copy-cli-companion-install"]')).toBeNull();
     expect(list.querySelector('[data-settings-action="copy-cli-companion-start"]')).not.toBeNull();
     expect(list.textContent).toContain('then pair this browser');
     expect(document.querySelector('label[for="companion-pair-code"]')?.textContent).toBe('Chat pairing code');
     expect(document.querySelector<HTMLInputElement>('#companion-pair-code')?.type).toBe('password');
     expect(list.querySelector('a[href*="github.com/elkimek/get-based"]')).not.toBeNull();
+    setCLICompanionPlatform('windows');
+    expect(list.textContent).toContain('-Action pair');
+    setCLICompanionPlatform('linux');
   });
 
   it('uses the separately authorized management page for a running temporary Companion', async () => {
@@ -166,6 +170,8 @@ describe('CLI companion setup UI', () => {
       return;
     }
     expect(frame.title).toBe('Companion controls');
+    expect(companion.textContent).toContain('Companion connected');
+    expect(companion.querySelector('details')?.open).toBe(false);
     const url = new URL(frame.src);
     expect(url.origin + url.pathname).toBe('http://127.0.0.1:8325/manage/embed');
     expect(url.searchParams.get('parentOrigin')).toBe(location.origin);
@@ -174,9 +180,27 @@ describe('CLI companion setup UI', () => {
     expect(companion.innerHTML).not.toContain('1234567890123456');
   });
 
+  it('renders native Companion controls directly when paired discovery authorizes controls', async () => {
+    const { pair } = stubPairedCompanion(8324, () => Response.json({
+      service: 'getbased-agent-host', endpoint: 'http://127.0.0.1:8324', token: 'synthetic-paired-session',
+      controlAuthorized: true,
+      capabilities: ['companion-control', 'companion-restart', 'companion-management', 'companion-management-embedded'], runtimeMode: 'installed',
+      companionVersion: '1.3.9', agents: [{ id: 'codex', status: 'available', compatible: true }],
+    }));
+    await pair();
+    await refreshDetectedAgentList();
+    const companion = document.getElementById('local-agent-companion-section')!;
+    expect(companion.textContent).toContain('Companion connected');
+    expect(companion.textContent).toContain('Starts automatically at login · v1.3.9');
+    expect(companion.querySelector('iframe')).toBeNull();
+    expect(companion.querySelector('a')).toBeNull();
+    expect(companion.querySelectorAll('[data-settings-action="control-cli-companion"]').length).toBeGreaterThanOrEqual(4);
+    expect(companion.innerHTML).not.toContain('synthetic-paired-session');
+  });
+
   it('accepts bounded frame sizing only from its own local management panel', () => {
     vi.stubGlobal('location',{ origin:'http://localhost:8000' });
-    cliSettingsFixture([{ id:'codex',compatible:true,status:'available',endpoint:'http://127.0.0.1:8325',capabilities:['companion-control','companion-restart','companion-management-embedded'] }]);
+    cliSettingsFixture([{ id:'codex',compatible:true,status:'available',endpoint:'http://127.0.0.1:8325',controlAuthorized:false,capabilities:['companion-control','companion-restart','companion-management-embedded'] }]);
     const frame = document.querySelector('iframe')!;
     const event = { data: { type: 'getbased-companion-panel-size', height: 340 }, origin: 'http://127.0.0.1:8325', source: frame.contentWindow };
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage');

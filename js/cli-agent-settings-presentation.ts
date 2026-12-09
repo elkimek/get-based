@@ -7,11 +7,12 @@ import { AGENT_HOST_CAPABILITIES as caps, isAllowedCompanionManagementParent } f
 
 function companionPresentation(agent: DiscoveredAgent, origin: string, theme: string): CompanionPresentation {
   const installed = agent.runtimeMode === 'installed';
+  const paused = Boolean(agent.paused || agent.status === 'paused');
   const description = `${installed ? 'Starts automatically at login' : 'Connected for this terminal session'}${agent.companionVersion ? ` · v${agent.companionVersion}` : ''}`;
   const has = (capability: string) => agent.capabilities?.includes(capability) === true;
-  const common = { title:'Companion', description, guidance:'', managementHref:'', controls:[] };
+  const common = { title:'Companion', description, guidance:'', managementHref:'', paused, controls:[] };
   if (!has(caps.COMPANION_CONTROL) || (installed && !has(caps.COMPANION_RESTART))) return { ...common,mode:'outdated',title:'Update required',description:'This companion needs an update to support the current controls. Restarting the same file will not update it.' };
-  if (agent.controlAuthorized === false || has(caps.COMPANION_MANAGEMENT_EMBEDDED)) {
+  if (agent.controlAuthorized === false) {
     let url: URL | null = null;
     try { url = new URL(agent.endpoint); } catch { /* no invalid management navigation */ }
     if (url?.protocol !== 'http:' || !['127.0.0.1','localhost','[::1]'].includes(url.hostname) || url.username || url.password) url = null;
@@ -25,13 +26,12 @@ function companionPresentation(agent: DiscoveredAgent, origin: string, theme: st
     return { ...common,mode:'linked',title:'Connected for chat',description: `${description}${url ? ` · ${url.host}` : ''}`,
       managementHref:link,guidance:link ? (allowed ? 'Update Companion once to manage it directly in Settings. Until then, its controls open in local management.' : 'Open local management to control Companion from this deployment.') : 'Update Companion to enable its local management page. Until then, manage it from the terminal.' };
   }
-  return { ...common,mode:'direct',controls:getDirectCompanionControls(agent) };
+  return { ...common,mode:'direct',title:paused ? 'Companion paused' : 'Companion connected',controls:getDirectCompanionControls(agent) };
 }
 /** Shared presentation and dispatch policy for private companion control authority. */
 export function getDirectCompanionControls(agent: DiscoveredAgent): CompanionPresentation['controls'] {
   const installed = agent.runtimeMode === 'installed', paused = agent.paused || agent.status === 'paused';
   if (!agent.controlAuthorized || !agent.capabilities.includes(caps.COMPANION_CONTROL)
-    || agent.capabilities.includes(caps.COMPANION_MANAGEMENT_EMBEDDED)
     || (installed && !agent.capabilities.includes(caps.COMPANION_RESTART))) return [];
   return [
     { action:paused ? 'resume' : 'pause',label:paused ? 'Resume' : 'Pause',disabled:false,title:'' },

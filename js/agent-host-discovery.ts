@@ -28,6 +28,7 @@ export interface AgentConnectionOptions {
 }
 interface DiscoveryPayload extends Record<string, unknown> {
   endpoint?: string;
+  controlAuthorized?: boolean;
   agents?: Record<string, unknown>[];
 }
 
@@ -141,9 +142,9 @@ async function probeLoopbackAgentHost(endpoint: string, code: string, parentSign
       runtimeMode: row?.runtimeMode || payload.runtimeMode,
       platform: row?.platform || payload.platform,
       paused: row?.paused === true || payload.paused === true,
-      // Discovery never conveys the installation credential, including on
-      // older companions that omitted the explicit authority field.
-      controlAuthorized: false,
+      // Paired discovery authorizes controls only when the Companion explicitly
+      // advertises controlAuthorized: true; older companions fall back to /manage.
+      controlAuthorized: payload.controlAuthorized === true,
       protocolVersion: row?.protocolVersion || protocolVersion,
       toolContractVersion: row?.toolContractVersion || payload.toolContractVersion,
       capabilities: row?.capabilities || capabilities,

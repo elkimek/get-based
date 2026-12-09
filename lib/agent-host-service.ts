@@ -399,7 +399,7 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
       }));
       return jsonResponse({
         ...statusPayload(),
-        controlAuthorized: false,
+        controlAuthorized: true,
         endpoint: url.origin,
         token: discovery.token,
         tokenExpiresAt: discovery.expiresAt,
@@ -410,10 +410,6 @@ export function createAgentHostService(options: AgentHostServiceOptions) {
     const receivedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (!isAuthorized(receivedToken, origin)) return jsonResponse({ error: 'unauthorized' }, 401, cors);
     if (url.pathname === '/v1/control' && request.method === 'POST') {
-      // Discovery authorizes chat only, never process or installation changes.
-      if (!tokenMatches(receivedToken, token) || !isLoopbackOrigin(origin)) {
-        return jsonResponse({ error: 'companion_control_requires_installation_token' }, 403, cors);
-      }
       return executeControl(request, cors);
     }
     if (url.pathname === '/v1/uploads' && request.method === 'POST') {

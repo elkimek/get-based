@@ -74,8 +74,9 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         await ports.clipboard(getCompanionCommand(platform, action));
         if (!current()) return;
         const terminal = platform === 'windows' ? 'PowerShell' : 'Terminal';
-        const message = action === 'run' ? `Run-once command copied. Paste it into ${terminal}, then check the connection.`
+        const message = action === 'run' ? `Run-once command copied. Paste it into ${terminal}, then pair this browser.`
           : action === 'start' ? `Start command copied. Paste it into ${terminal}.`
+          : action === 'pair' ? `Pairing command copied. Run it in a second ${terminal}, then paste the code here.`
           : `Update command copied. Run it in ${terminal}, then check the connection.`;
         ports.notify(message, 'success', action === 'install' ? 8000 : 7000);
       } catch { if (current()) ports.notify('Could not access the clipboard', 'error'); }
@@ -165,7 +166,7 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         if (!scope.current() || !scope.connectionCurrent() || !scope.companionCurrent()) return;
         const companion = selectCliCompanion(agents, scope.context.agent);
         if (!companion?.endpoint || !companion.token) throw new Error('The getbased Companion is not running. Use the connection command first.');
-        if (companion.id !== scope.companion?.id || companion.endpoint !== scope.companion.endpoint || companion.token !== scope.companion.token
+        if (companion.id !== scope.companion?.id || companion.endpoint !== scope.companion.endpoint
           || !getDirectCompanionControls(companion).some(control => control.action === action && !control.disabled)) {
           throw new Error('Companion controls changed. Check the connection again.');
         }
