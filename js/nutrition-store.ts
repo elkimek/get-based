@@ -33,6 +33,8 @@ import { getDailyRange } from './wearables-store.js';
 import { clearTombstone, recordTombstone } from './data-merge.js';
 import { sanitizeNutritionMeal, validateNutritionArchiveMeals } from './nutrition-sync-sanitize.js';
 import { requestPersistentNutritionStorage } from './nutrition-storage-permission.js';
+import { isPublicDemoMode, isPublicDemoSeeding, notifyPublicDemoBlocked } from './public-demo-mode.js';
+const demoWriteBlocked = (label: string) => isPublicDemoMode() && !isPublicDemoSeeding() ? (notifyPublicDemoBlocked(label), true) : false;
 export { requestPersistentNutritionStorage } from './nutrition-storage-permission.js';
 
 export { sanitizeNutritionMeal } from './nutrition-sync-sanitize.js';
@@ -284,6 +286,7 @@ function normalizeMeal(meal: unknown, { preserveUpdatedAt = false } = {}): Norma
 }
 
 export async function putNutritionMeal(profileId: unknown, meal: unknown, options = {}) {
+  if (demoWriteBlocked('Saving meals')) throw new Error('Saving meals is disabled in the public demo.');
   const normalized = normalizeMeal(meal, options);
   const { id, eatenAt, updatedAt, ...payload } = normalized;
   const encrypted = await encryptPayload(profileId, payload);
@@ -321,6 +324,7 @@ export async function listNutritionMeals(profileId: unknown, { since = null, lim
 }
 
 export async function deleteNutritionMeal(profileId: unknown, id: unknown) {
+  if (demoWriteBlocked('Deleting meals')) return;
   const db = (await openNutritionDB(profileId));
   const tx = db.transaction(STORE_MEALS, 'readwrite');
   tx.objectStore(STORE_MEALS).delete(String(id || ''));
@@ -328,6 +332,7 @@ export async function deleteNutritionMeal(profileId: unknown, id: unknown) {
 }
 
 export async function clearNutritionMeals(profileId: unknown) {
+  if (demoWriteBlocked('Clearing meals')) return;
   const db = (await openNutritionDB(profileId));
   const tx = db.transaction(STORE_MEALS, 'readwrite');
   tx.objectStore(STORE_MEALS).clear();
@@ -346,6 +351,7 @@ export async function getLocalNutritionSummary(profileId: unknown): Promise<Summ
 }
 
 export function setLocalNutritionComparison<T>(profileId: unknown, comparison: T) {
+  if (demoWriteBlocked('Saving nutrition comparisons')) return Promise.resolve(null);
   return queueNutritionOperation(String(profileId), async () => {
     if (comparison == null) {
       await deleteMeta(profileId, COMPARISON_META);
@@ -364,6 +370,7 @@ export async function getLocalNutritionComparison(profileId: unknown) {
 }
 
 export async function deleteNutritionDB(profileId: unknown): Promise<void> {
+  if (demoWriteBlocked('Deleting nutrition data')) return;
   return queueNutritionOperation(String(profileId || ''), async () => {
     const name = databaseName(profileId);
     const cached = dbPromises.get(name);
@@ -399,6 +406,7 @@ export async function buildNutritionArchive(profileId: unknown, canonicalData?: 
 }
 
 export async function restoreNutritionArchive(profileId: string, archive: ArchiveReader | null | undefined, options: { profileData?: NutritionProfile | null } = {}) {
+  if (demoWriteBlocked('Importing nutrition data')) return 0;
   return queueNutritionOperation(profileId, () => restoreNutritionArchiveOperation(profileId, archive, options));
 }
 async function restoreNutritionArchiveOperation(profileId: string, archive: ArchiveReader | null | undefined, options: { profileData?: NutritionProfile | null } = {}) {
@@ -676,6 +684,7 @@ function captureNutritionRollback(importedData: NutritionProfile) {
 }
 
 export function saveActiveProfileMeal(meal: MealReader | null | undefined) {
+  if (demoWriteBlocked('Saving meals')) return Promise.reject(new Error('Saving meals is disabled in the public demo.'));
   const profileId = state.currentProfile;
   const importedData = (state.importedData || ((state as { importedData: NutritionProfile }).importedData = ({}))) as NutritionProfile;
   return queueNutritionOperation(profileId, () => saveProfileMeal(profileId, importedData, meal));
@@ -707,9 +716,7 @@ async function saveProfileMeal(profileId: string, importedData: NutritionProfile
   importedData.nutritionMeals = canonicalNutritionMeals([...byId.values()]);
   clearTombstone(importedData, 'nutritionMeals', saved.id);
   let persistedData: NutritionProfile | null = null;
-  try {
-    persistedData = await persistAlignedNutritionProfileData(profileId, importedData, baseData);
-  } catch {}
+  try { persistedData = await persistAlignedNutritionProfileData(profileId, importedData, baseData); } catch {}
   if (!persistedData) {
     rollback();
     try {
@@ -738,6 +745,7 @@ async function saveProfileMeal(profileId: string, importedData: NutritionProfile
 }
 
 export function deleteActiveProfileMeal(id: unknown) {
+  if (demoWriteBlocked('Deleting meals')) return Promise.reject(new Error('Deleting meals is disabled in the public demo.'));
   const profileId = state.currentProfile;
   const importedData = (state.importedData || ((state as { importedData: NutritionProfile }).importedData = ({}))) as NutritionProfile;
   return queueNutritionOperation(profileId, async () => {

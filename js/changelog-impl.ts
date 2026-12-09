@@ -83,8 +83,10 @@ export function maybeShowChangelog() {
   const appVersion = getAppVersionRuntime();
   // First visit — no changelog, just mark as seen
   if (!seen) { markChangelogSeen(); return; }
+  // Never auto-open release notes on a version downgrade (seen > appVersion)
+  if (appVersion && _semverGt(seen, appVersion)) return;
   // Only show What's New on minor/major bumps, not patch
-  if (appVersion && getMajorMinor(seen) !== getMajorMinor(appVersion)) {
+  if (appVersion && getMajorMinor(seen) !== getMajorMinor(appVersion) && _semverGt(appVersion, seen)) {
     openChangelog(false);
     return;
   }
@@ -95,7 +97,7 @@ export function maybeShowChangelog() {
   // not shadow an earlier critical entry. Idempotent because closeChangelog
   // advances seen to the current APP_VERSION.
   const hasForceShowAheadOfSeen = CHANGELOG.some(
-    e => e && e.forceShow && _semverGt(e.version, seen)
+    e => e && e.forceShow && _semverGt(e.version, seen) && (!appVersion || !_semverGt(e.version, appVersion))
   );
   if (hasForceShowAheadOfSeen) openChangelog(false);
 }

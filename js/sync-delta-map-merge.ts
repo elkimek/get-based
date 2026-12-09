@@ -13,6 +13,15 @@ import { filterRemovedLabPanels, mergeLabPanelTombstone } from './lab-panel-dele
 import type { LabEntryDraft } from './lab-entry.js';
 import { mergeGeneticsSnpStates, mergeGeneticsSnpState, reconcileGeneticsSnpState, geneticsSnpRemoved, fresherGeneticsCall, geneticsCallTime, validGeneticsSnpId } from './genetics-snp-lifecycle.js';
 import { mergeGeneticsLifecycle, mergeGeneticsScopeState, geneticsRecordAllowed } from './genetics-lifecycle.js';
+import { mergeCustomMarkerLifecycle, reconcileCustomMarkerLifecycle } from './custom-marker-lifecycle.js';
+import type { CustomMarkerLifeData } from './custom-marker-lifecycle.js';
+
+function mergeCustomMarkerLifeEntry(id: string, left: unknown, right: unknown) {
+  return mergeCustomMarkerLifecycle(
+    left != null ? { [id]: left } : null,
+    right != null ? { [id]: right } : null,
+  )[id];
+}
 
 export async function mergeMapRowsIntoImported(
   imported: DeltaImportedData, arrayName: string, arrRows: readonly DeltaItemRow[],
@@ -29,6 +38,7 @@ export async function mergeMapRowsIntoImported(
   let curMap = readMap();
   if (arrayName === 'geneticsSnpTombstones') mergeGeneticsSnpStates(curMap, null);
   if (arrayName === 'geneticsLifecycle') mergeGeneticsLifecycle(curMap, null);
+  if (arrayName === 'customMarkerLifecycle') mergeCustomMarkerLifecycle(curMap, null);
   if (!curMap || typeof curMap !== 'object' || Array.isArray(curMap)) {
     // Object.create(null) (no Object.prototype chain) so a relay-controlled
     // key like '__proto__' that somehow slipped past the checks below would
@@ -44,7 +54,7 @@ export async function mergeMapRowsIntoImported(
   const keyIdFn = (k: unknown) => { const id = rawKeyIdFn(k); return _isAllowlistSafeId(id) ? id : null; };
   // Semantic removal histories survive transport tombstones; a missing
   // carrier cannot authorize restoring a specimen or genetics record.
-  const historyCarrier = ['labPanelTombstones', 'geneticsSnpTombstones', 'geneticsLifecycle'].includes(arrayName);
+  const historyCarrier = ['labPanelTombstones', 'geneticsSnpTombstones', 'geneticsLifecycle', 'customMarkerLifecycle'].includes(arrayName);
   const liveByRawKey = new Map<string, { v: unknown; row: DeltaItemRow; wireHash: string }>();
   const tombRows = new Map<string, DeltaItemRow>();
   for (const row of arrRows) {
@@ -68,6 +78,8 @@ export async function mergeMapRowsIntoImported(
         liveByRawKey.set(parsed.k, { v: mergeGeneticsSnpState(parsed.k, cur?.v, parsed.v), row: canonicalRow, wireHash });
       } else if (arrayName === 'geneticsLifecycle') {
         liveByRawKey.set(parsed.k, { v: mergeGeneticsScopeState(parsed.k, cur?.v, parsed.v), row: canonicalRow, wireHash });
+      } else if (arrayName === 'customMarkerLifecycle') {
+        liveByRawKey.set(parsed.k, { v: mergeCustomMarkerLifeEntry(parsed.k, cur?.v, parsed.v), row: canonicalRow, wireHash });
       } else if (arrayName === 'genetics.snps' && cur && (geneticsCallTime(cur.v) || geneticsCallTime(parsed.v))) {
         liveByRawKey.set(parsed.k, { v: fresherGeneticsCall(cur.v, parsed.v), row: canonicalRow, wireHash });
       } else if (!cur || canonicalRow === row) liveByRawKey.set(parsed.k, { v: parsed.v, row, wireHash });
@@ -103,6 +115,7 @@ export async function mergeMapRowsIntoImported(
     curMap![rawKey] = arrayName === 'labPanelTombstones' ? mergeLabPanelTombstone(rawKey, curMap![rawKey], entry.v)
       : arrayName === 'geneticsSnpTombstones' ? mergeGeneticsSnpState(rawKey, curMap![rawKey], entry.v)
       : arrayName === 'geneticsLifecycle' ? mergeGeneticsScopeState(rawKey, curMap![rawKey], entry.v)
+      : arrayName === 'customMarkerLifecycle' ? mergeCustomMarkerLifeEntry(rawKey, curMap![rawKey], entry.v)
       : arrayName === 'genetics.snps' ? fresherGeneticsCall(geneticsRecordAllowed(imported.geneticsLifecycle, curMap![rawKey]) ? curMap![rawKey] : undefined, entry.v) : entry.v;
     if (itemId && !entry.row.isDeleted) options.onValue?.(itemId, { key: rawKey, hash: entry.wireHash });
   }
@@ -110,6 +123,9 @@ export async function mergeMapRowsIntoImported(
     if (_isAllowlistSafeId(id) && !Object.keys(curMap!).some(key => keyIdFn(key) === id)) options.onValue?.(id, { hash: null });
   }
   if (arrayName === 'labPanelTombstones' && Array.isArray(imported.entries)) imported.entries = filterRemovedLabPanels(imported.entries as LabEntryDraft[], curMap);
+  if (arrayName === 'customMarkerLifecycle') {
+    try { reconcileCustomMarkerLifecycle(imported as CustomMarkerLifeData); } catch { /* Retain conflicting history for native review. */ }
+  }
   if (arrayName === 'geneticsSnpTombstones' || arrayName === 'genetics.snps' || arrayName === 'geneticsLifecycle') reconcileGeneticsSnpState(imported);
   recordPullDeltaSurface(arrayName, { live: liveByRawKey.size, tombstones: tombRows.size });
 }

@@ -119,7 +119,9 @@ function normalizeEvidenceText(value: string): string {
     .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
     .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\s+/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ *\n+ */g, '\n')
     .trim()
     .toLocaleLowerCase();
 }
@@ -127,7 +129,7 @@ function normalizeEvidenceText(value: string): string {
 /** Match a multi-turn segment only as a full message or a complete sentence (never stripping trailing qualifiers). */
 function matchesMultiTurnSegment(source: string, segment: string): boolean {
   if (!segment) return false;
-  if (source === segment) return true;
+  if (source === segment || source.replace(/\n/g, ' ') === segment.replace(/\n/g, ' ')) return true;
   if (segment.length < 6) return false;
   let from = 0;
   while (from <= source.length - segment.length) {
@@ -161,7 +163,8 @@ function matchesUserEvidence(
   const normalizedEvidence = normalizeEvidenceText(evidence);
   if (!normalizedEvidence) return false;
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
-  if (normalizedSources.some(source => source.includes(normalizedEvidence))) return true;
+  const flatEvidence = normalizedEvidence.replace(/\n/g, ' ');
+  if (normalizedSources.some(source => source.includes(normalizedEvidence) || source.replace(/\n/g, ' ').includes(flatEvidence))) return true;
   // During an active user-initiated context interview in this thread (before the
   // interview's draft batch has been created), accept a full message or complete
   // sentence copied verbatim from the user's own interview turns (never assistant

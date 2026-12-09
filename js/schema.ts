@@ -245,7 +245,7 @@ export function normalizeToSI(key: string, value: number | null | undefined, uni
   }
   if (context?.unitConversionVersion === 2) {
     if (isFractionStoredPercentMarker(key) && isPercentClinicalUnit(unit)) return parseFloat((value / 100).toPrecision(6));
-    if (key === 'hematology.hematocrit') return ['fraction', '1', 'l/l'].includes(normalizeClinicalUnit(unit)) ? value * 100 : value;
+    if (key === 'hematology.hematocrit') return ['fraction', '1', 'l/l'].includes(normalizeClinicalUnit(unit)) ? parseFloat((value * 100).toPrecision(6)) : value;
     if (!unit && !context?.ratioUnitConvention) return value;
   }
   // Hematocrit: schema stores as % (40–50) but some labs report as fraction l/l (0.40–0.50).

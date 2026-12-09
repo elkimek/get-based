@@ -146,6 +146,10 @@ function runShellAction(action: string) {
     callShellRuntime('openTweaksPanel');
     return true;
   } else if (action === 'open-settings') {
+    if (isPublicDemoMode()) {
+      notifyPublicDemoBlocked('Settings');
+      return true;
+    }
     callShellRuntime('openSettingsModal');
     return true;
   } else if (action === 'open-feedback') {

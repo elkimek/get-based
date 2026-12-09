@@ -17,10 +17,13 @@ export interface TinfoilSecureOptions {
 interface TinfoilClientContext {
   client: SecureClient;
   verification: ReturnType<SecureClient['getVerificationDocument']>;
+  reattestPromise: Promise<void> | null;
 }
 interface NormalizedFetchArgs { url: string; init?: RequestInit | undefined }
 
 const clientCache = new Map<string, Promise<TinfoilClientContext>>();
+const ATTESTATION_REFRESH_TIMEOUT_MS = 15_000;
+const MAX_ATTESTATION_BUNDLE_BYTES = 1_048_576;
 
 function normalizeBaseUrl(value: string) {
   return String(value || '').replace(/\/+$/, '');
@@ -36,21 +39,79 @@ function optionsCacheKey(options: TinfoilSecureOptions) {
   return JSON.stringify(resolveOptions(options));
 }
 
+async function consumeBoundedResponse(response: Response, maxBytes: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const declared = Number(response.headers?.get?.('content-length') || 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('Tinfoil attestation bundle exceeded size limit');
+  }
+  if (!response.body?.getReader) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw new Error('Tinfoil attestation bundle exceeded size limit');
+    }
+    return;
+  }
+  const reader = response.body.getReader();
+  const onAbort = () => { void reader.cancel().catch(() => {}); };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let total = 0;
+  try {
+    while (true) {
+      signal?.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          throw new Error('Tinfoil attestation bundle exceeded size limit');
+        }
+      }
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    try { await reader.cancel(); } catch {}
+  }
+}
+
 /**
  * Force the browser HTTP cache to refresh a custom attestation bundle before
  * re-attesting after an enclave key rotation. SecureClient verifies the bundle
  * again itself; this preflight only prevents its subsequent fetch from reusing
  * the stale response that caused the key-config mismatch.
  */
-async function refreshAttestationBundleCache(options: TinfoilSecureOptions) {
+async function refreshAttestationBundleCache(options: TinfoilSecureOptions, signal?: AbortSignal) {
   if (!options.attestationBundleURL) return;
+  signal?.throwIfAborted();
   const attestationURL = `${normalizeBaseUrl(options.attestationBundleURL)}/attestation`;
-  const response = await fetch(attestationURL, { cache: 'reload', redirect: 'error' });
-  if (!response.ok) {
-    throw new Error(`Failed to refresh Tinfoil attestation bundle: HTTP ${response.status}`);
+  const timeoutController = new AbortController();
+  const onCallerAbort = () => timeoutController.abort(signal?.reason);
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      const error = new Error('Tinfoil attestation bundle refresh timed out');
+      timeoutController.abort(error);
+      reject(error);
+    }, ATTESTATION_REFRESH_TIMEOUT_MS);
+  });
+  try {
+    const work = (async () => {
+      const fetchInit: RequestInit = signal
+        ? { cache: 'reload', redirect: 'error', signal: timeoutController.signal }
+        : { cache: 'reload', redirect: 'error' };
+      const response = await fetch(attestationURL, fetchInit);
+      if (!response.ok) {
+        throw new Error(`Failed to refresh Tinfoil attestation bundle: HTTP ${response.status}`);
+      }
+      // Fully consume the response so the browser can commit the refreshed entry.
+      await consumeBoundedResponse(response, MAX_ATTESTATION_BUNDLE_BYTES, timeoutController.signal);
+    })();
+    await Promise.race([work, timeoutPromise]);
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onCallerAbort);
   }
-  // Fully consume the response so the browser can commit the refreshed entry.
-  await response.arrayBuffer();
 }
 
 async function prepareTinfoilClient(options: TinfoilSecureOptions) {
@@ -71,7 +132,7 @@ async function prepareTinfoilClient(options: TinfoilSecureOptions) {
       if (!verification?.securityVerified || !verification?.hpkePublicKey) {
         throw new Error('Tinfoil attestation did not produce a verified EHBP key');
       }
-      return { client, verification };
+      return { client, verification, reattestPromise: null };
     })();
     clientCache.set(key, pending);
   }
@@ -83,19 +144,71 @@ async function prepareTinfoilClient(options: TinfoilSecureOptions) {
   }
 }
 
-function normalizeFetchArgs(input: RequestInfo | URL, init: RequestInit | undefined): NormalizedFetchArgs {
-  if (typeof input === 'string') return { url: input, init };
-  if (input instanceof URL) return { url: input.toString(), init };
+async function bufferReadableStream(stream: ReadableStream): Promise<Uint8Array<ArrayBuffer>> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        const bytes = value instanceof Uint8Array
+          ? value
+          : ArrayBuffer.isView(value)
+            ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+            : new Uint8Array(value as ArrayBuffer);
+        chunks.push(bytes);
+        total += bytes.byteLength;
+      }
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const buffered = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buffered.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return buffered;
+}
+
+async function normalizeFetchArgs(input: RequestInfo | URL, init: RequestInit | undefined): Promise<NormalizedFetchArgs> {
+  if (typeof input === 'string' || input instanceof URL) {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (init?.body instanceof ReadableStream) {
+      return { url, init: { ...init, body: await bufferReadableStream(init.body) } };
+    }
+    return { url, init };
+  }
+  if (init?.body !== undefined) {
+    const body = init.body instanceof ReadableStream
+      ? await bufferReadableStream(init.body)
+      : init.body;
+    return {
+      url: input.url,
+      init: {
+        method: input.method,
+        headers: new Headers(input.headers),
+        redirect: input.redirect,
+        signal: input.signal,
+        ...init,
+        body,
+      },
+    };
+  }
   const cloned = input.clone();
+  const bufferedBody = cloned.body !== null ? new Uint8Array(await cloned.arrayBuffer()) : null;
   return {
     url: cloned.url,
     init: {
       method: cloned.method,
       headers: new Headers(cloned.headers),
-      body: cloned.body,
       redirect: cloned.redirect,
       signal: cloned.signal,
       ...init,
+      ...(bufferedBody !== null ? { body: bufferedBody } : {}),
     },
   };
 }
@@ -159,6 +272,44 @@ async function fetchEhbpOnce(context: TinfoilClientContext, options: TinfoilSecu
   return decryptResponseWithToken(response, token);
 }
 
+async function reattestClient(context: TinfoilClientContext, options: TinfoilSecureOptions, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (!context.reattestPromise) {
+    let pending: Promise<void> | null = null;
+    pending = (async () => {
+      try {
+        await refreshAttestationBundleCache(options);
+        context.client.reset();
+        await context.client.ready();
+        const nextVerification = context.client.getVerificationDocument();
+        if (!nextVerification?.securityVerified || !nextVerification?.hpkePublicKey) {
+          throw new Error('Tinfoil re-attestation did not produce a verified EHBP key');
+        }
+        context.verification = nextVerification;
+      } catch (reattestError) {
+        clientCache.delete(optionsCacheKey(options));
+        throw reattestError;
+      } finally {
+        if (context.reattestPromise === pending) context.reattestPromise = null;
+      }
+    })();
+    context.reattestPromise = pending;
+  }
+  if (!signal) {
+    await context.reattestPromise;
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    context.reattestPromise!.then(
+      () => { signal.removeEventListener('abort', onAbort); resolve(); },
+      error => { signal.removeEventListener('abort', onAbort); reject(error); },
+    );
+  });
+}
+
 /**
  * Attest a Tinfoil enclave and return an EHBP fetch bound to the verified proxy/enclave origins.
  * Plaintext proxy-side errors are returned unchanged because only the enclave can encrypt replies.
@@ -166,25 +317,16 @@ async function fetchEhbpOnce(context: TinfoilClientContext, options: TinfoilSecu
 export async function createTinfoilSecureFetch(options: TinfoilSecureOptions) {
   const context = await prepareTinfoilClient(options);
   return {
-    verification: context.verification,
+    get verification() {
+      return context.verification;
+    },
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-      const normalized = normalizeFetchArgs(input, init);
+      const normalized = await normalizeFetchArgs(input, init);
       try {
         return await fetchEhbpOnce(context, options, normalized);
       } catch (error) {
         if (!(error instanceof KeyConfigMismatchError)) throw error;
-        await refreshAttestationBundleCache(options);
-        context.client.reset();
-        try {
-          await context.client.ready();
-          context.verification = context.client.getVerificationDocument();
-          if (!context.verification?.securityVerified || !context.verification?.hpkePublicKey) {
-            throw new Error('Tinfoil re-attestation did not produce a verified EHBP key');
-          }
-        } catch (reattestError) {
-          clientCache.delete(optionsCacheKey(options));
-          throw reattestError;
-        }
+        await reattestClient(context, options, normalized.init?.signal ?? undefined);
         try {
           return await fetchEhbpOnce(context, options, normalized);
         } catch (retryError) {

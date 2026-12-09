@@ -8,6 +8,7 @@ import type { PersonaEditorLocation } from './chat-personality-editor.js';
 import { state } from './state.js';
 import { CHAT_PERSONALITIES } from './constants.js';
 import { escapeAttr, showNotification } from './utils.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 import { renderThreadList } from './chat-threads.js';
 import { capturePersonaSelection, commitPersonaSelection } from './chat-personality-selection.js';
 import { configurePersonalityPicker, getPersonalityPickerView, closePersonalityPickerView } from './chat-personality-picker-view.js';
@@ -47,6 +48,10 @@ export function chatPersonalityInputAttrs(action: unknown, attrs: Record<string,
 }
 
 export async function setChatPersonality(id: string, opts: { locationLike?: PersonaEditorLocation | null; keepPickerOpen?: unknown; } = {}) {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Changing chat personality');
+    return;
+  }
   const prev = state.currentChatPersonality;
   const profile = state.currentProfile, threadId = state.currentThreadId, owner = getPersonaEditorIdentity(), root = state.importedData, history = state.chatHistory;
   const ownsSelection = () => state.currentProfile === profile && state.currentThreadId === threadId && getPersonaEditorIdentity() === owner && state.importedData === root && state.chatHistory === history;

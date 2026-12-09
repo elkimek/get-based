@@ -78,9 +78,15 @@ export function loadChatPersonality() {
   }
   if (saved === 'custom') {
     const customs = getCustomPersonalities();
+    const usable = customs.find(p => isCustomPersonalityUsable(p));
+    if (usable) {
+      state.currentChatPersonality = usable.id;
+      localStorage.setItem(`labcharts-${state.currentProfile}-chatPersonality`, usable.id);
+      return;
+    }
     if (customs.length > 0) {
-      state.currentChatPersonality = customs[0]!.id;
-      localStorage.setItem(`labcharts-${state.currentProfile}-chatPersonality`, customs[0]!.id);
+      state.currentChatPersonality = 'default';
+      localStorage.setItem(`labcharts-${state.currentProfile}-chatPersonality`, 'default');
       return;
     }
   }

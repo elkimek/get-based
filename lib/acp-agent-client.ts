@@ -248,15 +248,16 @@ export class ACPAgentClient extends EventEmitter {
         if (this.id === 'grok') {
           allowed = input?.variant === 'UseTool' && Boolean(allowedTools?.has(input?.tool_name));
         } else if (this.id === 'antigravity' && allowedTools?.size) {
-          const toolCallName = typeof params?.toolCall?.name === 'string' ? params.toolCall.name : '';
-          const serverName = typeof input?.ServerName === 'string' ? input.ServerName : typeof input?.serverName === 'string' ? input.serverName : '';
-          const toolName = typeof input?.ToolName === 'string' ? input.ToolName : typeof input?.toolName === 'string' ? input.toolName : '';
-          const structuredTool = (!toolCallName || toolCallName === 'call_mcp_tool') && serverName === 'getbased' && toolName
-            ? `getbased__${toolName}`
-            : typeof input?.tool_name === 'string'
-              ? input.tool_name.replace(/^mcp__/, '')
-              : '';
-          allowed = Boolean(structuredTool && allowedTools.has(structuredTool));
+          const tName = params?.toolCall?.name;
+          const tKind = params?.toolCall?.kind;
+          const okName = tName == null || (typeof tName === 'string' && (!tName || tName === 'call_mcp_tool'));
+          const okKind = tKind == null || (typeof tKind === 'string' && !/^(execute|edit|delete|move|fetch|write|command)$/i.test(tKind.trim()));
+          if (okName && okKind) {
+            const srv = typeof input?.ServerName === 'string' ? input.ServerName : typeof input?.serverName === 'string' ? input.serverName : '';
+            const tool = typeof input?.ToolName === 'string' ? input.ToolName : typeof input?.toolName === 'string' ? input.toolName : '';
+            const id = (srv || tool) ? (srv === 'getbased' && tool ? `getbased__${tool}` : '') : typeof input?.tool_name === 'string' ? input.tool_name.replace(/^mcp__/, '') : '';
+            allowed = Boolean(id && allowedTools.has(id));
+          }
         }
         const option = allowed && Array.isArray(params?.options)
           ? params.options.find(item => item?.kind === 'allow_once' && typeof item.optionId === 'string') : null;

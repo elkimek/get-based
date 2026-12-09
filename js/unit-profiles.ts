@@ -240,7 +240,7 @@ export function getAlternateUnitForProfile(dotKey: string, displayValue: Project
   const resolved = resolveMarkerUnitProfile(dotKey, unitProfile, canonicalUnit);
   const canonicalValue = convertDisplayWithDefinition(displayValue, resolved.conversion);
   const distinct = (candidate: { value: number | null | undefined; unit: string } | null) => {
-    if (!candidate || candidate.value == null) return null;
+    if (!candidate || candidate.value == null || !candidate.unit.trim()) return null;
     if (comparableUnit(candidate.unit) === comparableUnit(resolved.unit) && candidate.value === displayValue) return null;
     return candidate;
   };

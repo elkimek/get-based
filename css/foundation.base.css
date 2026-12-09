@@ -176,8 +176,14 @@
   --alert-soft-bg: rgba(248, 113, 113, 0.10);
   --select-surface: var(--bg-primary);
   --select-popup-surface: var(--bg-primary);
+  --bg-sidebar: var(--bg-secondary);
+  --bg-input: var(--bg-primary);
+  --border-color: var(--border);
+  --surface: var(--bg-card);
   --radius: 12px;
   --radius-sm: 8px;
+  --radius-md: var(--radius-sm);
+  --shadow-md: var(--shadow);
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-display: 'Outfit', 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;

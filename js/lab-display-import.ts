@@ -18,7 +18,7 @@ function assignSafeEntries(target: Record<string, unknown>, source: unknown, ove
 }
 
 export function mergeRestoredDisplayMetadata(current: ImportedDataOperations, importData: ImportedDataOperations) {
-  for (const field of ['customMarkers', 'refOverrides', 'categoryLabels', 'categoryIcons', 'markerLabels', 'markerPlacements', 'markerNotes', 'markerValueNotes', 'manualValues', 'manualBodyReadings']) {
+  for (const field of ['customMarkers', 'refOverrides', 'categoryLabels', 'categoryIcons', 'markerLabels', 'markerPlacements', 'markerNotes', 'markerValueNotes', 'manualValues']) {
     if (importData[field] && typeof importData[field] === 'object' && !Array.isArray(importData[field])) {
       if (!current[field] || typeof current[field] !== 'object' || Array.isArray(current[field])) current[field] = {};
       assignSafeEntries(current[field] as Record<string, unknown>, importData[field], false);

@@ -11,6 +11,7 @@ import type { ProfileData } from '../types/app-state.js';
 
 import { captureAIVerdictOwner } from './ai-verdict-owner.js';
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { createAIVerdict, hashString } from './ai-verdict-engine.js';
 import { LIGHTING_HARDWARE_CAVEATS } from './lighting-hardware-caveats.js';
@@ -36,9 +37,10 @@ const _DEVICE_LABELS: Record<string, unknown> = {
 };
 
 export function getScreenFingerprint(s: LightScreen | null | undefined) {
-  if (!s) return '';
+  if (!s || !isLightSunContextEnabled()) return '';
   const parts = [
     'v3-explicit-unknowns',
+    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     s.device || '',
     s.roomId || 'portable',
     s.hoursPerDay == null ? 'unknown' : Math.round((s.hoursPerDay as number) * 10) / 10,
@@ -49,7 +51,7 @@ export function getScreenFingerprint(s: LightScreen | null | undefined) {
 }
 
 export function buildScreenContext(s: LightScreen | null | undefined) {
-  if (!s) return '';
+  if (!s || !isLightSunContextEnabled()) return '';
   const lines: string[] = [];
   const room = _getRoomFor(s);
 
@@ -74,14 +76,27 @@ export function buildScreenContext(s: LightScreen | null | undefined) {
   }
 
   // User context
-  const sleep = state.importedData?.sleepRest;
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  if (goals || sleep) {
-    lines.push('');
-    lines.push('### User context');
-    if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
-    if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
-    if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
+  if (isInsightContextCardsEnabled()) {
+    const sleep = state.importedData?.sleepRest;
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+    if (sleep && typeof sleep === 'object') {
+      if (sleep.duration) userContextLines.push(`Sleep duration: ${String(sleep.duration).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.quality) userContextLines.push(`Sleep quality: ${String(sleep.quality).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (sleep.schedule) userContextLines.push(`Sleep schedule: ${String(sleep.schedule).replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+      if (Array.isArray(sleep.issues) && sleep.issues.length) {
+        const issues = sleep.issues.map(i => String(i || '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleep.qualityScore != null) userContextLines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
+      if (sleep.bedtime) userContextLines.push(`Reported bedtime: ${sleep.bedtime}`);
+    }
+    if (userContextLines.length) {
+      lines.push('');
+      lines.push('### User context');
+      lines.push(...userContextLines);
+    }
   }
 
   return lines.join('\n');
@@ -124,6 +139,8 @@ const engine = createAIVerdict<AIScreen>({
   buildContext: buildScreenContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 450,
+  canAnalyze: () => isLightSunContextEnabled(),
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: _getScreens,
 });
 
@@ -138,7 +155,7 @@ registerAIActionHandler('refresh-screen', refreshScreenAIAnalysis);
 const _autoFiredScreenKeys = new Set<string>();
 
 export function getScreenAIView(s: AIScreen | null | undefined) {
-  if (!s) return null;
+  if (!s || !isLightSunContextEnabled()) return null;
   if (!hasAssistantFeatureProvider() && !(s.aiAnalysis?.status === 'ok' && s.aiAnalysis?.dot)) return null;
   const status = engine.getStatus(s);
   const a = s.aiAnalysis;

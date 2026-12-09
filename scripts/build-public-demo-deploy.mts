@@ -40,6 +40,11 @@ export async function buildPublicDemoAppDeploy(
     version: 2,
     routes: [
       {
+        src: '^/(?:version|service-worker)\\.js$',
+        headers: {'Cache-Control': 'no-cache'},
+        continue: true,
+      },
+      {
         src: '^/_app/immutable/(.*)$',
         headers: {'Cache-Control': 'public, max-age=31536000, immutable'},
         continue: true,

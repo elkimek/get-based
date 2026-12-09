@@ -1326,11 +1326,11 @@ test('all registered sync surfaces converge bidirectionally with clean console a
   const paths = [
     'sunSessions', 'lightDevices', 'deviceSessions', 'lightAudits', 'lightMeasurements', 'lightEnvironment.rooms', 'lightEnvironment.screens',
     'entries', 'notes', 'supplements', 'healthGoals', 'changeHistory', 'chatSummaries', 'importSnapshots', 'nutritionMeals',
-    'markerNotes', 'markerValueNotes', 'customMarkers', 'markerPlacements', 'labOrdering', 'manualValues', 'labPanelTombstones', 'manualMetricTombstones', 'manualBodyReadings',
+    'markerNotes', 'markerValueNotes', 'customMarkers', 'customMarkerLifecycle', 'markerPlacements', 'labOrdering', 'manualValues', 'labPanelTombstones', 'manualMetricTombstones', 'manualBodyReadings',
     'refOverrides', 'categoryLabels', 'categoryIcons', 'markerLabels', 'wearablePrimaryOverride', 'biologyScoreAI', 'genetics.snps', 'geneticsSnpTombstones', 'geneticsLifecycle', 'lightDailyVerdicts', 'contextSourceSettings',
     'diagnoses', 'diet', 'exercise', 'sleepRest', 'lightCircadian', 'stress', 'loveLife', 'environment', 'interpretiveLens', 'contextNotes',
     'menstrualCycle', 'emfAssessment', 'genetics', 'biometrics', 'lightEnvironment.burdenAI', 'agentAccess', 'agentAccessWearableSeriesDays',
-    'sunCorrelations', 'lifelightProfile', 'sunDefaults', 'channelMixAI', 'biologyScoreContextAI', 'wearableSummary', 'wearableCardOrder', 'nutritionContextDays', 'nutritionTargets',
+    'sunCorrelations', 'lifelightProfile', 'sunDefaults', 'channelMixAI', 'biologyScoreContextAI', 'biologyScoreContextSettings', 'wearableSummary', 'wearableCardOrder', 'nutritionContextDays', 'nutritionTargets',
   ];
   const snapshot = (page: Page) => page.evaluate(async paths => {
     const {state} = await import('/js/state.js'), crypto = await import('/js/crypto.js');
@@ -1373,6 +1373,7 @@ test('all registered sync surfaces converge bidirectionally with clean console a
         markerNotes: {'lipids.apoB': 'Synthetic marker note'},
         markerValueNotes: {'lipids.apoB:2026-08-06': 'Synthetic value note'},
         customMarkers: {'synthetic.value': {name: 'Synthetic value', unit: 'u', categoryLabel: 'Synthetic'}},
+        customMarkerLifecycle: {'custom:removed_surface': {markerKey: 'synthetic.removed', deletedAt: now, restoredAt: 0}},
         markerPlacements: {'builtin:lipids.apoB': {categoryKey: 'lipids'}},
         labOrdering: {markers: appendLabOrderMove(null, {item: 'lipids.apoB', after: 'biochemistry.glucose'}, 'surface_order_A', now)},
         labPanelTombstones: {'removed_panel.2026-08-01': {deletedAt: now, restoredAt: 0, updatedAt: now}},
@@ -1394,6 +1395,7 @@ test('all registered sync surfaces converge bidirectionally with clean console a
         agentAccess: {version: 1, enabled: false}, agentAccessWearableSeriesDays: 30,
         sunCorrelations: {enabled: true}, lifelightProfile: {profileId: 'synthetic'}, sunDefaults: {fitzpatrick: 3},
         channelMixAI: {text: 'Synthetic mix'}, biologyScoreContextAI: {text: 'Synthetic context interpretation', updatedAt: now},
+        biologyScoreContextSettings: {includeLightContext: true},
         wearableSummary: {metrics: {weight: {latest: 80, unit: 'kg', at: now}}}, wearableCardOrder: ['weight', 'sleep'],
         nutritionContextDays: 30, nutritionTargets: {protein: 100},
         wearableConnections: {syntheticVendor: {accessToken: 'synthetic-device-local-only'}},

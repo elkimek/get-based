@@ -145,8 +145,9 @@ export function migrateProfileData(data: Partial<ProfileData>): NormalizedProfil
   if (data.customMarkers && Array.isArray(data.entries) && data.entries.length) {
     const standardLookup: Record<string, string> = {};
     for (const [categoryKey, category] of Object.entries(MARKER_SCHEMA)) {
+      if (categoryKey === 'urinalysis') continue;
       for (const markerKey of Object.keys(category.markers)) {
-        standardLookup[markerKey] = `${categoryKey}.${markerKey}`;
+        if (!standardLookup[markerKey]) standardLookup[markerKey] = `${categoryKey}.${markerKey}`;
       }
     }
     const toDelete: string[] = [];

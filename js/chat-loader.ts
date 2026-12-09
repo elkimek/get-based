@@ -92,8 +92,8 @@ export function clearChatHistory(...args: unknown[]) { return isPublicDemoMode()
 export function filterThreadList(...args: unknown[]) { return callChatModule('filterThreadList', args); }
 export function sendChatMessage(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('sendChatMessage', args); }
 export function setChatBackendFromUI(...args: unknown[]) { return callChatModule('setChatBackendFromUI', args); }
-export function setChatPersonality(...args: unknown[]) { return callChatModule('setChatPersonality', args); }
-export function setChatWebSearchEnabled(...args: unknown[]) { return callChatModule('setChatWebSearchEnabled', args); }
+export function setChatPersonality(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Changing chat personality') : callChatModule('setChatPersonality', args); }
+export function setChatWebSearchEnabled(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Web search') : callChatModule('setChatWebSearchEnabled', args); }
 export function startDiscussion(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('startDiscussion', args); }
 export function summarizeThread(...args: unknown[]) { return isPublicDemoMode() ? blockChatInPublicDemo('Live AI chat') : callChatModule('summarizeThread', args); }
 export function setChatThreadSort(...args: unknown[]) { return callChatModule('setChatThreadSort', args); }

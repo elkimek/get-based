@@ -176,9 +176,14 @@ export async function fetchWithingsDailyRange(accessToken: string, startDate: st
     withingsPages('getmeas', accessToken, { ...measureParams, category: '1' }),
     withingsPages('getsummary', accessToken, { ...sleepParams, data_fields: SLEEP_DATA_FIELDS }),
   ]);
+  if (measureResult.status === 'rejected' && getErrorStatus(measureResult.reason) === 401) {
+    throw measureResult.reason;
+  }
+  if (sleepResult.status === 'rejected' && getErrorStatus(sleepResult.reason) === 401) {
+    throw sleepResult.reason;
+  }
   if (measureResult.status === 'rejected' && sleepResult.status === 'rejected') {
-    // A verified expired token must reach the caller's refresh path even when the other stream is unavailable.
-    throw getErrorStatus(sleepResult.reason) === 401 ? sleepResult.reason : measureResult.reason;
+    throw measureResult.reason;
   }
   if (measureResult.status === 'rejected') logDebug('getmeas', measureResult.reason);
   if (sleepResult.status === 'rejected') logDebug('getsummary', sleepResult.reason);
@@ -230,10 +235,14 @@ export async function fetchWithingsDailyRange(accessToken: string, startDate: st
     for (const m of (group.measures || [])) {
       const field = MEAS_TYPES.get(m.type);
       if (!field) continue;
+      if (typeof m.value !== 'number' || typeof m.unit !== 'number') continue;
       const real = m.value * Math.pow(10, m.unit);
+      if (!Number.isFinite(real)) continue;
+      const rounded = Math.round(real * 100) / 100;
+      if (!Number.isFinite(rounded)) continue;
       // When multiple samples exist per day we take the first; Withings orders
       // by `date` desc so first = most recent. Callers may want avg/min later.
-      if (row[field] == null) row[field] = Math.round(real * 100) / 100;
+      if (row[field] == null) row[field] = rounded;
     }
     if (freshBP && row.bp_systolic != null && row.bp_diastolic != null) row.bpPaired = true;
   }

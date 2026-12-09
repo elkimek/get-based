@@ -26,8 +26,11 @@ export function createImportBenchmarksController(view: BenchmarkView, deps: Benc
     if (gold && run) selected = new Set([importBenchmarkStorageId(gold),importBenchmarkStorageId(run)]);
   };
   chooseReference();
+  const stopTimer = () => {
+    if (timer) { clearInterval(timer); timer = null; }
+  };
   const refresh = () => {
-    if (!current()) return;
+    if (!current()) { stopTimer(); return; }
     const run = deps.run.getSnapshot(), progress = run.progress;
     const context = deps.context();
     view.refresh(buildBenchmarkSnapshot(snapshots,{ ...context,running:run.running || context.running },{
@@ -36,9 +39,9 @@ export function createImportBenchmarksController(view: BenchmarkView, deps: Benc
     }));
   };
   const updateRun = (run: BenchmarkRunState) => {
-    if (!current()) return;
+    if (!current()) { stopTimer(); return; }
     if (run.running && !timer) timer = setInterval(refresh,1000);
-    if (!run.running && timer) { clearInterval(timer); timer = null; }
+    if (!run.running) stopTimer();
     if (!run.running && run.id >= lastRun) {
       snapshots = deps.read();
       if (run.completion && initiatedRun === run.id) chooseReference(run.completion.benchmarkId,run.completion.manifest.id);
@@ -50,7 +53,7 @@ export function createImportBenchmarksController(view: BenchmarkView, deps: Benc
   updateRun(deps.run.getSnapshot());
   return {
     refresh() { if (current()) { snapshots = deps.read(); refresh(); } },
-    dispose() { disposed = true; unsubscribe(); if (timer) clearInterval(timer); timer = null; },
+    dispose() { disposed = true; unsubscribe(); stopTimer(); },
     close:() => { if (current()) deps.close(); },
     run() {
       if (!current() || deps.run.getSnapshot().running || deps.context().running) return;

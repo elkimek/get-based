@@ -2,6 +2,7 @@
 
 import { initEncryption, initBroadcastChannel, initFolderBackup } from './crypto.js';
 import { initMeteoConfigCache } from './sun-uvdata-config.js';
+import { isPublicDemoMode } from './public-demo-mode.js';
 
 function safeGetStorageItem(key: string): string | null {
   try {
@@ -34,5 +35,5 @@ export async function initializeStartupFoundation() {
   // Initialize cross-tab sync.
   initBroadcastChannel();
   // Initialize folder backup (restore persisted handle, check permission).
-  await initFolderBackup();
+  if (!isPublicDemoMode()) await initFolderBackup();
 }

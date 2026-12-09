@@ -14,6 +14,7 @@ import type { ProfileData } from '../types/app-state.js';
 // verdicts sync naturally.
 
 import { state } from './state.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
 import { createAIVerdict, hashString } from './ai-verdict-engine.js';
 import { LIGHTING_HARDWARE_CAVEATS } from './lighting-hardware-caveats.js';
@@ -64,9 +65,10 @@ const _SOURCE_LABELS: Record<string, unknown> = {
 // photopic-lux night anchor and need to refresh.
 const _auditFingerprintSalt = 'v4-checkpoint-notes';
 export function getAuditFingerprint(a: AuditContextInput | null | undefined) {
-  if (!a) return '';
+  if (!a || !isLightSunContextEnabled()) return '';
   const parts = [
     _auditFingerprintSalt,
+    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     a.id || '',
     a.date || '',
     a.label || '', a.notes || '',
@@ -104,7 +106,7 @@ function _latestInAudit(audit: AuditContextInput | null | undefined, tool: unkno
 }
 
 export function buildAuditContext(a: AuditContextInput | null | undefined) {
-  if (!a) return '';
+  if (!a || !isLightSunContextEnabled()) return '';
   const lines: string[] = [];
   lines.push(`### Light environment audit`);
   lines.push(`Date: ${a.date}${a.label ? ` (${_safeText(a.label, 100)})` : ''}`);
@@ -186,14 +188,27 @@ export function buildAuditContext(a: AuditContextInput | null | undefined) {
   }
 
   // User context
-  const sleep = state.importedData?.sleepRest;
-  const goals = formatHealthGoalsText(state.importedData?.healthGoals);
-  if (goals || sleep) {
-    lines.push('');
-    lines.push('### User context');
-    if (goals) lines.push(`Health goals: ${String(goals).slice(0, 200)}`);
-    if (sleep?.qualityScore != null) lines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
-    if (sleep?.bedtime) lines.push(`Reported bedtime: ${sleep.bedtime}`);
+  if (isInsightContextCardsEnabled()) {
+    const sleep = state.importedData?.sleepRest;
+    const goals = formatHealthGoalsText(state.importedData?.healthGoals);
+    const userContextLines: string[] = [];
+    if (goals) userContextLines.push(`Health goals: ${String(goals).slice(0, 200)}`);
+    if (sleep && typeof sleep === 'object') {
+      if (sleep.duration) userContextLines.push(`Sleep duration: ${_safeText(sleep.duration, 80)}`);
+      if (sleep.quality) userContextLines.push(`Sleep quality: ${_safeText(sleep.quality, 80)}`);
+      if (sleep.schedule) userContextLines.push(`Sleep schedule: ${_safeText(sleep.schedule, 80)}`);
+      if (Array.isArray(sleep.issues) && sleep.issues.length) {
+        const issues = sleep.issues.map(i => _safeText(i, 60)).filter(Boolean);
+        if (issues.length) userContextLines.push(`Sleep issues: ${issues.join(', ')}`);
+      }
+      if (sleep.qualityScore != null) userContextLines.push(`Sleep quality (self-rated): ${sleep.qualityScore}/10`);
+      if (sleep.bedtime) userContextLines.push(`Reported bedtime: ${sleep.bedtime}`);
+    }
+    if (userContextLines.length) {
+      lines.push('');
+      lines.push('### User context');
+      lines.push(...userContextLines);
+    }
   }
 
   return lines.join('\n');
@@ -244,6 +259,8 @@ const engine = createAIVerdict<AILightAudit>({
   buildContext: buildAuditContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 700,
+  canAnalyze: () => isLightSunContextEnabled(),
+  shouldAutoFire: () => isLightSunContextEnabled(),
   getAllTargets: _getAudits,
 });
 
@@ -259,7 +276,7 @@ export function requestSavedAuditAnalysis(id: string) { maybeAnalyzeAuditAfterSa
 // audit" once per snapshot — the verdict is then frozen with the audit
 // (via aiAnalysis.fingerprint) and won't re-fire on subsequent renders.
 export function getAuditAIView(a: AILightAudit | null | undefined) {
-  if (!a) return null;
+  if (!a || !isLightSunContextEnabled()) return null;
   if (!hasAssistantFeatureProvider() && !(a.aiAnalysis?.status === 'ok' && a.aiAnalysis?.dot)) return null;
   return captureLightAIView(projectEnvironmentAI({ kind: 'audit', status: engine.getStatus(a), analysis: a.aiAnalysis,
     targetId: a.id, actionOwner: aiActionOwner(),
@@ -272,7 +289,7 @@ export function renderAuditAIBlock(a: AILightAudit | null | undefined){const vie
 export function getAuditDotView(a: Pick<AILightAudit, 'aiAnalysis'> | null | undefined) {
   // Dot is purely a cached-verdict indicator — render whenever the
   // verdict is present, regardless of provider state.
-  if (!a?.aiAnalysis?.dot) return null;
+  if (!isLightSunContextEnabled() || !a?.aiAnalysis?.dot) return null;
   return captureLightAIView(projectEnvironmentAI({ kind: 'audit-dot', status: 'ok', analysis: a.aiAnalysis,
     targetId: '', actionOwner: '',
   }));

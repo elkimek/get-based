@@ -7,6 +7,7 @@ import{captureLightAIView}from'./light-ai-view-values.js';
 // (deviceId + distanceCm + bodyArea + eyesProtected).
 
 import { hasAssistantFeatureProvider } from './ai-feature-routing.js';
+import { isInsightContextCardsEnabled, isLightSunContextEnabled } from './lab-context-settings.js';
 import { getSunDefaults } from './sun-defaults.js';
 import { getDevices, getDeviceSessions } from './light-devices-store.js';
 import { CHANNEL_DISPLAY, formatChannelUnit, BODY_REGIONS } from './sun.js';
@@ -26,8 +27,9 @@ type VerdictRead = { status?: unknown; dot?: unknown; tip?: unknown; detail?: un
 // ─── Fingerprint ───────────────────────────────────────────────────────
 
 export function getDeviceSessionFingerprint(sess: DeviceSessionRecord | null | undefined) {
-  if (!sess) return '';
+  if (!sess || !isLightSunContextEnabled()) return '';
   const parts: unknown[] = [
+    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     sess.startedAt || 0,
     sess.endedAt || 0,
     Math.round((sess.durationMin || 0) * 10) / 10,
@@ -96,7 +98,7 @@ const _DEVICE_TYPE_DESCRIPTIONS: Record<string, unknown> = {
 };
 
 export function buildDeviceSessionContext(sess: DeviceSessionRecord | null | undefined) {
-  if (!sess) return '';
+  if (!sess || !isLightSunContextEnabled()) return '';
   const sd = getSunDefaults() || {};
   const device = getDevices().find(d => d.id === sess.deviceId) || sess.deviceSnapshot || null;
   const lines: string[] = [];
@@ -259,7 +261,7 @@ const engine = createAIVerdict<DeviceSessionRecord>({
   buildContext: buildDeviceSessionContext,
   systemPrompt: SYSTEM_PROMPT,
   maxTokens: 400,
-  canAnalyze: (s) => !!s?.endedAt && !!s?.doses && !!s?.safety,
+  canAnalyze: (s) => isLightSunContextEnabled() && !!s?.endedAt && !!s?.doses && !!s?.safety,
   // Keep per-session interpretation user-requested. Automatic synthesis lives
   // at Today/Weekly level and should not run again for every history row.
   shouldAutoFire: () => false,
@@ -281,7 +283,7 @@ function _hasCompleteModeledDeviceSession(sess: DeviceSessionRecord | null | und
 
 // One authored presentation serves both inline rows and rich detail dialogs.
 export function getDeviceSessionAIView(sess: DeviceSessionRecord | null | undefined, mode: 'inline' | 'detail') {
-  if (!_hasCompleteModeledDeviceSession(sess)) return null;
+  if (!isLightSunContextEnabled() || !_hasCompleteModeledDeviceSession(sess)) return null;
   const analysis = sess.aiAnalysis as VerdictRead | null | undefined;
   if (!hasAssistantFeatureProvider() && !(analysis?.status === 'ok' && analysis.dot)) return null;
   return captureLightAIView(projectSessionAI({ mode, status: engine.getStatus(sess), analysis,

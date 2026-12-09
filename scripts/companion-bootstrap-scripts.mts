@@ -46,7 +46,41 @@ done
 
 ORIGIN="\${ORIGIN%/}"
 case "$ORIGIN" in
-  https://*|http://127.0.0.1|http://127.0.0.1:*|http://localhost|http://localhost:*|http://\\[::1\\]|http://\\[::1\\]:*) ;;
+  *@*|*[[:space:]]*|*[[:cntrl:]]*)
+    printf 'Refusing untrusted companion origin: %s\\n' "$ORIGIN" >&2
+    exit 1
+    ;;
+esac
+case "$ORIGIN" in
+  https://[!/?#]*) ;;
+  http://127.0.0.1|http://localhost|http://\\[::1\\]) ;;
+  http://127.0.0.1:?*)
+    ORIGIN_PORT="\${ORIGIN#http://127.0.0.1:}"
+    case "$ORIGIN_PORT" in
+      ''|*[!0-9]*)
+        printf 'Refusing untrusted companion origin: %s\\n' "$ORIGIN" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  http://localhost:?*)
+    ORIGIN_PORT="\${ORIGIN#http://localhost:}"
+    case "$ORIGIN_PORT" in
+      ''|*[!0-9]*)
+        printf 'Refusing untrusted companion origin: %s\\n' "$ORIGIN" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  http://\\[::1\\]:?*)
+    ORIGIN_PORT="\${ORIGIN#http://\\[::1\\]:}"
+    case "$ORIGIN_PORT" in
+      ''|*[!0-9]*)
+        printf 'Refusing untrusted companion origin: %s\\n' "$ORIGIN" >&2
+        exit 1
+        ;;
+    esac
+    ;;
   *)
     printf 'Refusing untrusted companion origin: %s\\n' "$ORIGIN" >&2
     exit 1
@@ -426,6 +460,8 @@ function Install-LocalNode {
   $arch = Get-WindowsArch
   $baseUrl = 'https://nodejs.org/dist/latest-v24.x'
   $tempWork = Join-Path $env:TEMP ("getbased-node-" + [guid]::NewGuid().ToString('N'))
+  $extractDir = $null
+  $stagingDir = $null
   New-Item -ItemType Directory -Path $tempWork -Force | Out-Null
   try {
     Write-Host "Installing user-local Node.js 24 LTS (win-$arch)..."
@@ -446,26 +482,33 @@ function Install-LocalNode {
       throw "Node.js checksum verification failed (expected $expectedSha, got $actualSha)."
     }
 
-    $extractDir = Join-Path $tempWork 'extract'
+    New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+    $extractDir = Join-Path $runtimeDir (".node-stage-" + [guid]::NewGuid().ToString('N'))
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
     $extracted = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1
     if (-not $extracted -or -not (Test-Path -LiteralPath (Join-Path $extracted.FullName 'node.exe') -PathType Leaf)) {
       throw 'Extracted Node.js archive is incomplete.'
     }
 
-    New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
     $stagingDir = Join-Path $runtimeDir ("node.tmp-" + [guid]::NewGuid().ToString('N'))
     Move-Item -LiteralPath $extracted.FullName -Destination $stagingDir
     if (Test-Path -LiteralPath $managedNodeDir) {
       Remove-Item -LiteralPath $managedNodeDir -Recurse -Force
     }
     Move-Item -LiteralPath $stagingDir -Destination $managedNodeDir
+    $stagingDir = $null
     $nodeExe = Join-Path $managedNodeDir 'node.exe'
     $ver = & $nodeExe -v
     Write-Host "Installed local Node.js $ver"
     return $nodeExe
   } finally {
     Remove-Item -LiteralPath $tempWork -Recurse -Force -ErrorAction SilentlyContinue
+    if ($extractDir) {
+      Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($stagingDir) {
+      Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
   }
 }
 

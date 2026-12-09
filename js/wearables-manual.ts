@@ -41,6 +41,7 @@ import { queueManualOperation } from './manual-operation-lock.js';
 import { parseManualMirrorEntry, MANUAL_METRICS, MANUAL_TAGS, MANUAL_HISTORY_START, MANUAL_HISTORY_END, MANUAL_MIRROR_FIELDS, manualReadingDeletionClock } from './manual-reading-fields.js';
 export { parseManualMirrorEntry, hasManualBodyReadings, mergePortableManualReadings, MANUAL_METRICS, MANUAL_TAGS, MANUAL_HISTORY_START, MANUAL_HISTORY_END, MANUAL_MIRROR_FIELDS } from './manual-reading-fields.js';
 import { BODY_MEASUREMENT_FIELDS, bodyMeasurementRecords, measurementPatch, validMeasurementDate, type BodyMeasurementDraft } from './body-measurement-model.js';
+import { isPublicDemoMode, isPublicDemoSeeding, notifyPublicDemoBlocked } from './public-demo-mode.js';
 
 // Merge helper — read the existing manual row for `date` (if any), shallow-merge
 // the new patch on top, write back. Needed because IDB `put` replaces the whole
@@ -205,6 +206,7 @@ function _removeLegacyBiometric(metric: unknown, date: unknown, imported: Manual
  * migrated the old pulse locally.
  */
 export async function reconcileManualMetricTombstones(profileId: string, imported: ManualProfile | null | undefined = state.importedData) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) return { skipped: 'public-demo' as const };
   if (!profileId || state.currentProfile !== profileId) return { skipped: 'inactive-profile' as const };
   const tombstones = imported?.[MANUAL_TOMBSTONE_FIELD];
   if (!tombstones || typeof tombstones !== 'object' || Array.isArray(tombstones)
@@ -312,6 +314,10 @@ export function updateManualConnection(imported: ManualProfile, coverageDays = 0
  * Refreshes lastSyncAt + coverageDays on every call.
  */
 export async function ensureManualConnection({ coverageDays = 0 } = {}) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Saving manual measurements');
+    return false;
+  }
   if (!state.currentProfile || !state.importedData) return false;
   const profileId = state.currentProfile;
   const { imported, baseData } = captureManualMutation(profileId);
@@ -329,6 +335,10 @@ export async function ensureManualConnection({ coverageDays = 0 } = {}) {
  * twice on the same day overwrites — same behaviour as a wearable sync.
  */
 async function logManualMetricUnlocked(profileId: string, metric: string, { date, value, unit = 'kg', tags, note }: ManualMetricReading) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Logging manual measurements');
+    throw new Error('Logging manual measurements is disabled in the public demo.');
+  }
   if (!MANUAL_METRICS.includes(metric as string)) {
     throw new Error(`logManualMetric: unknown metric "${metric}"`);
   }
@@ -353,6 +363,10 @@ async function logManualMetricUnlocked(profileId: string, metric: string, { date
 
 /** Waist and optional hips commit together; each posture/site keeps its own clock. */
 async function logBodyMeasurementUnlocked(profileId: string, draft: BodyMeasurementDraft) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Logging body measurements');
+    throw new Error('Logging body measurements is disabled in the public demo.');
+  }
   const patch = measurementPatch(draft);
   if (draft.date > isoDay()) throw new Error('Choose today or an earlier date.');
   const original = draft.original;
@@ -379,6 +393,10 @@ async function logBodyMeasurementUnlocked(profileId: string, draft: BodyMeasurem
  * (+ optional pulse) in a single reading. One row per date.
  */
 async function logManualBPUnlocked(profileId: string, { date, systolic, diastolic, pulse, tags, note }: ManualBloodPressure) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Logging blood pressure');
+    throw new Error('Logging blood pressure is disabled in the public demo.');
+  }
   const d = date || isoDay();
   if (!validMeasurementDate(d) || d > isoDay()) {
     throw new Error('Choose today or an earlier date.');
@@ -446,6 +464,7 @@ function _sanitizeTags(tags: readonly unknown[]) {
  * covered by a durable manualMetricTombstones deletion marker.
  */
 export async function migrateBiometricsToManual(profileId: string, biometrics: Biometrics | null | undefined) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) return { skipped: 'public-demo' as const };
   if (!profileId) return { skipped: 'no-profile' as const };
   if (biometrics && profileId !== state.currentProfile) return { skipped: 'inactive-profile' as const };
   const live = state.importedData;
@@ -555,6 +574,10 @@ export async function migrateBiometricsToManual(profileId: string, biometrics: B
  * when a user deletes a biometric entry so the wearable strip stays in sync.
  */
 async function deleteManualMetricUnlocked(profileId: string, metric: string, date: string) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Deleting manual measurements');
+    throw new Error('Deleting manual measurements is disabled in the public demo.');
+  }
   if (!MANUAL_METRICS.includes(metric as string)) {
     throw new Error(`deleteManualMetric: unknown metric "${metric}"`);
   }
@@ -613,6 +636,10 @@ async function eraseBodyMeasurementRowFields(profileId: string, field: string, d
 }
 /** Delete a method-specific waist/hip pair with one portable deletion commit. */
 async function deleteBodyMeasurementUnlocked(profileId: string, field: string, date: string) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Deleting body measurements');
+    throw new Error('Deleting body measurements is disabled in the public demo.');
+  }
   if (!validMeasurementDate(date)) throw new Error('Choose a valid measurement date.');
   const {imported, baseData} = captureManualMutation(profileId);
   await stageBodyMeasurementDeletion(imported, profileId, field, date);
@@ -625,6 +652,10 @@ async function deleteBodyMeasurementUnlocked(profileId: string, field: string, d
  * including legacy biometrics dates that may not exist in this device's IDB.
  */
 async function deleteAllManualMetricsUnlocked(profileId: string) {
+  if (isPublicDemoMode() && !isPublicDemoSeeding()) {
+    notifyPublicDemoBlocked('Deleting manual measurements');
+    throw new Error('Deleting manual measurements is disabled in the public demo.');
+  }
   if (!profileId || state.currentProfile !== profileId) return { skipped: 'inactive-profile' as const };
   const { imported, baseData } = captureManualMutation(profileId);
   const deletedAt = Date.now();

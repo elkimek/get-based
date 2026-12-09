@@ -3872,7 +3872,8 @@
         "tip": "Solid 30-min session, well within safe band",
         "detail": "35% body fraction at UVI 5.8. Vit-D synthesis on track, 30% MED leaves room for one more session today if you want.",
         "generatedAt": 1785610800000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_1d",
@@ -3934,7 +3935,8 @@
         "tip": "Face-only exposure — circadian + eye good, vit-D minimal",
         "detail": "~5% of skin exposed. Strong morning circadian + violet-eye signals at the eye, but vit-D synthesis stays low under 10% body fraction. If vit-D is a goal, a single mid-day arms-out session covers more ground than four face-only ones.",
         "generatedAt": 1785503700000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_2d",
@@ -4001,7 +4003,8 @@
         "tip": "Solid 35-min session, well within safe band",
         "detail": "45% body fraction at UVI 6.5. Vit-D synthesis on track, 51% MED leaves room for one more session today if you want.",
         "generatedAt": 1785440100000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_4d",
@@ -4066,7 +4069,8 @@
         "tip": "Solid 25-min session, well within safe band",
         "detail": "32% body fraction at UVI 6.2. Vit-D synthesis on track, 25% MED leaves room for one more session today if you want.",
         "generatedAt": 1785263100000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_5d",
@@ -4128,7 +4132,8 @@
         "tip": "Face-only exposure — circadian + eye good, vit-D minimal",
         "detail": "~5% of skin exposed. Strong morning circadian + violet-eye signals at the eye, but vit-D synthesis stays low under 10% body fraction. If vit-D is a goal, a single mid-day arms-out session covers more ground than four face-only ones.",
         "generatedAt": 1785163680000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_6d",
@@ -4192,7 +4197,8 @@
         "tip": "Solid 22-min session, well within safe band",
         "detail": "28% body fraction at UVI 6.0. Vit-D synthesis on track, 18% MED leaves room for one more session today if you want.",
         "generatedAt": 1785097320000
-      }
+      },
+      "engineVersion": 10
     },
     {
       "id": "sun_demo_11d",
@@ -4256,7 +4262,8 @@
         "tip": "Solid 20-min session, well within safe band",
         "detail": "18% body fraction at UVI 5.4. Vit-D synthesis on track, 10% MED leaves room for one more session today if you want.",
         "generatedAt": 1784654400000
-      }
+      },
+      "engineVersion": 10
     }
   ],
   "deviceSessions": [
@@ -4286,7 +4293,8 @@
         "tip": "12-min session at recommended distance, eyes uncovered (OK at this wavelength)",
         "detail": "Distance 25cm sits in the device's optimal band. Doses tracked: pbm_red=6500, pbm_nir=8200, circadian=1100.",
         "generatedAt": 1785559320000
-      }
+      },
+      "engineVersion": 9
     },
     {
       "id": "devsess_demo_2d",
@@ -4315,7 +4323,8 @@
         "tip": "6-min session at recommended distance, eyes protected",
         "detail": "Distance 60cm sits in the device's optimal band. Doses tracked: vitamin_d=105, nir_solar=600, pbm_red=1500, pbm_nir=2000.",
         "generatedAt": 1785386160000
-      }
+      },
+      "engineVersion": 9
     },
     {
       "id": "devsess_demo_4d",
@@ -4342,7 +4351,8 @@
         "tip": "15-min session at recommended distance, eyes uncovered (OK at this wavelength)",
         "detail": "Distance 25cm sits in the device's optimal band. Doses tracked: pbm_red=8200, pbm_nir=10500.",
         "generatedAt": 1785213900000
-      }
+      },
+      "engineVersion": 9
     },
     {
       "id": "devsess_demo_5d",
@@ -4371,7 +4381,8 @@
         "tip": "7-min session at recommended distance, eyes protected",
         "detail": "Distance 60cm sits in the device's optimal band. Doses tracked: vitamin_d=125, nir_solar=700, pbm_red=1800, pbm_nir=2300.",
         "generatedAt": 1785127020000
-      }
+      },
+      "engineVersion": 9
     },
     {
       "id": "devsess_demo_8d",
@@ -4398,7 +4409,8 @@
         "tip": "10-min session at recommended distance, eyes uncovered (OK at this wavelength)",
         "detail": "Distance 25cm sits in the device's optimal band. Doses tracked: pbm_red=5200, pbm_nir=6800, circadian=900.",
         "generatedAt": 1784868000000
-      }
+      },
+      "engineVersion": 9
     },
     {
       "id": "devsess_demo_11d",
@@ -4426,7 +4438,8 @@
         "tip": "5-min session at recommended distance, eyes protected",
         "detail": "Distance 60cm sits in the device's optimal band. Doses tracked: vitamin_d=88, nir_solar=500, pbm_red=1200, pbm_nir=1700.",
         "generatedAt": 1784608500000
-      }
+      },
+      "engineVersion": 9
     }
   ],
   "lightEnvironment": {

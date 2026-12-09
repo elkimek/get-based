@@ -5,6 +5,7 @@ import { configureRuntimeFunctions } from './runtime-callbacks.js';
 // backup.js — Backup/restore, auto-backup (IndexedDB), folder backup (File System Access API)
 import { getErrorMessage, getErrorName } from './caught-error.js';
 import { showNotification, showConfirmDialog } from './utils.js';
+import { isPublicDemoMode } from './public-demo-mode.js';
 import { profileStorageKey } from './profile-storage-key.js';
 import { getBlob, setBlob, deleteBlob, getBlobKeys, shouldUseBlob } from './blob-storage.js';
 import { parseBackupSnapshot, serializeBackupSnapshot } from './backup-serialization.js';
@@ -500,6 +501,7 @@ function detachFolderReauthListeners() {
 }
 
 async function performAutoBackup() {
+  if (isPublicDemoMode()) return;
   try {
     const snapshot = await buildFullBackupSnapshot();
     if (!snapshot) return;
@@ -536,11 +538,8 @@ async function performAutoBackup() {
 }
 
 export function scheduleAutoBackup() {
-  if (_autoBackupTimer) return;
-  _autoBackupTimer = setTimeout(async () => {
-    _autoBackupTimer = null;
-    await performAutoBackup();
-  }, AUTO_BACKUP_COOLDOWN);
+  if (isPublicDemoMode() || _autoBackupTimer) return;
+  _autoBackupTimer = setTimeout(async () => { _autoBackupTimer = null; if (!isPublicDemoMode()) await performAutoBackup(); }, AUTO_BACKUP_COOLDOWN);
 }
 
 export async function getAutoBackupSnapshots(): Promise<AutoBackupRecord[]> {
@@ -635,7 +634,7 @@ async function clearFolderHandle() {
 }
 
 export async function initFolderBackup() {
-  if (!isFolderBackupSupported()) return;
+  if (isPublicDemoMode() || !isFolderBackupSupported()) return;
   try {
     const handle = await loadFolderHandle();
     if (!handle) return;

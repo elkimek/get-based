@@ -17,6 +17,7 @@ const HOLD_MS = 500;
 const MAX_DRIFT_PX = 10;
 const TOOLTIP_ID = 'app-tooltip';
 const TITLE_CACHE = new WeakMap<Element, string>();
+const DESCRIBEDBY_CACHE = new WeakMap<Element, string | null>();
 
 let _holdTimer: ReturnType<typeof setTimeout> | null = null;
 let _startX = 0, _startY = 0;
@@ -58,6 +59,28 @@ function _restoreNativeTitle(el: Element | null) {
   if (!el || !TITLE_CACHE.has(el)) return;
   if (!el.hasAttribute('title')) el.setAttribute('title', TITLE_CACHE.get(el)!);
   TITLE_CACHE.delete(el);
+}
+
+function _attachDescribedBy(el: Element) {
+  const existing = el.getAttribute('aria-describedby');
+  if (!DESCRIBEDBY_CACHE.has(el)) DESCRIBEDBY_CACHE.set(el, existing);
+  const tokens = (existing || '').split(/\s+/).filter(Boolean);
+  if (!tokens.includes(TOOLTIP_ID)) {
+    tokens.push(TOOLTIP_ID);
+    el.setAttribute('aria-describedby', tokens.join(' '));
+  }
+}
+
+function _detachDescribedBy(el: Element | null) {
+  if (!el || !DESCRIBEDBY_CACHE.has(el)) return;
+  const prior = DESCRIBEDBY_CACHE.get(el) ?? null;
+  DESCRIBEDBY_CACHE.delete(el);
+  if ((prior || '').split(/\s+/).includes(TOOLTIP_ID)) return;
+  const current = el.getAttribute('aria-describedby');
+  if (current == null) return;
+  const remaining = current.split(/\s+/).filter(t => t && t !== TOOLTIP_ID);
+  if (remaining.length > 0) el.setAttribute('aria-describedby', remaining.join(' '));
+  else el.removeAttribute('aria-describedby');
 }
 
 function _ensureTooltip() {
@@ -113,9 +136,13 @@ function _positionTooltip() {
 }
 
 function _showTooltip(target: Element, touchPoint: { clientX: number; clientY: number } | null = null) {
+  if (target === _activeTarget && !touchPoint) return;
   const text = _tooltipText(target).trim();
   if (!text) return;
-  if (_activeTarget && _activeTarget !== target) _restoreNativeTitle(_activeTarget);
+  if (_activeTarget && _activeTarget !== target) {
+    _detachDescribedBy(_activeTarget);
+    _restoreNativeTitle(_activeTarget);
+  }
   _activeTarget = target;
   _touchAnchor = touchPoint
     ? {
@@ -129,7 +156,7 @@ function _showTooltip(target: Element, touchPoint: { clientX: number; clientY: n
   _suspendNativeTitle(target);
 
   const tip = _ensureTooltip();
-  target.setAttribute('aria-describedby', TOOLTIP_ID);
+  _attachDescribedBy(target);
   tip.textContent = text;
   tip.classList.remove('is-visible');
   _positionTooltip();
@@ -144,7 +171,7 @@ function _showTooltip(target: Element, touchPoint: { clientX: number; clientY: n
 function _hideTooltip() {
   _clearHoldTimer();
   if (_activeTarget) {
-    _activeTarget.removeAttribute('aria-describedby');
+    _detachDescribedBy(_activeTarget);
     _restoreNativeTitle(_activeTarget);
   }
   _activeTarget = null;

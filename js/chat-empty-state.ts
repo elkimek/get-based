@@ -26,6 +26,7 @@ import { getActivePersonality } from './chat-personalities.js';
 import { getDnaModuleFunction } from './dna-runtime-bridge.js';
 import { getSettingsModuleFunction } from './settings-runtime-bridge.js';
 import { resumeChatAIRuntime } from './chat-runtime.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 import {
   chatOnboardingActionAttrs,
   _countFilledCards,
@@ -90,7 +91,8 @@ function armOptionalReturnToChat(overlayId: string) {
       const stillOnExtras = !localStorage.getItem(`labcharts-onboard-extras-done-${profile}`)
         || sessionStorage.getItem(`chat-onboard-force-step-${profile}`) === 'extras';
       if (!stillOnExtras) return;
-      if (document.querySelector('.modal-overlay.show,.confirm-overlay.show,#legal-consent-overlay')) return;
+      if (isPublicDemoMode()) return;
+      if (document.querySelector('.modal-overlay.show,.confirm-overlay.show,#legal-consent-overlay,#tour-overlay')) return;
       if (document.getElementById('chat-panel')?.classList.contains('open')) return;
       void (chatEmptyStateDeps as ChatEmptyStateOperations).openChatPanel();
     }, 150);
@@ -129,6 +131,14 @@ function handleChatEmptyClick(event: Event) {
   if (!action) return;
 
   if (CHAT_EMPTY_STOP_PROPAGATION_ACTIONS.has(action)) event.stopPropagation();
+
+  if (isPublicDemoMode() && action !== 'scroll-context-cards' && action !== 'set-onboarding-focus') {
+    const label = action === 'use-prompt' || action === 'start-context-interview'
+      ? 'Live AI chat'
+      : 'Onboarding actions';
+    notifyPublicDemoBlocked(label);
+    return;
+  }
 
   if (action === 'set-profile-sex') {
     void setChatProfileSex(actionEl.dataset.sex || '', actionEl);
@@ -198,6 +208,12 @@ function handleChatEmptyChange(event: Event) {
   const action = actionEl.dataset.chatEmptyAction;
   if (!action) return;
 
+  if (isPublicDemoMode()) {
+    if (action === 'import-mtdna-file' && actionEl instanceof HTMLInputElement) actionEl.value = '';
+    notifyPublicDemoBlocked('Editing demo profile');
+    return;
+  }
+
   if (action === 'save-profile') {
     clearPendingLocationSave();
     void saveChatProfile(false, actionEl);
@@ -216,6 +232,11 @@ function handleChatEmptyInput(event: Event) {
   const actionEl = closestChatEmptyAction(event);
   if (!actionEl || !isChatOptionalSetupActionCurrent(actionEl)) return;
   if (actionEl.dataset.chatEmptyAction === 'save-location') {
+    if (isPublicDemoMode()) {
+      clearPendingLocationSave();
+      notifyPublicDemoBlocked('Editing demo profile');
+      return;
+    }
     clearPendingLocationSave();
     locationSaveTimer = setTimeout(() => {
       locationSaveTimer = null;

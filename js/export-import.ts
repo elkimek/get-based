@@ -86,20 +86,18 @@ async function _importChatDataLocked(profileId: string, chat: unknown) {
       if (existing.length >= 50) break;
       existing.push(t);
       existingIds.add(t.id);
-      await encryptedSetItem(
-        `labcharts-${profileId}-chat-t_${t.id}`,
-        JSON.stringify(importedChat.messages[t.id] || []),
-      );
+      await encryptedSetItem(`labcharts-${profileId}-chat-t_${t.id}`, JSON.stringify(importedChat.messages[t.id] || []));
     }
     if (!index.isCurrent()) throw new Error('The conversation index changed during import.');
     await writeLockedChatThreadIndex(profileId, existing);
   }
-  // Restore personality + custom personas (only if not already set)
-  if (importedChat.personality && !localStorage.getItem(`labcharts-${profileId}-chatPersonality`)) {
-    localStorage.setItem(`labcharts-${profileId}-chatPersonality`, importedChat.personality);
-  }
+  if (importedChat.personality && !localStorage.getItem(`labcharts-${profileId}-chatPersonality`)) localStorage.setItem(`labcharts-${profileId}-chatPersonality`, importedChat.personality);
   if (chat && typeof chat === 'object' && (Object.hasOwn(chat, 'customPersonalities') || Object.hasOwn(chat, 'customPersonalityDeleted'))) {
-    await mergeCustomPersonalitiesFromReplica(chat, profileId, 'import');
+    const rec = chat as { customPersonalities?: unknown; customPersonalityDeleted?: unknown };
+    const personaInput: { customPersonalities?: unknown; customPersonalityDeleted?: unknown } = {};
+    if (Object.hasOwn(rec, 'customPersonalities')) personaInput.customPersonalities = rec.customPersonalities;
+    if (Object.hasOwn(rec, 'customPersonalityDeleted')) personaInput.customPersonalityDeleted = rec.customPersonalityDeleted;
+    try { await mergeCustomPersonalitiesFromReplica(personaInput, profileId, 'import'); } catch (err) { console.warn('[import] Skipping incompatible custom persona data during import:', err); }
   }
 }
 

@@ -15,6 +15,7 @@ import { getPlannerItemRows } from './sync-delta-planner-context.js';
 import { parseLabPanelTombstone } from './lab-panel-deletions.js';
 import { mergeGeneticsSnpStates, mergeGeneticsSnpState, geneticsSnpAllowed, geneticsSnpRemoved, validGeneticsSnpId, parseGeneticsSnpState } from './genetics-snp-lifecycle.js';
 import { mergeGeneticsLifecycle, mergeGeneticsScopeState, parseGeneticsScopeState, geneticsRecordAllowed, geneticsScopeRemoved } from './genetics-lifecycle.js';
+import { mergeCustomMarkerLifecycle, normalizeCustomMarkerLifecycle } from './custom-marker-lifecycle.js';
 
 const CLEARED_VALUE_MAPS = new Set([
   'manualValues',
@@ -35,7 +36,7 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
     ? cfg.keyIdFn
     : (k => (_isAllowlistSafeId(k) ? k as string : null));
   const prev = _readDeltaSnapshot(profileId, mapName);
-  if (mapObj === undefined && !['genetics.snps', 'geneticsSnpTombstones', 'geneticsLifecycle'].includes(mapName)) return {ops: [], next: prev, plannedAt};
+  if (mapObj === undefined && !['genetics.snps', 'geneticsSnpTombstones', 'geneticsLifecycle', 'customMarkerLifecycle'].includes(mapName)) return {ops: [], next: prev, plannedAt};
   const next: DeltaPlan['next'] = {};
   const ops: DeltaPlannedOperation[] = [];
 
@@ -68,6 +69,17 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
   }
   if (mapName === 'geneticsSnpTombstones') obj = mergeGeneticsSnpStates(mapObj, snpStates);
   if (mapName === 'geneticsLifecycle') obj = mergeGeneticsLifecycle(mapObj, lifecycle);
+  if (mapName === 'customMarkerLifecycle') {
+    let customLife = mergeCustomMarkerLifecycle(mapObj, null);
+    for (const row of matching) {
+      try {
+        const parsed = await decodeRowPayload(row) as { k?: unknown; v?: unknown };
+        if (typeof parsed?.k !== 'string' || keyIdFn(parsed.k) !== row.itemId) continue;
+        customLife = mergeCustomMarkerLifecycle(customLife, { [parsed.k]: parsed.v });
+      } catch { /* Invalid transport state cannot erase known removal history. */ }
+    }
+    obj = customLife;
+  }
   if (mapName === 'genetics.snps') obj = Object.fromEntries(Object.entries(obj).filter(([id, call]) => validGeneticsSnpId(id) && geneticsSnpAllowed(snpStates, id, call) && geneticsRecordAllowed(lifecycle, call)));
   if (mapName === 'genetics.snps' && Object.keys(obj).length === 0) {
     // Metadata-only genetics blobs omit SNPs. Rehydrate live rows instead of
@@ -100,6 +112,7 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
     if (mapName === 'labPanelTombstones') parseLabPanelTombstone(rawKey, value);
     if (mapName === 'geneticsSnpTombstones') parseGeneticsSnpState(rawKey, value);
     if (mapName === 'geneticsLifecycle') parseGeneticsScopeState(rawKey, value);
+    if (mapName === 'customMarkerLifecycle') normalizeCustomMarkerLifecycle({ [rawKey]: value });
     const itemId = keyIdFn(rawKey);
     // Validate custom IDs too; never trust a surface-specific sanitizer alone.
     if (!_isAllowlistSafeId(itemId)) continue;
@@ -124,7 +137,7 @@ export async function _planKeyedMapDelta(profileId: string, mapName: string, map
 
   // Missing deletion history is not a restore request. Keep the carrier until
   // an explicit restore advances its monotonic restoredAt clock.
-  if (mapName === 'labPanelTombstones' || mapName === 'geneticsSnpTombstones' || mapName === 'geneticsLifecycle') return { ops, next: { ...prev, ...next }, plannedAt };
+  if (mapName === 'labPanelTombstones' || mapName === 'geneticsSnpTombstones' || mapName === 'geneticsLifecycle' || mapName === 'customMarkerLifecycle') return { ops, next: { ...prev, ...next }, plannedAt };
   if (mapName === 'genetics.snps') {
     // An absent call can be a partial/metadata-only snapshot. Only a known
     // explicit semantic removal authorizes a transport tombstone.

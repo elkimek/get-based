@@ -5,14 +5,17 @@ import { refreshChatWebSearchToggleRuntime, updateChatHeaderModelRuntime, isChat
 import { state } from './state.js';
 import { parseAssistantPreferencePatch, type AssistantPreferencePatch } from '../shared/agent-control-contract.js';
 import { runNativeCommandWithLocks } from './native-command-locks.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 
 export class AssistantPreferenceConflict extends Error { readonly noChangeApplied = true; }
 export function readAssistantPreferences() {
+  if (isPublicDemoMode()) return { paused: isAIPaused(), webSearch: false };
   const saved = localStorage.getItem('labcharts-chat-websearch');
   const webSearch = saved === 'on' ? true : saved === 'off' ? false : assistantWebSearchAvailable() && supportsAutoWebSearch(getAIProvider());
   return { paused: isAIPaused(), webSearch };
 }
 export function assistantWebSearchAvailable() {
+  if (isPublicDemoMode()) return false;
   try { return getChatBackend() !== 'codex' && supportsWebSearch(getAIProvider()) === true; } catch { return false; }
 }
 export interface AssistantPreferenceOptions { expected?: AssistantPreferencePatch; canCommit?: () => boolean; requireLocks?: boolean; idle?: boolean }
@@ -23,6 +26,10 @@ export function validateAssistantPreferences(value: unknown): AssistantPreferenc
   return patch;
 }
 export async function commitAssistantPreferences(value: unknown, options: AssistantPreferenceOptions = {}) {
+  if (isPublicDemoMode()) {
+    notifyPublicDemoBlocked('Changing AI preferences');
+    throw new AssistantPreferenceConflict('Assistant preferences are disabled in the public demo.');
+  }
   validateAssistantPreferences(value);
   const profile = state.currentProfile, thread = state.currentThreadId, root = state.importedData;
   const current = () => state.currentProfile === profile && state.currentThreadId === thread && state.importedData === root && options.canCommit?.() !== false && (!options.idle || !isChatRuntimeStreaming());

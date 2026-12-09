@@ -45,8 +45,9 @@ export function formatBenchmarkDuration(ms: unknown) {
   const value = Math.max(0, Number(ms) || 0);
   if (value < 1000) return `${Math.round(value)} ms`;
   if (value < 60_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)} s`;
-  const minutes = Math.floor(value / 60_000);
-  const seconds = Math.round((value % 60_000) / 1000);
+  const totalSeconds = Math.round(value / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
   return `${minutes}m ${seconds}s`;
 }
 
@@ -97,13 +98,25 @@ export function referenceDifferenceLabel(count: unknown) {
 }
 
 
+function parseOptionalFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    if (value.trim() === '') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 export function importBenchmarkView(snap:SettingsBenchmarkReader) {
   const isGoldStandard = !!snap.benchmarkLocked;
-  const measuredAnalysisMs = Number.isFinite(Number(snap.timings?.analysisMs))
-    ? Number(snap.timings!.analysisMs)
+  const rawAnalysisMs = parseOptionalFiniteNumber(snap.timings?.analysisMs);
+  const measuredAnalysisMs = rawAnalysisMs !== null
+    ? rawAnalysisMs
     : (Number(snap.timings?.analysis) || 0) * 1000;
-  const piiMs = Number.isFinite(Number(snap.timings?.piiMs))
-    ? Number(snap.timings!.piiMs)
+  const rawPiiMs = parseOptionalFiniteNumber(snap.timings?.piiMs);
+  const piiMs = rawPiiMs !== null
+    ? rawPiiMs
     : (Number(snap.timings?.pii) || 0) * 1000;
   const inputTokens = Number(snap.usage?.inputTokens ?? snap.costInfo?.inputTokens) || 0;
   const outputTokens = Number(snap.usage?.outputTokens ?? snap.costInfo?.outputTokens) || 0;

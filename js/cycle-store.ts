@@ -12,7 +12,14 @@
 // lets users remove a re-import without losing the earlier local observation.
 
 import { transactionCompletion as txPromise } from './transaction-completion.js';
+import { isPublicDemoMode, isPublicDemoSeeding, notifyPublicDemoBlocked } from './public-demo-mode.js';
 import type { PassphraseEnvelope, WearablesStoreCryptoDeps } from './wearable-storage-types.js';
+
+function isDemoCycleWriteBlocked(feature: string): boolean {
+  if (!isPublicDemoMode() || isPublicDemoSeeding()) return false;
+  notifyPublicDemoBlocked(feature);
+  return true;
+}
 
 export type CycleStoreCryptoDeps = WearablesStoreCryptoDeps;
 export interface StoredCycleObservation extends Record<string, unknown> {
@@ -181,6 +188,7 @@ function cleanRows(rows: unknown): StoredCycleObservation[] {
 }
 
 export async function upsertCycleObservation(profileId: string, row: StoredCycleObservation | null | undefined) {
+  if (isDemoCycleWriteBlocked('Saving cycle observations')) return;
   if (!row || !row.source || !row.date) throw new Error('upsertCycleObservation requires {source, date}');
   const stamped = withObservationIdentity({ importedAt: Date.now(), ...row });
   const towrite = await _encryptRowIfEnabled(stamped);
@@ -191,6 +199,7 @@ export async function upsertCycleObservation(profileId: string, row: StoredCycle
 }
 
 export async function upsertCycleObservationBatch(profileId: string, rows: unknown) {
+  if (isDemoCycleWriteBlocked('Importing cycle observations')) return;
   const cleaned = cleanRows(rows);
   if (cleaned.length === 0) return;
   const stamp = Date.now();
@@ -269,6 +278,7 @@ export async function getAllCycleObservationsRaw(profileId: string) {
 }
 
 export async function upsertCycleObservationBatchRaw(profileId: string, rows: unknown) {
+  if (isDemoCycleWriteBlocked('Importing cycle observations')) return;
   const cleaned = cleanRows(rows);
   if (cleaned.length === 0) return;
   const db = await openCycleDB(profileId);
@@ -299,6 +309,7 @@ function deleteCursorRows(req: IDBRequest<IDBCursorWithValue | null>) {
 }
 
 export async function clearCycleSource(profileId: string, source: string) {
+  if (isDemoCycleWriteBlocked('Deleting cycle observations')) return;
   const db = await openCycleDB(profileId);
   const tx = db.transaction([STORE_DAILY, STORE_IMPORTS], 'readwrite');
   const dailyIdx = tx.objectStore(STORE_DAILY).index('by_source');
@@ -311,6 +322,7 @@ export async function clearCycleSource(profileId: string, source: string) {
 }
 
 export async function clearCycleImport(profileId: string, importId: string) {
+  if (isDemoCycleWriteBlocked('Deleting cycle imports')) return;
   const db = await openCycleDB(profileId);
   const tx = db.transaction([STORE_DAILY, STORE_IMPORTS], 'readwrite');
   const dailyIdx = tx.objectStore(STORE_DAILY).index('by_import');
@@ -321,6 +333,7 @@ export async function clearCycleImport(profileId: string, importId: string) {
 }
 
 export async function saveCycleImportMeta(profileId: string, meta: StoredCycleImportMeta | null | undefined) {
+  if (isDemoCycleWriteBlocked('Saving cycle imports')) return;
   if (!meta || !meta.importId) throw new Error('saveCycleImportMeta requires importId');
   const towrite = await _encryptImportMetaIfEnabled({ importedAt: new Date().toISOString(), ...meta });
   const db = await openCycleDB(profileId);
@@ -350,6 +363,7 @@ export async function getAllCycleImportMetaRaw(profileId: string) {
 }
 
 export async function upsertCycleImportMetaBatchRaw(profileId: string, rows: unknown) {
+  if (isDemoCycleWriteBlocked('Saving cycle imports')) return;
   const cleaned = ((Array.isArray(rows) ? rows : []) as StoredCycleImportMeta[]).filter(row => row?.importId && row?.source);
   if (cleaned.length === 0) return;
   const db = await openCycleDB(profileId);
@@ -375,6 +389,7 @@ export async function getCycleMeta<T = unknown>(profileId: string, key: IDBValid
 }
 
 export async function setCycleMeta(profileId: string, key: IDBValidKey, value: unknown) {
+  if (isDemoCycleWriteBlocked('Saving cycle settings')) return;
   const db = await openCycleDB(profileId);
   const tx = db.transaction(STORE_META, 'readwrite');
   tx.objectStore(STORE_META).put({ k: key, v: value, updatedAt: Date.now() });
@@ -382,6 +397,7 @@ export async function setCycleMeta(profileId: string, key: IDBValidKey, value: u
 }
 
 export async function deleteCycleMeta(profileId: string, key: IDBValidKey) {
+  if (isDemoCycleWriteBlocked('Deleting cycle settings')) return;
   const db = await openCycleDB(profileId);
   const tx = db.transaction(STORE_META, 'readwrite');
   tx.objectStore(STORE_META).delete(key);
@@ -389,6 +405,7 @@ export async function deleteCycleMeta(profileId: string, key: IDBValidKey) {
 }
 
 export async function clearCycleDB(profileId: string) {
+  if (isDemoCycleWriteBlocked('Clearing cycle data')) return;
   const db = await openCycleDB(profileId);
   const tx = db.transaction([STORE_DAILY, STORE_IMPORTS, STORE_META], 'readwrite');
   tx.objectStore(STORE_DAILY).clear();
@@ -399,6 +416,7 @@ export async function clearCycleDB(profileId: string) {
 
 /** Replace only the stores represented by this backup generation. */
 export async function replaceCycleBackupRows(profileId: string, observations: StoredCycleObservation[] | null, imports: StoredCycleImportMeta[] | null) {
+  if (isDemoCycleWriteBlocked('Restoring cycle data')) return;
   const names = [...(observations ? [STORE_DAILY] : []), ...(imports ? [STORE_IMPORTS] : [])];
   if (!names.length) return;
   const db = await openCycleDB(profileId);
@@ -422,6 +440,7 @@ export async function replaceCycleBackupRows(profileId: string, observations: St
 }
 
 export async function deleteCycleDB(profileId: string): Promise<void> {
+  if (isDemoCycleWriteBlocked('Deleting cycle data')) return;
   const name = dbNameFor(profileId);
   const cached = _dbPromises.get(name);
   if (cached) {

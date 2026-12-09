@@ -40,7 +40,7 @@ test('food contaminant browser coverage scans diet fields and renders warning UI
         && byType('clean').length === 3
         && byType('plastic').length === 5
         && warningText.includes('Spinach: #1 on EWG Dirty Dozen')
-        && warningText.includes('Blueberries: #13 on EWG Dirty Dozen')
+        && warningText.includes('Blueberries: #11 on EWG Dirty Dozen')
         && warningText.includes('Pineapples: on EWG Clean Fifteen')
         && warningText.includes('Avocados: on EWG Clean Fifteen')
         && warningText.includes('BPA detected in canned foods')

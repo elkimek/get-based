@@ -79,6 +79,7 @@ import {
   createChatThinkingIndicator, stopChatThinkingStatus,
 } from './chat-thinking-status.js';
 import { configureChatRuntimeCallbacks } from './chat-runtime.js';
+import { isPublicDemoMode, notifyPublicDemoBlocked } from './public-demo-mode.js';
 
 // ═══════════════════════════════════════════════
 // ABORT CONTROLLER (stop streaming)
@@ -271,6 +272,7 @@ export function setSendButtonMode(btn: (HTMLElement&{disabled?:boolean})|null|un
 // SEND MESSAGE
 // ═══════════════════════════════════════════════
 export async function sendChatMessage({ prepareRetry = null, retry = null, submitOnly = false }: ChatSendOptions = {}) {
+  if (isPublicDemoMode()) { notifyPublicDemoBlocked('Live AI chat'); return; }
   const useCodexAgent = isCodexChatBackend();
   if (!hasChatResponseBackend()) {
     renderChatMessages(); // Re-render to show setup guide

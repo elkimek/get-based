@@ -475,8 +475,10 @@ function runChatMessageAction(actionEl: HTMLElement, event: Event) {
   } else if (action === 'start-blood-tests-next-step') {
     const input = document.getElementById('chat-input') as HTMLTextAreaElement | null;
     const sendBtn = document.getElementById('chat-send-btn') as HTMLButtonElement | null;
-    if (input && sendBtn && !isChatRuntimeStreaming()) {
-      if (input.value.trim()) {
+    if (!isChatRuntimeStreaming()) {
+      if (!input || !sendBtn || input.disabled || sendBtn.disabled) {
+        showNotification('Chat composer is currently unavailable.', 'info');
+      } else if (input.value.trim()) {
         showNotification('Send or clear your current draft before starting the blood-test prompt.', 'info');
         input.focus();
       } else {

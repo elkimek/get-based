@@ -31,6 +31,14 @@ let activeModel = '';
 let activeBackend = '';
 let activeFallbackReason = '';
 let transformersModule: TransformersModule | null = null;
+let workQueue: Promise<void> = Promise.resolve();
+let loadGeneration = 0;
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = workQueue.then(task, task);
+  workQueue = run.then(() => {}, () => {});
+  return run;
+}
 
 function isMockMode() {
   return new URLSearchParams(self.location.search || '').has('mock');
@@ -94,14 +102,16 @@ async function loadRecognizer(
   backendPreference = 'auto',
   preferredBackend = 'webgpu',
   allowWebGpuFallback = true,
+  generation = loadGeneration,
 ): Promise<VoiceReady> {
   const requestedModel = String(model || DEFAULT_MODEL);
   const requestedBackend = normalizeBackend(backendPreference);
   const autoPreference = ['webgpu', 'wasm'].includes(preferredBackend)
     ? preferredBackend
     : 'webgpu';
+  const effectivePreference = allowWebGpuFallback ? autoPreference : 'wasm';
   const activeBackendMatches = requestedBackend === 'auto'
-    ? autoPreference === activeBackend || !!activeFallbackReason
+    ? effectivePreference === activeBackend || (allowWebGpuFallback && !!activeFallbackReason)
     : requestedBackend === activeBackend;
   if (recognizer && activeModel === requestedModel && activeBackendMatches) {
     return {
@@ -110,11 +120,13 @@ async function loadRecognizer(
       fallbackReason: activeFallbackReason || undefined,
     };
   }
-  await recognizer?.dispose?.().catch?.(() => {});
+  const previous = recognizer;
   recognizer = null;
   activeModel = '';
   activeBackend = '';
   activeFallbackReason = '';
+  await previous?.dispose?.().catch?.(() => {});
+  if (loadGeneration !== generation) throw new Error('Model loading was cancelled.');
 
   if (isMockMode()) {
     activeModel = requestedModel;
@@ -124,6 +136,7 @@ async function loadRecognizer(
   }
 
   const { pipeline } = await ensureTransformers();
+  if (loadGeneration !== generation) throw new Error('Model loading was cancelled.');
   const modelConfig = getLocalModel('stt', requestedModel);
   const candidates = requestedBackend === 'auto'
     ? allowWebGpuFallback
@@ -132,14 +145,20 @@ async function loadRecognizer(
     : [requestedBackend];
   let fallbackReason = '';
   for (const backend of candidates) {
+    let created: Recognizer | null = null;
     try {
-      recognizer = await createRecognizer(
+      created = await createRecognizer(
         pipeline,
         requestedModel,
         modelConfig,
         backend,
         id,
       );
+      if (loadGeneration !== generation) {
+        await created.dispose?.().catch?.(() => {});
+        throw new Error('Model loading was cancelled.');
+      }
+      recognizer = created;
       activeModel = requestedModel;
       activeBackend = backend;
       activeFallbackReason = fallbackReason;
@@ -149,24 +168,50 @@ async function loadRecognizer(
         fallbackReason: fallbackReason || undefined,
       };
     } catch (error) {
+      if (loadGeneration !== generation) throw error;
       if (requestedBackend !== 'auto' || backend === candidates.at(-1)) throw error;
       fallbackReason = getErrorMessage(error, 'WebGPU initialization failed');
-      await recognizer?.dispose?.().catch?.(() => {});
+      await created?.dispose?.().catch?.(() => {});
       recognizer = null;
     }
   }
   throw new Error('No local transcription backend is available.');
 }
 
-async function transcribe(message: VoiceRequest) {
+function readAudioSamples(audio: VoiceRequest['audio']): { samples: Float32Array; fromArrayBuffer: boolean } {
+  let samples: Float32Array;
+  let fromArrayBuffer = false;
+  if (audio instanceof ArrayBuffer) {
+    if (audio.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
+      throw new Error('Invalid audio buffer length.');
+    }
+    samples = new Float32Array(audio);
+    fromArrayBuffer = true;
+  } else if (audio instanceof Float32Array) {
+    samples = audio;
+  } else {
+    throw new Error('Audio input must be an ArrayBuffer.');
+  }
+  for (let index = 0; index < samples.length; index += 1) {
+    if (!Number.isFinite(samples[index])) {
+      throw new Error('Audio input contains non-finite samples.');
+    }
+  }
+  return { samples, fromArrayBuffer };
+}
+
+async function transcribe(message: VoiceRequest, generation: number) {
+  const mockMode = isMockMode();
+  const validated = mockMode ? null : readAudioSamples(message.audio);
   const ready = await loadRecognizer(
     message.model,
     message.id,
     message.backend,
     message.preferredBackend,
     message.allowWebGpuFallback,
+    generation,
   );
-  if (isMockMode()) {
+  if (mockMode) {
     return {
       ...ready,
       text: String(message.mockTranscript || 'Mock voice transcript'),
@@ -174,7 +219,19 @@ async function transcribe(message: VoiceRequest) {
       inferenceMs: 0,
     };
   }
-  const samples = new Float32Array(message.audio!);
+  const { samples, fromArrayBuffer } = validated!;
+  if (fromArrayBuffer && samples.length === 0) {
+    return {
+      ...ready,
+      text: '',
+      language: message.language === 'auto' ? undefined : message.language,
+      inferenceMs: 0,
+    };
+  }
+  const activeRecognizer = recognizer;
+  if (!activeRecognizer || loadGeneration !== generation) {
+    throw new Error('Local transcription was cancelled.');
+  }
   const options: RecognizerOptions = {
     task: 'transcribe',
     chunk_length_s: 30,
@@ -183,7 +240,10 @@ async function transcribe(message: VoiceRequest) {
   };
   if (message.language && message.language !== 'auto') options.language = message.language;
   const startedAt = performance.now();
-  const result = await recognizer!(samples, options);
+  const result = await activeRecognizer(samples, options);
+  if (loadGeneration !== generation) {
+    throw new Error('Local transcription was cancelled.');
+  }
   return {
     ...ready,
     text: String(Array.isArray(result) ? result[0]?.text || '' : result?.text || '').trim(),
@@ -198,27 +258,32 @@ self.addEventListener('message', async event => {
   const id = message.id;
   try {
     if (message.type === 'init') {
-      const ready = await loadRecognizer(
+      const ready = await enqueue(() => loadRecognizer(
         message.model,
         id,
         message.backend,
         message.preferredBackend,
         message.allowWebGpuFallback,
-      );
+        loadGeneration,
+      ));
       self.postMessage({ type: 'ready', id, kind: 'stt', ...ready });
       return;
     }
     if (message.type === 'transcribe') {
-      const result = await transcribe(message);
+      const result = await enqueue(() => transcribe(message, loadGeneration));
       self.postMessage({ type: 'transcript', id, kind: 'stt', ...result });
       return;
     }
     if (message.type === 'dispose') {
-      const previousRecognizer = recognizer;
-      recognizer = null;
-      activeModel = '';
-      activeBackend = '';
-      activeFallbackReason = '';
+      loadGeneration += 1;
+      const previousRecognizer = await enqueue(async () => {
+        const previous = recognizer;
+        recognizer = null;
+        activeModel = '';
+        activeBackend = '';
+        activeFallbackReason = '';
+        return previous;
+      });
       await previousRecognizer?.dispose?.();
       self.postMessage({ type: 'disposed', id, kind: 'stt' });
       return;

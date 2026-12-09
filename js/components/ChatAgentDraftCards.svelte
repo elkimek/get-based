@@ -58,7 +58,7 @@
               {#each group.items as row, itemIdx (row.changeIndex !== undefined ? `${row.label}:${row.changeIndex}` : `${row.label}:${itemIdx}`)}
                 <li class="gb:message-actions:flex gb:message-actions:items-baseline gb:message-actions:justify-between gb:message-actions:gap-2">
                   <strong class="gb:message-actions:font-medium gb:message-actions:whitespace-pre-wrap gb:message-actions:[overflow-wrap:anywhere]">{row.value}</strong>
-                  {#if row.changeIndex !== undefined && card.id}<button type="button" class="chat-agent-draft-omit gb:message-actions:shrink-0 gb:message-actions:bg-transparent gb:message-actions:border-0 gb:message-actions:p-0 gb:message-actions:text-[10px] gb:message-actions:text-muted gb:message-actions:hover:text-ink gb:message-actions:cursor-pointer" data-chat-message-action="omit-context-change" data-chat-message-index={index} data-chat-message-draft-id={card.id} data-chat-change-index={row.changeIndex} aria-label="Remove {row.label}">Remove</button>{/if}
+                  {#if row.changeIndex !== undefined && card.id}<button type="button" class="chat-agent-draft-omit gb:message-actions:shrink-0 gb:message-actions:bg-transparent gb:message-actions:border-0 gb:message-actions:p-0 gb:message-actions:text-[10px] gb:message-actions:text-muted gb:message-actions:hover:text-ink gb:message-actions:cursor-pointer" data-chat-message-action="omit-context-change" data-chat-message-index={index} data-chat-message-draft-id={card.id} data-chat-change-index={row.changeIndex} aria-label="Remove {row.value} from {group.label}">Remove</button>{/if}
                 </li>
               {/each}
             </ul>

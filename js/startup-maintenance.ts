@@ -15,8 +15,10 @@ import {
   logStartupMaintenanceRuntime,
   rehydrateStaleSunSessionsRuntime,
 } from './startup-maintenance-runtime.js';
+import { isPublicDemoMode } from './public-demo-mode.js';
 
 export function runPostProfileStartupMaintenance() {
+  if (isPublicDemoMode()) return;
   preloadTrackedSupplementWarnings();
   startConnectedWearableServices().catch(() => {});
   scheduleSunSessionRehydrate();
@@ -55,6 +57,7 @@ function hasConnectedOAuthWearable() {
 }
 
 export async function startConnectedWearableServices() {
+  if (isPublicDemoMode()) return false;
   if (!hasConnectedOAuthWearable()) return false;
   const connect = await loadWearablesConnectModule();
   // Start the runtime-config request before the scheduler. Its first sync

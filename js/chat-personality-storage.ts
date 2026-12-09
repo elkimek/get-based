@@ -321,6 +321,15 @@ async function readEditablePersonaState(profileId: string) {
   if (localStorage.getItem(key) !== raw || localStorage.getItem(deletedKey) !== rawDeleted) throw new PersonaStorageConflict('Personas changed while being read. Reopen the editor.');
   return { key, deletedKey, raw, rawDeleted, catalog: parseEditableCatalog(text), deleted: strictTombstones(deletedText) };
 }
+function normalizeImportedCustomPersonalities(value: unknown): unknown {
+  if (value && typeof value === 'object' && !Array.isArray(value) && 'promptText' in value) {
+    const record = value as Record<string, unknown>;
+    const normalized = normalizeCustomPersonalities([record])[0];
+    const id = normalized ? normalized.id : 'custom_migrated';
+    return [{ ...record, id }];
+  }
+  return value;
+}
 /** Sync/import publish one recovered pair, merging against the latest locked native state. */
 export async function mergeCustomPersonalitiesFromReplica(
   input: { customPersonalities?: unknown; customPersonalityDeleted?: unknown },
@@ -328,7 +337,10 @@ export async function mergeCustomPersonalitiesFromReplica(
   mode: 'sync' | 'import' = 'sync',
 ) {
   if (!Object.hasOwn(input, 'customPersonalities') && !Object.hasOwn(input, 'customPersonalityDeleted')) return { changed: false, recoveryPending: false };
-  const incoming = structuredClone(input);
+  const incoming: { customPersonalities?: unknown; customPersonalityDeleted?: unknown } = {
+    ...(Object.hasOwn(input, 'customPersonalities') ? { customPersonalities: structuredClone(input.customPersonalities) } : {}),
+    ...(Object.hasOwn(input, 'customPersonalityDeleted') ? { customPersonalityDeleted: structuredClone(input.customPersonalityDeleted) } : {}),
+  };
   return withPersonalityStorage(profileId, async () => {
     const protection = await prepareEncryptedLocalStorageValue(customPersonalityStorageKey(profileId), '');
     for (let attempt = 0; ; attempt++) {
@@ -353,9 +365,15 @@ async function publishReplicaPair(profileId: string, incoming: { customPersonali
   if (!current()) throw new PersonaStorageConflict('Persona storage changed before merging. Retry after native storage is ready.');
   // Portable imports retain their only-if-unset policy. Test it here, under
   // the pair's lock, so an editor that saved during import always wins.
+  const incomingPersonalities = mode === 'import'
+    ? (snapshot.raw !== null ? undefined : normalizeImportedCustomPersonalities(incoming.customPersonalities))
+    : incoming.customPersonalities;
+  const incomingDeleted = mode === 'import'
+    ? (snapshot.raw !== null || snapshot.rawDeleted !== null ? undefined : incoming.customPersonalityDeleted)
+    : incoming.customPersonalityDeleted;
   const merged = mergeCustomPersonalityState(snapshot.catalog,
-    mode === 'import' && snapshot.raw ? undefined : incoming.customPersonalities,
-    snapshot.deleted, mode === 'import' && snapshot.rawDeleted ? undefined : incoming.customPersonalityDeleted, { normalizeIncoming: mode === 'import' });
+    incomingPersonalities,
+    snapshot.deleted, incomingDeleted, { normalizeIncoming: mode === 'import' });
   const catalogText = JSON.stringify(merged.personalities), deletedText = JSON.stringify(merged.tombstones);
   const catalogChanged = catalogText !== JSON.stringify(snapshot.catalog), deletedChanged = deletedText !== JSON.stringify(snapshot.deleted);
   if (!catalogChanged && !deletedChanged) return { changed: false, recoveryPending: false };

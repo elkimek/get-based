@@ -54,8 +54,13 @@ function renderLinuxFallbackRunner(options: CompanionServiceSource & { pathValue
   return `#!/bin/sh\nset -eu\n${exports}\nexec ${shellQuote(options.nodePath)} ${shellQuote(options.bundlePath)} run\n`;
 }
 
+function desktopExecQuote(value: string) {
+  const clean = String(value).replace(/[\r\n\0]/g, ''), pct = clean.replaceAll('%', '%%');
+  return /[\s"'\\><~|&;$*?#()`]/.test(clean) ? `"${pct.replace(/[\\"`$]/g, m => (m === '\\' ? '\\\\\\\\' : `\\\\${m}`))}"` : pct;
+}
+
 function renderLinuxAutostartEntry(runnerScript: string) {
-  return `[Desktop Entry]\nType=Application\nName=getbased Companion\nComment=Local bridge for getbased CLI agents\nExec=${runnerScript}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`;
+  return `[Desktop Entry]\nType=Application\nName=getbased Companion\nComment=Local bridge for getbased CLI agents\nExec=${desktopExecQuote(runnerScript)}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`;
 }
 
 function isSystemdUnavailableError(error: unknown) {
@@ -174,6 +179,7 @@ export function installLinuxCompanion(options: CompanionInstallOptions) {
       runSystemctl(run, ['--user', 'restart', LINUX_COMPANION_SERVICE], env);
       runSystemctl(run, ['--user', 'is-active', '--quiet', LINUX_COMPANION_SERVICE], env);
     }
+    try { unlinkSync(paths.autostartFile); } catch {}
   } catch (error) {
     if (!isSystemdUnavailableError(error)) throw error;
     // Non-systemd Linux (WSL without systemd, containers, Alpine/OpenRC, headless SSH):

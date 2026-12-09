@@ -169,6 +169,7 @@ export function installWindowsCompanion(options: CompanionInstallOptions) {
   try {
     run(schtasks, ['/Create', '/TN', WINDOWS_COMPANION_TASK, '/TR', taskAction, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F'], { stdio: 'inherit', env });
     scheduledTaskCreated = true;
+    try { unlinkSync(paths.startupFallback); } catch {}
     const settingsCommand = `$settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Set-ScheduledTask -TaskName '${WINDOWS_COMPANION_TASK.replaceAll("'", "''")}' -Settings $settings | Out-Null`;
     try {
       run(powershell, ['-NoProfile', '-NonInteractive', '-Command', settingsCommand], { stdio: 'inherit', env });
@@ -290,6 +291,7 @@ export function runWindowsCompanionServiceCommand(command: CompanionServiceComma
       run(schtasks, ['/Run', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'inherit', env });
     } catch (error) {
       if (!hasStartupFallback || !paths) throw error;
+      if (command === 'start' && isCompanionPidRunning(paths.pidFile, { platform: 'win32', execFileSyncImpl: run })) return;
       launchWindowsHiddenRunner(wscript, powershell, paths, env);
     }
   }

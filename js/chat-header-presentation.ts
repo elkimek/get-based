@@ -6,10 +6,19 @@ import { getChatProviderAttestation } from './chat-runtime.js';
 import { getChatContextView } from './chat-context-status.js';
 import { projectChatTitle, projectChatSummary } from './chat-header-contract.js';
 import { configureChatHeaderRefresh, renderChatHeader } from './chat-header-view.js';
+import { isPublicDemoMode } from './public-demo-mode.js';
 export function updateSummaryButton() {
   renderChatHeader(projectChatSummary(state.chatHistory, state.chatThreads.find(thread => thread.id === state.currentThreadId)?.summary));
 }
 export function refreshChatHeaderWebSearch() {
+  if (isPublicDemoMode()) {
+    renderChatHeader({
+      webSearchVisible: false,
+      webSearchEnabled: false,
+      webSearchTitle: '',
+    });
+    return;
+  }
   const provider = getAIProvider();
   const webSearchVisible = !isCodexChatBackend() && supportsWebSearch(provider);
   const saved = localStorage.getItem('labcharts-chat-websearch');

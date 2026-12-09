@@ -319,12 +319,18 @@ export async function upsertDailyBatch(profileId: string, rows: readonly (Stored
   });
 
   // Decrypt existing rows + build merged payloads (await-friendly outside tx)
-  const towrite: StoredWearableRow[] = [];
+  const mergedByKey = new Map<string, StoredWearableRow>();
   for (const incoming of cleaned) {
     const key = `${incoming.source}|${incoming.date}`;
-    const existing = existingRows.get(key);
-    const existingPlain = existing ? await _decryptRowIfWrapped(profileId, existing) : null;
+    const existing = mergedByKey.has(key) ? null : existingRows.get(key);
+    const existingPlain = mergedByKey.has(key)
+      ? mergedByKey.get(key)!
+      : (existing ? await _decryptRowIfWrapped(profileId, existing) : null);
     const merged = _mergeRow(existingPlain, { importedAt: stamp, ...incoming });
+    mergedByKey.set(key, merged);
+  }
+  const towrite: StoredWearableRow[] = [];
+  for (const merged of mergedByKey.values()) {
     towrite.push(await _prepareRowForStorage(profileId, merged));
   }
 

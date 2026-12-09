@@ -124,13 +124,13 @@ export class VoiceCaptureSession {
     if (typeof AudioCtx !== 'function') return;
     try {
       const ctx = new AudioCtx();
+      this.audioContext = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 128;
       analyser.smoothingTimeConstant = 0.72;
       source.connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
-      this.audioContext = ctx;
       this.pcmSampleRate = ctx.sampleRate || 16_000;
       this.emittedSegments = 0;
       if (this.onSegment && typeof ctx.createScriptProcessor === 'function') {
