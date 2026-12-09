@@ -215,12 +215,17 @@ export function startImportBenchmark(meta: BenchmarkMeta = {}) {
 export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, options: BenchmarkPersistenceOptions = {}) {
   const tracked = activeBenchmarks.get(id);
   const sameProfile = !tracked || tracked.profileId === state.currentProfile;
-  if (sameProfile && getDeletedImportBenchmarkIds().includes(id)) {
-    activeBenchmarks.delete(id);
+  const deletedInProfile = sameProfile && getDeletedImportBenchmarkIds().includes(id);
+  const liveRecord = sameProfile && !deletedInProfile ? ensureBenchmarks().find(item => item.id === id) : undefined;
+  const record = liveRecord || (!deletedInProfile ? tracked?.record : undefined);
+  if (deletedInProfile && tracked) {
+    // Keep updating tracked.record in case an in-flight deleteImportBenchmarks rolls back on storage failure,
+    // but do not touch live state or persist while marked deleted.
+    const next = { ...patch };
+    if (next.error) next.error = scrubError(next.error);
+    Object.assign(tracked.record, next, { updatedAt: Date.now() });
     return null;
   }
-  const liveRecord = sameProfile ? ensureBenchmarks().find(item => item.id === id) : undefined;
-  const record = liveRecord || tracked?.record;
   if (!record) return null;
   const next = { ...patch };
   if (next.error) next.error = scrubError(next.error);
@@ -270,7 +275,6 @@ export async function persistImportBenchmarks(profileId?: string, benchmarkId?: 
   }
   if (tracked && targetProfile === state.currentProfile) {
     if (getDeletedImportBenchmarkIds().includes(String(tracked.record.id || ''))) {
-      activeBenchmarks.delete(benchmarkId!);
       return true;
     }
     const benchmarks = ensureBenchmarks();
@@ -491,6 +495,12 @@ export async function deleteImportBenchmarks(ids: unknown) {
     importedData.importBenchmarks = previousBenchmarks;
     if (hadDeletedIds) importedData.deletedImportBenchmarkIds = previousDeletedIds;
     else delete importedData.deletedImportBenchmarkIds;
+    for (const id of requestedIds) {
+      const tracked = activeBenchmarks.get(id);
+      if (tracked && tracked.profileId === state.currentProfile) {
+        upsertBenchmarkRecord(importedData.importBenchmarks, tracked.record);
+      }
+    }
     return 0;
   }
   for (const id of requestedIds) activeBenchmarks.delete(id);
