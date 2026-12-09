@@ -36,7 +36,6 @@ type VerdictRead = { status?: unknown; dot?: unknown; tip?: unknown; detail?: un
 function getSessionFingerprint(sess: SunSessionRecord | null | undefined) {
   if (!sess || !isLightSunContextEnabled()) return '';
   const parts: unknown[] = [
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     sess.startedAt || 0,
     sess.endedAt || 0,
     Math.round((sess.durationMin || 0) * 10) / 10,
@@ -63,6 +62,7 @@ function getSessionFingerprint(sess: SunSessionRecord | null | undefined) {
     sess.safety?.ocularActinicUV != null ? Math.round(sess.safety.ocularActinicUV * 10) : '',
     sess.calculationStatus || '',
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   if (sess.doses) {
     for (const k of Object.keys(sess.doses).sort()) {
       parts.push(k + ':' + Math.round((sess.doses[k] || 0) * 10) / 10);

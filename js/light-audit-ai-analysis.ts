@@ -68,7 +68,6 @@ export function getAuditFingerprint(a: AuditContextInput | null | undefined) {
   if (!a || !isLightSunContextEnabled()) return '';
   const parts = [
     _auditFingerprintSalt,
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     a.id || '',
     a.date || '',
     a.label || '', a.notes || '',
@@ -76,6 +75,7 @@ export function getAuditFingerprint(a: AuditContextInput | null | undefined) {
     (a.screens || []).length,
     (a.measurements || []).length,
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   // Hash room IDs + their primarySource + hours; small but enough to
   // detect a labelled-edit scenario where the user updated a room
   // pre-snapshot.

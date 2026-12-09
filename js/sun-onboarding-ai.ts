@@ -67,7 +67,7 @@ const _PSM_LABELS: Record<string, string> = {
 
 export function getDefaultsFingerprint() {
   if (!isLightSunContextEnabled() || !_getDefaults()) return '';
-  return hashString(`insight:${isInsightContextCardsEnabled() ? 1 : 0}|${buildOnboardingContext()}`);
+  return hashString(isInsightContextCardsEnabled() ? buildOnboardingContext() : `insight:0|${buildOnboardingContext()}`);
 }
 
 export function buildOnboardingContext() {

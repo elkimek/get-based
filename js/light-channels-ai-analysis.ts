@@ -162,7 +162,8 @@ export function getChannelMixFingerprint() {
   if (!isLightSunContextEnabled()) return '';
   const t = _channelTotals();
   const windows = _weeklyWindows();
-  const parts = ['weekly-light-pattern-v2', `insight:${isInsightContextCardsEnabled() ? 1 : 0}`];
+  const parts = ['weekly-light-pattern-v2'];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   for (const k of Object.keys(_CHANNEL_DEF).sort()) {
     parts.push(`${k}:sun${((t.sun7[k] || 0) as number) > 0 ? 1 : 0}:dev${((t.dev7[k] || 0) as number) > 0 ? 1 : 0}`);
   }

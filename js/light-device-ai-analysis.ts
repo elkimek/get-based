@@ -29,7 +29,6 @@ type VerdictRead = { status?: unknown; dot?: unknown; tip?: unknown; detail?: un
 export function getDeviceSessionFingerprint(sess: DeviceSessionRecord | null | undefined) {
   if (!sess || !isLightSunContextEnabled()) return '';
   const parts: unknown[] = [
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     sess.startedAt || 0,
     sess.endedAt || 0,
     Math.round((sess.durationMin || 0) * 10) / 10,
@@ -46,6 +45,7 @@ export function getDeviceSessionFingerprint(sess: DeviceSessionRecord | null | u
     sess.metrics?.photopicLux != null ? Math.round(sess.metrics.photopicLux) : '',
     sess.metrics?.melanopicEdiLux != null ? Math.round(sess.metrics.melanopicEdiLux) : '',
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   if (sess.bodyPlacements?.length) parts.push(JSON.stringify(sess.bodyPlacements));
   const device = getDevices().find(d => d.id === sess.deviceId) || sess.deviceSnapshot || null;
   if (device) {

@@ -54,7 +54,6 @@ export function getMeasurementFingerprint(m: MeasurementContextInput | null | un
   if (!m || !isLightSunContextEnabled()) return '';
   const parts = [
     'v3-reported-measurement-facts',
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     m.capturedAt ?? 'unknown-time',
     m.label ?? '', m.notes ?? '',
     m.tool || '',
@@ -62,6 +61,7 @@ export function getMeasurementFingerprint(m: MeasurementContextInput | null | un
     m.roomId || '',
     typeof m.confidence === 'number' && Number.isFinite(m.confidence) ? Math.round(m.confidence * 100) : 'unknown-confidence',
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   if (m.extra && typeof m.extra === 'object') {
     for (const k of Object.keys(m.extra).sort()) {
       const v = m.extra[k];

@@ -62,11 +62,11 @@ export function getBurdenFingerprint() {
   const burden = computeIndoorBurden();
   const parts: Array<string | number> = ([
     'v2-screening-not-dose',
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     burden.tier,
     Math.round(burden.d2 * 10) / 10,
     Math.round(burden.d3 * 10) / 10,
   ]);
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   for (const r of env.rooms || []) {
     if (!isActiveToday(r)) continue;
     parts.push(`r:${r.id}:${r.primarySource || ''}:${r.daylightLevel || ''}:${r.hoursOccupiedPerDay || 0}:${getRoomEveningHoursAfterSunset(r)}`);

@@ -40,13 +40,13 @@ export function getScreenFingerprint(s: LightScreen | null | undefined) {
   if (!s || !isLightSunContextEnabled()) return '';
   const parts = [
     'v3-explicit-unknowns',
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     s.device || '',
     s.roomId || 'portable',
     s.hoursPerDay == null ? 'unknown' : Math.round((s.hoursPerDay as number) * 10) / 10,
     s.eveningUseAfterSunset == null ? 'unknown' : Math.round((s.eveningUseAfterSunset as number) * 10) / 10,
     s.blueBlockerEnabled == null ? 'unknown' : s.blueBlockerEnabled ? 1 : 0,
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   return hashString(parts.join('|'));
 }
 

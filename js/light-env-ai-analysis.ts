@@ -44,7 +44,6 @@ export function getRoomFingerprint(r: LightRoom | null | undefined) {
   const screens = _getScreensForRoom(r.id);
   const parts = [
     _roomFingerprintSalt,
-    `insight:${isInsightContextCardsEnabled() ? 1 : 0}`,
     r.name || '',
     r.primarySource || '',
     r.daylightLevel || '',
@@ -52,6 +51,7 @@ export function getRoomFingerprint(r: LightRoom | null | undefined) {
     hasRoomEveningAnswer(r) ? getRoomEveningHoursAfterSunset(r) : 'unknown',
     r.cct ?? 'unknown', r.flickerScore ?? 'unknown', _safeText(r.notes, 1000),
   ];
+  if (!isInsightContextCardsEnabled()) parts.push('insight:0');
   const byTool = new Map<unknown, RoomMeasurements>();
   for (const m of measurements.sort((a, b) => (b.capturedAt as number) - (a.capturedAt as number))) {
     if (!byTool.has(m.tool)) byTool.set(m.tool, m);

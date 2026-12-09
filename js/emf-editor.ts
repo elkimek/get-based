@@ -113,12 +113,13 @@ async function closeEMFEditorModal() {
 }
 async function returnFromEMFEditor() {
   const owner = captureEMFNativeOwner(), route = emfEditorReturnRoute;
-  const modal = document.getElementById('detail-modal'), content = modal?.firstElementChild;
+  const modal = document.getElementById('detail-modal');
   const saved = emfEditorDeps.collectActiveAssessmentState ? await emfEditorDeps.collectActiveAssessmentState() : await persistEMFEditorInputs();
   if (saved === false || !isEMFNativeOwnerCurrent(owner)) return;
   document.querySelectorAll('.emf-lightbox').forEach(element => removeModalOverlay(element));
   if (modal) disposeEMFMeterRecommendations(modal);
   removeEMFEditorDelegates(); emfEditorReturnRoute = null; emfEditorState.compareMode = false; emfEditorState.activeRoomIdx = 0; retireEMFEditorInputs(); emfEditorDeps.closeModal?.();
+  const content = modal?.firstElementChild;
   if (route?.callback) setTimeout(() => {
     if (state.currentProfile === owner.profile && state.importedData === owner.root && modal?.isConnected && document.getElementById('detail-modal') === modal && modal.firstElementChild === content) (route.callback as () => void)();
   }, 0);
