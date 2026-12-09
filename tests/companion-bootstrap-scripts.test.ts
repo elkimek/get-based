@@ -129,6 +129,8 @@ describe('cross-platform companion prerequisite bootstrap scripts', () => {
     const ps1 = renderWindowsCompanionInstaller();
     expect(ps1).toContain('[guid]::NewGuid()');
     expect(ps1).not.toContain("Join-Path $env:TEMP 'getbased-companion.mjs'");
+    expect(ps1).toContain("$Action -eq 'uninstall'");
+    expect(ps1).toContain('Remove-Item -LiteralPath $runtimeDir -Recurse -Force');
     expect(ps1).toContain('[Net.SecurityProtocolType]::Tls12');
     expect(ps1).toContain('-UseBasicParsing');
     expect(ps1).toContain('OSArchitecture');

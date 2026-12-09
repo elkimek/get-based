@@ -2,7 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync, rmSync, unlinkSync,
+  existsSync, readFileSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -29,6 +29,7 @@ export function resolveMacOSCompanionPaths(options: CompanionLocationOptions = {
     runtimeDirectory,
     installedBundle: join(runtimeDirectory, 'getbased-companion.mjs'),
     logFile: join(runtimeDirectory, 'companion.log'),
+    domainFile: join(runtimeDirectory, 'service-domain'),
     serviceFile: join(homeDirectory, 'Library', 'LaunchAgents', `${MACOS_COMPANION_LABEL}.plist`),
     launcher: join(homeDirectory, '.local', 'bin', 'getbased-companion'),
   });
@@ -117,18 +118,30 @@ export function installMacOSCompanion(options: CompanionInstallOptions) {
         throw lastError;
       }
     }
+    try { writeFileSync(paths.domainFile, `${domain}\n`, { mode: 0o600 }); } catch {}
     run('launchctl', ['kickstart', '-k', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'inherit', env });
   }
   return { ...paths, nodePath, codexCommand, serviceSource, installed: true };
+}
+
+function readSavedMacOSDomain(domainFile: string, uid: number) {
+  try {
+    if (!existsSync(domainFile)) return '';
+    const value = readFileSync(domainFile, 'utf8').trim();
+    return value === `gui/${uid}` || value === `user/${uid}` ? value : '';
+  } catch { return ''; }
 }
 
 export function uninstallMacOSCompanion(options: CompanionServiceOptions = {}) {
   const env = options.env || process.env;
   const paths = resolveMacOSCompanionPaths({ env, homeDirectory: options.homeDirectory });
   if (basename(paths.runtimeDirectory) !== 'companion') throw new Error('Refusing an unsafe runtime path.');
-  const target = `gui/${options.uid ?? process.getuid?.() ?? 0}`;
+  const uid = options.uid ?? process.getuid?.() ?? 0;
   if (options.stopService !== false) {
-    try { (options.execFileSyncImpl || execFileSync)('launchctl', ['bootout', `${target}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+    const run = options.execFileSyncImpl || execFileSync;
+    for (const domain of [`gui/${uid}`, `user/${uid}`]) {
+      try { run('launchctl', ['bootout', `${domain}/${MACOS_COMPANION_LABEL}`], { stdio: 'ignore', env }); } catch {}
+    }
   }
   if (existsSync(paths.serviceFile)) unlinkSync(paths.serviceFile);
   if (existsSync(paths.launcher)) unlinkSync(paths.launcher);
@@ -140,17 +153,45 @@ export function runMacOSCompanionServiceCommand(command: CompanionServiceCommand
   if (!['start', 'stop', 'restart', 'status'].includes(command)) throw new Error('Unsupported companion service command.');
   const env = options.env || process.env;
   const run = options.execFileSyncImpl || execFileSync;
-  const target = `gui/${options.uid ?? process.getuid?.() ?? 0}/${MACOS_COMPANION_LABEL}`;
-  if (command === 'status') run('launchctl', ['print', target], { stdio: 'inherit', env });
-  else if (command === 'stop') run('launchctl', ['kill', 'SIGTERM', target], { stdio: 'inherit', env });
-  else {
+  const uid = options.uid ?? process.getuid?.() ?? 0;
+  let paths: ReturnType<typeof resolveMacOSCompanionPaths> | null = null;
+  try { paths = resolveMacOSCompanionPaths({ env, homeDirectory: options.homeDirectory || env.HOME }); } catch {}
+  const savedDomain = paths ? readSavedMacOSDomain(paths.domainFile, uid) : '';
+  const primaryDomain = savedDomain || `gui/${uid}`;
+  const fallbackDomain = primaryDomain === `gui/${uid}` ? `user/${uid}` : `gui/${uid}`;
+  const targetFor = (domain: string) => `${domain}/${MACOS_COMPANION_LABEL}`;
+
+  if (command === 'status') {
+    try { run('launchctl', ['print', targetFor(primaryDomain)], { stdio: 'inherit', env }); }
+    catch (primaryError) {
+      try { run('launchctl', ['print', targetFor(fallbackDomain)], { stdio: 'inherit', env }); }
+      catch { throw primaryError; }
+    }
+  } else if (command === 'stop') {
+    try { run('launchctl', ['kill', 'SIGTERM', targetFor(primaryDomain)], { stdio: 'inherit', env }); }
+    catch (primaryError) {
+      try { run('launchctl', ['kill', 'SIGTERM', targetFor(fallbackDomain)], { stdio: 'inherit', env }); }
+      catch { throw primaryError; }
+    }
+  } else {
     // In-app installation writes the LaunchAgent without loading it. Register
     // that service before its first start/restart during this login session.
-    try { run('launchctl', ['print', target], { stdio: 'ignore', env }); }
+    let domain = primaryDomain;
+    try { run('launchctl', ['print', targetFor(domain)], { stdio: 'ignore', env }); }
     catch {
-      const paths = resolveMacOSCompanionPaths({ env, homeDirectory: options.homeDirectory || env.HOME });
-      run('launchctl', ['bootstrap', target.slice(0, target.lastIndexOf('/')), paths.serviceFile], { stdio: 'inherit', env });
+      const resolvedPaths = paths || resolveMacOSCompanionPaths({ env, homeDirectory: options.homeDirectory || env.HOME });
+      try {
+        run('launchctl', ['bootstrap', domain, resolvedPaths.serviceFile], { stdio: 'inherit', env });
+      } catch (primaryError) {
+        domain = fallbackDomain;
+        try {
+          run('launchctl', ['bootstrap', domain, resolvedPaths.serviceFile], { stdio: 'inherit', env });
+          try { writeFileSync(resolvedPaths.domainFile, `${domain}\n`, { mode: 0o600 }); } catch {}
+        } catch {
+          throw primaryError;
+        }
+      }
     }
-    run('launchctl', ['kickstart', ...(command === 'restart' ? ['-k'] : []), target], { stdio: 'inherit', env });
+    run('launchctl', ['kickstart', ...(command === 'restart' ? ['-k'] : []), targetFor(domain)], { stdio: 'inherit', env });
   }
 }

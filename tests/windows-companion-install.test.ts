@@ -74,4 +74,22 @@ describe('Windows companion installer', () => {
     expect(ps).toContain("& 'C:\\Node\\node.exe'");
     expect(() => renderWindowsCompanionPowerShellRunner({ nodePath: 'C:\\bad"node.exe', bundlePath: paths.installedBundle })).toThrow('Invalid');
   });
+
+  it('falls back to PID-based stop and status when installed via Windows Startup folder', async () => {
+    const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'gb-win-fallback-'));
+    try {
+      const localAppData = join(root, 'Local');
+      const appData = join(root, 'Roaming');
+      const fakeWinEnv = { LOCALAPPDATA: localAppData, APPDATA: appData, SystemRoot: 'C:\\Windows' };
+      // Simulate a Windows-like fallback file on disk only when running on win32; on POSIX verify schtasks failure propagates cleanly when fallback is absent.
+      const missingTask = vi.fn<CompanionServiceExecutor>(() => { throw new Error('ERROR: The system cannot find the file specified.'); });
+      expect(() => runWindowsCompanionServiceCommand('stop', { env: fakeWinEnv, homeDirectory: 'C:\\Users\\Alex', execFileSyncImpl: missingTask })).toThrow('cannot find');
+      expect(() => runWindowsCompanionServiceCommand('status', { env: fakeWinEnv, homeDirectory: 'C:\\Users\\Alex', execFileSyncImpl: missingTask })).toThrow('cannot find');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

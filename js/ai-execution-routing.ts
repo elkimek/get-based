@@ -35,23 +35,8 @@ const CLI_PROVIDER_NAMES: Readonly<Record<string, string>> = Object.freeze({
 
 export function getAssistantExecutionRoute(): AssistantExecutionRoute {
   if (getChatBackend() !== 'codex') return { adapter: 'direct' };
-  const agent = getAgentHostAgent();
-  const target = getAgentHostTarget(agent);
-  const catalog = getCachedAgentModelCatalog(agent, target);
-  const configuredModel = getAgentHostModel();
-  const modelEntry = resolveAgentModel(configuredModel, catalog);
-  const model = configuredModel || modelEntry?.id || '';
-  const providerDisplay = CLI_PROVIDER_NAMES[agent] || 'CLI agent';
-  return {
-    adapter: 'codex',
-    provider: agent,
-    target,
-    providerDisplay,
-    model,
-    modelDisplay: getAgentModelDisplay(model, catalog),
-    available: Boolean(getAgentHostToken()) && !!modelEntry && agentModelSupports(model, 'text', catalog),
-    inputModalities: modelEntry?.inputModalities || [],
-  };
+  const { local: _local, ...route } = getCodexExecutionRoute(getAgentHostModel(), 'text');
+  return route;
 }
 
 export function getCodexExecutionRoute(modelId = '', modality = 'text'): CodexExecutionRoute & {local: true} {

@@ -16,10 +16,10 @@ export function getCompanionCommand(platform: CompanionPlatform, action: 'run' |
   const origin = getCompanionDownloadOrigin(location);
   if (platform === 'windows') {
     const url = `${origin}/install-companion.ps1`;
-    return `$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; $p=Join-Path $env:TEMP ('getbased-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); try { Invoke-WebRequest -UseBasicParsing '${url}' -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -Action ${action} -Origin '${origin}' } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }`;
+    return `$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; $p=Join-Path $env:TEMP ('gb-'+[guid]::NewGuid().ToString('N')+'.ps1'); try { Invoke-WebRequest -UseBasicParsing '${url}' -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -Action ${action} -Origin '${origin}' } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }`;
   }
   const url = `${origin}/install-companion.sh`;
-  return `(f=$(mktemp "\${TMPDIR:-/tmp}/getbased-install.XXXXXX") && trap 'rm -f "$f"' EXIT && (if command -v curl >/dev/null; then curl -fsSL '${url}' -o "$f"; else wget -qO "$f" '${url}'; fi) && sh "$f" ${action} --origin '${origin}')`;
+  return `(f=$(mktemp "\${TMPDIR:-/tmp}/getbased-install.XXXXXX")&&trap 'rm -f "$f"' EXIT&&(if command -v curl >/dev/null;then curl -fsSL '${url}' -o "$f";else wget -qO "$f" '${url}';fi)&&sh "$f" ${action} --origin '${origin}')`;
 }
 
 export function getLinuxCompanionInstallCommand(location: CompanionLocation = {}) {

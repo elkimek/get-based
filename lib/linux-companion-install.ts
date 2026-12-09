@@ -6,9 +6,9 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { CompanionInstallOptions, CompanionLocationOptions, CompanionServiceOptions, CompanionServiceCommand, CompanionServiceSource } from './companion-install-support.js';
+import type { CompanionInstallOptions, CompanionLocationOptions, CompanionServiceExecutor, CompanionServiceOptions, CompanionServiceCommand, CompanionServiceSource } from './companion-install-support.js';
 import {
-  findExecutable, installPosixCompanionFiles, isProcessAlive, mergeServicePath,
+  findExecutable, installPosixCompanionFiles, isCompanionPidRunning, mergeServicePath,
   prepareCompanionAgentCommands, readCompanionPid, requireSafeAbsolutePath, shellQuote, stopCompanionPid,
 } from './companion-install-support.js';
 
@@ -65,11 +65,42 @@ function isSystemdUnavailableError(error: unknown) {
   return /failed to connect to bus|system has not been booted with systemd|no medium found|cannot find|not found|d-bus|xdg_runtime_dir/i.test(text);
 }
 
+function runSystemctl(
+  run: CompanionServiceExecutor,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  passthroughStdout = false,
+) {
+  try {
+    const out = run('systemctl', args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env });
+    if (passthroughStdout && typeof out === 'string' && out) process.stdout.write(out);
+  } catch (error) {
+    if (!isSystemdUnavailableError(error) && error && typeof error === 'object' && 'stderr' in error) {
+      const stderrText = String(error.stderr || '');
+      if (stderrText) process.stderr.write(stderrText);
+    }
+    throw error;
+  }
+}
+
 function startLinuxFallbackDaemon(paths: ReturnType<typeof resolveLinuxCompanionPaths>, env: NodeJS.ProcessEnv) {
-  stopCompanionPid(paths.pidFile);
+  const existingPid = readCompanionPid(paths.pidFile);
   mkdirSync(paths.runtimeDirectory, { recursive: true, mode: 0o700 });
   const logFd = openSync(paths.logFile, 'a', 0o600);
   try {
+    if (existingPid === process.pid) {
+      // Self-restart from inside the running fallback Companion: hand stop-and-start
+      // to a separate detached shell so this process is not killed mid-restart.
+      const helper = 'old=$1; runner=$2; kill -TERM "$old" 2>/dev/null || true; i=0; while [ "$i" -lt 30 ] && kill -0 "$old" 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -KILL "$old" 2>/dev/null || true; exec "$runner"';
+      const child = spawn('/bin/sh', ['-c', helper, '_', String(existingPid), paths.runnerScript], {
+        detached: true,
+        stdio: ['ignore', logFd, logFd],
+        env,
+      });
+      child.unref();
+      return;
+    }
+    stopCompanionPid(paths.pidFile);
     const child = spawn(paths.runnerScript, [], {
       detached: true,
       stdio: ['ignore', logFd, logFd],
@@ -135,13 +166,13 @@ export function installLinuxCompanion(options: CompanionInstallOptions) {
   const run = options.execFileSyncImpl || execFileSync;
   const startService = options.startService !== false;
   try {
-    run('systemctl', ['--user', 'daemon-reload'], { stdio: 'inherit', env });
-    run('systemctl', ['--user', 'enable', LINUX_COMPANION_SERVICE], { stdio: 'inherit', env });
+    runSystemctl(run, ['--user', 'daemon-reload'], env);
+    runSystemctl(run, ['--user', 'enable', LINUX_COMPANION_SERVICE], env);
     if (startService) {
       // `enable --now` leaves an already-running older bundle in memory. An
       // explicit restart makes the same one-line install command also update it.
-      run('systemctl', ['--user', 'restart', LINUX_COMPANION_SERVICE], { stdio: 'inherit', env });
-      run('systemctl', ['--user', 'is-active', '--quiet', LINUX_COMPANION_SERVICE], { stdio: 'inherit', env });
+      runSystemctl(run, ['--user', 'restart', LINUX_COMPANION_SERVICE], env);
+      runSystemctl(run, ['--user', 'is-active', '--quiet', LINUX_COMPANION_SERVICE], env);
     }
   } catch (error) {
     if (!isSystemdUnavailableError(error)) throw error;
@@ -167,14 +198,14 @@ export function uninstallLinuxCompanion(options: CompanionServiceOptions = {}) {
   const run = options.execFileSyncImpl || execFileSync;
   if (options.stopService !== false) stopCompanionPid(paths.pidFile);
   let systemdAvailable = true;
-  try { run('systemctl', ['--user', 'disable', ...(options.stopService === false ? [] : ['--now']), LINUX_COMPANION_SERVICE], { stdio: 'inherit', env }); }
+  try { runSystemctl(run, ['--user', 'disable', ...(options.stopService === false ? [] : ['--now']), LINUX_COMPANION_SERVICE], env); }
   catch (error) { if (isSystemdUnavailableError(error)) systemdAvailable = false; }
   if (existsSync(paths.serviceFile)) unlinkSync(paths.serviceFile);
   if (existsSync(paths.autostartFile)) unlinkSync(paths.autostartFile);
   if (existsSync(paths.launcher)) unlinkSync(paths.launcher);
   rmSync(paths.runtimeDirectory, { recursive: true, force: true });
   if (systemdAvailable) {
-    try { run('systemctl', ['--user', 'daemon-reload'], { stdio: 'inherit', env }); } catch (error) {
+    try { runSystemctl(run, ['--user', 'daemon-reload'], env); } catch (error) {
       if (!isSystemdUnavailableError(error)) throw error;
     }
   }
@@ -189,7 +220,7 @@ export function runLinuxCompanionServiceCommand(command: CompanionServiceCommand
     ? ['--user', 'status', '--no-pager', LINUX_COMPANION_SERVICE]
     : ['--user', command, LINUX_COMPANION_SERVICE];
   try {
-    run('systemctl', args, { stdio: 'inherit', env });
+    runSystemctl(run, args, env, command === 'status');
   } catch (error) {
     if (!isSystemdUnavailableError(error)) throw error;
     const paths = resolveLinuxCompanionPaths({ env, homeDirectory: options.homeDirectory });
@@ -198,13 +229,12 @@ export function runLinuxCompanionServiceCommand(command: CompanionServiceCommand
     } else if (command === 'start' || command === 'restart') {
       if (!existsSync(paths.runnerScript)) throw new Error('getbased Companion is not installed. Run the install command first.');
       if (command === 'start') {
-        const pid = readCompanionPid(paths.pidFile);
-        if (pid && isProcessAlive(pid)) return;
+        if (isCompanionPidRunning(paths.pidFile)) return;
       }
       startLinuxFallbackDaemon(paths, env);
     } else {
-      const pid = readCompanionPid(paths.pidFile);
-      if (pid && isProcessAlive(pid)) {
+      const pid = isCompanionPidRunning(paths.pidFile);
+      if (pid) {
         process.stdout.write(`getbased Companion is running (PID ${pid}).\n`);
       } else {
         throw new Error('getbased Companion is not running.');

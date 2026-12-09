@@ -103,5 +103,23 @@ describe('macOS companion installer', () => {
     expect(bootstrapAttempts).toBe(3);
     expect(launchctl).toHaveBeenCalledWith('launchctl', ['bootstrap', 'user/501', result.serviceFile], expect.anything());
     expect(launchctl).toHaveBeenCalledWith('launchctl', ['kickstart', '-k', `user/501/${MACOS_COMPANION_LABEL}`], expect.anything());
+
+    // Subsequent status, stop, restart, and uninstall target the saved user/501 headless domain.
+    launchctl.mockClear();
+    launchctl.mockImplementation(() => '');
+    runMacOSCompanionServiceCommand('status', { ...setup, execFileSyncImpl: launchctl });
+    runMacOSCompanionServiceCommand('stop', { ...setup, execFileSyncImpl: launchctl });
+    runMacOSCompanionServiceCommand('restart', { ...setup, execFileSyncImpl: launchctl });
+    expect(launchctl.mock.calls.map(call => call[1])).toEqual([
+      ['print', `user/501/${MACOS_COMPANION_LABEL}`],
+      ['kill', 'SIGTERM', `user/501/${MACOS_COMPANION_LABEL}`],
+      ['print', `user/501/${MACOS_COMPANION_LABEL}`],
+      ['kickstart', '-k', `user/501/${MACOS_COMPANION_LABEL}`],
+    ]);
+
+    launchctl.mockClear();
+    uninstallMacOSCompanion({ ...setup, execFileSyncImpl: launchctl });
+    expect(launchctl).toHaveBeenCalledWith('launchctl', ['bootout', `gui/501/${MACOS_COMPANION_LABEL}`], expect.anything());
+    expect(launchctl).toHaveBeenCalledWith('launchctl', ['bootout', `user/501/${MACOS_COMPANION_LABEL}`], expect.anything());
   });
 });

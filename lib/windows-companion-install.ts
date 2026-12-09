@@ -7,7 +7,7 @@ import {
 import { homedir } from 'node:os';
 import { win32 } from 'node:path';
 import type { CompanionInstallOptions, CompanionLocationOptions, CompanionServiceOptions, CompanionServiceCommand, CompanionLaunch, CompanionServiceSource } from './companion-install-support.js';
-import { mergeServicePath, prepareCompanionAgentCommands, stopCompanionPid } from './companion-install-support.js';
+import { isCompanionPidRunning, mergeServicePath, prepareCompanionAgentCommands, readCompanionPid, stopCompanionPid } from './companion-install-support.js';
 import { readEnvValue } from './local-agent-registry.js';
 
 export const WINDOWS_COMPANION_TASK = 'getbased Companion';
@@ -102,8 +102,11 @@ function findWindowsExecutable(command: string, env: NodeJS.ProcessEnv) {
   return '';
 }
 
-function stopWindowsCompanionProcess(paths: ReturnType<typeof resolveWindowsCompanionPaths>) {
-  try { stopCompanionPid(paths.pidFile); } catch {}
+function stopWindowsCompanionProcess(
+  paths: ReturnType<typeof resolveWindowsCompanionPaths>,
+  execFileSyncImpl?: CompanionServiceOptions['execFileSyncImpl'],
+) {
+  try { stopCompanionPid(paths.pidFile, { platform: 'win32', ...(execFileSyncImpl ? { execFileSyncImpl } : {}) }); } catch {}
 }
 
 function launchWindowsHiddenRunner(wscript: string, powershell: string, paths: ReturnType<typeof resolveWindowsCompanionPaths>, env: NodeJS.ProcessEnv) {
@@ -192,22 +195,57 @@ export function installWindowsCompanion(options: CompanionInstallOptions) {
   return { ...paths, nodePath, codexCommand, runnerSource, installed: true };
 }
 
+function scheduleWindowsSelfRestart(
+  wscript: string,
+  powershell: string,
+  paths: ReturnType<typeof resolveWindowsCompanionPaths>,
+  pid: number,
+  env: NodeJS.ProcessEnv,
+) {
+  const ps = existsSync(powershell) ? powershell : 'powershell.exe';
+  const launch = existsSync(wscript)
+    ? `Start-Process -FilePath '${wscript.replaceAll("'", "''")}' -ArgumentList '"${paths.runnerScript.replaceAll("'", "''")}"' -WindowStyle Hidden`
+    : `Start-Process -FilePath '${ps.replaceAll("'", "''")}' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File','${paths.psRunnerScript.replaceAll("'", "''")}' -WindowStyle Hidden`;
+  const script = `Stop-Process -Id ${pid} -ErrorAction SilentlyContinue; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id ${pid} -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 100 }; Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue; ${launch}`;
+  const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], {
+    detached: true, stdio: 'ignore', env, windowsHide: true,
+  });
+  child.unref();
+}
+
 export function uninstallWindowsCompanion(options: CompanionServiceOptions = {}) {
   const env = options.env || process.env;
   const paths = resolveWindowsCompanionPaths({ env, homeDirectory: options.homeDirectory });
   if (win32.basename(paths.runtimeDirectory) !== 'companion') throw new Error('Refusing an unsafe runtime path.');
-  const schtasks = win32.join(requireWindowsAbsolutePath(readEnvValue(env, 'SystemRoot', 'win32') || 'C:\\Windows', 'SystemRoot'), 'System32', 'schtasks.exe');
+  const systemRoot = requireWindowsAbsolutePath(readEnvValue(env, 'SystemRoot', 'win32') || 'C:\\Windows', 'SystemRoot');
+  const schtasks = win32.join(systemRoot, 'System32', 'schtasks.exe');
   const run = options.execFileSyncImpl || execFileSync;
   if (options.stopService !== false) {
     try { run(schtasks, ['/End', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'ignore', env }); } catch {}
-    stopWindowsCompanionProcess(paths);
+    stopWindowsCompanionProcess(paths, options.execFileSyncImpl);
   }
   try { run(schtasks, ['/Delete', '/TN', WINDOWS_COMPANION_TASK, '/F'], { stdio: 'ignore', env }); } catch {}
-  if (existsSync(paths.startupFallback)) unlinkSync(paths.startupFallback);
-  if (existsSync(paths.runnerScript)) unlinkSync(paths.runnerScript);
-  if (existsSync(paths.psRunnerScript)) unlinkSync(paths.psRunnerScript);
-  if (existsSync(paths.launcher)) unlinkSync(paths.launcher);
-  rmSync(paths.runtimeDirectory, { recursive: true, force: true });
+  for (const file of [paths.startupFallback, paths.installedBundle, paths.runnerScript, paths.psRunnerScript, paths.launcher, paths.pidFile]) {
+    if (existsSync(file)) try { unlinkSync(file); } catch {}
+  }
+  try {
+    rmSync(paths.runtimeDirectory, { recursive: true, force: true });
+  } catch (error) {
+    // On Windows, a managed Node.js executable running inside runtimeDirectory
+    // cannot delete its own open binary; remove the directory right after exit.
+    const execNorm = String(process.execPath || '').toLowerCase();
+    const runtimeNorm = paths.runtimeDirectory.toLowerCase();
+    const runningInsideRuntime = execNorm.startsWith(`${runtimeNorm}\\`) || execNorm.startsWith(`${runtimeNorm}/`);
+    const code = (error as NodeJS.ErrnoException)?.code || '';
+    if (!runningInsideRuntime || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(code)) throw error;
+    const powershell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const ps = existsSync(powershell) ? powershell : 'powershell.exe';
+    const cleanup = spawn(ps, [
+      '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+      `Start-Sleep -Seconds 1; Remove-Item -LiteralPath '${paths.runtimeDirectory.replaceAll("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue`,
+    ], { detached: true, stdio: 'ignore', env, windowsHide: true });
+    cleanup.unref();
+  }
   return paths;
 }
 
@@ -219,21 +257,39 @@ export function runWindowsCompanionServiceCommand(command: CompanionServiceComma
   const run = options.execFileSyncImpl || execFileSync;
   let paths: ReturnType<typeof resolveWindowsCompanionPaths> | null = null;
   try { paths = resolveWindowsCompanionPaths({ env, homeDirectory: options.homeDirectory }); } catch {}
-  if (command === 'status') run(schtasks, ['/Query', '/TN', WINDOWS_COMPANION_TASK, '/FO', 'LIST'], { stdio: 'inherit', env });
-  else if (command === 'stop') {
-    run(schtasks, ['/End', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'inherit', env });
-    if (paths) stopWindowsCompanionProcess(paths);
+  const hasStartupFallback = Boolean(paths && existsSync(paths.startupFallback));
+
+  if (command === 'status') {
+    try {
+      run(schtasks, ['/Query', '/TN', WINDOWS_COMPANION_TASK, '/FO', 'LIST'], { stdio: 'inherit', env });
+    } catch (error) {
+      if (!hasStartupFallback || !paths) throw error;
+      const pid = isCompanionPidRunning(paths.pidFile, { platform: 'win32', execFileSyncImpl: run });
+      if (pid) process.stdout.write(`getbased Companion (Startup fallback): running (PID ${pid})\n`);
+      else throw new Error('getbased Companion is not running.');
+    }
+  } else if (command === 'stop') {
+    try {
+      run(schtasks, ['/End', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'inherit', env });
+    } catch (error) {
+      if (!hasStartupFallback) throw error;
+    }
+    if (paths) stopWindowsCompanionProcess(paths, options.execFileSyncImpl);
   } else {
+    const wscript = win32.join(systemRoot, 'System32', 'wscript.exe');
+    const powershell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    if (command === 'restart' && hasStartupFallback && paths && readCompanionPid(paths.pidFile) === process.pid) {
+      scheduleWindowsSelfRestart(wscript, powershell, paths, process.pid, env);
+      return;
+    }
     if (command === 'restart') {
       try { run(schtasks, ['/End', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'ignore', env }); } catch {}
-      if (paths) stopWindowsCompanionProcess(paths);
+      if (paths) stopWindowsCompanionProcess(paths, options.execFileSyncImpl);
     }
     try {
       run(schtasks, ['/Run', '/TN', WINDOWS_COMPANION_TASK], { stdio: 'inherit', env });
     } catch (error) {
-      if (!paths || !existsSync(paths.startupFallback)) throw error;
-      const wscript = win32.join(systemRoot, 'System32', 'wscript.exe');
-      const powershell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      if (!hasStartupFallback || !paths) throw error;
       launchWindowsHiddenRunner(wscript, powershell, paths, env);
     }
   }

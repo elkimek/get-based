@@ -90,22 +90,21 @@ export interface AssistantConnectionPatch { connectionId: string; model: string;
 export interface AssistantPreferencePatch { paused?: boolean; webSearch?: boolean }
 export interface ProfileSelection { id: string; name: string }
 export interface ProfileSelectionPatch { profileId: string }
+const asRecord = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+const sortedKeySig = (obj: object) => Object.keys(obj).sort().join();
 const profileId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 export function parseProfileSelectionPatch(value: unknown): ProfileSelectionPatch | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  return Object.keys(input).length === 1 && profileId(input.profileId) ? { profileId: input.profileId } : null;
+  const input = asRecord(value);
+  return input && Object.keys(input).length === 1 && profileId(input.profileId) ? { profileId: input.profileId } : null;
 }
 function profileSelection(value: unknown): ProfileSelection | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  return Object.keys(input).sort().join() === 'id,name' && profileId(input.id) && typeof input.name === 'string' && input.name.length <= 160
+  const input = asRecord(value);
+  return input && sortedKeySig(input) === 'id,name' && profileId(input.id) && typeof input.name === 'string' && input.name.length <= 160
     ? { id: input.id, name: input.name } : null;
 }
 export function parseAssistantPreferencePatch(value: unknown): AssistantPreferencePatch | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  if (!Object.keys(input).length || Object.keys(input).some(key => !['paused', 'webSearch'].includes(key) || typeof input[key] !== 'boolean')) return null;
+  const input = asRecord(value);
+  if (!input || !Object.keys(input).length || Object.keys(input).some(key => !['paused', 'webSearch'].includes(key) || typeof input[key] !== 'boolean')) return null;
   return { ...input } as AssistantPreferencePatch;
 }
 export const assistantSelectionsEqual = (a: AssistantSelection, b: AssistantSelection) => (['backend', 'provider', 'target', 'model', 'effort'] as const).every(key => a[key] === b[key]);
@@ -125,9 +124,8 @@ export type AppControlRecord = AppControlCommon & ({ action: 'display.preference
   | { action: 'assistant.connection'; parameters: AssistantConnectionPatch; baseline: AssistantSelection; proposed: AssistantSelection; leaseId: string }
   | { action: 'assistant.preferences'; parameters: AssistantPreferencePatch; baseline: AssistantPreferencePatch });
 export function parseAssistantConnectionPatch(value: unknown): AssistantConnectionPatch | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['connectionId', 'model', 'effort'].includes(key)) || typeof input.connectionId !== 'string'
+  const input = asRecord(value);
+  if (!input || Object.keys(input).some(key => !['connectionId', 'model', 'effort'].includes(key)) || typeof input.connectionId !== 'string'
     || !/^(?:direct:(?:ollama|venice|openrouter|routstr|ppq|custom)|cli:(?:codex|claude|opencode|hermes|grok|openclaw|antigravity):[a-z0-9-]{1,80})$/.test(input.connectionId)
     || !Object.hasOwn(input, 'model') || !parseAssistantSelectionPatch({ model: input.model, ...(Object.hasOwn(input, 'effort') ? { effort: input.effort } : {}) })) return null;
   return { ...input } as unknown as AssistantConnectionPatch;
@@ -137,17 +135,15 @@ export function assistantConnectionId(selection: Pick<AssistantSelection, 'backe
 }
 const keys = ['unitSystem', 'showAltUnits', 'rangeMode', 'timeFormat'] as const;
 export function parseAssistantSelectionPatch(value: unknown): AssistantSelectionPatch | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  if (!Object.keys(input).length || Object.keys(input).some(key => !['model', 'effort'].includes(key))) return null;
+  const input = asRecord(value);
+  if (!input || !Object.keys(input).length || Object.keys(input).some(key => !['model', 'effort'].includes(key))) return null;
   if (Object.hasOwn(input, 'model') && (typeof input.model !== 'string' || input.model.length > 300 || /[\u0000-\u001f\u007f]/.test(input.model))) return null;
   if (Object.hasOwn(input, 'effort') && (typeof input.effort !== 'string' || input.effort.length > 40 || /[\u0000-\u001f\u007f]/.test(input.effort))) return null;
   return { ...input } as AssistantSelectionPatch;
 }
 export function parseAssistantSelection(value: unknown): AssistantSelection | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  if (Object.keys(input).sort().join() !== 'backend,effort,model,provider,target' || input.backend !== 'direct' && input.backend !== 'cli') return null;
+  const input = asRecord(value);
+  if (!input || sortedKeySig(input) !== 'backend,effort,model,provider,target' || input.backend !== 'direct' && input.backend !== 'cli') return null;
   for (const [key, maximum] of [['provider', 80], ['target', 160], ['model', 300], ['effort', 40]] as const) {
     const entry = input[key];
     if (typeof entry !== 'string' || entry.length > maximum || /[\u0000-\u001f\u007f]/.test(entry) || key === 'provider' && !entry) return null;
@@ -155,9 +151,8 @@ export function parseAssistantSelection(value: unknown): AssistantSelection | nu
   return { ...input } as unknown as AssistantSelection;
 }
 export function parseDisplayControlPatch(value: unknown): DisplayControlPatch | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const input = value as Record<string, unknown>;
-  if (!Object.keys(input).length || Object.keys(input).some(key => !keys.includes(key as typeof keys[number]))) return null;
+  const input = asRecord(value);
+  if (!input || !Object.keys(input).length || Object.keys(input).some(key => !keys.includes(key as typeof keys[number]))) return null;
   if (Object.hasOwn(input, 'unitSystem') && (typeof input.unitSystem !== 'string' || !['EU', 'ANZ', 'US'].includes(input.unitSystem))) return null;
   if (Object.hasOwn(input, 'showAltUnits') && typeof input.showAltUnits !== 'boolean') return null;
   if (Object.hasOwn(input, 'rangeMode') && (typeof input.rangeMode !== 'string' || !['reference', 'optimal', 'both'].includes(input.rangeMode))) return null;
@@ -168,10 +163,14 @@ function id(value: unknown): value is string { return typeof value === 'string' 
 export function normalizeAppControls(value: unknown, allowInFlight = false): AppControlRecord[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
+  const settle = (status: AppControlStatus, failUndoneAlways = false): AppControlStatus => {
+    let next = !allowInFlight && status === 'pending' ? 'expired' : status;
+    if (!allowInFlight && (next === 'changed' || next === 'undone') || failUndoneAlways && next === 'undone') next = 'failed';
+    return next;
+  };
   return value.slice(0, MAX_CHAT_APP_REVIEWS).flatMap<AppControlRecord>(raw => {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
-    const item = raw as Record<string, unknown>;
-    if (item.version !== 1 || !id(item.id) || seen.has(item.id) || !profileId(item.profileId) || !id(item.threadId)
+    const item = asRecord(raw);
+    if (!item || item.version !== 1 || !id(item.id) || seen.has(item.id) || !profileId(item.profileId) || !id(item.threadId)
       || typeof item.reason !== 'string' || !item.reason.trim() || item.reason.length > 500
       || typeof item.evidence !== 'string' || !item.evidence.trim() || item.evidence.length > 1000) return [];
     // Interrupted/unknown execution is never replayed or rendered as actionable.
@@ -179,11 +178,9 @@ export function normalizeAppControls(value: unknown, allowInFlight = false): App
     const common = { version: 1 as const, id: item.id, profileId: item.profileId, threadId: item.threadId,
       reason: item.reason.trim(), evidence: item.evidence.trim(), status };
     if (item.action === 'assistant.persona') {
-      const baseline = parsePersonaSelectionMetadata(item.baseline), proposed = parsePersonaSelectionMetadata(item.proposed);
-      const parameters = item.parameters && typeof item.parameters === 'object' && !Array.isArray(item.parameters) ? item.parameters as Record<string, unknown> : null;
+      const baseline = parsePersonaSelectionMetadata(item.baseline), proposed = parsePersonaSelectionMetadata(item.proposed), parameters = asRecord(item.parameters);
       if (!baseline || !proposed || !parameters || Object.keys(parameters).join() !== 'personaId' || parameters.personaId !== proposed.id || item.automatic !== true || !id(item.leaseId)) return [];
-      if (status === 'pending' || status === 'applying') status = 'expired';
-      if (!allowInFlight && ['changed', 'undone'].includes(status)) status = 'failed';
+      status = settle(status === 'pending' || status === 'applying' ? 'expired' : status);
       seen.add(item.id);
       return [{ ...common, status, action: item.action, automatic: true, parameters: { personaId: proposed.id }, baseline, proposed, leaseId: item.leaseId,
         ...(status === 'changed' ? { undoAvailable: false } : {}) }];
@@ -191,46 +188,41 @@ export function normalizeAppControls(value: unknown, allowInFlight = false): App
     if (item.action === 'profile.selection') {
       const parameters = parseProfileSelectionPatch(item.parameters), baseline = profileSelection(item.baseline), proposed = profileSelection(item.proposed);
       if (!parameters || !baseline || !proposed || !id(item.leaseId) || baseline.id !== item.profileId || proposed.id !== parameters.profileId || baseline.id === proposed.id) return [];
-      if (!allowInFlight && status === 'pending') status = 'expired';
-      if (!allowInFlight && status === 'changed') status = 'failed';
-      if (status === 'undone') status = 'failed';
+      status = settle(status, true);
       seen.add(item.id);
       return [{ ...common, status, action: item.action, parameters, baseline, proposed, leaseId: item.leaseId, undoAvailable: false }];
     }
     if (item.action === 'display.preferences') {
       const parameters = parseDisplayControlPatch(item.parameters), baseline = parseDisplayControlPatch(item.baseline);
-      if (!parameters || !baseline || Object.keys(parameters).sort().join() !== Object.keys(baseline).sort().join()) return [];
+      if (!parameters || !baseline || sortedKeySig(parameters) !== sortedKeySig(baseline)) return [];
       seen.add(item.id);
       return [{ ...common, action: item.action, parameters, baseline, ...(status === 'changed' ? { undoAvailable: item.undoAvailable === true } : {}) }];
     }
     if (item.action === 'labs.overlays') {
       const parameters = parseLabOverlayPatch(item.parameters), baseline = parseLabOverlayPatch(item.baseline);
-      if (!parameters || !baseline || Object.keys(parameters).sort().join() !== Object.keys(baseline).sort().join() || !id(item.leaseId)) return [];
-      if (!allowInFlight && status === 'pending') status = 'expired';
-      if (!allowInFlight && ['changed', 'undone'].includes(status)) status = 'failed';
+      if (!parameters || !baseline || sortedKeySig(parameters) !== sortedKeySig(baseline) || !id(item.leaseId)) return [];
+      status = settle(status);
       seen.add(item.id);
       return [{ ...common, status, action: item.action, parameters, baseline, leaseId: item.leaseId, ...(status === 'changed' ? { undoAvailable: allowInFlight && item.undoAvailable === true } : {}) }];
     }
     if (item.action === 'context.preferences') {
       const parameters = parseContextPreferencePatch(item.parameters), baseline = parseContextPreferencePatch(item.baseline);
       if (!parameters || !baseline || !matchingContextPreferenceFields(parameters, baseline) || !id(item.leaseId)) return [];
-      if (!allowInFlight && status === 'pending') status = 'expired';
-      if (!allowInFlight && status === 'changed' || status === 'undone') status = 'failed';
+      status = settle(status, true);
       seen.add(item.id);
       return [{ ...common, status, action: item.action, parameters, baseline, leaseId: item.leaseId, undoAvailable: false }];
     }
     if (item.action === 'labs.ordering') {
       const parameters = parseLabOrderingPatch(item.parameters), baseline = parameters && parseLabOrderingReview(item.baseline, parameters);
       if (!parameters || !baseline || !id(item.leaseId)) return [];
-      if (!allowInFlight && status === 'pending') status = 'expired';
-      if (!allowInFlight && ['changed', 'undone'].includes(status)) status = 'failed';
+      status = settle(status);
       seen.add(item.id);
       return [{ ...common, status, action: item.action, parameters, baseline, leaseId: item.leaseId,
         ...(status === 'changed' ? { undoAvailable: allowInFlight && item.undoAvailable === true } : {}) }];
     }
     if (item.action === 'assistant.preferences') {
       const parameters = parseAssistantPreferencePatch(item.parameters), baseline = parseAssistantPreferencePatch(item.baseline);
-      if (!parameters || !baseline || Object.keys(parameters).sort().join() !== Object.keys(baseline).sort().join()) return [];
+      if (!parameters || !baseline || sortedKeySig(parameters) !== sortedKeySig(baseline)) return [];
       seen.add(item.id);
       return [{ ...common, action: item.action, parameters, baseline, ...(status === 'changed' ? { undoAvailable: item.undoAvailable === true } : {}) }];
     }

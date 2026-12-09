@@ -82,16 +82,17 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
     });
   }
   async function login(agent: string) {
-    const command = agent === 'claude' ? 'claude auth login --console'
-      : agent === 'codex' ? 'codex login'
-      : agent === 'grok' ? 'grok login'
-      : agent === 'antigravity' ? 'agy acp --login' : '';
-    if (!command) return;
+    const entry = ({
+      claude: ['claude auth login --console', 'Claude Agent'],
+      codex: ['codex login', 'Codex'],
+      grok: ['grok login', 'Grok Build'],
+      antigravity: ['agy acp --login', 'Antigravity'],
+    } as Record<string, [string, string]>)[agent];
+    if (!entry) return;
     return run(async scope => {
       try {
-        await ports.clipboard(command);
-        const label = agent === 'claude' ? 'Claude Agent' : agent === 'grok' ? 'Grok Build' : agent === 'antigravity' ? 'Antigravity' : 'Codex';
-        if (scope.current()) ports.notify(`${label} sign-in command copied`, 'success');
+        await ports.clipboard(entry[0]);
+        if (scope.current()) ports.notify(`${entry[1]} sign-in command copied`, 'success');
       } catch { if (scope.current()) ports.notify('Could not access the clipboard', 'error'); }
     });
   }

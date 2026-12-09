@@ -213,11 +213,13 @@ export function hasAgentChatConnection() {
   return Boolean(getAgentHostToken());
 }
 
+const loadDiscovery = () => import('./agent-host-discovery.js');
+
 /**
  * Discover the loopback endpoint named by the saved CLI-issued chat credential.
  */
 export async function discoverLoopbackAgentHosts(options: AgentDiscoveryOptions = {}) {
-  const runtime = await import('./agent-host-discovery.js');
+  const runtime = await loadDiscovery();
   return runtime.discoverLoopbackAgentHostsRuntime({
     ...options, pairingCode: getCachedKey(COMPANION_PAIRING_KEY) || '', savedEndpoint: getAgentHostEndpoint(), normalizeEndpoint: normalizeAgentHostEndpoint,
   });
@@ -225,7 +227,7 @@ export async function discoverLoopbackAgentHosts(options: AgentDiscoveryOptions 
 
 export async function pairLocalCompanion(raw: string) {
   const code = raw.trim();
-  const runtime = await import('./agent-host-discovery.js');
+  const runtime = await loadDiscovery();
   const endpoint = runtime.companionPairingEndpoint(code);
   if (!endpoint) throw new Error('Enter the chat pairing code printed by this computer’s Companion.');
   const agents = await runtime.discoverLoopbackAgentHostsRuntime({pairingCode:code, savedEndpoint:endpoint, normalizeEndpoint:normalizeAgentHostEndpoint});
@@ -239,32 +241,30 @@ export async function discoverLocalChatAgents(options: AgentDiscoveryOptions & {
 }
 
 export async function connectDetectedAgent(agentId = getAgentHostAgent(), options: AgentConnectionOptions = {}) {
-  const current = () => options.isCurrent?.() !== false;
-  const assertCurrent = () => { if (!current()) throw new Error('CLI connection request was superseded.'); };
+  const assertCurrent = () => { if (options.isCurrent?.() === false) throw new Error('CLI connection request was superseded.'); };
   assertCurrent();
-  const runtime = await import('./agent-host-discovery.js');
+  const runtime = await loadDiscovery();
   assertCurrent();
   const requiredEndpoint = options.requiredEndpoint ? normalizeAgentHostEndpoint(options.requiredEndpoint) : '';
-  const permittedEndpoint = (endpoint: string) => !requiredEndpoint || normalizeAgentHostEndpoint(endpoint) === requiredEndpoint;
+  const isUsable = (agent: DiscoveredAgent) => agent.id === agentId && agent.compatible && agent.status !== 'login_required'
+    && (!requiredEndpoint || normalizeAgentHostEndpoint(agent.endpoint) === requiredEndpoint);
   const onConnected = options.persistConnection === false ? async () => {} : saveAgentChatSettings;
   const requiredCapabilities = runtime.normalizeRequiredCapabilities(options.requiredCapabilities);
+  const tryConnect = (candidate: DiscoveredAgent, attempts: number) => runtime.connectAgentHostCandidate({
+    candidate, requiredCapabilities, requiredTextFeatureTarget: options.requiredTextFeatureTarget, signal: options.signal,
+    requiredToolContractVersion: options.requiredToolContractVersion, attempts, normalizeEndpoint: normalizeAgentHostEndpoint,
+    onConnected, isCurrent: options.isCurrent,
+  });
   let agents: DiscoveredAgent[] = [];
   try {
     agents = await discoverLocalChatAgents({ ...options, requiredAgentId: agentId });
   } catch { /* use a saved local host or direct companion scan below */ }
-  const candidates = agents.filter(agent => agent.id === agentId && agent.compatible && agent.status !== 'login_required' && permittedEndpoint(agent.endpoint));
+  const candidates = agents.filter(isUsable);
   let lastError: unknown = null;
   for (const candidate of candidates) {
     assertCurrent();
-    try {
-      return await runtime.connectAgentHostCandidate({
-        candidate, requiredCapabilities, requiredTextFeatureTarget: options.requiredTextFeatureTarget, signal: options.signal,
-        requiredToolContractVersion: options.requiredToolContractVersion,
-        attempts: candidate.status === 'starting' ? 12 : 1,
-        normalizeEndpoint: normalizeAgentHostEndpoint,
-        onConnected,isCurrent:options.isCurrent,
-      });
-    } catch (error) { assertCurrent(); lastError = error; }
+    try { return await tryConnect(candidate, candidate.status === 'starting' ? 12 : 1); }
+    catch (error) { assertCurrent(); lastError = error; }
   }
   // A dev server can keep advertising an older child process while a newer
   // standalone companion is already available on the next bounded port.
@@ -272,17 +272,11 @@ export async function connectDetectedAgent(agentId = getAgentHostAgent(), option
   const recovered = await discoverLoopbackAgentHosts({ signal: options.signal, requiredTextFeatureTarget: options.requiredTextFeatureTarget, requiredAgentId: agentId,
     requiredToolContractVersion: options.requiredToolContractVersion });
   assertCurrent();
-  for (const candidate of recovered.filter(agent => agent.id === agentId && agent.compatible && agent.status !== 'login_required' && permittedEndpoint(agent.endpoint))) {
+  for (const candidate of recovered.filter(isUsable)) {
     assertCurrent();
     if (candidates.some(existing => existing.endpoint === candidate.endpoint && existing.token === candidate.token)) continue;
-    try {
-      return await runtime.connectAgentHostCandidate({
-        candidate, requiredCapabilities, requiredTextFeatureTarget: options.requiredTextFeatureTarget, signal: options.signal, attempts: 1,
-        requiredToolContractVersion: options.requiredToolContractVersion,
-        normalizeEndpoint: normalizeAgentHostEndpoint,
-        onConnected,isCurrent:options.isCurrent,
-      });
-    } catch (error) { assertCurrent(); lastError = error; }
+    try { return await tryConnect(candidate, 1); }
+    catch (error) { assertCurrent(); lastError = error; }
   }
   const installed = [...agents, ...recovered].find(agent => agent.id === agentId);
   if (installed?.status === 'login_required') throw new Error(installed.message || `${installed.name || agentId} requires sign-in.`);

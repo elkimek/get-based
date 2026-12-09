@@ -1,11 +1,16 @@
 // Shared installation operations; platform launchers and service commands stay explicit.
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { LOCAL_AGENT_SPECS, isLocalAgentSpecEnabled, resolveLocalAgentCommand } from './local-agent-registry.js';
 
 export type CompanionServiceCommand = 'start' | 'stop' | 'restart' | 'status';
-export type CompanionServiceExecutor = (command: string, args: readonly string[], options: { stdio: 'inherit' | 'ignore'; env: NodeJS.ProcessEnv }) => unknown;
+export type CompanionServiceExecutor = (
+  command: string,
+  args: readonly string[],
+  options: { stdio: 'inherit' | 'ignore' | ('ignore' | 'pipe')[]; encoding?: BufferEncoding; env?: NodeJS.ProcessEnv; timeout?: number },
+) => unknown;
 export interface CompanionLocationOptions { env?: NodeJS.ProcessEnv; homeDirectory?: string | undefined }
 export interface CompanionServiceOptions extends CompanionLocationOptions {
   platform?: NodeJS.Platform;
@@ -105,16 +110,67 @@ export function sleepSync(ms: number) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* fallback no-op */ }
 }
 
-export function stopCompanionPid(pidFile: string): boolean {
+export interface PidCheckOptions {
+  platform?: NodeJS.Platform;
+  readFileSyncImpl?: typeof readFileSync;
+  execFileSyncImpl?: CompanionServiceExecutor;
+}
+
+export function isCompanionProcess(pid: number, options: PidCheckOptions = {}): boolean {
+  const platform = options.platform || process.platform;
+  const match = (text: unknown) => /getbased-companion(?:\.mjs)?\b/i.test(String(text || ''));
+  if (platform === 'linux') {
+    try {
+      const cmdline = (options.readFileSyncImpl || readFileSync)(`/proc/${pid}/cmdline`, 'utf8');
+      return match(String(cmdline).replace(/\0/g, ' '));
+    } catch { return false; }
+  }
+  const run: CompanionServiceExecutor = options.execFileSyncImpl || execFileSync;
+  if (platform === 'win32') {
+    try {
+      const out = run('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000 });
+      return match(out);
+    } catch {
+      try {
+        const out = run('wmic', ['process', 'where', `ProcessId=${pid}`, 'get', 'CommandLine'], {
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000,
+        });
+        return match(out);
+      } catch { return false; }
+    }
+  }
+  try {
+    const out = run('ps', ['-p', String(pid), '-o', 'command='], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000,
+    });
+    return match(out);
+  } catch { return false; }
+}
+
+export function isCompanionPidRunning(pidFile: string, options: PidCheckOptions = {}): number | null {
+  const pid = readCompanionPid(pidFile);
+  if (!pid) return null;
+  if (!isProcessAlive(pid) || !isCompanionProcess(pid, options)) {
+    try { rmSync(pidFile, { force: true }); } catch {}
+    return null;
+  }
+  return pid;
+}
+
+export function stopCompanionPid(pidFile: string, options: PidCheckOptions = {}): boolean {
   const pid = readCompanionPid(pidFile);
   if (!pid) return false;
-  if (!isProcessAlive(pid)) {
+  if (pid === process.pid) return false;
+  if (!isProcessAlive(pid) || !isCompanionProcess(pid, options)) {
     try { rmSync(pidFile, { force: true }); } catch {}
     return false;
   }
   try { process.kill(pid, 'SIGTERM'); } catch {}
   for (let i = 0; i < 15 && isProcessAlive(pid); i += 1) sleepSync(100);
-  if (isProcessAlive(pid)) {
+  if (isProcessAlive(pid) && isCompanionProcess(pid, options)) {
     try { process.kill(pid, 'SIGKILL'); } catch {}
   }
   try { rmSync(pidFile, { force: true }); } catch {}

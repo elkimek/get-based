@@ -31,7 +31,7 @@
   <p class={CLI_COPY + ' gb:cli:mx-[15px] gb:cli:mt-3 gb:cli:rounded-lg gb:cli:border gb:cli:border-line gb:cli:bg-secondary-surface gb:cli:px-[11px] gb:cli:py-[9px]'}><strong>One assistant across getbased.</strong> The selected CLI agent powers chat, supported image and document imports, summaries, explanations, and other AI features. It can read enabled active-profile context through constrained tools; any proposed data change stays a draft until you apply it.</p>
   <details class={CLI_COPY + ' gb:cli:mx-[15px] gb:cli:mt-3'}><summary class={CLI_LINK}>Pair this browser with Companion</summary>
     <p>After starting Companion, run this command in a second terminal and paste the private chat code here.</p>
-    <code class="gb:cli:block gb:cli:wrap-anywhere">{snapshot.pairCommand || (snapshot.platform === 'windows' ? 'node "$env:LOCALAPPDATA\\getbased\\companion\\getbased-companion.mjs" pair' : 'node "$HOME/.local/share/getbased-companion/getbased-companion.mjs" pair')}</code>
+    <code class="gb:cli:block gb:cli:wrap-anywhere">{snapshot.pairCommand || ''}</code>
     <label for="companion-pair-code">Chat pairing code</label> <input class="gb:cli:block gb:cli:max-w-full gb:cli:[@media(pointer:coarse)]:min-h-11" id="companion-pair-code" type="password" autocomplete="off" spellcheck="false" disabled={busy} bind:value={pairingCode}>
     <button class={CLI_BUTTON} type="button" disabled={busy || !pairingCode.trim()} onclick={event => run(event, () => { const code=pairingCode;pairingCode='';return actions.pair?.(code); })}>Pair browser</button>
   </details>
@@ -65,7 +65,7 @@
         <strong class="gb:cli:text-xs">Connect once</strong><p class={CLI_COPY}>Downloads one open-source file to your temporary folder. Nothing is installed automatically.</p>
         <code class="gb:cli:min-w-0 gb:cli:rounded-control gb:cli:border gb:cli:border-line gb:cli:bg-surface gb:cli:p-2 gb:cli:font-mono gb:cli:text-[11px] gb:cli:wrap-anywhere" title={snapshot.runCommand}>{snapshot.runCommand}</code>
         <button type="button" class={CLI_PRIMARY} disabled={busy} data-settings-action="copy-cli-companion-run" onclick={event => run(event,() => actions.copy('run'))}>Copy connection command</button>
-        <small class={CLI_COPY}>Already installed but stopped? <button type="button" class={CLI_LINK} disabled={busy} data-settings-action="copy-cli-companion-start" data-command={snapshot.startCommand} onclick={event => run(event,() => actions.copy('start'))}>Copy the start command</button>. Automatically installs a local Node.js runtime if needed; requires at least one configured supported CLI. Use the pair command in a second terminal to authorize this browser. <a class={CLI_LINK} href="https://github.com/elkimek/get-based/blob/main/bin/getbased-companion.ts" target="_blank" rel="noopener">Review the source on GitHub</a>.</small>
+        <small class={CLI_COPY}>Already installed but stopped? <button type="button" class={CLI_LINK} disabled={busy} data-settings-action="copy-cli-companion-start" data-command={snapshot.startCommand} onclick={event => run(event,() => actions.copy('start'))}>Copy the start command</button>. Installs Node.js locally if needed; requires a supported CLI. Use the pair command in a second terminal to authorize this browser. <a class={CLI_LINK} href="https://github.com/elkimek/get-based/blob/main/bin/getbased-companion.ts" target="_blank" rel="noopener">Review the source on GitHub</a>.</small>
       </div>
     {/if}
   </div>

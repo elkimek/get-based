@@ -500,6 +500,12 @@ try {
   }
 }
 
+if ($exitCode -eq 0 -and $Action -eq 'uninstall' -and -not $DryRun) {
+  if (Test-Path -LiteralPath $runtimeDir) {
+    Remove-Item -LiteralPath $runtimeDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 if ($exitCode -eq 0 -and $Action -eq 'install' -and -not $DryRun) {
   try {
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
