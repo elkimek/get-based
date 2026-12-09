@@ -205,7 +205,7 @@ function scheduleWindowsSelfRestart(
   const ps = existsSync(powershell) ? powershell : 'powershell.exe';
   const launch = existsSync(wscript)
     ? `Start-Process -FilePath '${wscript.replaceAll("'", "''")}' -ArgumentList '"${paths.runnerScript.replaceAll("'", "''")}"' -WindowStyle Hidden`
-    : `Start-Process -FilePath '${ps.replaceAll("'", "''")}' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File','${paths.psRunnerScript.replaceAll("'", "''")}' -WindowStyle Hidden`;
+    : `Start-Process -FilePath '${ps.replaceAll("'", "''")}' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File','"${paths.psRunnerScript.replaceAll("'", "''")}"' -WindowStyle Hidden`;
   const script = `Stop-Process -Id ${pid} -ErrorAction SilentlyContinue; for ($i=0; $i -lt 30; $i++) { if (-not (Get-Process -Id ${pid} -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 100 }; Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue; ${launch}`;
   const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], {
     detached: true, stdio: 'ignore', env, windowsHide: true,

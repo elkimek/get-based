@@ -192,15 +192,15 @@ describe('Linux companion installer', () => {
     writeFileSync(pidFile, `${process.ppid}\n`);
     expect(isCompanionProcess(process.ppid, {
       platform: 'linux',
-      readFileSyncImpl: (() => '/usr/bin/unrelated-app\0--serve\0') as typeof readFileSync,
+      readFileSyncImpl: () => '/usr/bin/unrelated-app\0--serve\0',
     })).toBe(false);
     expect(isCompanionProcess(12345, {
       platform: 'linux',
-      readFileSyncImpl: (() => '/usr/bin/node\0/home/alex/.local/share/getbased-companion/getbased-companion.mjs\0run\0') as typeof readFileSync,
+      readFileSyncImpl: () => '/usr/bin/node\0/home/alex/.local/share/getbased-companion/getbased-companion.mjs\0run\0',
     })).toBe(true);
     expect(stopCompanionPid(pidFile, {
       platform: 'linux',
-      readFileSyncImpl: (() => '/usr/bin/unrelated-app\0--serve\0') as typeof readFileSync,
+      readFileSyncImpl: () => '/usr/bin/unrelated-app\0--serve\0',
     })).toBe(false);
     expect(existsSync(pidFile)).toBe(false);
 

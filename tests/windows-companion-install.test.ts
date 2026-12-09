@@ -76,7 +76,7 @@ describe('Windows companion installer', () => {
   });
 
   it('falls back to PID-based stop and status when installed via Windows Startup folder', async () => {
-    const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const root = mkdtempSync(join(tmpdir(), 'gb-win-fallback-'));

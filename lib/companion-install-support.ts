@@ -112,7 +112,7 @@ export function sleepSync(ms: number) {
 
 export interface PidCheckOptions {
   platform?: NodeJS.Platform;
-  readFileSyncImpl?: typeof readFileSync;
+  readFileSyncImpl?: (path: string, encoding: BufferEncoding) => string;
   execFileSyncImpl?: CompanionServiceExecutor;
 }
 

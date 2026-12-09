@@ -389,7 +389,8 @@ function Get-NodeMajor([string]$NodeExe) {
 function Find-CompatibleNode {
   $best20 = ''
   $candidates = New-Object System.Collections.Generic.List[string]
-  $candidates.Add((Join-Path $managedNodeDir 'node.exe'))
+  $managedNodeExe = Join-Path $managedNodeDir 'node.exe'
+  if ($Action -ne 'uninstall') { $candidates.Add($managedNodeExe) }
   $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
   if ($cmd -and $cmd.Source) { $candidates.Add($cmd.Source) }
   foreach ($known in @(
@@ -400,6 +401,7 @@ function Find-CompatibleNode {
   )) {
     if ($known) { $candidates.Add($known) }
   }
+  if ($Action -eq 'uninstall') { $candidates.Add($managedNodeExe) }
 
   foreach ($cand in $candidates) {
     $major = Get-NodeMajor $cand
@@ -477,13 +479,27 @@ $env:PATH = "$nodeDir;$env:PATH"
 $installedBundle = Join-Path $runtimeDir 'getbased-companion.mjs'
 $tempBundleDir = $null
 $bundlePath = $installedBundle
+$runNodeExe = $nodeExe
 
 try {
-  if ($Action -in @('start','stop','restart','status','pair','uninstall') -and (Test-Path -LiteralPath $installedBundle -PathType Leaf)) {
-    $bundlePath = $installedBundle
-  } else {
+  if ($Action -eq 'uninstall' -and $nodeExe.StartsWith($runtimeDir + '\\', [System.StringComparison]::OrdinalIgnoreCase)) {
     $tempBundleDir = Join-Path $env:TEMP ('getbased-companion-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tempBundleDir -Force | Out-Null
+    $runNodeExe = Join-Path $tempBundleDir 'node.exe'
+    Copy-Item -LiteralPath $nodeExe -Destination $runNodeExe -Force
+  }
+  if ($Action -in @('start','stop','restart','status','pair','uninstall') -and (Test-Path -LiteralPath $installedBundle -PathType Leaf)) {
+    if ($Action -eq 'uninstall' -and $tempBundleDir) {
+      $bundlePath = Join-Path $tempBundleDir 'getbased-companion.mjs'
+      Copy-Item -LiteralPath $installedBundle -Destination $bundlePath -Force
+    } else {
+      $bundlePath = $installedBundle
+    }
+  } else {
+    if (-not $tempBundleDir) {
+      $tempBundleDir = Join-Path $env:TEMP ('getbased-companion-' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType Directory -Path $tempBundleDir -Force | Out-Null
+    }
     $bundlePath = Join-Path $tempBundleDir 'getbased-companion.mjs'
     Invoke-SafeDownload "$Origin/getbased-companion.mjs" $bundlePath
   }
@@ -492,7 +508,7 @@ try {
   if ($DryRun) { $nodeArgs += '--dry-run' }
   if ($Manage) { $nodeArgs += '--manage' }
 
-  & $nodeExe @nodeArgs
+  & $runNodeExe @nodeArgs
   $exitCode = $LASTEXITCODE
 } finally {
   if ($tempBundleDir) {
