@@ -118,7 +118,8 @@ code{font:10.5px ui-monospace,monospace;color:var(--text);overflow-wrap:anywhere
 <section id="confirmation" hidden aria-label="Confirm uninstall"><p>Remove Companion and automatic startup? Your CLI agents and health data will stay in place.</p><div class="actions"><button id="confirm-uninstall" class="danger">Uninstall Companion</button><button id="cancel-action">Cancel</button></div></section>
 <p id="message" role="status" aria-live="polite"></p>${embedded ? '' : '<button id="reconnect" hidden>Try again</button>'}</main>
 <script nonce="${nonce}">
-const $=id=>document.getElementById(id),embedded=${safeInlineScriptJson(embedded)},parentOrigin=${safeInlineScriptJson(parentOrigin)};
+const $=id=>document.getElementById(id),embedded=${safeInlineScriptJson(embedded)};
+const parentOrigin=${safeInlineScriptJson(parentOrigin)};
 const status=$('status'),message=$('message'),confirmation=$('confirmation'),buttons=[...document.querySelectorAll('[data-action]')];
 let credential='',busy=false,restartRequired=false;
 buttons.forEach(b=>b.disabled=true);
