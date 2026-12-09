@@ -215,6 +215,10 @@ export function startImportBenchmark(meta: BenchmarkMeta = {}) {
 export function updateImportBenchmark(id: string, patch: BenchmarkPatch = {}, options: BenchmarkPersistenceOptions = {}) {
   const tracked = activeBenchmarks.get(id);
   const sameProfile = !tracked || tracked.profileId === state.currentProfile;
+  if (sameProfile && getDeletedImportBenchmarkIds().includes(id)) {
+    activeBenchmarks.delete(id);
+    return null;
+  }
   const liveRecord = sameProfile ? ensureBenchmarks().find(item => item.id === id) : undefined;
   const record = liveRecord || tracked?.record;
   if (!record) return null;
@@ -265,6 +269,10 @@ export async function persistImportBenchmarks(profileId?: string, benchmarkId?: 
     return saved;
   }
   if (tracked && targetProfile === state.currentProfile) {
+    if (getDeletedImportBenchmarkIds().includes(String(tracked.record.id || ''))) {
+      activeBenchmarks.delete(benchmarkId!);
+      return true;
+    }
     const benchmarks = ensureBenchmarks();
     if (!benchmarks.some(item => item.id === tracked.record.id)) {
       upsertBenchmarkRecord(benchmarks, tracked.record);
@@ -485,5 +493,6 @@ export async function deleteImportBenchmarks(ids: unknown) {
     else delete importedData.deletedImportBenchmarkIds;
     return 0;
   }
+  for (const id of requestedIds) activeBenchmarks.delete(id);
   return requestedIds.length;
 }

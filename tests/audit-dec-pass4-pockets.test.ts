@@ -143,6 +143,7 @@ import {
   scoreReferenceImport,
 } from '../js/import-reference-benchmark.js';
 import { formatBenchmarkDuration, importBenchmarkView } from '../js/import-benchmark-data.js';
+import { deleteImportBenchmarks, finishImportBenchmark, persistImportBenchmarks, startImportBenchmark } from '../js/import-benchmarks.js';
 import { createImportBenchmarksController } from '../js/import-benchmark-controller.js';
 import { state } from '../js/state.js';
 import { createDefaultProfileData } from '../js/profile.js';
@@ -1021,5 +1022,16 @@ describe('13. import benchmarks profile scoping, assistant routing, scoring, for
     vi.advanceTimersByTime(1000);
     expect(vi.getTimerCount()).toBe(0);
     controller.dispose();
+  });
+
+  it('does not resurrect a running benchmark deleted before it finishes saving', async () => {
+    state.currentProfile = 'bench-delete-profile';
+    state.importedData = createDefaultProfileData();
+    const id = startImportBenchmark({ provider: 'codex-agent', modelId: 'm1', fileName: 'ref.pdf' });
+    expect(await deleteImportBenchmarks([id])).toBe(1);
+    expect(finishImportBenchmark(id, 'reference-passed', { stage: 'complete' }, { persist: false })).toBeNull();
+    await persistImportBenchmarks(state.currentProfile, id);
+    const benchmarks = (state.importedData as unknown as { importBenchmarks?: Array<{ id?: string }> }).importBenchmarks || [];
+    expect(benchmarks.some(item => item.id === id)).toBe(false);
   });
 });
