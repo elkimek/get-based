@@ -226,12 +226,16 @@ function providerDisplayName(provider: unknown) {
   const names: Record<string, string> = {
     custom: 'Custom API',
     getbased: 'getbased',
+    llamacpp: 'llama.cpp',
     lmstudio: 'LM Studio',
     ollama: 'Ollama',
+    'openai-compatible': 'Local AI',
     openrouter: 'OpenRouter',
     ppq: 'PPQ',
     routstr: 'Routstr',
+    unsloth: 'Unsloth Studio',
     venice: 'Venice',
+    vllm: 'vLLM',
   };
   return names[provider as string] || String(provider || 'Unknown');
 }

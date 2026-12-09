@@ -2,13 +2,39 @@
 
 import { lmStudioProviderAdapter } from './local-ai-provider-lmstudio.js';
 import { ollamaProviderAdapter } from './local-ai-provider-ollama.js';
-import { openAICompatibleProviderAdapter } from './local-ai-provider-openai-compatible.js';
+import { openAICompatibleProviderAdapter, unloadUnslothModel } from './local-ai-provider-openai-compatible.js';
 import { localAiDiscoveryError, unavailableLocalAiResult } from './local-ai-provider-shared.js';
 
 export const unslothProviderAdapter = Object.freeze({
   ...openAICompatibleProviderAdapter,
   id: 'unsloth',
   label: 'Unsloth Studio',
+  capabilities: Object.freeze({
+    ...openAICompatibleProviderAdapter.capabilities,
+    providerIdentity: true,
+    loadedModelState: true,
+    performanceStats: 'native',
+    modelUnload: true,
+  }),
+  unload: unloadUnslothModel,
+});
+
+export const llamaCppProviderAdapter = Object.freeze({
+  ...openAICompatibleProviderAdapter,
+  id: 'llamacpp',
+  label: 'llama.cpp',
+  capabilities: Object.freeze({
+    ...openAICompatibleProviderAdapter.capabilities,
+    providerIdentity: true,
+    loadedModelState: true,
+    performanceStats: 'native',
+  }),
+});
+
+export const vllmProviderAdapter = Object.freeze({
+  ...openAICompatibleProviderAdapter,
+  id: 'vllm',
+  label: 'vLLM',
   capabilities: Object.freeze({
     ...openAICompatibleProviderAdapter.capabilities,
     providerIdentity: true,
@@ -38,6 +64,8 @@ export const LOCAL_AI_PROVIDER_ADAPTERS: ReadonlyArray<LocalAiProviderAdapter> =
   lmStudioProviderAdapter,
   ollamaProviderAdapter,
   unslothProviderAdapter,
+  llamaCppProviderAdapter,
+  vllmProviderAdapter,
   openAICompatibleProviderAdapter,
 ]);
 
@@ -75,7 +103,13 @@ export async function checkOpenAICompatibleProvider(baseUrl: string, apiKey: unk
     const merged = lmStudioProviderAdapter.mergeDiscovery(lmStudio, openAI, baseUrl);
     return publicDiscoveryResult(merged, lmStudioProviderAdapter);
   }
-  const compatibleAdapter = openAI.provider === 'unsloth' ? unslothProviderAdapter : openAICompatibleProviderAdapter;
+  const compatibleAdapter = openAI.provider === 'unsloth'
+    ? unslothProviderAdapter
+    : openAI.provider === 'llamacpp'
+      ? llamaCppProviderAdapter
+      : openAI.provider === 'vllm'
+        ? vllmProviderAdapter
+        : openAICompatibleProviderAdapter;
   return publicDiscoveryResult(openAI, compatibleAdapter);
 }
 
@@ -88,7 +122,7 @@ export async function discoverLocalAiProviders(baseUrl: string, apiKey: unknown 
   const openai = await checkOpenAICompatibleProvider(baseUrl, apiKey);
   // Once a compatible endpoint identifies the server, do not send it
   // Ollama-only probes. Other backends log unknown /api/tags and /api/ps routes.
-  const identifiedCompatibleServer = ['lmstudio', 'unsloth'].includes(openai.provider);
+  const identifiedCompatibleServer = ['lmstudio', 'unsloth', 'llamacpp', 'vllm'].includes(openai.provider);
   const ollama = identifiedCompatibleServer
     ? {
         ...unavailableLocalAiResult('ollama', localAiDiscoveryError('not-probed', {

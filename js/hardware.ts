@@ -23,6 +23,10 @@ interface Fitness { tier: string; note: string }
 // GPU database — sorted by match length descending at init for specificity
 const GPU_DB = [
   // Apple Silicon — unified memory (values = minimum config per chip)
+  { match: 'Apple M5 Ultra',    vram: 96, unified: true },
+  { match: 'Apple M5 Max',      vram: 48, unified: true },
+  { match: 'Apple M5 Pro',      vram: 24, unified: true },
+  { match: 'Apple M5',          vram: 16, unified: true },
   { match: 'Apple M1 Ultra',    vram: 64, unified: true },
   { match: 'Apple M1 Max',      vram: 32, unified: true },
   { match: 'Apple M1 Pro',      vram: 16, unified: true },
@@ -72,6 +76,12 @@ const GPU_DB = [
   { match: 'GTX 1650',          vram: 4  },
   { match: 'GTX 1080 Ti',       vram: 11 },
   { match: 'GTX 1080',          vram: 8  },
+  // NVIDIA RTX 50xx Laptop
+  { match: 'RTX 5090 Laptop',   vram: 24 },
+  { match: 'RTX 5080 Laptop',   vram: 16 },
+  { match: 'RTX 5070 Ti Laptop',vram: 12 },
+  { match: 'RTX 5070 Laptop',   vram: 8  },
+  { match: 'RTX 5060 Laptop',   vram: 8  },
   // NVIDIA RTX laptop
   { match: 'RTX 4090 Laptop',   vram: 16 },
   { match: 'RTX 4080 Laptop',   vram: 12 },
@@ -80,6 +90,13 @@ const GPU_DB = [
   { match: 'RTX 3080 Laptop',   vram: 8  },
   { match: 'RTX 3070 Laptop',   vram: 8  },
   { match: 'RTX 3060 Laptop',   vram: 6  },
+  // AMD Ryzen AI Max (Strix Halo — unified memory)
+  { match: 'Radeon 8060S',      vram: 64, unified: true },
+  { match: 'Radeon 8050S',      vram: 32, unified: true },
+  // AMD RX 9000
+  { match: 'RX 9070 XT',        vram: 16 },
+  { match: 'RX 9070',           vram: 16 },
+  { match: 'RX 9060 XT',        vram: 16 },
   // AMD RX 7000
   { match: 'RX 7900 XTX',       vram: 24 },
   { match: 'RX 7900 XT',        vram: 20 },
@@ -94,6 +111,8 @@ const GPU_DB = [
   { match: 'RX 6700 XT',        vram: 12 },
   { match: 'RX 6600 XT',        vram: 8  },
   // Intel Arc
+  { match: 'Arc B580',          vram: 12 },
+  { match: 'Arc B570',          vram: 10 },
   { match: 'Arc A770',          vram: 16 },
   { match: 'Arc A750',          vram: 8  },
   { match: 'Arc A580',          vram: 8  },
@@ -228,11 +247,20 @@ const MODEL_FITNESS = [
   { match: 'qwen2.5:3b',      tier: 'underpowered', note: 'Frequent JSON errors on multi-page reports' },
   { match: 'qwen2.5:1.5b',    tier: 'inadequate',  note: 'Cannot reliably parse lab reports' },
   { match: 'qwen2.5:0.5b',    tier: 'inadequate',  note: 'Cannot parse lab reports' },
-  // Qwen 3.6
+  // Qwen 4
+  { match: 'qwen4:35b-a3b',   tier: 'recommended', note: 'Fast MoE — strong structured extraction and vision' },
+  { match: 'qwen4:35b',       tier: 'recommended', note: 'Fast MoE — strong structured extraction and vision' },
+  { match: 'qwen4:27b',       tier: 'recommended', note: 'Latest dense Qwen — strong structured extraction and vision' },
+  { match: 'qwen4:14b',       tier: 'recommended', note: 'Reliable parsing + strong medical knowledge' },
+  { match: 'qwen4:9b',        tier: 'capable',     note: 'Good for most reports, may miss edge cases' },
+  // Qwen 3.8 / 3.6
+  { match: 'qwen3.8:27b',     tier: 'recommended', note: 'Strong dense Qwen — reliable structured extraction and vision' },
   { match: 'qwen3.6:27b',     tier: 'recommended', note: 'Latest dense Qwen — strong structured extraction and vision' },
   // Qwen 3.5
   { match: 'qwen3.5:72b',     tier: 'recommended', note: 'Cloud-grade, latest generation' },
+  { match: 'qwen3.5:35b-a3b', tier: 'recommended', note: 'Fast MoE — reliable structured extraction and vision' },
   { match: 'qwen3.5:32b',     tier: 'recommended', note: 'Excellent for all lab report types' },
+  { match: 'qwen3.5:27b',     tier: 'recommended', note: 'Strong dense model for structured lab parsing' },
   { match: 'qwen3.5:14b',     tier: 'recommended', note: 'Reliable parsing + strong medical knowledge' },
   { match: 'qwen3.5:9b',      tier: 'capable',     note: 'Good for most reports, may miss edge cases' },
   { match: 'qwen3.5:4b',      tier: 'underpowered', note: 'Misses markers on complex reports' },
@@ -252,6 +280,10 @@ const MODEL_FITNESS = [
   { match: 'llama3.2:3b',     tier: 'underpowered', note: 'Misses markers, inconsistent JSON' },
   { match: 'llama3.2:1b',     tier: 'inadequate',  note: 'Cannot parse lab reports' },
   // Gemma
+  { match: 'gemma4:31b',      tier: 'recommended', note: 'Strong dense multimodal medical & scientific reasoning' },
+  { match: 'gemma4:26b',      tier: 'recommended', note: 'Fast MoE — strong structured extraction and vision' },
+  { match: 'gemma4:12b',      tier: 'recommended', note: 'Good balance of quality, vision, and speed' },
+  { match: 'gemma4:4b',       tier: 'underpowered', note: 'Limited medical knowledge at this size' },
   { match: 'gemma3:27b',      tier: 'recommended', note: 'Strong scientific understanding' },
   { match: 'gemma3:12b',      tier: 'recommended', note: 'Good balance of quality and speed' },
   { match: 'gemma3:4b',       tier: 'underpowered', note: 'Limited medical knowledge at this size' },
@@ -259,7 +291,11 @@ const MODEL_FITNESS = [
   { match: 'gemma2:27b',      tier: 'recommended', note: 'Strong scientific/medical text' },
   { match: 'gemma2:9b',       tier: 'capable',     note: 'Decent structured extraction' },
   { match: 'gemma2:2b',       tier: 'inadequate',  note: 'Cannot parse lab reports' },
+  // GPT-OSS
+  { match: 'gpt-oss:120b',    tier: 'recommended', note: 'Large open-weight reasoning model — strong medical analysis' },
+  { match: 'gpt-oss:20b',     tier: 'capable',     note: 'Fast reasoning MoE — handles most lab reports' },
   // Mistral
+  { match: 'mistral-small3',  tier: 'recommended', note: '24B — strong instruction following and structured output' },
   { match: 'mistral-small:',  tier: 'capable',     note: '22B — decent medical comprehension' },
   { match: 'mistral:7b',      tier: 'underpowered', note: 'Weak at structured JSON output' },
   { match: 'mistral-nemo:',   tier: 'capable',     note: 'Reasonable instruction following' },
@@ -301,8 +337,13 @@ MODEL_FITNESS.sort((a, b) => b.match.length - a.match.length);
 
 export function assessFitness(modelName: string | null | undefined): Fitness | null {
   if (!modelName) return null;
-  // Normalize: strip org prefix (owner/model), LM Studio "-" → Ollama ":"
-  const lower = modelName.toLowerCase().replace(/^[^/]*\//, '').replace(/^(.+?)[-:](\d+\.?\d*b)/, '$1:$2');
+  // Normalize: strip full filesystem paths / org prefixes, GGUF extensions, and "-" → ":" before parameter sizes
+  const stripped = modelName
+    .toLowerCase()
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.(?:gguf|bin|safetensors)$/i, '')
+    .replace(/-\d{5}-of-\d{5}$/i, '');
+  const lower = stripped.replace(/([a-z0-9.]+)[-:](\d+\.?\d*b)/g, '$1:$2');
   // Exact/specific match first (sorted by length descending)
   for (const entry of MODEL_FITNESS) {
     if (lower.includes(entry.match.replace(/:$/, '')) || lower.startsWith(entry.match)) {
@@ -310,7 +351,7 @@ export function assessFitness(modelName: string | null | undefined): Fitness | n
     }
   }
   // Extract parameter count from name if present (e.g. "qwen3.5:0.8b", "Jan-v3-4b")
-  const paramMatch = lower.match(/[\-:](\d+\.?\d*)b/);
+  const paramMatch = lower.match(/[\-:_](\d+\.?\d*)b(?:$|[^a-z0-9]|[-_])/);
   const params = paramMatch ? parseFloat(paramMatch[1]!) : 0;
   // Fallback: if model has :latest or unknown size tag, try matching just the family
   // e.g. "qwen3.5:latest" → look for any qwen3.5 entry

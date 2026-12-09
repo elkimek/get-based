@@ -6,6 +6,7 @@ import { modelMetadataIsAvailable } from './api-models.js';
 import { isAppExtensionAICredentialOwned, isAppExtensionAIProviderActive, getAppExtensionAIModelPolicy } from './app-extension-runtime.js';
 import { AssistantSelectionConflict } from './assistant-selection.js';
 import { isChatModelRow } from './chat-model-control-state.js';
+import { isNonChatLocalModel } from './local-ai-provider-shared.js';
 
 const maximumBytes = 8_000_000;
 function isLoopbackHostname(hostname: string): boolean {
@@ -46,7 +47,7 @@ export async function checkDirectAssistantConnection(selection: AssistantSelecti
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), timeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const ownerTimer = setInterval(() => { if (!options.isCurrent()) controller.abort(); }, 50);
-  let url = '', key: unknown = '', ollama = false;
+  let url = '', key: unknown = '', ollama = false, lmStudioNative = false;
   try {
     if (!options.isCurrent() || signal.aborted) fail('The connection review is no longer current.');
     if (selection.provider === 'custom') { url = `${getCustomApiUrl().replace(/\/+$/, '')}/models`; key = getCustomApiKey(); }
@@ -55,7 +56,7 @@ export async function checkDirectAssistantConnection(selection: AssistantSelecti
     else if (selection.provider === 'ppq') { url = 'https://api.ppq.ai/v1/models?type=chat'; key = getPpqKey(); }
     else if (selection.provider === 'routstr') url = `${getRoutstrNodeUrl().replace(/\/+$/, '')}/v1/models`;
     else if (selection.provider === 'ollama') {
-      const config = getOllamaConfig(); ollama = config.mode === 'ollama'; key = config.apiKey;
+      const config = getOllamaConfig(); ollama = config.mode === 'ollama'; lmStudioNative = config.mode === 'lmstudio'; key = config.apiKey;
       url = `${config.url.replace(/\/+$/, '')}${ollama ? '/api/tags' : '/v1/models'}`;
     } else fail('That connection does not have a native metadata check.');
     const parsed = new URL(url);
@@ -73,8 +74,34 @@ export async function checkDirectAssistantConnection(selection: AssistantSelecti
     const payload = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : null;
     const rows = payload?.[ollama ? 'models' : 'data'];
     if (!Array.isArray(rows)) fail('The connection returned an invalid model catalog.');
-    const row = rows.find((item: unknown) => item && typeof item === 'object' && (ollama ? (item as { name?: unknown }).name : (item as { id?: unknown }).id) === selection.model);
-    if (!row || !modelMetadataIsAvailable(row) || !isChatModelRow(row)) fail('The selected model is no longer available for chat on that connection.');
+    let row = rows.find((item: unknown) => item && typeof item === 'object'
+      && (ollama ? ((item as { name?: unknown }).name === selection.model || (item as { model?: unknown }).model === selection.model)
+        : (item as { id?: unknown }).id === selection.model));
+    // LM Studio's /v1/models may list only loaded instances; fall back to
+    // /api/v1/models on the same origin when checking a downloaded model.
+    if (!row && selection.provider === 'ollama' && lmStudioNative) {
+      const nativeUrl = url.replace(/\/v1\/models$/, '/api/v1/models');
+      if (nativeUrl !== url && new URL(nativeUrl).origin === parsed.origin) {
+        const nativeResult = await readMetadata(nativeUrl, key, signal);
+        if (!options.isCurrent()) fail('The connection review changed during its metadata check.');
+        const nativePayload = nativeResult.response.ok && nativeResult.value && typeof nativeResult.value === 'object'
+          ? nativeResult.value as Record<string, unknown>
+          : null;
+        if (Array.isArray(nativePayload?.models)) {
+          row = nativePayload.models.find((item: unknown) => {
+            if (!item || typeof item !== 'object') return false;
+            const entry = item as { key?: unknown; selected_variant?: unknown; loaded_instances?: Array<{ id?: unknown } | null | undefined> };
+            return entry.key === selection.model
+              || entry.selected_variant === selection.model
+              || (Array.isArray(entry.loaded_instances) && entry.loaded_instances.some(inst => inst?.id === selection.model));
+          });
+        }
+      }
+    }
+    if (!row || !modelMetadataIsAvailable(row) || !isChatModelRow(row)
+      || (selection.provider === 'ollama' && isNonChatLocalModel(row as { type?: unknown; task?: unknown; capabilities?: unknown }, selection.model))) {
+      fail('The selected model is no longer available for chat on that connection.');
+    }
     return { checkedAt: Date.now(), modelListed: true, inferenceTested: false, authentication: key ? 'not-rejected' : 'not-tested' };
   } catch (cause) {
     if (cause instanceof AssistantSelectionConflict) throw cause;

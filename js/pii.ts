@@ -6,7 +6,7 @@ interface PrivacyCompletion {
   error?: { message?: string } | null;
   choices?: Array<{
     delta?: { content?: string; reasoning_content?: string; reasoning?: string };
-    message?: { content?: string | null };
+    message?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null };
   }> | null;
 }
 
@@ -112,12 +112,21 @@ export function unloadOllamaPIIModel() {
   const discovery = getCachedLocalAiDiscovery(piiUrl, apiKey);
   let providerId = discovery?.provider || '';
   if (!providerId) {
-    try { providerId = new URL(piiUrl).port === '11434' ? 'ollama' : ''; } catch { return; }
+    try {
+      const port = new URL(piiUrl).port;
+      providerId = port === '11434' ? 'ollama' : port === '1234' ? 'lmstudio' : port === '8888' ? 'unsloth' : '';
+    } catch { return; }
   }
   const adapter = getLocalAiProviderAdapter(providerId);
   if (!adapter.unload) return;
   const piiModel = getOllamaPIIModel();
-  adapter.unload({ baseUrl: piiUrl, apiKey, model: piiModel }).catch(() => {});
+  const modelDetail = discovery?.modelDetails?.find(item => item?.name === piiModel || item?.loadedInstanceId === piiModel || item?.nativeModelKey === piiModel);
+  adapter.unload({
+    baseUrl: piiUrl,
+    apiKey,
+    model: piiModel,
+    ...(modelDetail ? { modelDetail } : {}),
+  }).catch(() => {});
 }
 
 const PII_PROMPT_PREFIX = `TASK: Replace ONLY personal identifiers in this lab report. Output the FULL text with minimal changes.
@@ -316,6 +325,51 @@ async function approveReportScrubbing(piiUrl: string, piiModel: string, apiKey: 
   }
 }
 
+function piiReasoningControlRejected(resp: Response, errorText: string) {
+  return (resp.status === 400 || resp.status === 422)
+    && /reasoning[_ .-]?(?:effort|control)|think|unknown (?:field|parameter)|extra[_ ]?forbidden|unrecognized/i.test(errorText);
+}
+
+async function fetchPiiCompletionWithFallback(
+  endpoint: string,
+  headers: Record<string, string>,
+  payload: Record<string, unknown>,
+  timeoutMs: number,
+  signal?: AbortSignal | null,
+): Promise<Response> {
+  const body: Record<string, unknown> = { ...payload };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const requestState = createInitialResponseTimeout({
+      method: 'POST',
+      redirect: 'error',
+      headers,
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    } as RequestInit, timeoutMs);
+    let resp: Response;
+    try {
+      resp = await fetch(endpoint, requestState.fetchOptions);
+    } finally {
+      requestState.clearRequestTimeout();
+    }
+    if (resp.ok) return resp;
+    if (attempt === 0 && Object.prototype.hasOwnProperty.call(body, 'reasoning_effort')) {
+      const errorText = await resp.clone().text().catch(() => '');
+      if (piiReasoningControlRejected(resp, errorText)) {
+        delete body.reasoning_effort;
+        continue;
+      }
+    }
+    return resp;
+  }
+  throw new Error('Local PII request ended without a response.');
+}
+
+const PII_INITIAL_RESPONSE_TIMEOUT_MS = 120000;
+const PII_FIRST_TOKEN_STALL_MS = 180000;
+const PII_MID_STREAM_STALL_MS = 45000;
+const PII_NON_STREAM_TIMEOUT_MS = 180000;
+
 export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chunk: string) => void, signal: AbortSignal | null | undefined, onThinking: ((chunk: string) => void) | null | undefined) {
   const piiUrl = getOllamaPIIUrl();
   const piiModel = getOllamaPIIModel();
@@ -371,54 +425,53 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
     throw new Error(`Local PII server unreachable at ${baseUrl} — falling back to regex obfuscation. (${getErrorMessage(e)})`);
   }
 
-  const requestState = createInitialResponseTimeout({
-    method: 'POST',
-    redirect: 'error',
+  if (state.currentProfile !== originatingProfile) throw new Error('The report profile changed.');
+  await approveReportScrubbing(piiUrl, piiModel, apiKey, signal);
+  const resp = await fetchPiiCompletionWithFallback(
+    `${baseUrl}/v1/chat/completions`,
     headers,
-    body: JSON.stringify({
+    {
       model: piiModel,
       messages: [{ role: 'user', content: promptText }],
       stream: true,
       temperature: 0,
       reasoning_effort: 'none',
-    }),
-    // Fetch treats an explicit undefined signal as omitted; DOM exact optional types omit that case.
-    signal
-  } as RequestInit, 30000);
-  let resp;
-  try {
-    if (state.currentProfile !== originatingProfile) throw new Error('The report profile changed.');
-    await approveReportScrubbing(piiUrl, piiModel, apiKey, signal);
-    resp = await fetch(`${baseUrl}/v1/chat/completions`, requestState.fetchOptions);
-  } finally {
-    requestState.clearRequestTimeout();
-  }
+    },
+    PII_INITIAL_RESPONSE_TIMEOUT_MS,
+    signal,
+  );
   if (!resp.ok) throw new Error(`Local server error: ${resp.status}`);
   if (!resp.body) throw new Error('Local server returned no response stream');
 
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let accumulated = '';
+  let reasoningAccumulated = '';
   let buffer = '';
+  let receivedFirstToken = false;
   const contentFilter = createThinkingContentFilter(content => {
     accumulated += content;
     onChunk(content);
-  }, onThinking);
-  let streamDone = false;
-  // Per-chunk stall timeout — local Ollama can hang mid-stream if the
-  // model crashes / OOMs / loses GPU access; fail loud after 45s so
-  // the user can fall back to regex instead of waiting forever.
-  const STALL_MS = 45000;
-  const readWithStall = () => new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
-    const t = setTimeout(() => {
-      try { reader.cancel(); } catch (e) {}
-      reject(new Error(`Local PII stream stalled — no data for ${Math.round(STALL_MS / 1000)}s. Stop and use regex instead.`));
-    }, STALL_MS);
-    reader.read().then(
-      (r) => { clearTimeout(t); resolve(r); },
-      (e) => { clearTimeout(t); reject(e); },
-    );
+  }, thinking => {
+    reasoningAccumulated += thinking;
+    if (onThinking) onThinking(thinking);
   });
+  let streamDone = false;
+  // Use a longer first-token allowance for cold model load + prefill, then a
+  // tighter mid-stream stall guard so a crashed GPU/server fails loud.
+  const readWithStall = () => {
+    const stallMs = receivedFirstToken ? PII_MID_STREAM_STALL_MS : PII_FIRST_TOKEN_STALL_MS;
+    return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+      const t = setTimeout(() => {
+        try { reader.cancel(); } catch (e) {}
+        reject(new Error(`Local PII stream stalled — no data for ${Math.round(stallMs / 1000)}s. Stop and use regex instead.`));
+      }, stallMs);
+      reader.read().then(
+        (r) => { clearTimeout(t); resolve(r); },
+        (e) => { clearTimeout(t); reject(e); },
+      );
+    });
+  };
 
   const processLine = (line: string) => {
     const trimmed = line.trim();
@@ -430,8 +483,15 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
     const delta = json.choices?.[0]?.delta;
     if (!delta) return false;
     const reasoning = delta.reasoning_content || delta.reasoning;
-    if (reasoning && onThinking) onThinking(reasoning);
-    if (delta.content) contentFilter.push(delta.content);
+    if (reasoning) {
+      receivedFirstToken = true;
+      reasoningAccumulated += reasoning;
+      if (onThinking) onThinking(reasoning);
+    }
+    if (delta.content) {
+      receivedFirstToken = true;
+      contentFilter.push(delta.content);
+    }
     return false;
   };
 
@@ -451,10 +511,14 @@ export async function sanitizeWithOllamaStreaming(pdfText: string, onChunk: (chu
     contentFilter.flush();
   } finally {
     reader.releaseLock();
-    unloadOllamaPIIModel();
+    void unloadOllamaPIIModel();
   }
 
-  return finalizePIIResult(stripThinkingTags(accumulated), pdfText, redaction);
+  const cleaned = stripThinkingTags(accumulated);
+  if (!cleaned && reasoningAccumulated.trim()) {
+    throw new Error('Local PII model returned only reasoning without scrubbed text. Choose a non-thinking model in Settings → Privacy or use regex.');
+  }
+  return finalizePIIResult(cleaned, pdfText, redaction);
 }
 
 export async function sanitizeWithOllama(pdfText: string) {
@@ -471,22 +535,26 @@ export async function sanitizeWithOllama(pdfText: string) {
     const baseUrl = piiUrl.replace(/\/+$/, '');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
-      method: 'POST',
-      redirect: 'error',
+    const resp = await fetchPiiCompletionWithFallback(
+      `${baseUrl}/v1/chat/completions`,
       headers,
-      body: JSON.stringify({
+      {
         model: piiModel,
         messages: [{ role: 'user', content: promptText }],
         stream: false,
         temperature: 0,
         reasoning_effort: 'none',
-      }),
-      signal: AbortSignal.timeout(90000)
-    });
+      },
+      PII_NON_STREAM_TIMEOUT_MS,
+    );
     if (!resp.ok) throw new Error(`Local server error: ${resp.status}`);
     const data = await resp.json() as PrivacyCompletion;
-    const result = stripThinkingTags(data.choices?.[0]?.message?.content || '');
+    const rawContent = data.choices?.[0]?.message?.content || '';
+    const reasoningOnly = data.choices?.[0]?.message?.reasoning_content || data.choices?.[0]?.message?.reasoning || '';
+    const result = stripThinkingTags(rawContent);
+    if (!result && (reasoningOnly || /<(?:think|thinking|thought)>/i.test(rawContent))) {
+      throw new Error('Local PII model returned only reasoning without scrubbed text. Choose a non-thinking model in Settings → Privacy or use regex.');
+    }
     return finalizePIIResult(result, pdfText, redaction);
   } catch (e) {
     if (getErrorName(e) === 'TimeoutError' || getErrorMessage(e).includes('timed out')) {
@@ -494,7 +562,7 @@ export async function sanitizeWithOllama(pdfText: string) {
     }
     throw e;
   } finally {
-    unloadOllamaPIIModel();
+    void unloadOllamaPIIModel();
   }
 }
 

@@ -150,7 +150,7 @@ async function refreshModels() {
       await fetchCustomApiModels(getCustomApiUrl(), getCustomApiKey(), { isCurrent: request.current });
     } else if (state.provider === 'ollama') {
       const config = getOllamaConfig();
-      const result = await discoverLocalAI(config.url, config.apiKey, { force: true });
+      const result = await discoverLocalAI(config.url, config.apiKey, { force: true, probeCapabilities: true });
       if (request.current()) cacheLocalAiModelDetails(result.modelDetails || [], result.provider === 'ollama');
     }
   } catch (error) {

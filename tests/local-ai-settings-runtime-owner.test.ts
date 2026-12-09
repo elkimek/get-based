@@ -27,6 +27,10 @@ it('retains full domain vision/reasoning/runtime metadata while projecting check
   initSettingsOllamaCheck(); await vi.waitFor(() => expect(view.getStatus().status).toBe('connected'));
   expect(state.selected).toBe('new'); expect(getCachedLocalAiModelDetails().modelDetails[0]).toMatchObject({ vision: true, nativeModelKey: 'NATIVE', loadedInstanceId: 'INSTANCE', reasoning: { allowedOptions: ['high'] } });
   expect(JSON.stringify(view.getSnapshot())).not.toContain('NATIVE'); expect(JSON.stringify(view.getSnapshot())).not.toContain('KEY');
+  const persistedRaw = localStorage.getItem('labcharts-ollama-models') || '';
+  expect(persistedRaw).toContain('"vision":true'); expect(persistedRaw).not.toContain('NATIVE'); expect(persistedRaw).not.toContain('INSTANCE'); expect(persistedRaw).not.toContain('KEY');
+  delete (window as { _lastOllamaModelDetails?: unknown })._lastOllamaModelDetails;
+  expect(getCachedLocalAiModelDetails().modelDetails[0]).toMatchObject({ name: 'new', vision: true, loaded: null, reasoning: { allowedOptions: ['high'] } });
 });
 it('cannot apply delayed hardware advice to another mounted owner or changed model', async () => {
   const view = host(), detection = deferred<typeof hardware>(); state.hardware.mockReturnValueOnce(detection.promise);

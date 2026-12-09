@@ -45,7 +45,7 @@ import {
   localAiEndpointsShareMachine,
   releaseLocalAiModels,
 } from './local-ai-lifecycle.js';
-import { isLocalAiLoopbackUrl } from './local-ai-provider-shared.js';
+import { formatLocalAiModelDisplayName, isLocalAiLoopbackUrl } from './local-ai-provider-shared.js';
 import { getLocalAiProviderAdapter } from './local-ai-provider-registry.js';
 import { detectHardware, saveHardwareOverride, getHardwareOverride } from './hardware.js';
 import {
@@ -91,6 +91,7 @@ export function hydrateLocalAiSettings(host = document.querySelector<HTMLElement
     copy: copyOllamaPullCmd,
     applyOverride: applyHardwareOverride,
     clearOverride: clearHardwareOverride,
+    unload: releaseLoadedLocalAiVram,
   });
   if (view !== previous) {
     const config = readLocalAiConnectionConfig();
@@ -107,6 +108,9 @@ function discoveryErrorText(result: DiscoveryView | null | undefined): string {
     const port = new URL(result?.baseUrl || '').port;
     if (port === '1234') return 'No API answered on port 1234. In LM Studio, start the Developer server and enable CORS for browser access.';
     if (port === '8888') return 'No API answered on port 8888. Start Unsloth Studio, then check its API key and browser access settings.';
+    if (port === '8080') return 'No API answered on port 8080. Start llama-server (for example: llama-server -m model.gguf --port 8080) and ensure it is listening.';
+    if (port === '8000') return 'No API answered on port 8000. Start vLLM (for example: vllm serve <model> --port 8000 --allowed-origins \'["<origin>"]\') and ensure it is listening.';
+    if (port === '1337') return 'No API answered on port 1337. Start the Jan Local API Server and enable CORS in its settings.';
   } catch {}
   return LOCAL_AI_NOT_CONNECTED_TEXT;
 }
@@ -129,8 +133,9 @@ async function applyMainDiscoveryResult(result: DiscoveryView, owner = captureMa
   if (!models.includes(selectedModel) && reconcileModel) { selectedModel = models[0]!; setOllamaMainModel(selectedModel); }
   const execution = getLocalAiExecutionLocation(result.baseUrl || owner.config.url, selectedModel);
   const location = execution === 'cloud' ? 'cloud' : execution === 'local' ? 'this device' : execution === 'lan' ? 'LAN server' : 'remote server';
-  view.refresh({ ...localAiLocationSnapshot(owner.config.url, selectedModel), selectedModel, models: models.map(value => ({ value, label: value })), advisor: view.getSnapshot().advisor });
-  view.setStatus('connected', `Connected via ${getLocalAiProviderAdapter(result.provider).label} (${selectedModel} · ${location})`, connectionController.isPending());
+  const selectedDisplay = formatLocalAiModelDisplayName(selectedModel) || selectedModel;
+  view.refresh({ ...localAiLocationSnapshot(owner.config.url, selectedModel), selectedModel, models: models.map(value => ({ value, label: formatLocalAiModelDisplayName(value) || value })), advisor: view.getSnapshot().advisor });
+  view.setStatus('connected', `Connected via ${getLocalAiProviderAdapter(result.provider).label} (${selectedDisplay} · ${location})`, connectionController.isPending());
   const details = checkedAdvisorModels(result.modelDetails || []);
   cacheLocalAiModelDetails(result.modelDetails || [], result.provider === 'ollama');
   await renderModelAdvisor(details, null, result.provider === 'ollama');
@@ -152,7 +157,7 @@ export function initSettingsOllamaCheck(): void {
   if (connectionController.isPending()) return;
   owner.view.setStatus('testing', 'Checking connection...');
   // Opening Settings is passive; explicit Test is the activation boundary.
-  void discoverLocalAI(owner.config.url, owner.config.apiKey, { force: true }).then(async result => {
+  void discoverLocalAI(owner.config.url, owner.config.apiKey, { force: true, probeCapabilities: true }).then(async result => {
     if (generation !== mainDiscoveryGeneration || !owner.current()) return;
     await applyMainDiscoveryResult(result, owner);
     if (!owner.current()) return;
@@ -242,10 +247,12 @@ function localAiEndpointKind(url: string, savedConfig: LocalAiEndpointConfig = r
     const savedMode = String(savedConfig?.mode || '').toLowerCase();
     let savedOrigin = '';
     try { savedOrigin = new URL(savedConfig?.url || '').origin; } catch {}
-    if (parsed.origin === savedOrigin && ['ollama', 'lmstudio', 'unsloth'].includes(savedMode)) return savedMode;
+    if (parsed.origin === savedOrigin && ['ollama', 'lmstudio', 'unsloth', 'llamacpp', 'vllm'].includes(savedMode)) return savedMode;
     const identity = `${parsed.hostname}:${parsed.port}`.toLowerCase();
     if (identity.includes('unsloth') || parsed.port === '8888') return 'unsloth';
     if (identity.includes('lmstudio') || identity.includes('lm-studio') || parsed.port === '1234') return 'lmstudio';
+    if (identity.includes('llamacpp') || identity.includes('llama-server') || parsed.port === '8080') return 'llamacpp';
+    if (identity.includes('vllm') || parsed.port === '8000') return 'vllm';
     if (identity.includes('ollama') || parsed.port === '11434') return 'ollama';
   } catch {}
   return 'openai-compatible';
@@ -259,10 +266,16 @@ export function getLocalAiCorsHelpText(url: string, options: { userAgent?: strin
     const command = isLocalAiLoopbackUrl(url)
       ? 'unsloth studio -p 8888 --disable-tools'
       : 'unsloth studio -H 0.0.0.0 -p 8888 --disable-tools';
-    return `Blocked by CORS \u2014 Unsloth answered but did not allow ${origin}. Unsloth has no CORS toggle; its desktop/API-only backend accepts only its own app. Start its browser-capable CLI server with: ${command}, then use its API key.`;
+    return `Blocked by CORS \u2014 Unsloth answered but did not allow ${origin}. Start its browser-capable CLI server with: ${command} (or set UNSLOTH_CORS_ORIGINS="${origin}" for desktop/locked-down mode), then use its API key.`;
   }
   if (provider === 'lmstudio') {
     return `Blocked by CORS \u2014 LM Studio did not allow ${origin}. Enable CORS in its Developer server settings, or restart it with: lms server start --cors. Keep API authentication enabled for LAN access.`;
+  }
+  if (provider === 'llamacpp') {
+    return `Blocked by CORS \u2014 llama.cpp did not allow ${origin}. Ensure your reverse proxy or llama-server forwards Access-Control-Allow-Origin for ${origin}.`;
+  }
+  if (provider === 'vllm') {
+    return `Blocked by CORS \u2014 vLLM did not allow ${origin}. Restart vLLM with: --allowed-origins '["${origin}"]'.`;
   }
   const isMac = /Mac/i.test(ua);
   const isWin = /Win/i.test(ua);
@@ -304,15 +317,33 @@ export async function testOllamaConnection(): Promise<void> {
     normalize: normalizeLocalAiBaseUrl, mixedContent: isHttpsToNonLocalhost,
     sharesMachine: localAiEndpointsShareMachine,
     preflight: async (url, apiKey) => {
-      try { await fetch(`${url}/v1/models`, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
+      // FastAPI-based servers (Unsloth Studio, vLLM) reject HEAD /v1/models
+      // with 405; use GET for them while retaining HEAD for other servers.
+      const method = ['unsloth', 'vllm'].includes(localAiEndpointKind(url)) ? 'GET' : 'HEAD';
+      try { await fetch(`${url}/v1/models`, { method, redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
       catch (error) { return getLocalAiPreflightHelp(error, url); }
       return null;
     },
     discover: (url, apiKey) => discoverLocalAI(url, apiKey, { force: true }),
     release: releasePreviousLocalAiBeforeSwitch,
     activate: (endpoint, modelId) => requestProviderActivation('ollama', { endpoint, modelId }),
-    persist: async (config, model) => { await saveOllamaConfig(config); setOllamaMainModel(model); },
-    present: (view, result) => applyMainDiscoveryResult(result, captureMainView(view)),
+    persist: async (config, model) => {
+      await saveOllamaConfig(config);
+      setOllamaMainModel(model);
+      const view = getLocalAiSettingsView();
+      if (view && sameLocalAiConnection(config, readLocalAiConnectionConfig())) {
+        view.setConnection({ url: config.url, apiKey: config.apiKey });
+      }
+    },
+    present: async (view, result) => {
+      const owner = captureMainView(view);
+      // Enrich Ollama capabilities (/api/show) only after explicit activation
+      // and persistence so unapproved endpoints receive GET/HEAD probes only.
+      const enriched = result.provider === 'ollama'
+        ? await discoverLocalAI(owner.config.url, owner.config.apiKey, { force: true, probeCapabilities: true }).catch(() => result)
+        : result;
+      await applyMainDiscoveryResult(enriched, owner);
+    },
     errorText: discoveryErrorText,
     committed: () => { updatePrivacyStatusCardFromRuntime(); returnToChatIfOnboarding(); },
   });
@@ -339,7 +370,8 @@ export async function testPIIOllamaConnection() {
     return;
   }
   try {
-    try { await fetch(`${url}/v1/models`, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
+    const piiMethod = ['unsloth', 'vllm'].includes(localAiEndpointKind(url)) ? 'GET' : 'HEAD';
+    try { await fetch(`${url}/v1/models`, { method: piiMethod, redirect: 'error', signal: AbortSignal.timeout(3000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) }); }
     catch (preErr) {
       const help = await getLocalAiPreflightHelp(preErr, url);
       if (!current()) return;
@@ -373,9 +405,35 @@ export async function refreshModelAdvisor(): Promise<void> {
   const owner = captureMainView(), generation = ++mainDiscoveryGeneration;
   if (!owner.view || connectionController.isPending()) return;
   try {
-    const result = await discoverLocalAI(owner.config.url, owner.config.apiKey, { force: true });
+    const result = await discoverLocalAI(owner.config.url, owner.config.apiKey, { force: true, probeCapabilities: true });
     if (generation === mainDiscoveryGeneration && owner.current()) await applyMainDiscoveryResult(result, owner);
   } catch { if (owner.current()) owner.view.setStatus('disconnected', LOCAL_AI_NOT_CONNECTED_TEXT); }
+}
+
+export async function releaseLoadedLocalAiVram(): Promise<void> {
+  const owner = captureMainView();
+  if (!owner.view || connectionController.isPending()) return;
+  const cached = getCachedLocalAiDiscovery(owner.config.url, owner.config.apiKey);
+  const discovery = cached || { provider: owner.config.mode, modelDetails: getCachedLocalAiModelDetails().modelDetails };
+  const plan = getLocalAiReleasePlan(discovery);
+  if (!plan.supported || !plan.models.length) return;
+  owner.view.setStatus('testing', `Releasing ${plan.providerLabel} VRAM...`, true);
+  try {
+    const outcome = await releasePlan(plan, owner.config);
+    if (!owner.current()) return;
+    if (outcome.complete) {
+      clearLocalAiRuntimeUse(owner.config.url);
+      showNotification(`${plan.providerLabel} VRAM released.`, 'success', 4000);
+    } else {
+      showNotification(`Could not release ${outcome.failedModels.join(', ')} from ${plan.providerLabel}.`, 'error', 6000);
+    }
+    await refreshModelAdvisor();
+  } catch {
+    if (owner.current()) {
+      showNotification(`Could not release ${plan.providerLabel} VRAM.`, 'error', 6000);
+      await refreshModelAdvisor();
+    }
+  }
 }
 export async function copyOllamaPullCmd(command: string): Promise<void> {
   const owner = captureMainView();

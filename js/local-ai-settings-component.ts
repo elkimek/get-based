@@ -15,6 +15,7 @@ export function mountLocalAiSettings(host: HTMLElement, initial: LocalAiSettings
   const owner = mount(LocalAiSettings, { target: host, props: { initial, actions: {
     test: () => run(actions.test), select: model => run(() => actions.select(model)), copy: command => run(() => actions.copy(command)),
     applyOverride: value => run(() => actions.applyOverride(value)), clearOverride: () => run(actions.clearOverride),
+    ...(actions.unload ? { unload: () => run(() => actions.unload?.()) } : {}),
   } } });
   component = owner; flushSync();
   const root = host.querySelector('[data-local-ai-settings-view]');

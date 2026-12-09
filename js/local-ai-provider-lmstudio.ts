@@ -4,7 +4,7 @@ import { createInitialResponseTimeout, FETCH_REQUEST_TIMEOUT_MS } from './api-tr
 import {
   createLocalAiHeaders,
   getLocalAiExecutionLocation,
-  isLikelyEmbeddingModel,
+  isNonChatLocalModel,
   localAiDiscoveryError,
   localAiFetchFailure,
   localAiResult,
@@ -19,10 +19,15 @@ import type { LocalAiModel } from './local-ai-provider-shared.js';
 
 interface NativeInstance { id?: unknown; config?: { context_length?: unknown } | null }
 interface NativeModel {
-  key?: unknown; selected_variant?: unknown; loaded_instances?: unknown;
+  key?: unknown; display_name?: unknown; selected_variant?: unknown; loaded_instances?: unknown;
   size_bytes?: unknown; type?: unknown; params_string?: unknown;
   quantization?: { name?: unknown } | null; architecture?: unknown; publisher?: unknown; format?: unknown;
-  max_context_length?: unknown; capabilities?: { vision?: unknown; reasoning?: { allowed_options?: unknown; default?: unknown } | null } | null;
+  max_context_length?: unknown;
+  capabilities?: {
+    vision?: unknown;
+    trained_for_tool_use?: unknown;
+    reasoning?: { allowed_options?: unknown; default?: unknown } | null;
+  } | null;
 }
 interface LMStudioModel extends LocalAiModel {
   reasoning?: { allowedOptions?: unknown; default?: unknown } | null;
@@ -103,6 +108,7 @@ function enrichWithLMStudioModel(detail: LocalAiModel, model: NativeModel | null
   const reasoning = model.capabilities?.reasoning;
   return {
     ...detail,
+    ...(typeof model.display_name === 'string' && model.display_name.trim() ? { displayName: model.display_name.trim() } : {}),
     type: model.type || detail.type,
     size: exactSize || detail.size,
     sizeSource: exactSize ? 'lmstudio' : detail.sizeSource,
@@ -115,6 +121,7 @@ function enrichWithLMStudioModel(detail: LocalAiModel, model: NativeModel | null
     contextLength: Number(loadedInstance?.config?.context_length) || 0,
     maxContextLength: Number(model.max_context_length) || detail.maxContextLength,
     vision: typeof model.capabilities?.vision === 'boolean' ? model.capabilities.vision : null,
+    ...(typeof model.capabilities?.trained_for_tool_use === 'boolean' ? { supportsTools: model.capabilities.trained_for_tool_use } : {}),
     reasoning: reasoning ? {
       allowedOptions: Array.isArray(reasoning.allowed_options) ? reasoning.allowed_options.slice() : [],
       default: reasoning.default || null,
@@ -160,16 +167,18 @@ function mergeLMStudioModelDetails(rawOpenAIModels: Array<Parameters<typeof pars
   const nativeIndex = indexLMStudioModels(nativeModels);
   const openAIDetails = rawOpenAIModels
     .map(model => parseOpenAICompatibleModel(model, baseUrl))
-    .filter(model => model.name
-      && model.type !== 'embedding'
-      && nativeIndex.get(model.name)?.type !== 'embedding'
-      && !isLikelyEmbeddingModel(model.name))
+    .filter(model => {
+      const nativeModel = nativeIndex.get(model.name);
+      return model.name
+        && !isNonChatLocalModel(model, model.name)
+        && (!nativeModel || !isNonChatLocalModel({ type: nativeModel.type }, model.name));
+    })
     .map(model => enrichWithLMStudioModel(model, nativeIndex.get(model.name), baseUrl));
   const representedNativeKeys = new Set(openAIDetails.map(detail => detail.nativeModelKey).filter(Boolean));
   const nativeOnlyDetails = nativeModels
-    .filter(model => model?.type !== 'embedding' && !representedNativeKeys.has(model?.key))
+    .filter(model => !isNonChatLocalModel({ type: model?.type }, model?.key) && !representedNativeKeys.has(model?.key))
     .map(model => nativeLMStudioModelDetail(model, baseUrl))
-    .filter(detail => detail?.name && !isLikelyEmbeddingModel(detail.name));
+    .filter(detail => detail?.name && !isNonChatLocalModel(detail, detail.name));
   return dedupeLMStudioAliases([...openAIDetails, ...nativeOnlyDetails as LMStudioModel[]]);
 }
 

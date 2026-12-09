@@ -78,7 +78,8 @@ import { encryptedSetCredentialItem, updateKeyCache } from '../js/crypto.js';
 import { configureApiProviderStorageRuntimeDeps } from '../js/api-provider-storage-runtime.js';
 import { configureAppExtension } from '../js/app-extension-runtime.js';
 import { checkOpenAICompatible, clearLocalAiDiscovery, discoverLocalAI } from '../js/local-ai-discovery.js';
-import { estimateLocalAiPromptTokens } from '../js/api-local.js';
+import { callOpenAICompatibleLocalAPI, estimateLocalAiPromptTokens } from '../js/api-local.js';
+import { callOpenAICompatibleAPI } from '../js/api-openai-compatible.js';
 import { LOCAL_AI_PROVIDER_ADAPTERS, getLocalAiProviderCapabilities } from '../js/local-ai-provider-registry.js';
 import { inferWithLMStudioNativeProvider, loadLMStudioModelWithContext } from '../js/local-ai-provider-lmstudio.js';
 import { inferWithOllamaNativeProvider } from '../js/local-ai-provider-ollama.js';
@@ -102,6 +103,8 @@ import {
   fetchRoutstrModels,
   hasAIProvider,
   isRoutstrPrivateModeActive,
+  modelMetadataSupportsVision,
+  saveOllamaConfig,
   setAIPaused,
   setAIProvider,
   setCustomApiModel,
@@ -464,6 +467,8 @@ describe('AI provider request contracts', () => {
       'lmstudio',
       'ollama',
       'unsloth',
+      'llamacpp',
+      'vllm',
       'openai-compatible',
     ]);
     expect(getLocalAiProviderCapabilities('lmstudio')).toMatchObject({
@@ -479,6 +484,18 @@ describe('AI provider request contracts', () => {
     expect(getLocalAiProviderCapabilities('unsloth')).toMatchObject({
       providerIdentity: true,
       loadedModelState: true,
+      performanceStats: 'native',
+      modelUnload: true,
+    });
+    expect(getLocalAiProviderCapabilities('llamacpp')).toMatchObject({
+      providerIdentity: true,
+      loadedModelState: true,
+      performanceStats: 'native',
+    });
+    expect(getLocalAiProviderCapabilities('vllm')).toMatchObject({
+      providerIdentity: true,
+      loadedModelState: true,
+      structuredOutput: true,
     });
     expect(getLocalAiProviderCapabilities('unknown-provider')).toMatchObject({
       nativeModelDiscovery: false,
@@ -497,17 +514,24 @@ describe('AI provider request contracts', () => {
     const ollama = getLocalAiCorsHelpText('http://ai-box.test:11434', options);
     const lmStudio = getLocalAiCorsHelpText('http://ai-box.test:1234', options);
     const unsloth = getLocalAiCorsHelpText('http://ai-box.test:8888', options);
+    const llamaCpp = getLocalAiCorsHelpText('http://ai-box.test:8080', options);
+    const vllm = getLocalAiCorsHelpText('http://ai-box.test:8000', options);
     const generic = getLocalAiCorsHelpText('http://ai-box.test:9000', options);
 
     expect(ollama).toContain('Ollama');
-    expect(ollama).not.toMatch(/LM Studio|Unsloth/);
+    expect(ollama).not.toMatch(/LM Studio|Unsloth|vLLM/);
     expect(lmStudio).toContain('LM Studio');
-    expect(lmStudio).not.toMatch(/Ollama|Unsloth/);
-    expect(unsloth).toContain('Unsloth has no CORS toggle');
+    expect(lmStudio).not.toMatch(/Ollama|Unsloth|vLLM/);
+    expect(unsloth).toContain('UNSLOTH_CORS_ORIGINS');
     expect(unsloth).toContain('unsloth studio -H 0.0.0.0 -p 8888 --disable-tools');
-    expect(unsloth).not.toMatch(/Ollama|LM Studio/);
+    expect(unsloth).not.toMatch(/Ollama|LM Studio|vLLM/);
+    expect(llamaCpp).toContain('llama.cpp');
+    expect(llamaCpp).not.toMatch(/Ollama|LM Studio|Unsloth|vLLM/);
+    expect(vllm).toContain('vLLM');
+    expect(vllm).toContain('--allowed-origins \'["http://127.0.0.1:8000"]\'');
+    expect(vllm).not.toMatch(/Ollama|LM Studio|Unsloth/);
     expect(generic).toContain('this Local AI endpoint');
-    expect(generic).not.toMatch(/Ollama|LM Studio|Unsloth/);
+    expect(generic).not.toMatch(/Ollama|LM Studio|Unsloth|vLLM/);
   });
 
   it('releases loaded models through each provider native lifecycle contract', async () => {
@@ -1069,6 +1093,260 @@ describe('AI provider request contracts', () => {
       'http://unsloth.test/api/inference/status',
     ]);
     expect(requestedUrls.some(url => url.endsWith('/api/tags') || url.endsWith('/api/ps'))).toBe(false);
+  });
+
+  it('identifies llama.cpp metadata, vision, context, timings, and skips Ollama probes', async () => {
+    const requestedUrls: string[] = [];
+    const ggufPath = '/home/user/.models/ThinkingCap-Qwen3.8-27B-Q4_K_M.gguf';
+    globalThis.fetch = vi.fn(async url => {
+      const href = String(url);
+      requestedUrls.push(href);
+      if (href.endsWith('/api/v1/models')) return jsonResponse({}, { status: 404 });
+      if (href.endsWith('/v1/models')) return jsonResponse({
+        data: [
+          {
+            id: ggufPath,
+            owned_by: 'llamacpp',
+            architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+            meta: { n_ctx: 16384, n_ctx_train: 262144, n_params: 27_320_000_000, size: 17_431_404_544, ftype: 'Q4_K - Medium' },
+          },
+          { id: 'mmwillet2/Kokoro_GGUF', owned_by: 'llamacpp', task: 'text-to-speech' },
+        ],
+      });
+      if (href.endsWith('/v1/chat/completions')) return jsonResponse({
+        choices: [{ message: { content: '<think>checking numbers</think>\nFinal answer' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 120, completion_tokens: 14 },
+        timings: { prompt_ms: 820.4, predicted_per_second: 38.5, predicted_n: 14 },
+      });
+      throw new Error(`Unexpected URL: ${href}`);
+    });
+
+    const discovery = await discoverLocalAI('http://localhost:8080', '', { force: true });
+    expect(discovery.provider).toBe('llamacpp');
+    expect(discovery.models).toEqual([ggufPath]);
+    expect(discovery.modelDetails[0]).toMatchObject({
+      name: ggufPath,
+      displayName: 'ThinkingCap-Qwen3.8-27B-Q4_K_M',
+      source: 'llamacpp',
+      loaded: true,
+      vision: true,
+      contextLength: 16384,
+      maxContextLength: 262144,
+      size: 17_431_404_544,
+      sizeSource: 'reported',
+      paramSize: '27B',
+      quantLevel: 'Q4_K_M',
+    });
+    expect(requestedUrls.some(url => url.endsWith('/api/tags') || url.endsWith('/api/ps'))).toBe(false);
+
+    await saveOllamaConfig({ url: 'http://localhost:8080', mode: 'llamacpp', model: ggufPath, apiKey: '' });
+    setOllamaMainModel(ggufPath);
+    const response = await callOpenAICompatibleLocalAPI({
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 256,
+    });
+    expect(response.text).toBe('Final answer');
+    expect(response.diagnostics?.performance).toMatchObject({
+      tokensPerSecond: 38.5,
+      timeToFirstTokenMs: 820,
+    });
+  });
+
+  it('identifies vLLM max_model_len, alias root metadata, skips Ollama probes, and falls back when tool flags are absent', async () => {
+    const requestedUrls: string[] = [];
+    globalThis.fetch = vi.fn(async url => {
+      const href = String(url);
+      requestedUrls.push(href);
+      if (href.endsWith('/api/v1/models')) return jsonResponse({}, { status: 404 });
+      if (href.endsWith('/v1/models')) return jsonResponse({
+        object: 'list',
+        data: [
+          {
+            id: 'clinic-chat',
+            object: 'model',
+            owned_by: 'vllm',
+            root: 'Qwen/Qwen3-32B-FP8',
+            parent: null,
+            max_model_len: 16384,
+          },
+          {
+            id: 'BAAI/bge-m3',
+            object: 'model',
+            owned_by: 'vllm',
+            root: 'BAAI/bge-m3',
+            max_model_len: 8192,
+          },
+        ],
+      });
+      if (href.endsWith('/v1/chat/completions')) {
+        return jsonResponse({
+          error: {
+            message: '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
+            type: 'BadRequestError',
+            code: 400,
+          },
+        }, { status: 400 });
+      }
+      throw new Error(`Unexpected URL: ${href}`);
+    });
+
+    const discovery = await discoverLocalAI('http://localhost:8000', '', { force: true });
+    expect(discovery.provider).toBe('vllm');
+    expect(discovery.models).toEqual(['clinic-chat']);
+    expect(discovery.modelDetails[0]).toMatchObject({
+      name: 'clinic-chat',
+      displayName: 'clinic-chat',
+      source: 'vllm',
+      loaded: true,
+      runningStatusKnown: true,
+      contextLength: 16384,
+      maxContextLength: 16384,
+      paramSize: '32B',
+      quantLevel: 'FP8',
+      size: 32_000_000_000,
+      sizeSource: 'estimated',
+    });
+    expect(requestedUrls.some(url => url.endsWith('/api/tags') || url.endsWith('/api/ps'))).toBe(false);
+
+    await saveOllamaConfig({ url: 'http://localhost:8000', mode: 'vllm', model: 'clinic-chat', apiKey: '' });
+    setOllamaMainModel('clinic-chat');
+    await expect(callOpenAICompatibleLocalAPI({
+      messages: [{ role: 'user', content: 'Check my labs' }],
+      maxTokens: 256,
+      tools: [{ type: 'function', function: { name: 'lookup', description: 'Look up labs', parameters: { type: 'object', properties: {} } } }],
+    })).rejects.toMatchObject({ code: 'ai_tools_unsupported' });
+  });
+
+  it('filters Unsloth non-chat models, reads resident GPU VRAM, and supports Unsloth unload', async () => {
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const href = String(url);
+      calls.push({ url: href, method: init.method, body: typeof init.body === 'string' ? init.body : undefined });
+      if (href.endsWith('/api/v1/models')) return jsonResponse({}, { status: 404 });
+      if (href.endsWith('/v1/models')) return jsonResponse({
+        data: [
+          { id: 'unsloth/Qwen4-35B-A3B-GGUF', owned_by: 'unsloth-studio', quant: 'UD-Q5_K_S', loaded: true },
+          { id: 'mmwillet2/Kokoro_GGUF', owned_by: 'unsloth-studio', task: 'text-to-speech', loaded: false },
+        ],
+      });
+      if (href.endsWith('/api/inference/status')) return jsonResponse({
+        active_model: 'unsloth/Qwen4-35B-A3B-GGUF',
+        context_length: 32768,
+        is_vision: true,
+        resident_mib: 22528,
+        resident_on_gpu: true,
+      });
+      if (href.endsWith('/models/unload')) return jsonResponse({ status: 'unloaded' });
+      throw new Error(`Unexpected URL: ${href}`);
+    });
+
+    const discovery = await discoverLocalAI('http://localhost:8888', 'sk-unsloth', { force: true });
+    expect(discovery.models).toEqual(['unsloth/Qwen4-35B-A3B-GGUF']);
+    expect(discovery.modelDetails[0]).toMatchObject({
+      quantLevel: 'UD-Q5_K_S',
+      size: Math.round(35 * 0.65 * 1e9),
+      vramAllocated: 22528 * 1024 * 1024,
+      vision: true,
+      loaded: true,
+    });
+
+    const release = await releaseLocalAiModels({ baseUrl: 'http://localhost:8888', apiKey: 'sk-unsloth', discovery });
+    expect(release.complete).toBe(true);
+    expect(calls.find(c => c.url.endsWith('/models/unload'))).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ model: 'unsloth/Qwen4-35B-A3B-GGUF' }),
+    });
+  });
+
+  it('extracts Ollama maxContextLength from /api/show, honors mandatory reasoning on native Ollama, and retries thinking-only exhaustion', async () => {
+    const chatBodies: Array<Record<string, unknown>> = [];
+    let chatCall = 0;
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith('/api/v1/models') || href.endsWith('/v1/models')) return jsonResponse({}, { status: 404 });
+      if (href.endsWith('/api/tags')) return jsonResponse({ models: [{ name: 'gpt-oss:20b', size: 12e9 }] });
+      if (href.endsWith('/api/ps')) return jsonResponse({ models: [] });
+      if (href.endsWith('/api/show')) return jsonResponse({
+        capabilities: ['completion', 'thinking'],
+        model_info: { 'gptoss.context_length': 131072 },
+      });
+      if (href.endsWith('/api/chat')) {
+        chatBodies.push(JSON.parse(String(init.body || '{}')));
+        chatCall += 1;
+        if (chatCall === 1) {
+          return jsonResponse({
+            message: { content: '', thinking: 'working through lab values' },
+            done: true,
+            done_reason: 'length',
+            prompt_eval_count: 100,
+            eval_count: 512,
+          });
+        }
+        return jsonResponse({
+          message: { content: '{"testType":"blood"}' },
+          done: true,
+          done_reason: 'stop',
+          prompt_eval_count: 100,
+          eval_count: 18,
+        });
+      }
+      throw new Error(`Unexpected URL: ${href}`);
+    });
+
+    const discovery = await discoverLocalAI('http://localhost:11434', '', { force: true, probeCapabilities: true });
+    expect(discovery.modelDetails[0]).toMatchObject({
+      name: 'gpt-oss:20b',
+      maxContextLength: 131072,
+      reasoning: { allowedOptions: ['low', 'medium', 'high'], default: 'medium' },
+    });
+
+    await saveOllamaConfig({ url: 'http://localhost:11434', mode: 'ollama', model: 'gpt-oss:20b', apiKey: '' });
+    setOllamaMainModel('gpt-oss:20b');
+    const result = await callOpenAICompatibleLocalAPI({
+      messages: [{ role: 'user', content: 'classify' }],
+      maxTokens: 512,
+      jsonMode: true,
+      preferNativeContext: true,
+      reasoningEffort: 'none',
+    });
+    expect(result.text).toBe('{"testType":"blood"}');
+    expect(chatBodies).toHaveLength(2);
+    expect(chatBodies[0]!.think).toBe('low');
+    expect((chatBodies[1]!.options as { num_predict: number }).num_predict).toBeGreaterThan((chatBodies[0]!.options as { num_predict: number }).num_predict);
+  });
+
+  it('strips rejected stream_options on OpenAI-compatible local servers and recognizes Local AI vision metadata', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(async (_url, init = {}) => {
+      const body = JSON.parse(String(init.body || '{}'));
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return jsonResponse({ error: { message: 'Unknown field: stream_options' } }, { status: 400 });
+      }
+      const sse = 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    });
+
+    const chunks: string[] = [];
+    const res = await callOpenAICompatibleAPI(
+      'http://localhost:9000/v1/chat/completions',
+      '',
+      'local-model',
+      'Local AI',
+      { messages: [{ role: 'user', content: 'hi' }], onStream: text => chunks.push(text) },
+      {},
+      { useProxy: false },
+    );
+    expect(res.text).toBe('OK');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]!.stream_options).toEqual({ include_usage: true });
+    expect(bodies[1]!.stream_options).toBeUndefined();
+
+    expect(modelMetadataSupportsVision({ id: 'local-vlm', vision: true } as Parameters<typeof modelMetadataSupportsVision>[0])).toBe(true);
+    localStorage.setItem('labcharts-ollama-models', JSON.stringify([{ name: 'text-only', vision: false }, { name: 'vision-ok', vision: true }]));
+    expect(supportsVision('ollama', 'text-only')).toBe(false);
+    expect(supportsVision('ollama', 'vision-ok')).toBe(true);
+    expect(supportsVision('ollama', 'unknown-model')).toBe(true);
   });
 
   it('includes native LM Studio downloads when the OpenAI model list contains only loaded models', async () => {
