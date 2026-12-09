@@ -4,14 +4,16 @@ import { getErrorMessage } from './caught-error.js';
 import { createInitialResponseTimeout, FETCH_REQUEST_TIMEOUT_MS, LOCAL_AI_FIRST_TOKEN_STALL_MS, readWithStallTimeout } from './api-transport.js';
 import {
   createLocalAiHeaders,
+  expandLocalAiOutputTokensForReasoning,
   getLocalAiExecutionLocation,
-  isLikelyEmbeddingModel,
+  isNonChatLocalModel,
   localAiDiscoveryError,
   localAiFetchFailure,
   localAiResult,
   LOCAL_AI_DISCOVERY_TIMEOUT_MS,
   ollamaPerformanceDiagnostics,
   redactApiSecretText,
+  resolveLocalAiReasoningPlan,
   unavailableLocalAiResult,
 } from './local-ai-provider-shared.js';
 
@@ -23,7 +25,7 @@ interface OllamaModelView {
   details?: { parameter_size?: unknown; quantization_level?: unknown; family?: unknown; format?: unknown; context_length?: unknown } | null;
 }
 interface OllamaEventView {
-  done_reason?: unknown; done?: unknown; error?: unknown; message?: { content?: unknown } | null;
+  done_reason?: unknown; done?: unknown; error?: unknown; message?: { content?: unknown; thinking?: unknown } | null;
   prompt_eval_count?: unknown; eval_count?: unknown; eval_duration?: unknown; load_duration?: unknown;
   prompt_eval_duration?: unknown; thinking_count?: unknown;
 }
@@ -50,7 +52,8 @@ interface OllamaInferenceContext {
   config: { url: string; apiKey?: unknown };
   model: unknown;
   opts: OllamaInferenceOptions;
-  plan?: { maxTokens?: number } | null;
+  plan?: { maxTokens?: number; availableOutputTokens?: number | null } | null;
+  modelDetail?: LocalAiModel | null;
   contextLength?: number;
   nativeContextOverride?: boolean;
 }
@@ -80,21 +83,36 @@ export const ollamaProviderAdapter = Object.freeze({
   unload: unloadOllamaModel,
 });
 
+interface CachedOllamaShowMetadata {
+  capabilities: unknown[];
+  maxContextLength: number;
+}
 const MAX_CACHED_OLLAMA_CAPABILITIES = 200;
-const ollamaCapabilitiesCache = new Map<string, unknown[]>();
+const ollamaCapabilitiesCache = new Map<string, CachedOllamaShowMetadata>();
 
 function ollamaCapabilityKey(baseUrl: string, name: unknown) {
   return `${baseUrl}\n${String(name || '')}`;
 }
 
-function rememberOllamaCapabilities(baseUrl: string, name: string, capabilities: unknown[]) {
+function rememberOllamaCapabilities(baseUrl: string, name: string, metadata: CachedOllamaShowMetadata) {
   const key = ollamaCapabilityKey(baseUrl, name);
   ollamaCapabilitiesCache.delete(key);
-  ollamaCapabilitiesCache.set(key, capabilities);
+  ollamaCapabilitiesCache.set(key, metadata);
   if (ollamaCapabilitiesCache.size > MAX_CACHED_OLLAMA_CAPABILITIES) {
     const oldest = ollamaCapabilitiesCache.keys().next().value;
     if (oldest !== undefined) ollamaCapabilitiesCache.delete(oldest);
   }
+}
+
+function extractOllamaShowContextLength(modelInfo: unknown): number {
+  if (!modelInfo || typeof modelInfo !== 'object' || Array.isArray(modelInfo)) return 0;
+  for (const [key, value] of Object.entries(modelInfo as Record<string, unknown>)) {
+    if (key === 'context_length' || key.endsWith('.context_length')) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return 0;
 }
 
 function indexRunningOllamaModels(rawModels: (OllamaModelView | null | undefined)[]) {
@@ -142,9 +160,16 @@ export async function discoverOllamaProvider({
     }
     const runningIndex = indexRunningOllamaModels(runningRaw);
     const missingCaps = probeCapabilities
-      ? raw.filter(model => (model?.name || model?.model) && !isLikelyEmbeddingModel(model?.name || model?.model) && !Array.isArray(model?.capabilities)).slice(0, 24)
+      ? raw.filter(model => {
+          const name = model?.name || model?.model;
+          if (!name || isNonChatLocalModel(null, name)) return false;
+          const cached = ollamaCapabilitiesCache.get(ollamaCapabilityKey(baseUrl, name));
+          const hasCaps = Array.isArray(model?.capabilities) || !!cached?.capabilities.length;
+          const hasMaxCtx = Number(model?.details?.context_length || model?.context_length) > 0 || (cached?.maxContextLength || 0) > 0;
+          return !hasCaps || !hasMaxCtx;
+        }).slice(0, 24)
       : [];
-    const showCapabilities = new Map<string, unknown[]>();
+    const showMetadata = new Map<string, CachedOllamaShowMetadata>();
     if (missingCaps.length) {
       const showHeaders = createLocalAiHeaders(apiKey, { json: true });
       const showResults = await Promise.allSettled(missingCaps.map(async model => {
@@ -157,27 +182,32 @@ export async function discoverOllamaProvider({
           signal: AbortSignal.timeout(Math.min(timeoutMs, 3000)),
         });
         if (!res.ok) return null;
-        const data = await res.json() as { capabilities?: unknown };
-        return Array.isArray(data?.capabilities) ? { name, capabilities: data.capabilities } : null;
+        const data = await res.json() as { capabilities?: unknown; model_info?: unknown };
+        const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : [];
+        const maxContextLength = extractOllamaShowContextLength(data?.model_info);
+        return (capabilities.length > 0 || maxContextLength > 0) ? { name, capabilities, maxContextLength } : null;
       }));
       for (const item of showResults) {
         if (item.status === 'fulfilled' && item.value) {
-          showCapabilities.set(item.value.name, item.value.capabilities);
-          rememberOllamaCapabilities(baseUrl, item.value.name, item.value.capabilities);
+          const entry = { capabilities: item.value.capabilities, maxContextLength: item.value.maxContextLength };
+          showMetadata.set(item.value.name, entry);
+          rememberOllamaCapabilities(baseUrl, item.value.name, entry);
         }
       }
     }
     const modelDetails = raw.map(model => {
       const name = model?.name || model?.model;
       const running = runningIndex.get(name);
+      const cached = name ? showMetadata.get(String(name)) || ollamaCapabilitiesCache.get(ollamaCapabilityKey(baseUrl, name)) : undefined;
       const capabilities = Array.isArray(model?.capabilities)
         ? model.capabilities as unknown[]
-        : (name ? showCapabilities.get(String(name)) || ollamaCapabilitiesCache.get(ollamaCapabilityKey(baseUrl, name)) || [] : []);
+        : cached?.capabilities || [];
       const supportsThinking = capabilities.includes('thinking');
       const gptOss = /(?:^|[/_.:-])gpt[-_.]?oss(?:$|[/_.:-])/i.test(String(name || ''));
+      const nonChat = isNonChatLocalModel(null, name);
       return {
         name,
-        type: isLikelyEmbeddingModel(name) ? 'embedding' : 'llm',
+        type: nonChat ? 'embedding' : 'llm',
         size: Number(model?.size) || 0,
         sizeSource: Number(model?.size) > 0 ? 'ollama' : 'unknown',
         paramSize: model?.details?.parameter_size || '',
@@ -187,9 +217,10 @@ export async function discoverOllamaProvider({
         loaded: runningStatusKnown ? !!running : null,
         runningStatusKnown,
         contextLength: Number(running?.context_length) || 0,
-        maxContextLength: Number(model?.details?.context_length || model?.context_length) || 0,
+        maxContextLength: Number(model?.details?.context_length || model?.context_length) || cached?.maxContextLength || 0,
         vramAllocated: Number(running?.size_vram) || 0,
         vision: capabilities.includes('vision') ? true : null,
+        ...(capabilities.includes('tools') ? { supportsTools: true } : {}),
         reasoning: supportsThinking ? {
           allowedOptions: gptOss ? ['low', 'medium', 'high'] : ['off', 'on'],
           default: gptOss ? 'medium' : 'on',
@@ -197,7 +228,7 @@ export async function discoverOllamaProvider({
         executionLocation: getLocalAiExecutionLocation(baseUrl, name),
         source: 'ollama',
       };
-    }).filter(model => model.name && model.type !== 'embedding');
+    }).filter(model => model.name && !isNonChatLocalModel(model, model.name));
     return localAiResult('ollama', modelDetails, { runningStatusKnown });
   } catch (error) {
     return unavailableLocalAiResult('ollama', localAiDiscoveryError('parse', {
@@ -207,11 +238,27 @@ export async function discoverOllamaProvider({
 }
 
 export function prepareOllamaNativeRequest({ opts, modelDetail, requiredContext, roundContextLength }: OllamaContextOptions) {
-  if (!opts.preferNativeContext || modelDetail?.source !== 'ollama') return null;
+  if (modelDetail?.source !== 'ollama') return null;
   const currentContext = Number(modelDetail.contextLength) || 0;
   const maxContext = Number(modelDetail.maxContextLength) || 0;
+  // Always use native /api/chat when requested (imports/structured tasks), or
+  // when a non-tool chat prompt would overflow Ollama's loaded/default context
+  // and silently truncate on /v1/chat/completions.
+  const defaultLimit = currentContext > 0 ? currentContext : 4096;
+  const needsContextExpansion = !opts.tools?.length && requiredContext > defaultLimit;
+  if (!opts.preferNativeContext && !needsContextExpansion) return null;
   if (maxContext > 0 && requiredContext > maxContext) {
-    throw new Error(`Local AI context is too small for this request: about ${requiredContext.toLocaleString()} tokens are required, but ${modelDetail.name || 'the model'} supports up to ${maxContext.toLocaleString()}. Use a smaller or chunked input.`);
+    if (opts.preferNativeContext) {
+      throw new Error(`Local AI context is too small for this request: about ${requiredContext.toLocaleString()} tokens are required, but ${modelDetail.name || 'the model'} supports up to ${maxContext.toLocaleString()}. Use a smaller or chunked input.`);
+    }
+    // Ordinary non-tool chat: expand up to maxContext when Ollama is below it,
+    // then let planLocalAiRequest trim output tokens rather than rejecting.
+    if (defaultLimit >= maxContext) return null;
+    return {
+      contextLength: maxContext,
+      nativeContextOverride: currentContext !== maxContext,
+      modelDetail: { ...modelDetail, contextLength: maxContext },
+    };
   }
   const contextLength = currentContext > 0 && currentContext >= requiredContext
     ? currentContext
@@ -313,9 +360,26 @@ async function requestOllamaChat(config: OllamaInferenceContext['config'], opts:
   }
 }
 
-export async function inferWithOllamaNativeProvider({ config, model, opts, plan, contextLength = 0, nativeContextOverride = false }: OllamaInferenceContext) {
+function ollamaReasoningExhaustedError(
+  finishReason: unknown,
+  usage: { inputTokens: number; outputTokens: number },
+) {
+  const error = new Error(
+    'Local AI returned reasoning but no final answer. Reasoning used the output budget; disable thinking for this task or increase the model context/output limit.',
+  ) as Error & { code?: string; usage?: { inputTokens: number; outputTokens: number } };
+  if (isTokenLimitFinish(finishReason)) {
+    error.code = 'local_reasoning_budget_exhausted';
+    error.usage = usage;
+  }
+  return error;
+}
+
+async function runOllamaNativeOnce(
+  { config, model, opts, modelDetail, contextLength = 0, nativeContextOverride = false }: OllamaInferenceContext,
+  maxTokens: number | undefined,
+) {
   const options: Record<string, number> = {};
-  if (plan?.maxTokens) options.num_predict = plan.maxTokens;
+  if (maxTokens) options.num_predict = maxTokens;
   if (contextLength > 0) options.num_ctx = contextLength;
   const requestedTemperature = Number(opts.temperature);
   if (opts.jsonMode) options.temperature = 0;
@@ -329,9 +393,13 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
     ...(Object.keys(options).length ? { options } : {}),
   };
   if (opts.jsonMode) body.format = opts.jsonSchema || 'json';
-  if (opts.jsonMode || ['none', 'off'].includes(opts.reasoningEffort!)) body.think = false;
-  else if (['low', 'medium', 'high'].includes(opts.reasoningEffort!)) body.think = opts.reasoningEffort;
-  else if (opts.reasoningEffort === 'on') body.think = true;
+  const reasoningPlan = resolveLocalAiReasoningPlan(opts, modelDetail);
+  if (reasoningPlan.reasoningDisabled) body.think = false;
+  else if (reasoningPlan.reasoningEffort && ['low', 'medium', 'high'].includes(reasoningPlan.reasoningEffort)) {
+    body.think = reasoningPlan.reasoningEffort;
+  } else if (opts.reasoningEffort === 'on') {
+    body.think = true;
+  }
   let response: Response | null = null;
   let structuredOutputFallback = false;
   let reasoningControlFallback = false;
@@ -370,6 +438,13 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
   if (!opts.onStream) {
     const data = await response.json() as OllamaEventView;
     const text = String(data.message?.content || '').trim();
+    const thinking = String(data.message?.thinking || '').trim();
+    if (!text && thinking) {
+      throw ollamaReasoningExhaustedError(data.done_reason, {
+        inputTokens: Number(data.prompt_eval_count) || 0,
+        outputTokens: Number(data.eval_count) || 0,
+      });
+    }
     if (!text) throw new Error('Ollama returned no final response content.');
     return normalizedOllamaResult(text, data, requestDiagnostics);
   }
@@ -379,6 +454,7 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
   const decoder = new TextDecoder();
   let buffer = '';
   let fullText = '';
+  let thinkingBuf = '';
   let finalEvent: OllamaEventView | null = null;
   let receivedFirstToken = false;
   const handleNdjsonLine = (line: string, boundary: boolean) => {
@@ -390,6 +466,9 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
         receivedFirstToken = true;
         fullText += event.message.content;
         opts.onStream!(fullText);
+      } else if (event.message?.thinking) {
+        receivedFirstToken = true;
+        thinkingBuf += String(event.message.thinking);
       }
       if (event.done === true) finalEvent = event;
     } catch (parseError) {
@@ -425,8 +504,45 @@ export async function inferWithOllamaNativeProvider({ config, model, opts, plan,
     }
     reader.releaseLock();
   }
+  if (!fullText.trim() && thinkingBuf.trim()) {
+    const doneEvent = finalEvent as OllamaEventView | null;
+    throw ollamaReasoningExhaustedError(doneEvent?.done_reason, {
+      inputTokens: Number(doneEvent?.prompt_eval_count) || 0,
+      outputTokens: Number(doneEvent?.eval_count) || 0,
+    });
+  }
   if (!fullText.trim()) throw new Error('Ollama stream ended without response content.');
   return normalizedOllamaResult(fullText, finalEvent, requestDiagnostics);
+}
+
+export async function inferWithOllamaNativeProvider(context: OllamaInferenceContext) {
+  const requestedMaxTokens = context.plan?.maxTokens;
+  try {
+    return await runOllamaNativeOnce(context, requestedMaxTokens);
+  } catch (error) {
+    const budgetError = error as { code?: unknown; usage?: { inputTokens?: number; outputTokens?: number } } | null | undefined;
+    const baseMax = Number(requestedMaxTokens) || 0;
+    const canRetryWithReasoningBudget = budgetError?.code === 'local_reasoning_budget_exhausted'
+      && !context.opts.signal?.aborted
+      && context.opts.requestCurrent?.() !== false
+      && baseMax > 0
+      && (context.opts.jsonMode || baseMax >= 256);
+    const expandedMaxTokens = canRetryWithReasoningBudget
+      ? expandLocalAiOutputTokensForReasoning(baseMax, context.plan?.availableOutputTokens)
+      : baseMax;
+    if (!canRetryWithReasoningBudget || expandedMaxTokens <= baseMax) throw error;
+    const result = await runOllamaNativeOnce(context, expandedMaxTokens);
+    if (budgetError?.usage) {
+      return {
+        ...result,
+        usage: {
+          inputTokens: (budgetError.usage.inputTokens || 0) + (result.usage?.inputTokens || 0),
+          outputTokens: (budgetError.usage.outputTokens || 0) + (result.usage?.outputTokens || 0),
+        },
+      };
+    }
+    return result;
+  }
 }
 
 export async function unloadOllamaModel({ baseUrl, apiKey = '', model, timeoutMs = 5000 }: LocalAiDiscoveryOptions & { model: unknown }) {

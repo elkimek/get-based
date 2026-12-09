@@ -34,6 +34,18 @@ it('uses the native compatible Local AI path for non-Ollama modes without probin
   updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:1234', model: 'exact-model', mode: 'lmstudio', apiKey: 'PRIVATE_SAVED_KEY' }));
   await checkDirectAssistantConnection(selection('ollama'), { isCurrent: () => true }); expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('http://127.0.0.1:1234/v1/models');
 });
+it('falls back to LM Studio /api/v1/models for unloaded downloaded models and rejects non-chat local models', async () => {
+  updateKeyCache('labcharts-ollama', JSON.stringify({ url: 'http://127.0.0.1:1234', model: 'vendor/unloaded-chat', mode: 'lmstudio', apiKey: '' }));
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ models: [{ key: 'vendor/unloaded-chat', type: 'llm', loaded_instances: [] }] }));
+  const ready = await checkDirectAssistantConnection({ ...selection('ollama'), model: 'vendor/unloaded-chat' }, { isCurrent: () => true });
+  expect(ready.modelListed).toBe(true);
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1:1234/v1/models', 'http://127.0.0.1:1234/api/v1/models']);
+
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ data: [{ id: 'mmwillet2/Kokoro_GGUF', task: 'text-to-speech' }] }));
+  await expect(checkDirectAssistantConnection({ ...selection('ollama'), model: 'mmwillet2/Kokoro_GGUF' }, { isCurrent: () => true })).rejects.toMatchObject({ noChangeApplied: true });
+});
 it('preserves the native same-origin Custom API metadata fallback and never probes a completion endpoint', async () => {
   localStorage.setItem('labcharts-custom-url', 'https://custom-fixture.example/api/v1');
   vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 404 })).mockResolvedValueOnce(Response.json({ data: [{ id: 'exact-model' }] }));

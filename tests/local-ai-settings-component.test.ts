@@ -4,7 +4,7 @@ import { flushSync } from '../js/components/LocalAiSettings.svelte.native.js';
 import { mountLocalAiSettings, disposeLocalAiSettings } from '../js/local-ai-settings-component.js';
 import type { LocalAiSettingsActions, LocalAiSettingsSnapshot } from '../js/local-ai-settings-contract.js';
 import { buildLocalAiAdvisor, checkedAdvisorModels, localAiLocationSnapshot } from '../js/local-ai-settings-view.js';
-const actions = (): LocalAiSettingsActions => ({ test: vi.fn(), select: vi.fn(), copy: vi.fn(), applyOverride: vi.fn(), clearOverride: vi.fn() });
+const actions = (): LocalAiSettingsActions => ({ test: vi.fn(), select: vi.fn(), copy: vi.fn(), applyOverride: vi.fn(), clearOverride: vi.fn(), unload: vi.fn() });
 function fixture() {
   const host = document.createElement('div'); document.body.append(host);
   const snapshot: LocalAiSettingsSnapshot = { ...localAiLocationSnapshot('http://localhost:11434','llama3.2'), selectedModel: 'llama3.2', models: [], advisor: null };
@@ -47,4 +47,33 @@ it('checks model projection fields and preserves observed runtime/context and un
   const hardware = { gpu: { name: null, vram: null, unified: false, renderer: null, source: 'remote' }, ram: { gb: null, source: 'unknown' }, cpuThreads: null };
   const advisor = buildLocalAiAdvisor(details,hardware,false,false,'test',null);
   expect(advisor.chips.join(' ')).toContain('2.0 GB VRAM'); expect(advisor.rows[0]!.details).toContain('8,192 token context loaded'); expect(advisor.rows[0]!.details).toContain('16,384 max context'); expect(advisor.rows[1]!.verdict).toBe('Size unknown');
+});
+it('supports quick server presets, unsaved draft notice, clickable advisor selection, capability badges, and VRAM release', () => {
+  const f = fixture(), hardware = { gpu: { name: 'RTX 5090', vram: 32, unified: false, renderer: null, source: 'manual' }, ram: { gb: 64, source: 'manual' }, cpuThreads: 16 };
+  f.view.setConnection({ url: 'http://localhost:11434', apiKey: '' });
+  expect(f.host.querySelector('[data-local-ai-unsaved-notice]')).toBeNull();
+  const presetBtn = f.host.querySelector<HTMLButtonElement>('[data-local-ai-action="preset-url"][data-preset-url="http://localhost:8888"]')!;
+  flushSync(() => presetBtn.click());
+  expect(f.view.readConnection().url).toBe('http://localhost:8888');
+  expect(f.host.querySelector('[data-local-ai-unsaved-notice]')).not.toBeNull();
+  const vllmPresetBtn = f.host.querySelector<HTMLButtonElement>('[data-local-ai-action="preset-url"][data-preset-url="http://localhost:8000"]')!;
+  flushSync(() => vllmPresetBtn.click());
+  expect(f.view.readConnection().url).toBe('http://localhost:8000');
+
+  const details = checkedAdvisorModels([
+    { name: '/models/ThinkingCap-Qwen3.8-27B-Q4_K_M.gguf', source: 'unsloth', size: 17e9, loaded: true, vramAllocated: 18e9, vision: true, reasoning: { allowedOptions: ['low', 'high'] } },
+    { name: 'unsloth/Qwen4-35B-A3B-GGUF', source: 'unsloth', size: 22e9, loaded: false, vision: true },
+  ]);
+  f.view.refresh({ ...f.snapshot, models: details.map(d => ({ value: d.name, label: d.displayName || d.name })) });
+  f.view.setAdvisor(buildLocalAiAdvisor(details, hardware, true, false, details[0]!.name, 32));
+  expect(f.host.textContent).toContain('ThinkingCap-Qwen3.8-27B-Q4_K_M');
+  expect(f.host.textContent).toContain('Vision');
+  expect(f.host.textContent).toContain('Thinking');
+  const releaseBtn = f.host.querySelector<HTMLButtonElement>('[data-local-ai-action="release-vram"]')!;
+  expect(releaseBtn.textContent).toContain('Release Unsloth Studio VRAM');
+  releaseBtn.click();
+  expect(f.callbacks.unload).toHaveBeenCalledOnce();
+  const advisorButtons = f.host.querySelectorAll<HTMLButtonElement>('[data-local-ai-action="select-advisor-model"]');
+  advisorButtons[1]!.click();
+  expect(f.callbacks.select).toHaveBeenCalledExactlyOnceWith('unsloth/Qwen4-35B-A3B-GGUF');
 });

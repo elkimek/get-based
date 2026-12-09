@@ -136,6 +136,10 @@ export function saveOllamaConfig(config: Record<string, unknown> & { url: unknow
       : { ...config, url: nextUrl });
     await encryptedSetProviderItemRuntime('labcharts-ollama', json);
     updateKeyCache('labcharts-ollama', json);
+    if (prevOrigin !== nextOrigin) {
+      localStorage.removeItem('labcharts-ollama-models');
+      localStorage.removeItem('labcharts-ollama-is-ollama-server');
+    }
     markAISettingsLocal();
   });
 }

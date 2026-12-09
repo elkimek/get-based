@@ -4,6 +4,7 @@ import { getActiveModelDisplay, getActiveModelId, getAIProvider, getVeniceE2EE,
   modelMetadataIsAvailable, modelMetadataSupportsVision, selectLatestModelFamilies, selectLatestRecommendedModels } from './api.js';
 import { readStoredArray } from './api-provider-storage.js';
 import { getCachedLocalAiModelDetails } from './provider-local-ai-runtime.js';
+import { formatLocalAiModelDisplayName } from './local-ai-provider-shared.js';
 import { getAgentHostAgent, getAgentHostEffort, getAgentHostModel, getAgentHostTarget, getChatBackend } from './agent-chat-settings.js';
 import { getAgentModelDisplay, getCachedAgentModelCatalog, resolveAgentModel, sortReasoningEffortValues, type AgentModel } from './agent-model-catalog.js';
 import { getDirectChatReasoningEffort } from './chat-model-preferences.js';
@@ -48,7 +49,12 @@ function normalizedEfforts(value: unknown) {
 
 export function isChatModelRow(model: DirectModel) {
   const kind = String(model.type || model.task || '').toLowerCase().trim();
-  if (['embedding', 'embeddings', 'embedder', 'text-embedding', 'rerank', 'reranker', 'image', 'video', 'image-generation', 'image_generation', 'diffusion', 'tts', 'stt', 'transcription'].includes(kind)) return false;
+  if ([
+    'embedding', 'embeddings', 'embedder', 'text-embedding',
+    'rerank', 'reranker',
+    'image', 'video', 'image-generation', 'image_generation', 'text-to-image', 'video-generation', 'diffusion',
+    'tts', 'text-to-speech', 'stt', 'speech-to-text', 'transcription', 'audio', 'audio-separation', 'music',
+  ].includes(kind)) return false;
   const capabilities = model.capabilities;
   return !(capabilities && typeof capabilities === 'object' && 'chat' in capabilities && capabilities.chat === false);
 }
@@ -57,11 +63,18 @@ function readDirectModels(provider: string): DirectModel[] {
   const policy = getAppExtensionAIConnectionState(provider).policy;
   const allowed = (id: unknown) => !policy?.enforced || Array.isArray(policy.allowlist) && policy.allowlist.includes(String(id));
   if (provider === 'ollama') {
-    return getCachedLocalAiModelDetails().modelDetails.map(model => ({
-      ...model,
-      id: model.name || model.id,
-      name: model.name || model.id,
-    })).filter(model => model.id && allowed(model.id) && isChatModelRow(model));
+    return getCachedLocalAiModelDetails().modelDetails.map(model => {
+      const id = model.name || model.id;
+      const label = (typeof model.displayName === 'string' && model.displayName.trim())
+        ? model.displayName.trim()
+        : formatLocalAiModelDisplayName(id);
+      return {
+        ...model,
+        id,
+        name: label || id,
+        displayName: label || id,
+      };
+    }).filter(model => model.id && allowed(model.id) && isChatModelRow(model));
   }
   const keys = ({
     openrouter: ['labcharts-openrouter-models'],

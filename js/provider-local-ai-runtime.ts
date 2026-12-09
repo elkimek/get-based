@@ -1,6 +1,12 @@
 import type { PrivacyConnectionView } from './settings-privacy-contract.js';
 import { getPrivacyConnectionView } from './settings-privacy-view.js';
+import {
+  LOCAL_AI_MODELS_STORAGE_KEY,
+  localAiEndpointFingerprint,
+  readPersistedLocalAiCatalog,
+} from './local-ai-provider-shared.js';
 import type { LocalAiModel } from './local-ai-provider-shared.js';
+import { getOllamaConfig } from './api-provider-storage.js';
 type LocalAiRuntimeWindow = Window & {
   _lastOllamaModelDetails?: LocalAiModel[];
   _lastIsOllamaServer?: unknown;
@@ -24,11 +30,61 @@ export function updatePrivacyStatusCardFromRuntime(isAvailable?: boolean) {
   else update();
 }
 
+/** Persist only non-secret model metadata so reload retains vision/reasoning/context hints. */
+function sanitizeLocalAiModelForStorage(model: LocalAiModel): LocalAiModel | null {
+  if (!model || typeof model.name !== 'string' || !model.name) return null;
+  const out: LocalAiModel = { name: model.name };
+  if (typeof model.displayName === 'string' && model.displayName) out.displayName = model.displayName;
+  for (const key of ['type', 'task', 'sizeSource', 'paramSize', 'quantLevel', 'family', 'format', 'executionLocation', 'source'] as const) {
+    if (typeof model[key] === 'string' && model[key]) out[key] = model[key];
+  }
+  for (const key of ['size', 'contextLength', 'maxContextLength'] as const) {
+    const num = Number(model[key]);
+    if (Number.isFinite(num) && num >= 0) out[key] = num;
+  }
+  if (typeof model.vision === 'boolean' || model.vision === null) out.vision = model.vision;
+  if (typeof model.supportsTools === 'boolean') out.supportsTools = model.supportsTools;
+  if (model.reasoning && typeof model.reasoning === 'object') {
+    const allowed = Array.isArray(model.reasoning.allowedOptions)
+      ? model.reasoning.allowedOptions.filter((value): value is string => typeof value === 'string')
+      : [];
+    out.reasoning = {
+      allowedOptions: allowed,
+      default: typeof model.reasoning.default === 'string' ? model.reasoning.default : null,
+    };
+  } else if (model.reasoning === null) {
+    out.reasoning = null;
+  }
+  out.loaded = null;
+  out.runningStatusKnown = false;
+  return out;
+}
+
+function writePersistedLocalAiModels(modelDetails: LocalAiModel[], isOllamaServer: boolean, endpointKey: string) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const sanitized = modelDetails
+      .map(sanitizeLocalAiModelForStorage)
+      .filter((item): item is LocalAiModel => item !== null)
+      .slice(0, 200);
+    if (sanitized.length) {
+      localStorage.setItem(LOCAL_AI_MODELS_STORAGE_KEY, JSON.stringify({
+        endpointKey,
+        isOllamaServer,
+        models: sanitized,
+      }));
+    } else {
+      localStorage.removeItem(LOCAL_AI_MODELS_STORAGE_KEY);
+    }
+  } catch {}
+}
+
 export function cacheLocalAiModelDetails(modelDetails: LocalAiModel[], isOllamaServer: boolean) {
   const runtime = getRuntimeWindow();
   if (!runtime) return;
   runtime._lastOllamaModelDetails = modelDetails;
   runtime._lastIsOllamaServer = isOllamaServer;
+  writePersistedLocalAiModels(modelDetails, isOllamaServer, localAiEndpointFingerprint(getOllamaConfig().url));
   if (typeof runtime.dispatchEvent === 'function' && typeof runtime.CustomEvent === 'function') {
     runtime.dispatchEvent(new runtime.CustomEvent('labcharts-ai-settings-local-changed'));
   }
@@ -36,20 +92,30 @@ export function cacheLocalAiModelDetails(modelDetails: LocalAiModel[], isOllamaS
 
 export function getCachedLocalAiModelDetails() {
   const runtime = getRuntimeWindow();
-  const modelDetails = Array.isArray(runtime?._lastOllamaModelDetails)
-    ? runtime._lastOllamaModelDetails
-    : [];
-  return {
-    modelDetails,
-    isOllamaServer: !!runtime?._lastIsOllamaServer,
-  };
+  if (!runtime) return { modelDetails: [], isOllamaServer: false };
+  if (runtime._lastOllamaModelDetails !== undefined) {
+    const modelDetails = Array.isArray(runtime._lastOllamaModelDetails)
+      ? runtime._lastOllamaModelDetails
+      : [];
+    return {
+      modelDetails,
+      isOllamaServer: !!runtime._lastIsOllamaServer,
+    };
+  }
+  return readPersistedLocalAiCatalog(getOllamaConfig().url);
 }
 
 export function clearCachedLocalAiModelDetails() {
   const runtime = getRuntimeWindow();
-  if (!runtime) return;
-  runtime._lastOllamaModelDetails = [];
-  runtime._lastIsOllamaServer = false;
+  if (runtime) {
+    runtime._lastOllamaModelDetails = [];
+    runtime._lastIsOllamaServer = false;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LOCAL_AI_MODELS_STORAGE_KEY);
+    }
+  } catch {}
 }
 
 // The application uses the component view. The DOM adapter retains the public

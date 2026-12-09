@@ -158,7 +158,7 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
     : targetRequiredContext;
   const providerAdapter = getLocalAiProviderAdapter(modelDetail?.source || 'openai-compatible');
   const runtimeProviderId = modelDetail?.source
-    || (['lmstudio', 'ollama', 'unsloth'].includes(config.mode as string) ? config.mode : 'openai-compatible');
+    || (['lmstudio', 'ollama', 'unsloth', 'llamacpp', 'vllm'].includes(config.mode as string) ? config.mode : 'openai-compatible');
   const nativeRequest = providerAdapter.prepareNativeRequest?.({
     opts,
     modelDetail,
@@ -236,13 +236,14 @@ export async function callOpenAICompatibleLocalAPI(opts: LocalAiRequestOptions) 
   const compatibleAdapter = getLocalAiProviderAdapter('openai-compatible');
   if (!compatibleAdapter.infer) throw new Error('OpenAI-compatible inference adapter is unavailable.');
   assertCurrent();
+  const effectiveModel = String(effectiveModelDetail?.loadedInstanceId || effectiveModelDetail?.name || model);
   let result;
   try {
-    result = await compatibleAdapter.infer({ config, model, opts, plan, modelDetail: effectiveModelDetail });
+    result = await compatibleAdapter.infer({ config, model: effectiveModel, opts, plan, modelDetail: effectiveModelDetail });
   } finally {
-    rememberLocalAiRuntimeUse({ baseUrl: config.url, providerId: runtimeProviderId, model });
+    rememberLocalAiRuntimeUse({ baseUrl: config.url, providerId: runtimeProviderId, model: effectiveModel });
   }
-  publishLoadedModel(config, model);
+  publishLoadedModel(config, effectiveModel);
   return {
     ...result,
     diagnostics: {

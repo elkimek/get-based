@@ -15,7 +15,7 @@ import {
 import { gpt62BaseModelId, needsMaxCompletionTokens } from './api-models.js';
 import { getAIProvider, getCustomApiUrl } from './api-provider-storage.js';
 import { showOpenRouterInsufficientBalanceDialogRuntime } from './api-runtime.js';
-import { redactApiSecretText } from './local-ai-provider-shared.js';
+import { llamaCppPerformanceDiagnostics, redactApiSecretText, stripLeadingThinkTags } from './local-ai-provider-shared.js';
 
 export { redactApiSecretText };
 
@@ -98,6 +98,7 @@ interface CompletionResponse {
   error?: { type?: unknown; message?: unknown };
   usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: unknown } };
   stats?: Record<string, unknown>;
+  timings?: { prompt_ms?: unknown; predicted_per_second?: unknown; predicted_ms?: unknown; predicted_n?: unknown };
   citations?: unknown[];
   search_results?: Array<{ url?: unknown; title?: unknown; snippet?: unknown; content?: unknown }>;
   venice_parameters?: { web_search_citations?: Array<{ url?: unknown; title?: unknown; content?: unknown }> };
@@ -170,6 +171,11 @@ function reasoningControlRejected(res: Response, errorText: string) {
 function temperatureControlRejected(res: Response, errorText: string) {
   return (res.status === 400 || res.status === 422)
     && /temperature[^\n]{0,120}(?:not supported|unsupported|not permitted|not allowed|invalid|fixed)|(?:not supported|unsupported|invalid)[^\n]{0,120}temperature/i.test(errorText);
+}
+
+function streamOptionsRejected(res: Response, errorText: string) {
+  return (res.status === 400 || res.status === 422)
+    && /stream[_ ]?options|include[_ ]?usage/i.test(errorText);
 }
 
 function stripWebSearchFromRequestBody(requestBody: RequestBody): boolean {
@@ -325,6 +331,10 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         temperatureControlFallback = true;
         continue;
       }
+      if (requestBody.stream_options !== undefined && streamOptionsRejected(res, errorText)) {
+        delete requestBody.stream_options;
+        continue;
+      }
       if (requestBody.response_format?.type === 'json_schema' && structuredOutputRejected(res, errorText)) {
         delete requestBody.response_format;
         structuredOutputFallback = true;
@@ -341,7 +351,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     if (tools?.length) {
       if ([400, 422].includes(res.status)) {
         const detail = await res.clone().text();
-        if (/tools?|tool_choice|function[_ -]?call/i.test(detail) && /not support|unsupported|not allowed|unknown (?:field|parameter)|unrecognized|not available/i.test(detail)) {
+        if (/tools?|tool_choice|function[_ -]?call/i.test(detail) && /not support|unsupported|not allowed|unknown (?:field|parameter)|unrecognized|not available|requires\s+--enable-auto-tool-choice|--tool-call-parser/i.test(detail)) {
           throw new AIToolsUnsupportedError(`${providerName} does not support native tools for this model.`);
         }
       } else if (providerName === 'OpenRouter' && res.status === 404) {
@@ -431,7 +441,12 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
           receivedFirstToken = true;
           if (!hasContent) hasContent = true;
           fullText += delta.content;
-          onStream!(fullText);
+          if (providerName === 'Local AI' && !jsonMode && !tools?.length && /^<(?:think|thinking|thought)>/i.test(fullText.trimStart())) {
+            const cleaned = stripLeadingThinkTags(fullText);
+            if (cleaned.text) onStream!(cleaned.text);
+          } else {
+            onStream!(fullText);
+          }
         } else if (delta?.reasoning_content || delta?.reasoning) {
           receivedFirstToken = true;
           if (!hasContent) reasoningBuf += delta.reasoning_content || delta.reasoning;
@@ -447,6 +462,8 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
             modelLoadMs: Number(event.stats.model_load_time_seconds) > 0 ? Math.round(Number(event.stats.model_load_time_seconds) * 1000) : 0,
             reasoningTokens: Number(event.stats.reasoning_output_tokens) || 0,
           };
+        } else if (event.timings) {
+          performance = llamaCppPerformanceDiagnostics(event.timings) || performance;
         }
       } catch (parseErr) {
         if (boundary && parseErr instanceof SyntaxError) return;
@@ -483,6 +500,14 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     }
     const toolCalls = toolAccumulator.finish();
     if (toolCalls.length && !tools?.length) throw new Error('The provider returned unrequested tool calls.');
+    if (providerName === 'Local AI' && !jsonMode && !toolCalls.length && /^<(?:think|thinking|thought)>/i.test(fullText.trimStart())) {
+      const stripped = stripLeadingThinkTags(fullText);
+      if (stripped.stripped) {
+        if (stripped.thinking) reasoningBuf = reasoningBuf || stripped.thinking;
+        fullText = stripped.text;
+        if (fullText) onStream!(fullText);
+      }
+    }
     if (!fullText && reasoningBuf && !toolCalls.length) {
       if (providerName === 'Local AI') {
         throw localReasoningBudgetExhaustedError(finishReason, { inputTokens, outputTokens });
@@ -515,7 +540,14 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
   if (toolCalls.length && !tools?.length) throw new Error('The provider returned unrequested tool calls.');
   const finishReason = choice?.finish_reason || choice?.native_finish_reason || null;
   let text = msg?.content || '';
-  const reasoningText = msg?.reasoning_content || msg?.reasoning || '';
+  let reasoningText = msg?.reasoning_content || msg?.reasoning || '';
+  if (providerName === 'Local AI' && !jsonMode && !toolCalls.length && /^<(?:think|thinking|thought)>/i.test(text.trimStart())) {
+    const stripped = stripLeadingThinkTags(text);
+    if (stripped.stripped) {
+      if (stripped.thinking) reasoningText = reasoningText || stripped.thinking;
+      text = stripped.text;
+    }
+  }
   if (!text && reasoningText && !toolCalls.length) {
     if (providerName === 'Local AI') {
       throw localReasoningBudgetExhaustedError(finishReason, {
@@ -534,7 +566,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
     timeToFirstTokenMs: Number(stats.time_to_first_token_seconds) > 0 ? Math.round(Number(stats.time_to_first_token_seconds) * 1000) : 0,
     modelLoadMs: Number(stats.model_load_time_seconds) > 0 ? Math.round(Number(stats.model_load_time_seconds) * 1000) : 0,
     reasoningTokens: Number(stats.reasoning_output_tokens || usage.completion_tokens_details?.reasoning_tokens) || 0,
-  } : null;
+  } : llamaCppPerformanceDiagnostics(data.timings);
   return {
     text,
     ...(toolCalls.length ? { toolCalls, assistantMessage: { role: 'assistant', content: text || null, tool_calls: toolCalls,

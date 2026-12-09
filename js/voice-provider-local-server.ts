@@ -30,6 +30,7 @@ export const localServerVoiceProvider = {
       headers: authHeaders(apiKey),
       body: form,
       signal,
+      redirect: 'error',
       credentials: 'omit',
     } as RequestInit);
     await expectVoiceResponseOk(response, 'Local transcription failed', [apiKey]);
@@ -58,6 +59,7 @@ export const localServerVoiceProvider = {
         response_format: 'mp3',
       }),
       signal,
+      redirect: 'error',
       credentials: 'omit',
     } as RequestInit);
     await expectVoiceResponseOk(response, 'Local speech generation failed', [apiKey]);
@@ -78,6 +80,7 @@ export const localServerVoiceProvider = {
     const response = await fetch(endpoint(baseUrl, '/v1/models'), {
       headers: authHeaders(apiKey),
       signal,
+      redirect: 'error',
       credentials: 'omit',
     } as RequestInit);
     await expectVoiceResponseOk(response, 'Could not list local voice models', [apiKey]);

@@ -23,7 +23,7 @@
     </div>
   {:else if branch === 'local'}
     <p><strong>Runs on your computer → Local AI</strong></p>
-    <p class="gb:onboarding:text-[13px]">Install <a href="https://ollama.com" target="_blank" rel="noopener" class="gb:onboarding:text-accent">Ollama</a>, <a href="https://lmstudio.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">LM Studio</a>, or <a href="https://jan.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">Jan</a> on your computer — they run AI models locally. Nothing leaves your machine, free forever. After install, point getbased at it.</p>
+    <p class="gb:onboarding:text-[13px]">Install <a href="https://ollama.com" target="_blank" rel="noopener" class="gb:onboarding:text-accent">Ollama</a>, <a href="https://lmstudio.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">LM Studio</a>, <a href="https://unsloth.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">Unsloth Studio</a>, <a href="https://docs.vllm.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">vLLM</a>, <a href="https://jan.ai" target="_blank" rel="noopener" class="gb:onboarding:text-accent">Jan</a>, or llama.cpp on your computer — they run AI models locally. Nothing leaves your machine, free forever. After install, point getbased at it.</p>
     <button type="button" class="chat-setup-btn {QUIZ_SETUP} {ONBOARDING_FOCUS}" data-chat-onboarding-action="open-provider-settings" data-chat-provider="ollama">Open Local AI setup →</button>
   {:else if branch === 'bitcoin'}
     <p><strong>Pay with Bitcoin → 2 options</strong></p>

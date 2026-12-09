@@ -2,10 +2,11 @@
 
 import { getErrorMessage } from './caught-error.js';
 import { getModelPricing } from './schema.js';
-import { isCloudModel } from './local-ai-provider-shared.js';
+import { formatLocalAiModelDisplayName, isCloudModel, readPersistedLocalAiCatalog } from './local-ai-provider-shared.js';
 import {
   FLASH_DEFAULT_MODEL_CANDIDATES,
   getAIProvider,
+  getOllamaConfig,
   getOllamaMainModel,
   getVeniceKey,
   getVeniceModel,
@@ -90,6 +91,7 @@ export function modelMetadataSupportsVision(model: CatalogModel | null | undefin
   const modality = String(architecture.modality || model.modality || '').toLowerCase();
   return inputModalities.includes('image')
     || modality.includes('image')
+    || (model as { vision?: unknown }).vision === true
     || model.capabilities?.vision === true
     || model.capabilities?.supportsVision === true
     || model.model_spec?.capabilities?.supportsVision === true;
@@ -387,7 +389,7 @@ export function getActiveModelDisplay(provider = getAIProvider()) {
   if (provider === 'routstr') return getRoutstrModelDisplay();
   if (provider === 'ppq') return getPpqModelDisplay();
   if (provider === 'custom') return getCustomApiModelDisplay();
-  return getOllamaMainModel();
+  return formatLocalAiModelDisplayName(getOllamaMainModel());
 }
 
 // Exclude specialized variants not suited for medical analysis.
@@ -631,6 +633,12 @@ export function supportsVision(provider = getAIProvider(), modelId: string = get
     } catch { return false; }
   }
   if (provider === 'custom') return true;
+  if (provider === 'ollama') {
+    const { modelDetails } = readPersistedLocalAiCatalog(getOllamaConfig().url);
+    const match = modelDetails.find(item => item.name === modelId);
+    if (match && typeof match.vision === 'boolean') return match.vision;
+    return true;
+  }
   return true;
 }
 
