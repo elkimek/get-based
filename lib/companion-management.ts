@@ -43,7 +43,8 @@ export function createCompanionManagement(options: CompanionManagementOptions) {
         pageHeaders['Cross-Origin-Embedder-Policy'] = 'credentialless';
       }
       const effectiveParentOrigin = embedded ? parentOrigin : '';
-      return new Response(managementHTML(nonce, embedded, url.searchParams.get('theme') === 'light', effectiveParentOrigin), { headers: {
+      const installed = (options.status() as { runtimeMode?: string } | null)?.runtimeMode === 'installed';
+      return new Response(managementHTML(nonce, embedded, url.searchParams.get('theme') === 'light', effectiveParentOrigin, installed), { headers: {
         ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors ${embedded ? parentOrigin : "'none'"}; base-uri 'none'; form-action 'none'`,
       } });
@@ -84,7 +85,10 @@ function safeInlineScriptJson(value: unknown) {
     .replace(/\u2029/g, '\\u2029');
 }
 
-function managementHTML(nonce: string, embedded: boolean, light: boolean, parentOrigin: string) {
+function managementHTML(nonce: string, embedded: boolean, light: boolean, parentOrigin: string, installed: boolean) {
+  const pairingGuide = installed
+    ? '<p>Lifecycle controls use a separate one-time local code. Run this in a terminal and paste the code below:</p><div class="pair-cmd"><code id="manage-cmd">getbased-companion pair --manage</code><button id="copy-manage" type="button">Copy</button></div>'
+    : '<p>Lifecycle controls use a separate one-time local code. Run your Companion bootstrap command with <code>pair --manage</code> in a second terminal and paste the code below:</p>';
   return `<!doctype html><html lang="en" data-theme="${light ? 'light' : 'dark'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>getbased Companion</title><style nonce="${nonce}">
 *{box-sizing:border-box}
@@ -105,7 +109,7 @@ code{font:10.5px ui-monospace,monospace;color:var(--text);overflow-wrap:anywhere
 .danger{color:#ed7d85}html[data-theme="light"] .danger{color:#b32738}
 @media(max-width:380px){.overview{align-items:flex-start;flex-wrap:wrap}}
 </style><main>${embedded ? '' : '<h1>getbased Companion</h1>'}
-<div id="pairing"><p>Lifecycle controls use a separate one-time local code. Run this in a terminal (or your Companion command with <code>pair --manage</code>) and paste the code below:</p><div class="pair-cmd"><code id="manage-cmd">getbased-companion pair --manage</code><button id="copy-manage" type="button">Copy</button></div><div class="pair-row"><label for="pair-code">Management code</label><input id="pair-code" type="password" placeholder="Paste code from terminal" autocomplete="off" spellcheck="false"><button id="pair-button" class="primary" type="button">Unlock controls</button></div></div>
+<div id="pairing">${pairingGuide}<div class="pair-row"><label for="pair-code">Management code</label><input id="pair-code" type="password" placeholder="Paste code from terminal" autocomplete="off" spellcheck="false"><button id="pair-button" class="primary" type="button">Unlock controls</button></div></div>
 <div class="overview" id="overview" hidden><div><strong id="status" role="status">Checking connection…</strong><small id="startup-description"></small></div>
 <div class="actions"><button data-action="install" hidden>Start automatically</button><button data-action="update" hidden>Check for update</button><button data-action="resume" id="resume" hidden>Resume</button><button data-action="restart-companion" id="finish-update" hidden>Restart to finish update</button></div></div>
 <details id="advanced" hidden><summary>Advanced</summary><div class="advanced-actions">
@@ -173,7 +177,7 @@ if(b.dataset.action==='uninstall'){confirmation.hidden=false;$('confirm-uninstal
 $('confirm-uninstall').addEventListener('click',()=>{if(!confirmation.hidden)void execute('uninstall');});
 $('cancel-action').addEventListener('click',()=>{confirmation.hidden=true;});
 $('reconnect')?.addEventListener('click',()=>location.reload());
-$('copy-manage').addEventListener('click',async e=>{
+$('copy-manage')?.addEventListener('click',async e=>{
 try{await navigator.clipboard.writeText($('manage-cmd').textContent);e.target.textContent='Copied';setTimeout(()=>{e.target.textContent='Copy';},1800);}
 catch{message.textContent='Copy the command above into your terminal.';}
 });

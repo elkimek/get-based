@@ -134,7 +134,7 @@
         <div class="gb:cli:flex gb:cli:flex-wrap gb:cli:gap-2">
           {#if snapshot.companion.managementHref}<a class={CLI_BUTTON + ' gb:cli:inline-flex gb:cli:items-center gb:cli:no-underline'} href={snapshot.companion.managementHref} target="_blank" rel="noopener noreferrer">Manage Companion</a>{/if}
           {#if snapshot.companion.mode !== 'direct'}<button type="button" class={CLI_BUTTON} disabled={busy} data-settings-action="copy-cli-companion-update" onclick={event => run(event,() => actions.copy('install'))}>{snapshot.companion.mode === 'outdated' ? 'Copy one-time update command' : 'Copy update command'}</button>{/if}
-          {#each snapshot.companion.controls as control}<button type="button" class={(control.action === 'install' || control.action === 'resume' ? CLI_PRIMARY : CLI_BUTTON) + (control.danger ? ' gb:cli:text-danger-ink' : '')} disabled={control.disabled || busy} title={control.title || undefined} data-settings-action="control-cli-companion" data-value={control.action} onclick={event => run(event,() => actions.control(control.action))}>{control.label}</button>{/each}
+          {#each snapshot.companion.controls as control}<button type="button" class={(control.primary ? CLI_PRIMARY : CLI_BUTTON) + (control.danger ? ' gb:cli:text-danger-ink' : '')} disabled={control.disabled || busy} title={control.title || undefined} data-settings-action="control-cli-companion" data-value={control.action} onclick={event => run(event,() => actions.control(control.action))}>{control.label}</button>{/each}
         </div>
       </div>{/if}
     {/if}

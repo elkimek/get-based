@@ -8,7 +8,8 @@ import { AGENT_HOST_CAPABILITIES as caps, isAllowedCompanionManagementParent } f
 function companionPresentation(agent: DiscoveredAgent, origin: string, theme: string): CompanionPresentation {
   const installed = agent.runtimeMode === 'installed';
   const paused = Boolean(agent.paused || agent.status === 'paused');
-  const description = `${installed ? 'Starts automatically at login' : 'Connected for this terminal session'}${agent.companionVersion ? ` · v${agent.companionVersion}` : ''}`;
+  const needsBackgroundRestart = installed && agent.processMode === 'terminal';
+  const description = `${installed ? 'Starts automatically at login' : agent.processMode === 'service' ? 'Automatic startup removed · service still running' : 'Connected for this terminal session'}${agent.companionVersion ? ` · v${agent.companionVersion}` : ''}`;
   const has = (capability: string) => agent.capabilities?.includes(capability) === true;
   const common = { title:'Companion', description, guidance:'', managementHref:'', paused, controls:[] };
   if (!has(caps.COMPANION_CONTROL) || (installed && !has(caps.COMPANION_RESTART))) return { ...common,mode:'outdated',title:'Update required',description:'This companion needs an update to support the current controls. Restarting the same file will not update it.' };
@@ -26,21 +27,27 @@ function companionPresentation(agent: DiscoveredAgent, origin: string, theme: st
     return { ...common,mode:'linked',title:'Connected for chat',description: `${description}${url ? ` · ${url.host}` : ''}`,
       managementHref:link,guidance:link ? (allowed ? 'Update Companion once to manage it directly in Settings. Until then, its controls open in local management.' : 'Open local management to control Companion from this deployment.') : 'Update Companion to enable its local management page. Until then, manage it from the terminal.' };
   }
-  return { ...common,mode:'direct',title:paused ? 'Companion paused' : 'Companion connected',controls:getDirectCompanionControls(agent) };
+  const guidance = needsBackgroundRestart
+    ? 'Automatic startup is enabled, but Companion is still running in your terminal. Select Restart companion to switch to the background service.'
+    : agent.restartRequired
+      ? 'An update is installed. Select Restart companion to use the updated version.'
+      : '';
+  return { ...common,mode:'direct',title:paused ? 'Companion paused' : 'Companion connected',guidance,controls:getDirectCompanionControls(agent) };
 }
 /** Shared presentation and dispatch policy for private companion control authority. */
 export function getDirectCompanionControls(agent: DiscoveredAgent): CompanionPresentation['controls'] {
   const installed = agent.runtimeMode === 'installed', paused = agent.paused || agent.status === 'paused';
+  const needsRestart = installed && (agent.processMode === 'terminal' || agent.restartRequired === true);
   if (!agent.controlAuthorized || !agent.capabilities.includes(caps.COMPANION_CONTROL)
     || (installed && !agent.capabilities.includes(caps.COMPANION_RESTART))) return [];
   return [
-    { action:paused ? 'resume' : 'pause',label:paused ? 'Resume' : 'Pause',disabled:false,title:'' },
+    { action:paused ? 'resume' : 'pause',label:paused ? 'Resume' : 'Pause',disabled:false,title:'',...(paused ? { primary:true } : {}) },
     { action:'restart',label:'Reconnect CLIs',disabled:paused,title:paused ? 'Resume the companion first' : 'Close and reopen the CLI agent connections without stopping the companion' },
     ...(installed ? [
-      { action:'restart-companion' as const,label:'Restart companion',disabled:false,title:'Restart the getbased Companion service' },
+      { action:'restart-companion' as const,label:'Restart companion',disabled:false,title:'Restart the getbased Companion service',...(needsRestart ? { primary:true } : {}) },
       { action:'update' as const,label:'Check for update',disabled:false,title:'' },
       { action:'uninstall' as const,label:'Uninstall',disabled:false,title:'',danger:true },
-    ] : [{ action:'install' as const,label:'Start automatically',disabled:false,title:'' }]),
+    ] : [{ action:'install' as const,label:'Start automatically',disabled:false,title:'',primary:true }]),
   ];
 }
 export function selectCliCompanion(agents: readonly DiscoveredAgent[], selectedAgent: string): DiscoveredAgent | undefined {

@@ -103,6 +103,17 @@ it('dispatches controls when paired discovery rotates its session token on the s
   await f.controller.control('pause');expect(f.ports.control).toHaveBeenCalledExactlyOnceWith({ endpoint:f.connection.endpoint,token:'ROTATED-SESSION-TOKEN',action:'pause' });expect(f.context.backend).toBe('direct');
 });
 
+it('prompts to restart into the background service when install runs from a terminal session', async () => {
+  const f=fixture();
+  const temporary=normalizeDiscoveredAgent({ ...f.companion,runtimeMode:'temporary',processMode:'terminal' });
+  const snapshot=buildCliAgentSettingsSnapshot([temporary],{ selectedAgent:'codex',backend:'codex',collapsed:new Set(),platform:'linux',origin:'http://localhost:8000',theme:'dark' });
+  f.view.getSnapshot=() => snapshot;
+  vi.mocked(f.ports.discover).mockResolvedValue([temporary]);
+  vi.mocked(f.ports.control).mockResolvedValue({ runtimeMode:'installed',processMode:'terminal' });
+  await f.controller.control('install');
+  expect(f.ports.notify).toHaveBeenCalledWith('Automatic startup enabled. Select Restart companion to switch to the background service.','success',8000);
+});
+
 it('loads and publishes the selected agent image capabilities before announcing backend readiness', async () => {
  const f=fixture(),pending=deferred<unknown[]>(),catalog=[{id:'hermes-vision',inputModalities:['text','image']}];
  vi.mocked(f.ports.models).mockReturnValueOnce(pending.promise);const selecting=f.controller.toggle(true,'hermes');

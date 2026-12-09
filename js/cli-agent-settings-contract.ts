@@ -5,7 +5,7 @@ export interface CliAgentRow {
   id: string; name: string; metadata: string; icon: string; ready: boolean; compatible: boolean;
   selected: boolean; expandable: boolean; collapsed: boolean; status: string; testReason: string; login: boolean;
 }
-export interface CompanionControl { action: CompanionAction; label: string; disabled: boolean; title: string; danger?: boolean }
+export interface CompanionControl { action: CompanionAction; label: string; disabled: boolean; title: string; primary?: boolean; danger?: boolean }
 export interface CompanionPresentation {
   mode: 'direct' | 'outdated' | 'linked' | 'embedded'; title: string; description: string; guidance: string;
   managementHref: string; paused?: boolean; controls: CompanionControl[];

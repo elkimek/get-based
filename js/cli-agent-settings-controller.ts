@@ -181,11 +181,12 @@ export function createCliAgentSettingsController(ports: CliControllerPorts) {
         if (!feedbackCurrent()) return result;
         const messages: Record<CompanionAction, string> = {
           pause: 'Companion paused. getbased switched to direct AI.', resume: 'Companion resumed', restart: 'CLI connections reopened',
-          'restart-companion': 'Companion is restarting. It will reconnect in a moment.', install: 'Companion will now start automatically at login',
+          'restart-companion': 'Companion is restarting. It will reconnect in a moment.',
+          install: result.processMode === 'terminal' ? 'Automatic startup enabled. Select Restart companion to switch to the background service.' : 'Companion will now start automatically at login',
           uninstall: 'Companion removed from automatic startup',
           update: result.restartRequired ? 'Update installed. Select Restart companion to use it now.' : 'Companion is up to date',
         };
-        ports.notify(messages[action], 'success', action === 'update' ? 8000 : 7000);
+        ports.notify(messages[action], 'success', action === 'update' || (action === 'install' && result.processMode === 'terminal') ? 8000 : 7000);
         if (action === 'restart-companion') setTimeout(() => { if (feedbackCurrent()) void ports.refresh({ refresh: true }); }, 1800);
         else await ports.refresh({ refresh: true });
         return result;

@@ -198,6 +198,19 @@ describe('CLI companion setup UI', () => {
     expect(companion.innerHTML).not.toContain('synthetic-paired-session');
   });
 
+  it('guides users to restart into the background service after enabling autostart from a terminal', async () => {
+    const { pair } = stubPairedCompanion(8324, () => Response.json({
+      service: 'getbased-agent-host', endpoint: 'http://127.0.0.1:8324', token: 'synthetic-paired-session',
+      controlAuthorized: true,
+      capabilities: ['companion-control', 'companion-restart'], runtimeMode: 'installed', processMode: 'terminal',
+      companionVersion: '1.3.9', agents: [{ id: 'codex', status: 'available', compatible: true }],
+    }));
+    await pair();
+    await refreshDetectedAgentList();
+    const companion = document.getElementById('local-agent-companion-section')!;
+    expect(companion.textContent).toContain('Select Restart companion to switch to the background service.');
+  });
+
   it('accepts bounded frame sizing only from its own local management panel', () => {
     vi.stubGlobal('location',{ origin:'http://localhost:8000' });
     cliSettingsFixture([{ id:'codex',compatible:true,status:'available',endpoint:'http://127.0.0.1:8325',controlAuthorized:false,capabilities:['companion-control','companion-restart','companion-management-embedded'] }]);
