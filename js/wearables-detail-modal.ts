@@ -553,7 +553,7 @@ function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearable
   const isCumulative = CUMULATIVE_METRICS.has(canon.id);
   const todayISO = isoDay();
   const isPartialIdx = (idx: number) => isCumulative && series[idx]?.date === todayISO;
-  const partialColor = '#f59e0b';
+  const partialColor = tc.yellow || '#f59e0b';
   const primaryAdapter = adapterById(m.primarySource);
   const primaryLabel = primaryAdapter?.displayName || canon.label;
 

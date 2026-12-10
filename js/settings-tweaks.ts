@@ -186,6 +186,7 @@ function handleTweaksClick(event: Event) {
     selectTweaksTheme(actionEl.dataset.themeId || 'dark');
   } else if (action === 'select-accent') {
     event.preventDefault();
+    if (actionEl.getAttribute('aria-disabled') === 'true' || isSunsetMode()) return;
     selectTweaksAccent(actionEl.dataset.accentId || '');
   } else if (action === 'reset-dashboard') {
     event.preventDefault();

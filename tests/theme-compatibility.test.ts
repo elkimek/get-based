@@ -114,6 +114,8 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
     configurable: true,
     value: { getItem: (k: string) => k === 'labcharts-sunset-mode' ? 'true' : null, setItem() {}, removeItem() {} },
   });
+  const swatch = { style: { borderColor: '#007da8' } };
+  const pill = { querySelector: (sel: string) => sel === 'i' ? swatch : null };
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -121,7 +123,7 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
         dataset: { sunsetMode: 'on' },
         style: { colorScheme: 'dark', setProperty() {}, removeProperty() {} },
       },
-      querySelectorAll: () => [],
+      querySelectorAll: (sel: string) => sel === '[data-corr-series]' ? [pill] : [],
     },
   });
   Object.defineProperty(globalThis, 'getComputedStyle', {
@@ -152,6 +154,7 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
           { label: 'Systolic (Oura)', _kind: 'primary', borderColor: '#4f8cff', backgroundColor: 'transparent' },
           { label: 'Diastolic (Oura)', _kind: 'primary', borderColor: '#a78bfa', backgroundColor: 'transparent' },
           { label: 'Manual systolic', _kind: 'manual', type: 'scatter', borderColor: '#f59e0b', backgroundColor: '#f59e0b' },
+          { label: 'Manual diastolic', _kind: 'manual', type: 'scatter', borderColor: '#f43f5e', backgroundColor: '#f43f5e' },
         ],
       },
       options: { plugins: { legend: { display: true } }, scales: { x: { ticks: { color: '' } }, y: { ticks: { color: '' }, grid: { color: '' } } } },
@@ -159,6 +162,7 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
     };
     state.chartInstances = { 'fa-bar': faBar, 'correlation-therapy-scatter': corrScatter, modal: bpModal } as typeof state.chartInstances;
     refreshChartThemeColors();
+    expect(swatch.style.borderColor).toBe('#ffb000');
     expect(faBar.data.datasets[0]!.borderColor).toEqual(['#ffd166', '#ff5a2e']);
     expect(faBar.data.datasets[0]!.backgroundColor).toEqual(['#ffd16699', '#ff5a2e99']);
     expect(faBar.data.datasets[1]!.borderColor).toBe('#ffb00080');
@@ -167,7 +171,10 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
     expect((bpModal.options.plugins.legend as { labels?: { color?: string } }).labels?.color).toBe('#f7b46a');
     expect(bpModal.data.datasets[0]!.backgroundColor).toBe('transparent');
     expect(bpModal.data.datasets[1]!.borderColor).toBe('#ff7a1a');
-    expect(bpModal.data.datasets[2]!.backgroundColor).toBe('#f59e0b');
+    expect(bpModal.data.datasets[2]!.backgroundColor).toBe('#ffb000');
+    expect(bpModal.data.datasets[2]!.borderColor).toBe('#ffb000');
+    expect(bpModal.data.datasets[3]!.backgroundColor).toBe('#ff5a2e');
+    expect(bpModal.data.datasets[3]!.borderColor).toBe('#ff5a2e');
     state.chartInstances = {};
   } finally {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDoc });

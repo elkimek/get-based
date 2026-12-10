@@ -89,6 +89,12 @@ function applyChartThemeColors(chart: DrawingChart, tc: ChartColors, correlation
         if (dataset.label === 'Systolic baseline') dataset.borderColor = tc.lineColor;
         else if (dataset.label === 'Diastolic baseline') dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : (tc.purple || '#a78bfa');
         else dataset.borderColor = tc.gridColor;
+      } else if (dataset._kind === 'manual') {
+        const manualColor = dataset.label === 'Manual diastolic'
+          ? (tc.red || '#f43f5e')
+          : (tc.yellow || '#f59e0b');
+        dataset.borderColor = manualColor;
+        dataset.backgroundColor = manualColor;
       }
     }
     if (dataset.label === 'Chronological Age') dataset.borderColor = tc.chronoLineColor;
@@ -114,7 +120,9 @@ function refreshCorrelationSeriesPills(correlationColors: readonly string[]) {
   const pills = document.querySelectorAll<HTMLElement>('[data-corr-series]');
   pills.forEach((pill, index) => {
     const color = correlationColors[index % correlationColors.length];
-    if (color) pill.style.setProperty('--corr-series', color);
+    if (!color) return;
+    const swatch = pill.querySelector<HTMLElement>('i');
+    if (swatch) swatch.style.borderColor = color;
   });
 }
 

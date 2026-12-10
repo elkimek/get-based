@@ -172,6 +172,11 @@ it('routes actual authored theme and accent buttons through the real domain', ()
   const blue = [...document.querySelectorAll<HTMLButtonElement>('.tweaks-accent-btn')].find(button => button.dataset.accentId === 'blue')!;
   blue.click(); expect(theme.getAccentOverride()).toBe('blue');
   expect(document.querySelector('.tweaks-accent-btn.active')).toBe(blue);
+  controller.toggleTweaksSunsetMode(true);
+  const green = [...document.querySelectorAll<HTMLButtonElement>('.tweaks-accent-btn')].find(button => button.dataset.accentId === 'green')!;
+  expect(green.getAttribute('aria-disabled')).toBe('true');
+  green.click();
+  expect(theme.getAccentOverride()).toBe('blue');
 });
 it('flips real proxy toggles once and native change follows the checked property without reinverting', () => {
   controller.selectTweaksTheme(theme.THEMES.find(world => theme.supportsCrtEffects(world.id))!.id);
