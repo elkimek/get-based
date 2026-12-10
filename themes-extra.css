@@ -54,7 +54,6 @@
 }
 /* Signature touches - minimal, only on the chrome */
 [data-theme="cyberterm"] .header h1::before { content: "$ "; color: var(--text-muted); }
-@keyframes ct-cursor { 50% { opacity: 0; } }
 
 
 /* ------------------------------------------------------------
@@ -109,11 +108,6 @@
 }
 [data-theme="glass"] body::before {
   display: none;
-}
-@keyframes glass-drift {
-  0%   { transform: translate(0,0) scale(1); }
-  50%  { transform: translate(-3%, 2%) scale(1.05); }
-  100% { transform: translate(2%, -2%) scale(1.02); }
 }
 [data-theme="glass"] .header,
 [data-theme="glass"] .sidebar,
@@ -885,9 +879,9 @@
 [data-theme="glass"] .tweaks-body {
   background: rgba(18, 13, 38, 0.82);
 }
-[data-theme="glass"] .tweaks-theme-btn,
-[data-theme="glass"] .tweaks-action-grid button,
-[data-theme="glass"] .tweaks-accent-btn,
+[data-theme="glass"] .tweaks-theme-btn:not(.active):not(:hover),
+[data-theme="glass"] .tweaks-action-grid button:not(:hover),
+[data-theme="glass"] .tweaks-accent-btn:not(.active):not(:hover),
 [data-theme="glass"] .tweaks-head .modal-close {
   background: rgba(48, 38, 88, 0.9);
   border-color: rgba(255, 255, 255, 0.16);
@@ -917,6 +911,25 @@
     font-weight: 400;
     letter-spacing: 0;
     text-transform: lowercase;
+  }
+}
+
+@media (max-width: 799px) {
+  [data-theme="neuromancer"] .m-stat-card,
+  [data-theme="neuromancer"] .m-insight,
+  [data-theme="neuromancer"] .m-marker-row,
+  [data-theme="neuromancer"] .m-wear-tile,
+  [data-theme="neuromancer"] .m-tabbar,
+  [data-theme="neuromancer"] .m-tab {
+    border-radius: 0;
+  }
+  [data-theme="synth-sunrise"] .m-stat-card,
+  [data-theme="synth-sunrise"] .m-insight,
+  [data-theme="synth-sunrise"] .m-marker-row,
+  [data-theme="synth-sunrise"] .m-wear-tile,
+  [data-theme="synth-sunrise"] .m-tabbar,
+  [data-theme="synth-sunrise"] .m-tab {
+    border-radius: var(--radius);
   }
 }
 

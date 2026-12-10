@@ -154,6 +154,37 @@ function parity(sample: Sample): HTMLElement {
       else current.removeAttribute('class');
     }
   }
+  for (const btn of actual.querySelectorAll('.tweaks-theme-btn')) {
+    expect(btn.getAttribute('aria-pressed')).toBe(String(btn.classList.contains('active')));
+    btn.removeAttribute('aria-pressed');
+  }
+  for (const btn of actual.querySelectorAll('.tweaks-accent-btn')) {
+    expect(btn.getAttribute('aria-pressed')).toBe(String(btn.classList.contains('active')));
+    btn.removeAttribute('aria-pressed');
+    if (sample.preferences.sunset) {
+      expect(btn.getAttribute('aria-disabled')).toBe('true');
+      expect(btn.getAttribute('title')).toMatch(/ \(paused in Sunset mode\)$/);
+      btn.removeAttribute('aria-disabled');
+      btn.setAttribute('title', btn.getAttribute('title')!.replace(/ \(paused in Sunset mode\)$/, ''));
+    } else {
+      expect(btn.hasAttribute('aria-disabled')).toBe(false);
+    }
+    const origBtn = [...original.querySelectorAll('.tweaks-accent-btn')].find(item => item.getAttribute('data-accent-id') === btn.getAttribute('data-accent-id'));
+    if (sample.preferences.theme === 'light' && origBtn) {
+      const actualSwatch = btn.querySelector('.tweaks-accent-swatch');
+      const origSwatch = origBtn.querySelector('.tweaks-accent-swatch');
+      if (actualSwatch && origSwatch) actualSwatch.setAttribute('style', origSwatch.getAttribute('style') || '');
+    }
+  }
+  for (const id of ['tweaks-sunset-mode', 'tweaks-crt-effects']) {
+    const toggle = actual.querySelector('#' + id)!;
+    expect(toggle.getAttribute('aria-labelledby')).toBe(`${id}-title`);
+    expect(toggle.getAttribute('aria-describedby')).toBe(`${id}-desc`);
+    toggle.removeAttribute('aria-labelledby');
+    toggle.removeAttribute('aria-describedby');
+    actual.querySelector(`#${id}-title`)!.removeAttribute('id');
+    actual.querySelector(`#${id}-desc`)!.removeAttribute('id');
+  }
   expect(shape(actual)).toEqual(shape(original));
   for (const id of ['tweaks-sunset-mode', 'tweaks-crt-effects']) {
     const a = live.querySelector<HTMLInputElement>('#' + id)!, o = original.querySelector<HTMLInputElement>('#' + id)!;

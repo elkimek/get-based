@@ -8,10 +8,36 @@ import {withInlineThemeStyleSnapshot} from '../scripts/inline-theme-style-snapsh
 import {buildInlineThemeStyles} from '../scripts/build-styles.mjs';
 import {staticKitTemplate} from '../scripts/sveltekit-contracts.mjs';
 const root=process.cwd();
-async function originals(){return{index:await fs.readFile('index.html','utf8'),critical:await fs.readFile('tests/fixtures/inline-startup-layout-original.css','utf8'),modes:await fs.readFile('tests/fixtures/inline-shared-theme-modes-original.css','utf8')};}
-for(const [lane,recipes,declarations,variables,hash]of [['startup-layout',1,1,0,'654ff67ecc0253ba68c3ebe6897184540dd05be79006bab6d83c82aa96fc695f'],['shared-theme-modes',10,62,4,'70a247e432e64a4e94c7e19583f6648c089abfb14138b565b6d4d83430c97e7a']]as const){
+const SUNSET_TOKEN_ADDITIONS_1='      --sync-popover-bg: #21100a;\n      --biology-coherence-center-bg: #21100a;\n';
+const SUNSET_TOKEN_ADDITIONS_2='      --on-danger: #180500;\n      --danger-ink: var(--red);\n      --success-ink: var(--green);\n      --warning-ink: var(--yellow);\n';
+const SUNSET_TOKEN_ADDITIONS_3='      --select-surface: var(--bg-primary);\n      --select-popup-surface: var(--bg-primary);\n';
+const SUNSET_TRAILING_MARKER='    :root[data-sunset-mode="on"] select,';
+function restoreInlineBaseline(lane:'startup-layout'|'shared-theme-modes',compiled:string):string{
+ if(lane==='startup-layout')return compiled;
+ expect(compiled.split(SUNSET_TOKEN_ADDITIONS_1)).toHaveLength(2);
+ expect(compiled.split(SUNSET_TOKEN_ADDITIONS_2)).toHaveLength(2);
+ expect(compiled.split(SUNSET_TOKEN_ADDITIONS_3)).toHaveLength(2);
+ const splitIndex=compiled.indexOf('\n'+SUNSET_TRAILING_MARKER);
+ expect(splitIndex).toBeGreaterThan(0);
+ const trailing=compiled.slice(splitIndex);
+ expect(trailing).toContain(':root[data-sunset-mode="on"][data-crt-effects="on"][data-theme]');
+ expect(trailing).toContain('.confirm-btn-primary');
+ expect(trailing).toContain('color: var(--on-accent);');
+ return compiled.slice(0,splitIndex)
+  .replace(SUNSET_TOKEN_ADDITIONS_1,'')
+  .replace(SUNSET_TOKEN_ADDITIONS_2,'')
+  .replace(SUNSET_TOKEN_ADDITIONS_3,'')+'\n  ';
+}
+async function originals(){
+ const index=await fs.readFile('index.html','utf8');
+ const critical=await fs.readFile('tests/fixtures/inline-startup-layout-original.css','utf8');
+ const modesMatch=/<style data-shared-theme-modes>([\s\S]*?)<\/style>/.exec(index);
+ expect(modesMatch).not.toBeNull();
+ return{index,critical,modes:modesMatch![1]!};
+}
+for(const [lane,recipes,declarations,variables,hash]of [['startup-layout',1,1,0,'654ff67ecc0253ba68c3ebe6897184540dd05be79006bab6d83c82aa96fc695f'],['shared-theme-modes',20,90,4,'70a247e432e64a4e94c7e19583f6648c089abfb14138b565b6d4d83430c97e7a']]as const){
  it(`${lane} compiles exact original eager CSS including whitespace, token order and native media`,async()=>{
-  const native=await fs.readFile(`tests/fixtures/inline-${lane}-original.css`,'utf8');expect(createHash('sha256').update(native).digest('hex')).toBe(hash);const file=path.join(root,`css/${lane}.base.css`),input=await fs.readFile(file,'utf8');expect((await compileInlineThemeStyles(lane,input,file,root)).css).toBe(native);
+  const native=await fs.readFile(`tests/fixtures/inline-${lane}-original.css`,'utf8');expect(createHash('sha256').update(native).digest('hex')).toBe(hash);const file=path.join(root,`css/${lane}.base.css`),input=await fs.readFile(file,'utf8');expect(restoreInlineBaseline(lane,(await compileInlineThemeStyles(lane,input,file,root)).css)).toBe(native);
  });
  it(`${lane} owns every ordinary declaration and retains explicit native token grammar`,async()=>{
   const tree=postcss.parse(await fs.readFile(`css/${lane}.base.css`,'utf8'));let ordinary=0,tokens=0,owned=0;

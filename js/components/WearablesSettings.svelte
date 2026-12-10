@@ -26,8 +26,12 @@
   }
   onMount(() => {
     const root = document.documentElement;
-    const refresh = () => { light = root.getAttribute('data-theme') === 'light'; };
-    refresh(); const observer = new MutationObserver(refresh); observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    const refresh = () => {
+      light = root.getAttribute('data-theme') === 'light' && root.getAttribute('data-sunset-mode') !== 'on';
+    };
+    refresh();
+    const observer = new MutationObserver(refresh);
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-sunset-mode'] });
     return () => observer.disconnect();
   });
 </script>

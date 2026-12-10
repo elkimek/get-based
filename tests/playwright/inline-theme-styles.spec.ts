@@ -1,7 +1,9 @@
 import {readFileSync} from 'node:fs';
 import {expect,test} from './coverage-fixture.js';
 const version=/self\.APP_VERSION\s*=\s*'([^']+)'/.exec(readFileSync('version.ts','utf8'))?.[1];if(!version)throw Error('Application version required');
-const critical=readFileSync('tests/fixtures/inline-startup-layout-original.css','utf8'),modes=readFileSync('tests/fixtures/inline-shared-theme-modes-original.css','utf8');
+const indexHtml=readFileSync('index.html','utf8');
+const critical=readFileSync('tests/fixtures/inline-startup-layout-original.css','utf8');
+const modes=/<style data-shared-theme-modes>([\s\S]*?)<\/style>/.exec(indexHtml)?.[1];if(!modes)throw Error('Shared theme modes style required');
 test('compiled eager Tailwind keeps pre-startup reserve and exact cross-theme/sunset geometry',async({page})=>{
  await page.setViewportSize({width:1280,height:900});await page.addInitScript(version=>{localStorage.setItem('labcharts-default-emptyTour','completed');localStorage.setItem('labcharts-default-tour','completed');localStorage.setItem('labcharts-analytics-consent-seen','1');localStorage.setItem('labcharts-changelog-seen',version);},version);
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));

@@ -7,8 +7,9 @@ import { showNotification } from './utils.js';
 import { dispatchRuntimeCustomEvent } from './utils-runtime.js';
 import type { ThemeRuntimeDependents, ThemeRefreshOptions } from './theme-runtime.js';
 
-interface AccentPalette { color: string; light: string; fill: string; gradient: string; }
-type AccentChoice = { id: ''; label: string } | (AccentPalette & { id: 'blue' | 'green' | 'amber' | 'rose' | 'cyan'; label: string });
+interface AccentPalette { color: string; light: string; onAccent?: string; fill: string; gradient: string; }
+type AccentId = 'blue' | 'green' | 'amber' | 'rose' | 'cyan';
+type AccentChoice = { id: ''; label: string } | (AccentPalette & { id: AccentId; label: string });
 interface ThemeRuntimeHooks {
   dispatchThemeChange(detail: Record<string, unknown>): void;
   refreshThemeDependentsFromRuntime(options?: ThemeRefreshOptions): void;
@@ -31,12 +32,19 @@ const THEME_BAR_COLORS: Record<string, string> & { dark: string } = {
 };
 const ACCENT_STORAGE_KEY = 'labcharts-accent-override';
 const THEME_DEFAULT_ACCENTS: Record<string, AccentPalette> & { dark: AccentPalette } = {
-  dark: { color: '#4f8cff', light: '#6ba0ff', fill: 'rgba(79, 140, 255, 0.10)', gradient: 'linear-gradient(135deg, #4f8cff 0%, #6366f1 100%)' },
-  light: { color: '#3b7cf5', light: '#2b6ce5', fill: 'rgba(59,124,245,0.10)', gradient: 'linear-gradient(135deg, #3b7cf5 0%, #5b5bf6 100%)' },
-  cyberterm: { color: '#4ade80', light: '#6df09a', fill: 'rgba(74,222,128,0.10)', gradient: 'linear-gradient(135deg, #4ade80 0%, #4ade80 100%)' },
-  glass: { color: '#c986ff', light: '#e0a5ff', fill: 'rgba(201,134,255,0.10)', gradient: 'linear-gradient(135deg, #c986ff 0%, #6ec4ff 100%)' },
-  'synth-sunrise': { color: '#ff2bd6', light: '#ff6ce0', fill: 'rgba(255,43,214,0.10)', gradient: 'linear-gradient(135deg, #ff7a18 0%, #ff2bd6 50%, #7c3aed 100%)' },
-  neuromancer: { color: '#00e5ff', light: '#5cf2ff', fill: 'rgba(0,229,255,0.10)', gradient: 'linear-gradient(135deg, #00e5ff 0%, #ff2bd6 100%)' },
+  dark: { color: '#4f8cff', light: '#6ba0ff', onAccent: '#030712', fill: 'rgba(79, 140, 255, 0.10)', gradient: 'linear-gradient(135deg, #4f8cff 0%, #6366f1 100%)' },
+  light: { color: '#2563eb', light: '#1d4ed8', onAccent: '#ffffff', fill: 'rgba(37, 99, 235, 0.10)', gradient: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)' },
+  cyberterm: { color: '#4ade80', light: '#6df09a', onAccent: '#0b0d0b', fill: 'rgba(74,222,128,0.10)', gradient: 'linear-gradient(135deg, #4ade80 0%, #4ade80 100%)' },
+  glass: { color: '#c986ff', light: '#e0a5ff', onAccent: '#1a0a2c', fill: 'rgba(201,134,255,0.10)', gradient: 'linear-gradient(135deg, #c986ff 0%, #6ec4ff 100%)' },
+  'synth-sunrise': { color: '#ff2bd6', light: '#ff6ce0', onAccent: '#0d0524', fill: 'rgba(255,43,214,0.10)', gradient: 'linear-gradient(135deg, #ff7a18 0%, #ff2bd6 50%, #7c3aed 100%)' },
+  neuromancer: { color: '#00e5ff', light: '#5cf2ff', onAccent: '#050608', fill: 'rgba(0,229,255,0.10)', gradient: 'linear-gradient(135deg, #00e5ff 0%, #ff2bd6 100%)' },
+};
+const LIGHT_TWEAK_ACCENTS: Record<AccentId, AccentPalette> = {
+  blue: { color: '#2563eb', light: '#1d4ed8', onAccent: '#ffffff', fill: 'rgba(37, 99, 235, 0.10)', gradient: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)' },
+  green: { color: '#047857', light: '#065f46', onAccent: '#ffffff', fill: 'rgba(4, 120, 87, 0.10)', gradient: 'linear-gradient(135deg, #047857 0%, #0f766e 100%)' },
+  amber: { color: '#b45309', light: '#92400e', onAccent: '#ffffff', fill: 'rgba(180, 83, 9, 0.10)', gradient: 'linear-gradient(135deg, #b45309 0%, #c2410c 100%)' },
+  rose: { color: '#be123c', light: '#9f1239', onAccent: '#ffffff', fill: 'rgba(190, 18, 60, 0.10)', gradient: 'linear-gradient(135deg, #be123c 0%, #a21caf 100%)' },
+  cyan: { color: '#0e7490', light: '#155e75', onAccent: '#ffffff', fill: 'rgba(14, 116, 144, 0.10)', gradient: 'linear-gradient(135deg, #0e7490 0%, #1d4ed8 100%)' },
 };
 const extraThemesStylesheetPromiseCache = createRetryingStylesheetLoader({
   existing: existingExtraThemesStylesheet,
@@ -80,10 +88,10 @@ export function loadExtraThemesStylesheet() {
 export const TWEAK_ACCENTS: AccentChoice[] = [
   { id: '', label: 'Theme default' },
   { id: 'blue', label: 'Blue', ...THEME_DEFAULT_ACCENTS.dark },
-  { id: 'green', label: 'Green', color: '#34d399', light: '#6ee7b7', fill: 'rgba(52, 211, 153, 0.12)', gradient: 'linear-gradient(135deg, #34d399 0%, #14b8a6 100%)' },
-  { id: 'amber', label: 'Amber', color: '#f59e0b', light: '#fbbf24', fill: 'rgba(245, 158, 11, 0.12)', gradient: 'linear-gradient(135deg, #f59e0b 0%, #f97316 100%)' },
-  { id: 'rose', label: 'Rose', color: '#f43f5e', light: '#fb7185', fill: 'rgba(244, 63, 94, 0.12)', gradient: 'linear-gradient(135deg, #f43f5e 0%, #d946ef 100%)' },
-  { id: 'cyan', label: 'Cyan', color: '#06b6d4', light: '#22d3ee', fill: 'rgba(6, 182, 212, 0.12)', gradient: 'linear-gradient(135deg, #06b6d4 0%, #2563eb 100%)' },
+  { id: 'green', label: 'Green', color: '#34d399', light: '#6ee7b7', onAccent: '#030712', fill: 'rgba(52, 211, 153, 0.12)', gradient: 'linear-gradient(135deg, #34d399 0%, #14b8a6 100%)' },
+  { id: 'amber', label: 'Amber', color: '#f59e0b', light: '#fbbf24', onAccent: '#030712', fill: 'rgba(245, 158, 11, 0.12)', gradient: 'linear-gradient(135deg, #f59e0b 0%, #f97316 100%)' },
+  { id: 'rose', label: 'Rose', color: '#f43f5e', light: '#fb7185', onAccent: '#030712', fill: 'rgba(244, 63, 94, 0.12)', gradient: 'linear-gradient(135deg, #f43f5e 0%, #d946ef 100%)' },
+  { id: 'cyan', label: 'Cyan', color: '#06b6d4', light: '#22d3ee', onAccent: '#030712', fill: 'rgba(6, 182, 212, 0.12)', gradient: 'linear-gradient(135deg, #06b6d4 0%, #2563eb 100%)' },
 ];
 
 export const THEMES = [
@@ -96,7 +104,8 @@ export const THEMES = [
 ];
 
 export function accentSwatchSpec(accent: AccentChoice | null | undefined, theme = getTheme()) {
-  return accent?.id ? accent : (THEME_DEFAULT_ACCENTS[theme] || THEME_DEFAULT_ACCENTS.dark);
+  if (!accent?.id) return THEME_DEFAULT_ACCENTS[theme] || THEME_DEFAULT_ACCENTS.dark;
+  return theme === 'light' ? LIGHT_TWEAK_ACCENTS[accent.id] : accent;
 }
 
 export function getAccentOverride() {
@@ -116,7 +125,7 @@ export function setAccentOverride(id: string) {
 export function applyAccentOverride(id = getAccentOverride()) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const props = ['--accent', '--accent-light', '--accent-fill', '--accent-gradient', '--shadow-glow', '--ref-band', '--ref-border'];
+  const props = ['--accent', '--accent-light', '--on-accent', '--accent-fill', '--accent-gradient', '--shadow-glow', '--ref-band', '--ref-border'];
   const setProp = (prop: string, value: string) => {
     if (root.style?.setProperty) root.style.setProperty(prop, value);
     else if (root.style) (root.style as CSSStyleDeclaration & Record<string, unknown>)[prop] = value;
@@ -134,13 +143,15 @@ export function applyAccentOverride(id = getAccentOverride()) {
     props.forEach(removeProp);
     return;
   }
-  setProp('--accent', accent.color);
-  setProp('--accent-light', accent.light);
-  setProp('--accent-fill', accent.fill || 'color-mix(in srgb, var(--accent) 10%, transparent)');
-  setProp('--accent-gradient', accent.gradient);
-  setProp('--shadow-glow', `0 0 0 1px ${accent.color}, 0 4px 12px ${accent.fill}`);
-  setProp('--ref-band', accent.fill);
-  setProp('--ref-border', accent.color);
+  const palette = getTheme() === 'light' ? LIGHT_TWEAK_ACCENTS[accent.id] : accent;
+  setProp('--accent', palette.color);
+  setProp('--accent-light', palette.light);
+  if (palette.onAccent) setProp('--on-accent', palette.onAccent);
+  setProp('--accent-fill', palette.fill || 'rgba(79, 140, 255, 0.10)');
+  setProp('--accent-gradient', palette.gradient);
+  setProp('--shadow-glow', `0 0 0 1px ${palette.color}, 0 4px 12px ${palette.fill}`);
+  setProp('--ref-band', palette.fill);
+  setProp('--ref-border', palette.color);
 }
 
 function getFallbackThemeRuntimeGlobal(): (typeof globalThis & ThemeRuntimeDependents) | null {
@@ -342,6 +353,49 @@ applyCrtEffectsAttr();
 applyThemeChrome();
 applyAccentOverride();
 
+const DARK_CORRELATION_SERIES_COLORS = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#fb7185', '#22d3ee', '#e879f9', '#a3e635'];
+const LIGHT_CORRELATION_SERIES_COLORS = ['#007da8', '#7651b9', '#a45300', '#007f5b', '#b52c4b', '#007786', '#963dad', '#567500'];
+const SUNSET_CORRELATION_SERIES_COLORS = ['#ffb000', '#ff5a2e', '#ffd166', '#ff7a1a', '#ff9b54', '#ffe8bb', '#f7b46a', '#e66a2c'];
+
+export function getCorrelationSeriesColors() {
+  if (typeof document !== 'undefined') {
+    if (document.documentElement.dataset.sunsetMode === 'on') return SUNSET_CORRELATION_SERIES_COLORS;
+    if (document.documentElement.dataset.theme === 'light') return LIGHT_CORRELATION_SERIES_COLORS;
+  }
+  return DARK_CORRELATION_SERIES_COLORS;
+}
+
+export function canvasAlpha(color: string, alpha: number, fallback: string) {
+  const c = (color || '').trim();
+  const hex = c.match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  const rgb = c.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
+  return c || fallback;
+}
+
+export function getPhaseBadgeTheme() {
+  const sunset = typeof document !== 'undefined' && document.documentElement.dataset.sunsetMode === 'on';
+  const tc = getChartColors();
+  const colors: Record<string, string> = sunset
+    ? {
+        menstrual: canvasAlpha(tc.red, 0.92, 'rgba(255, 90, 46, 0.92)'),
+        follicular: canvasAlpha(tc.orange, 0.92, 'rgba(255, 122, 26, 0.92)'),
+        ovulatory: canvasAlpha(tc.yellow, 0.92, 'rgba(255, 176, 0, 0.92)'),
+        luteal: canvasAlpha(tc.green, 0.92, 'rgba(255, 209, 102, 0.92)'),
+      }
+    : {
+        menstrual: 'rgba(239, 68, 68, 0.88)',
+        follicular: 'rgba(59, 130, 246, 0.88)',
+        ovulatory: 'rgba(168, 85, 247, 0.88)',
+        luteal: 'rgba(245, 158, 11, 0.9)',
+      };
+  return { colors, textColor: sunset ? (tc.onAccent || '#180500') : '#fff' };
+}
+
 export function getChartColors() {
   const s = getComputedStyle(document.documentElement);
   const g = (v: string) => s.getPropertyValue(v).trim();
@@ -350,9 +404,10 @@ export function getChartColors() {
     tooltipBody: g('--text-secondary'), tooltipBorder: g('--border'),
     tickColor: g('--text-muted'), gridColor: g('--chart-grid'),
     legendColor: g('--text-secondary'), lineColor: g('--accent'),
-    lineFill: g('--accent-fill') || 'color-mix(in srgb, var(--accent) 10%, transparent)',
+    lineFill: g('--accent-fill') || 'rgba(79, 140, 255, 0.10)',
     canvasTooltipBg: g('--chart-tooltip-bg'), canvasTooltipText: g('--text-primary'),
     chronoLineColor: g('--text-muted'),
-    green: g('--green'), red: g('--red'), yellow: g('--yellow'),
+    green: g('--green'), greenBg: g('--green-bg'), red: g('--red'), yellow: g('--yellow'),
+    orange: g('--orange'), purple: g('--purple'), cyan: g('--cyan'), onAccent: g('--on-accent'),
   };
 }

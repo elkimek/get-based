@@ -312,13 +312,14 @@ export function renderFattyAcidsCharts(cat: CategoryReader) {
     return;
   }
   const tc = getChartColors();
-  const names: unknown[]=[], vals: unknown[]=[], mins: unknown[]=[], maxs: unknown[]=[], bgC: string[]=[], brC: string[]=[];
+  const names: unknown[]=[], vals: unknown[]=[], mins: unknown[]=[], maxs: unknown[]=[], bgC: string[]=[], brC: string[]=[], barStatuses: string[]=[];
   for (const [key, m] of Object.entries(cat.markers as Record<string, CategoryNumericMarkerOperations>)) {
     if (!safeMarkerId(key)) continue;
     const r = (getEffectiveRange as (marker: unknown) => CategoryNumericRangeOperations)(m);
     names.push((m.name as { replace(pattern: RegExp, value: string): { trim(): unknown } }).replace(/\(.+\)/,"").trim());
     vals.push(m.values[0]); mins.push(r.min); maxs.push(r.max);
     const s = markerValueStatus(m.values[0], r);
+    barStatuses.push(s);
     bgC.push(s==="normal"?tc.green+"99":s==="high"?tc.red+"99":s==="low"?tc.yellow+"99":tc.tickColor+"99");
     brC.push(s==="normal"?tc.green:s==="high"?tc.red:s==="low"?tc.yellow:tc.tickColor);
   }
@@ -331,9 +332,9 @@ export function renderFattyAcidsCharts(cat: CategoryReader) {
   const chart = createChartRuntime(ctx, {
     type: "bar",
     data: { labels: names, datasets: [
-      { label:"Value", data:vals, backgroundColor:bgC, borderColor:brC, borderWidth:1, borderRadius:4 },
-      { label:"Ref Min", data:mins, type:"line", borderColor:tc.lineColor+"80", borderDash:[4,4], pointRadius:0, fill:false, borderWidth:1.5 },
-      { label:"Ref Max", data:maxs, type:"line", borderColor:tc.lineColor+"80", borderDash:[4,4], pointRadius:0, fill:false, borderWidth:1.5 }
+      { label:"Value", data:vals, backgroundColor:bgC, borderColor:brC, borderWidth:1, borderRadius:4, _gbBarStatuses: barStatuses },
+      { label:"Ref Min", data:mins, type:"line", borderColor:tc.lineColor+"80", borderDash:[4,4], pointRadius:0, fill:false, borderWidth:1.5, _gbRefLine: true },
+      { label:"Ref Max", data:maxs, type:"line", borderColor:tc.lineColor+"80", borderDash:[4,4], pointRadius:0, fill:false, borderWidth:1.5, _gbRefLine: true }
     ]},
     options: { responsive:true, maintainAspectRatio:false,
       plugins: { legend:{display:false}, tooltip:{ backgroundColor:tc.tooltipBg, titleColor:tc.tooltipTitle, bodyColor:tc.tooltipBody, borderColor:tc.tooltipBorder, borderWidth:1 }},

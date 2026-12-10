@@ -54,7 +54,7 @@ interface ChartEventArgs { event: { type: string; x: number; y: number }; change
 
 import { state } from './state.js';
 import { getStatus, formatValue, loadScriptOnce } from './utils.js';
-import { getChartColors } from './theme.js';
+import { canvasAlpha, getChartColors, getPhaseBadgeTheme } from './theme.js';
 import { getContextOptimalEnvelope, getContextRefEnvelope, getEffectiveRange, getEffectiveRangeForDate, getEffectiveRangeLabelForDate, getPhaseRefEnvelope } from './marker-analysis.js';
 import { getLabDateRangeBounds } from './lab-date-range.js';
 import { baselineForDate, projectMarkerBaseline } from './marker-baseline.js';
@@ -188,10 +188,10 @@ export const refBandPlugin = {
 export const optimalBandPlugin = {
   id: "optimalBand",
   beforeDraw(chart: DrawingChart) {
-    drawRangeBand(chart, 'optimalBand', 'optimalMin', 'optimalMax', [3,3], () => ({
-      bandColor: "rgba(52, 211, 153, 0.06)",
-      borderColor: "rgba(52, 211, 153, 0.3)",
-    }));
+    drawRangeBand(chart, 'optimalBand', 'optimalMin', 'optimalMax', [3,3], () => {
+      const tc = getChartColors();
+      return { bandColor: canvasAlpha(tc.green, 0.08, "rgba(52, 211, 153, 0.06)"), borderColor: canvasAlpha(tc.green, 0.38, "rgba(52, 211, 153, 0.3)") };
+    });
   }
 };
 
@@ -308,11 +308,13 @@ export const noteAnnotationPlugin = {
     const dots = this._getNoteDots(chart);
     if (!dots.length) return;
     const { ctx } = chart;
+    const tc = getChartColors();
+    const noteColor = tc.yellow || "#fbbf24";
     ctx.save();
     for (const dot of dots) {
       ctx.fillStyle = dot === chart._hoveredNoteDot
-        ? "rgba(251, 191, 36, 1)"
-        : "rgba(251, 191, 36, 0.7)";
+        ? canvasAlpha(noteColor, 1, "rgba(251, 191, 36, 1)")
+        : canvasAlpha(noteColor, 0.72, "rgba(251, 191, 36, 0.7)");
       ctx.beginPath();
       ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
       ctx.fill();
@@ -336,21 +338,20 @@ export const noteAnnotationPlugin = {
       if (tooltipX < left) tooltipX = left;
       if (tooltipX + boxWidth > right) tooltipX = right - boxWidth;
       // Background
-      const cs = getComputedStyle(document.documentElement);
-      ctx.fillStyle = cs.getPropertyValue('--chart-tooltip-bg').trim();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.6)";
+      ctx.fillStyle = tc.canvasTooltipBg;
+      ctx.strokeStyle = canvasAlpha(noteColor, 0.6, "rgba(251, 191, 36, 0.6)");
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(tooltipX, tooltipY, boxWidth, boxHeight, 6);
       ctx.fill();
       ctx.stroke();
       // Date label (bold)
-      ctx.fillStyle = "rgba(251, 191, 36, 1)";
+      ctx.fillStyle = noteColor;
       ctx.font = "bold 11px Inter, sans-serif";
       ctx.textAlign = "left";
       ctx.fillText(dateStr, tooltipX + boxPad, tooltipY + 15);
       // Note text
-      ctx.fillStyle = cs.getPropertyValue('--text-primary').trim();
+      ctx.fillStyle = tc.canvasTooltipText;
       ctx.font = "11px Inter, sans-serif";
       ctx.fillText(text, tooltipX + boxPad, tooltipY + 31);
     }
@@ -468,16 +469,17 @@ export const supplementBarPlugin = {
     const rects = this._getBarRects(chart);
     if (!rects.length) return;
     const { ctx } = chart;
+    const tc = getChartColors(), medBase = tc.purple || '#a78bfa', suppBase = tc.cyan || '#38bdf8';
+    const barLabelColor = document.documentElement.dataset.theme === 'light' && document.documentElement.dataset.sunsetMode !== 'on' ? '#ffffff' : (tc.onAccent || 'rgba(255,255,255,0.9)');
     ctx.save();
     for (const r of rects) {
-      const isMed = r.supplement.type === 'medication';
-      ctx.fillStyle = isMed ? 'rgba(167, 139, 250, 0.7)' : 'rgba(56, 189, 248, 0.6)';
+      const isMed = r.supplement.type === 'medication', base = isMed ? medBase : suppBase, alpha = isMed ? 0.78 : 0.68;
+      ctx.fillStyle = canvasAlpha(base, alpha, isMed ? 'rgba(167, 139, 250, 0.7)' : 'rgba(56, 189, 248, 0.6)');
       if (r.ongoing) {
         // Gradient fade for ongoing
         const grad = ctx.createLinearGradient(r.x, 0, r.x + r.w, 0);
-        grad.addColorStop(0, isMed ? 'rgba(167, 139, 250, 0.7)' : 'rgba(56, 189, 248, 0.6)');
-        grad.addColorStop(0.7, isMed ? 'rgba(167, 139, 250, 0.7)' : 'rgba(56, 189, 248, 0.6)');
-        grad.addColorStop(1, isMed ? 'rgba(167, 139, 250, 0)' : 'rgba(56, 189, 248, 0)');
+        const solid = canvasAlpha(base, alpha, isMed ? 'rgba(167, 139, 250, 0.7)' : 'rgba(56, 189, 248, 0.6)');
+        grad.addColorStop(0, solid); grad.addColorStop(0.7, solid); grad.addColorStop(1, canvasAlpha(base, 0, 'rgba(0,0,0,0)'));
         ctx.fillStyle = grad;
       }
       ctx.beginPath();
@@ -488,7 +490,7 @@ export const supplementBarPlugin = {
       ctx.font = '10px Inter, sans-serif';
       const textW = ctx.measureText(label).width;
       if (r.w > textW + 8) {
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fillStyle = barLabelColor;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, r.x + 4, r.y + r.h / 2);
@@ -514,24 +516,24 @@ export const supplementBarPlugin = {
       if (tx < left) tx = left;
       if (tx + boxW > right) tx = right - boxW;
       const isMed = s.type === 'medication';
-      const cs = getComputedStyle(document.documentElement);
-      ctx.fillStyle = cs.getPropertyValue('--chart-tooltip-bg').trim();
-      ctx.strokeStyle = isMed ? 'rgba(167, 139, 250, 0.6)' : 'rgba(56, 189, 248, 0.6)';
+      const base = isMed ? medBase : suppBase;
+      ctx.fillStyle = tc.canvasTooltipBg;
+      ctx.strokeStyle = canvasAlpha(base, 0.65, isMed ? 'rgba(167, 139, 250, 0.6)' : 'rgba(56, 189, 248, 0.6)');
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(tx, ty, boxW, boxH, 6);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = isMed ? 'rgba(167, 139, 250, 1)' : 'rgba(56, 189, 248, 1)';
+      ctx.fillStyle = canvasAlpha(base, 1, isMed ? 'rgba(167, 139, 250, 1)' : 'rgba(56, 189, 248, 1)');
       ctx.font = 'bold 11px Inter, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(line1, tx + 8, ty + 6);
-      ctx.fillStyle = cs.getPropertyValue('--text-primary').trim();
+      ctx.fillStyle = tc.canvasTooltipText;
       ctx.font = '11px Inter, sans-serif';
       ctx.fillText(line2, tx + 8, ty + 22);
       if (line3) {
-        ctx.fillStyle = cs.getPropertyValue('--text-muted').trim() || '#999';
+        ctx.fillStyle = tc.tickColor || '#999';
         ctx.font = 'italic 10px Inter, sans-serif';
         ctx.fillText(line3, tx + 8, ty + 37);
       }
@@ -579,12 +581,7 @@ export const phaseBandPlugin = {
     const { ctx, chartArea, scales: { x } } = chart;
     if (!x || !chartArea) return;
     const { top } = chartArea;
-    const colors: Record<string, string> = {
-      menstrual:  'rgba(239, 68, 68, 0.88)',
-      follicular: 'rgba(59, 130, 246, 0.88)',
-      ovulatory:  'rgba(168, 85, 247, 0.88)',
-      luteal:     'rgba(245, 158, 11, 0.9)'
-    };
+    const { colors, textColor: phaseTextColor } = getPhaseBadgeTheme();
     const phaseLetters: Record<string, string> = { menstrual: 'M', follicular: 'F', ovulatory: 'O', luteal: 'L' };
     const phases = cfg.phases;
     const chartDates = cfg.chartDates;
@@ -610,7 +607,7 @@ export const phaseBandPlugin = {
       ctx.beginPath();
       ctx.roundRect(left, y, width, height, 8);
       ctx.fill();
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = phaseTextColor;
       ctx.fillText(text, left + width / 2, y + height / 2 + 0.5);
     }
     ctx.restore();

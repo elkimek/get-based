@@ -5,7 +5,9 @@
   if (!selectedTheme || selectedTheme === 'light' || !extraThemes.includes(selectedTheme)) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = 'themes-extra.css';
+  const currentScript = document.currentScript;
+  const scriptSrc = currentScript && 'src' in currentScript ? currentScript.src : '';
+  link.href = scriptSrc ? new URL('../themes-extra.css', scriptSrc).href : 'themes-extra.css';
   link.dataset.extraThemesStylesheet = '';
   link.addEventListener('error', () => {
     link.remove();

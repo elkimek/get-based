@@ -1,3 +1,4 @@
+import themeReviewChartRefreshEdits from '../fixtures/theme-review-chart-refresh-inverse.json' with { type: 'json' };
 import auditContextCardsEdits from '../fixtures/audit-context-cards-ai-assembly-inverse.json' with { type: 'json' };
 import auditCompareCorrelationsEdits from '../fixtures/audit-compare-correlations-inverse.json' with { type: 'json' };
 import auditLabsEdits from '../fixtures/audit-labs-biomarkers-charts-inverse.json' with { type: 'json' };
@@ -475,6 +476,15 @@ const records = [
 ] as const;
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
 export function restoreReviewedMigrationSource(file: string, source: string): string {
+  const themeReviewChartRefresh = themeReviewChartRefreshEdits.find(row => row.file === file);
+  if (themeReviewChartRefresh) {
+    assert.equal(sha(source), themeReviewChartRefresh.currentSHA256, 'Exact source with reviewed theme chart-refresh metadata: ' + file);
+    for (const edit of [...themeReviewChartRefresh.edits].reverse()) {
+      assert.equal(source.slice(edit.start, edit.start + edit.before.length), edit.before, 'Exact theme chart-refresh anchor: ' + file);
+      source = source.slice(0, edit.start) + edit.after + source.slice(edit.start + edit.before.length);
+    }
+    assert.equal(sha(source), themeReviewChartRefresh.restoredSHA256, 'Theme chart-refresh inverse retains prior controller bytes: ' + file);
+  }
   const auditContextCards = auditContextCardsEdits.find(row => row.file === file);
   if (auditContextCards) {
     assert.equal(sha(source), auditContextCards.currentSHA256, 'Exact source with reviewed context cards / AI assembly audit fixes: ' + file);

@@ -29,6 +29,8 @@
       --bg-primary: #0b0201;
       --bg-secondary: #150503;
       --bg-card: #21100a;
+      --sync-popover-bg: #21100a;
+      --biology-coherence-center-bg: #21100a;
       --bg-hover: #31170d;
       --border: #663014;
       --text-primary: #ffe8bb;
@@ -44,6 +46,10 @@
       --green: #ffd166;
       --green-bg: rgba(255, 209, 102, 0.13);
       --red: #ff5a2e;
+      --on-danger: #180500;
+      --danger-ink: var(--red);
+      --success-ink: var(--green);
+      --warning-ink: var(--yellow);
       --red-bg: rgba(255, 90, 46, 0.16);
       --yellow: #ffb000;
       --yellow-bg: rgba(255, 176, 0, 0.14);
@@ -54,6 +60,8 @@
       --cyan: rgba(255, 200, 87, 0.68);
       --neutral-soft-bg: rgba(247, 180, 106, 0.10);
       --alert-soft-bg: rgba(255, 90, 46, 0.12);
+      --select-surface: var(--bg-primary);
+      --select-popup-surface: var(--bg-primary);
       --ref-band: rgba(255, 176, 0, 0.08);
       --ref-border: rgba(255, 176, 0, 0.30);
       --chart-grid: rgba(102, 48, 20, 0.55);
@@ -83,6 +91,46 @@
     }
 @utility inline-shared-theme-modes-root-data-sunset-mode-on-status-normal-root-data-sunset-mode-on-status-high-root-data {
       text-shadow: none;
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-controls {
+      color-scheme: dark;
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-track {
+      background: var(--bg-primary);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-thumb {
+      background: var(--border);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-thumb-hover {
+      background: var(--accent);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-extra-surfaces {
+      background: var(--bg-secondary);
+      border-color: color-mix(in srgb, var(--border) 82%, transparent);
+      box-shadow: var(--shadow-lg);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-extra-cards {
+      background: var(--bg-card);
+      border-color: var(--border);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-footer-text {
+      color: var(--text-secondary);
+      text-shadow: none;
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-tabbar {
+      box-shadow: var(--shadow-lg);
+    }
+@utility inline-shared-theme-modes-root-data-sunset-mode-on-crt {
+      --crt-beam: rgba(255, 176, 0, 0.20);
+      --crt-line: rgba(255, 224, 160, 0.12);
+      --crt-gap: rgba(11, 2, 1, 0.28);
+      --crt-rgb-a: rgba(255, 90, 46, 0.08);
+      --crt-rgb-b: rgba(255, 176, 0, 0.07);
+      --crt-glow: rgba(255, 122, 26, 0.16);
+      --crt-text-glow: rgba(255, 176, 0, 0.22);
+    }
+@utility inline-shared-theme-modes-on-accent-contrast {
+      color: var(--on-accent);
     }
 
 
@@ -152,4 +200,71 @@
     :root[data-sunset-mode="on"] .sun-detail-channel-row[data-channel="no_cv"] {
       --channel-accent: var(--green);
     }
+    :root[data-sunset-mode="on"] select,
+    :root[data-sunset-mode="on"] .dob-input input[type="date"] { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-controls; }
+    :root[data-sunset-mode="on"] ::-webkit-scrollbar-track { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-track; }
+    :root[data-sunset-mode="on"] ::-webkit-scrollbar-thumb { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-thumb; }
+    :root[data-sunset-mode="on"] ::-webkit-scrollbar-thumb:hover { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-scrollbar-thumb-hover; }
+    :root[data-sunset-mode="on"] .tweaks-head,
+    :root[data-sunset-mode="on"] .tweaks-body,
+    :root[data-sunset-mode="on"] .import-preview-modal,
+    :root[data-sunset-mode="on"] .feedback-redesign-modal,
+    :root[data-sunset-mode="on"] .pii-diff-modal,
+    :root[data-sunset-mode="on"] .ctx-editor-modal,
+    :root[data-sunset-mode="on"] .import-preview-head,
+    :root[data-sunset-mode="on"] .import-review-actions,
+    :root[data-sunset-mode="on"] .feedback-modal-head,
+    :root[data-sunset-mode="on"] .feedback-actions,
+    :root[data-sunset-mode="on"] .pii-review-head,
+    :root[data-sunset-mode="on"] .pii-review-actions,
+    :root[data-sunset-mode="on"] .ctx-editor-head,
+    :root[data-sunset-mode="on"] .ctx-editor-actions,
+    :root[data-sunset-mode="on"] .client-list-modal,
+    :root[data-sunset-mode="on"] .client-list-modal .cl-header,
+    :root[data-sunset-mode="on"] .client-list-modal .cl-form-actions,
+    :root[data-sunset-mode="on"] .cycle-modal,
+    :root[data-sunset-mode="on"] .cycle-modal .cycle-modal-head,
+    :root[data-sunset-mode="on"] .cycle-modal .cycle-modal-footer,
+    :root[data-sunset-mode="on"] .app-footer { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-extra-surfaces; }
+    :root[data-sunset-mode="on"] .tweaks-theme-btn:not(.active):not(:hover),
+    :root[data-sunset-mode="on"] .tweaks-action-grid button:not(:hover),
+    :root[data-sunset-mode="on"] .tweaks-accent-btn:not(.active):not(:hover),
+    :root[data-sunset-mode="on"] .tweaks-head .modal-close,
+    :root[data-sunset-mode="on"] .feedback-select,
+    :root[data-sunset-mode="on"] .feedback-input,
+    :root[data-sunset-mode="on"] .feedback-textarea,
+    :root[data-sunset-mode="on"] .feedback-notice,
+    :root[data-sunset-mode="on"] .import-filter-btn:not(.active),
+    :root[data-sunset-mode="on"] .import-review-search,
+    :root[data-sunset-mode="on"] .import-map-select,
+    :root[data-sunset-mode="on"] .import-map-input,
+    :root[data-sunset-mode="on"] .dashboard-widget[data-widget-id="profile-context"],
+    :root[data-sunset-mode="on"] .dashboard-widget[data-widget-id="profile-context"] .context-card,
+    :root[data-sunset-mode="on"] .dashboard-widget[data-widget-id="profile-context"] .ctx-notes-textarea { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-extra-cards; }
+    :root[data-sunset-mode="on"] .app-footer-disclaimer,
+    :root[data-sunset-mode="on"] .app-footer-trademarks,
+    :root[data-sunset-mode="on"] .app-footer-legal,
+    :root[data-sunset-mode="on"] .app-footer-legal a,
+    :root[data-sunset-mode="on"] .app-footer-socials a,
+    :root[data-sunset-mode="on"] .app-footer-version,
+    :root[data-sunset-mode="on"] .app-footer-version a { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-footer-text; }
+    :root[data-sunset-mode="on"] .m-tabbar { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-tabbar; }
+    :root[data-sunset-mode="on"][data-crt-effects="on"][data-theme] { @apply gb:inline-shared-theme-modes-root-data-sunset-mode-on-crt; }
+    .corr-ask-ai-btn:hover,
+    .corr-workspace-tabs button[aria-pressed="true"],
+    .corr-pair-tabs button[aria-selected="true"],
+    .chat-onboard-cta:where(:not([data-chat-provider-setup-view] *, [data-chat-optional-setup-view] *, [data-chat-empty-view] *)),
+    .chat-onboard-supp-add:hover,
+    .ctx-btn-option.active,
+    .ai-reminder-cta,
+    .onboarding-save-btn,
+    .ask-ai-btn:hover,
+    .confirm-btn-primary,
+    .ref-edit-save,
+    #changelog-modal .changelog-version,
+    .wearable-log-save,
+    .wearable-strip-reorder.active,
+    .wearable-reorder-arrow:hover:not(:disabled),
+    .wearable-action-primary,
+    .wearable-action-primary:hover:not(:disabled) { @apply gb:inline-shared-theme-modes-on-accent-contrast; }
   

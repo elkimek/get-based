@@ -315,13 +315,14 @@ const { phaseBandPlugin } = await import('../js/charts.js');
         && didOpenEditorWithoutCallback === false
         && JSON.stringify(runtimeCalls) === JSON.stringify([['close'], ['navigate', 'cycle'], ['open-editor'], ['render-profile-button']]));
 
-    // charts.js
+    // charts.js + theme.js phase badge palette
     const chartsSrc = read('js/charts.js');
-    assert('phaseBandPlugin exported', chartsSrc.includes('export const phaseBandPlugin'));
-    assert('Plugin has menstrual color', chartsSrc.includes('menstrual') && chartsSrc.includes('rgba(239, 68, 68'));
-    assert('Plugin has follicular color', chartsSrc.includes('follicular') && chartsSrc.includes('rgba(59, 130, 246'));
-    assert('Plugin has ovulatory color', chartsSrc.includes('ovulatory') && chartsSrc.includes('rgba(168, 85, 247'));
-    assert('Plugin has luteal color', chartsSrc.includes('luteal') && chartsSrc.includes('rgba(245, 158, 11'));
+    const phaseThemeSrc = chartsSrc + '\n' + read('js/theme.js');
+    assert('phaseBandPlugin exported', chartsSrc.includes('export const phaseBandPlugin') && chartsSrc.includes('getPhaseBadgeTheme'));
+    assert('Plugin has menstrual color', phaseThemeSrc.includes('menstrual') && phaseThemeSrc.includes('rgba(239, 68, 68'));
+    assert('Plugin has follicular color', phaseThemeSrc.includes('follicular') && phaseThemeSrc.includes('rgba(59, 130, 246'));
+    assert('Plugin has ovulatory color', phaseThemeSrc.includes('ovulatory') && phaseThemeSrc.includes('rgba(168, 85, 247'));
+    assert('Plugin has luteal color', phaseThemeSrc.includes('luteal') && phaseThemeSrc.includes('rgba(245, 158, 11'));
 
     // category-page-view.js and marker-detail-modal-impl.js pass phaseLabels
     const categoryPageViewSrc = read('js/category-page-view.js');
