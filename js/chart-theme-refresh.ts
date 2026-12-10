@@ -20,7 +20,6 @@ interface ThemeableDataset {
   _kind?: string;
   _gbPointStatuses?: unknown[];
   _gbBarStatuses?: unknown[];
-  _gbPartialMask?: boolean[];
   _gbRefLine?: boolean;
   _gbSeriesIndex?: number;
 }
@@ -82,26 +81,14 @@ function applyChartThemeColors(chart: DrawingChart, tc: ChartColors, correlation
       handledSpecialDatasets = true;
       if (dataset._kind === 'primary') {
         if (typeof dataset.label === 'string' && dataset.label.startsWith('Diastolic')) {
-          dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : (tc.purple || '#a78bfa');
+          dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : '#a78bfa';
         } else {
           dataset.borderColor = tc.lineColor;
         }
-        if (Array.isArray(dataset._gbPartialMask)) {
-          const partialColor = tc.yellow || '#f59e0b';
-          const partialColors = dataset._gbPartialMask.map(isPartial => isPartial ? partialColor : 'transparent');
-          dataset.pointBackgroundColor = partialColors;
-          dataset.pointBorderColor = partialColors;
-        }
       } else if (dataset._kind === 'baseline') {
         if (dataset.label === 'Systolic baseline') dataset.borderColor = tc.lineColor;
-        else if (dataset.label === 'Diastolic baseline') dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : (tc.purple || '#a78bfa');
+        else if (dataset.label === 'Diastolic baseline') dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : '#a78bfa';
         else dataset.borderColor = tc.gridColor;
-      } else if (dataset._kind === 'manual') {
-        const manualColor = dataset.label === 'Manual diastolic'
-          ? (tc.red || '#f43f5e')
-          : (tc.yellow || '#f59e0b');
-        dataset.borderColor = manualColor;
-        dataset.backgroundColor = manualColor;
       }
     }
     if (dataset.label === 'Chronological Age') dataset.borderColor = tc.chronoLineColor;

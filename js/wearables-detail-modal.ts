@@ -62,7 +62,7 @@ interface DetailHtmlOptions {
 }
 interface WearableChartDataset {
   type?: 'scatter'; label: string; data: Array<{x: string | undefined; y: unknown}>;
-  _kind: 'primary' | 'baseline' | 'manual'; _gbPartialMask?: boolean[]; borderColor: string; backgroundColor: string;
+  _kind: 'primary' | 'baseline' | 'manual'; borderColor: string; backgroundColor: string;
   borderWidth?: number; borderDash?: number[]; pointRadius: number | number[];
   pointBackgroundColor?: string[]; pointBorderColor?: string[];
   pointHoverRadius: number | number[]; tension?: number; spanGaps?: boolean; showLine?: boolean;
@@ -553,7 +553,7 @@ function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearable
   const isCumulative = CUMULATIVE_METRICS.has(canon.id);
   const todayISO = isoDay();
   const isPartialIdx = (idx: number) => isCumulative && series[idx]?.date === todayISO;
-  const partialColor = tc.yellow || '#f59e0b';
+  const partialColor = '#f59e0b';
   const primaryAdapter = adapterById(m.primarySource);
   const primaryLabel = primaryAdapter?.displayName || canon.label;
 
@@ -571,25 +571,23 @@ function renderWearableChart(canvas: HTMLCanvasElement, canon: CanonicalWearable
     return items?.[0]?.label || '';
   };
   const datasets: WearableChartDataset[] = [];
-  const partialMask = primaryData.map((_, i) => isPartialIdx(i));
   if (primaryData.length > 0) {
     datasets.push({
       label: primaryLabel,
       data: primaryData,
       _kind: 'primary',
-      _gbPartialMask: partialMask,
       borderColor: tc.lineColor || '#60a5fa',
       backgroundColor: 'transparent',
       borderWidth: 2,
-      pointRadius: partialMask.map(isPartial => isPartial ? 5 : 0),
-      pointBackgroundColor: partialMask.map(isPartial => isPartial ? partialColor : 'transparent'),
-      pointBorderColor: partialMask.map(isPartial => isPartial ? partialColor : 'transparent'),
-      pointHoverRadius: partialMask.map(isPartial => isPartial ? 7 : 4),
+      pointRadius: primaryData.map((_, i) => isPartialIdx(i) ? 5 : 0),
+      pointBackgroundColor: primaryData.map((_, i) => isPartialIdx(i) ? partialColor : 'transparent'),
+      pointBorderColor: primaryData.map((_, i) => isPartialIdx(i) ? partialColor : 'transparent'),
+      pointHoverRadius: primaryData.map((_, i) => isPartialIdx(i) ? 7 : 4),
       tension: 0.3,
       spanGaps: true,
       segment: {
         borderDash: (ctx) => isPartialIdx(ctx.p1DataIndex) ? [5, 4] : undefined,
-        borderColor: (ctx) => isPartialIdx(ctx.p1DataIndex) ? (getChartColors().yellow || '#f59e0b') : undefined,
+        borderColor: (ctx) => isPartialIdx(ctx.p1DataIndex) ? partialColor : undefined,
       },
     });
   }
