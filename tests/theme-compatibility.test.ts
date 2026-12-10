@@ -151,7 +151,7 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
     const bpModal = {
       data: {
         datasets: [
-          { label: 'Systolic (Oura)', _kind: 'primary', borderColor: '#4f8cff', backgroundColor: 'transparent' },
+          { label: 'Systolic (Oura)', _kind: 'primary', _gbPartialMask: [false, true], borderColor: '#4f8cff', backgroundColor: 'transparent', pointBackgroundColor: ['transparent', '#b45309'], pointBorderColor: ['transparent', '#b45309'] },
           { label: 'Diastolic (Oura)', _kind: 'primary', borderColor: '#a78bfa', backgroundColor: 'transparent' },
           { label: 'Manual systolic', _kind: 'manual', type: 'scatter', borderColor: '#f59e0b', backgroundColor: '#f59e0b' },
           { label: 'Manual diastolic', _kind: 'manual', type: 'scatter', borderColor: '#f43f5e', backgroundColor: '#f43f5e' },
@@ -170,6 +170,8 @@ it('refreshes multi-series, bar, and wearable charts without clobbering speciali
     expect(corrScatter.options.scales.dose.title.color).toBe('#c9793f');
     expect((bpModal.options.plugins.legend as { labels?: { color?: string } }).labels?.color).toBe('#f7b46a');
     expect(bpModal.data.datasets[0]!.backgroundColor).toBe('transparent');
+    expect(bpModal.data.datasets[0]!.pointBackgroundColor).toEqual(['transparent', '#ffb000']);
+    expect(bpModal.data.datasets[0]!.pointBorderColor).toEqual(['transparent', '#ffb000']);
     expect(bpModal.data.datasets[1]!.borderColor).toBe('#ff7a1a');
     expect(bpModal.data.datasets[2]!.backgroundColor).toBe('#ffb000');
     expect(bpModal.data.datasets[2]!.borderColor).toBe('#ffb000');

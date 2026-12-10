@@ -20,6 +20,7 @@ interface ThemeableDataset {
   _kind?: string;
   _gbPointStatuses?: unknown[];
   _gbBarStatuses?: unknown[];
+  _gbPartialMask?: boolean[];
   _gbRefLine?: boolean;
   _gbSeriesIndex?: number;
 }
@@ -84,6 +85,12 @@ function applyChartThemeColors(chart: DrawingChart, tc: ChartColors, correlation
           dataset.borderColor = isSunsetSurface() ? (tc.orange || '#ff7a1a') : (tc.purple || '#a78bfa');
         } else {
           dataset.borderColor = tc.lineColor;
+        }
+        if (Array.isArray(dataset._gbPartialMask)) {
+          const partialColor = tc.yellow || '#f59e0b';
+          const partialColors = dataset._gbPartialMask.map(isPartial => isPartial ? partialColor : 'transparent');
+          dataset.pointBackgroundColor = partialColors;
+          dataset.pointBorderColor = partialColors;
         }
       } else if (dataset._kind === 'baseline') {
         if (dataset.label === 'Systolic baseline') dataset.borderColor = tc.lineColor;
