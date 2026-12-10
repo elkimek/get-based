@@ -14,7 +14,7 @@
         <div class={c('tweaks-body', 'body')}>
           <section class={c('tweaks-section', 'section')}>
             <div class={c('tweaks-section-title', 'section-title')}>Theme world</div>
-            <div class={c('tweaks-theme-grid', 'theme-grid')}>{#each view.themes as theme}{'\n    '}<button type="button" class={c('tweaks-theme-btn' + (theme.active ? ' active' : ''), 'theme-button')} data-theme-id={theme.id} data-tweaks-action="select-theme" aria-pressed={theme.active}>
+            <div class={c('tweaks-theme-grid', 'theme-grid')}>{#each view.themes as theme}{'\n    '}<button type="button" class={c('tweaks-theme-btn' + (theme.active ? ' active' : ''), 'theme-button')} data-theme-id={theme.id} aria-pressed={theme.active} data-tweaks-action="select-theme">
       <span class={tweaksThemeSwatchClasses('settings-theme-swatch settings-theme-swatch-' + theme.id, theme.id)} aria-hidden="true"></span>
       <span>{theme.label}</span>
     </button>{'\n  '}{/each}</div>
