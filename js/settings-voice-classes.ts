@@ -54,7 +54,7 @@ const INPUT_BASE = [
   'gb:voice:box-border gb:voice:w-full gb:voice:min-w-0 gb:voice:min-h-10 gb:voice:mt-0 gb:voice:px-3',
   'gb:voice:py-2.5 gb:voice:border gb:voice:border-line gb:voice:rounded-control gb:voice:text-ink',
   'gb:voice:text-[13px] gb:voice:[color-scheme:dark]',
-  'gb:voice:in-[[data-theme=light]]:[color-scheme:light] gb:voice:font-[monospace]',
+  'gb:voice:in-[[data-theme=light]:not([data-sunset-mode=on])]:[color-scheme:light] gb:voice:font-[monospace]',
   'gb:voice:focus:border-accent gb:voice:focus:shadow-[0_0_0_3px_var(--accent-fill)]',
 ].join(' ');
 

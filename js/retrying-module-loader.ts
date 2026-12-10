@@ -69,11 +69,12 @@ export function createRetryingStylesheetLoader({ existing: findExisting, createL
       }
       if (!promise) {
         if (typeof document === 'undefined') return Promise.reject(new Error(requireDocument));
-        const link = createLink(retry, existing);
+        const link = existing && !retry ? existing : createLink(retry, existing);
         promise = new Promise<HTMLLinkElement>((resolve, reject) => {
           link.addEventListener('load', () => { loaded = true; resolve(link); }, { once: true });
           link.addEventListener('error', () => reject(new Error(failedLoad)), { once: true });
           insertLink(link);
+          if (link.sheet) { loaded = true; resolve(link); }
         }).catch(error => {
           link.remove();
           promise = null;

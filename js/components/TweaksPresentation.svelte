@@ -14,14 +14,14 @@
         <div class={c('tweaks-body', 'body')}>
           <section class={c('tweaks-section', 'section')}>
             <div class={c('tweaks-section-title', 'section-title')}>Theme world</div>
-            <div class={c('tweaks-theme-grid', 'theme-grid')}>{#each view.themes as theme}{'\n    '}<button type="button" class={c('tweaks-theme-btn' + (theme.active ? ' active' : ''), 'theme-button')} data-theme-id={theme.id} data-tweaks-action="select-theme">
+            <div class={c('tweaks-theme-grid', 'theme-grid')}>{#each view.themes as theme}{'\n    '}<button type="button" class={c('tweaks-theme-btn' + (theme.active ? ' active' : ''), 'theme-button')} data-theme-id={theme.id} data-tweaks-action="select-theme" aria-pressed={theme.active}>
       <span class={tweaksThemeSwatchClasses('settings-theme-swatch settings-theme-swatch-' + theme.id, theme.id)} aria-hidden="true"></span>
       <span>{theme.label}</span>
     </button>{'\n  '}{/each}</div>
           </section>
           <section class={c('tweaks-section', 'section')}>
             <div class={c('tweaks-section-title', 'section-title')}>Accent color</div>
-            <div class={c('tweaks-accent-row', 'accent-row')}>{#each view.accents as accent}{'\n    '}<button type="button" class={c('tweaks-accent-btn' + (accent.active ? ' active' : ''), 'accent-button')} data-accent-id={accent.id} data-tweaks-action="select-accent" title={accent.title} aria-label={accent.ariaLabel}>
+            <div class={c('tweaks-accent-row', 'accent-row')}>{#each view.accents as accent}{'\n    '}<button type="button" class={c('tweaks-accent-btn' + (accent.active ? ' active' : ''), 'accent-button')} data-accent-id={accent.id} data-tweaks-action="select-accent" title={view.sunset ? accent.title + ' (paused in Sunset mode)' : accent.title} aria-label={accent.ariaLabel} aria-pressed={accent.active} aria-disabled={view.sunset ? 'true' : undefined}>
       <span class={c('tweaks-accent-swatch', 'accent-swatch')} style={'--tweak-accent:' + accent.color + ';--tweak-gradient:' + accent.gradient}></span>
     </button>{/each}</div>
           </section>
@@ -29,21 +29,21 @@
             <div class={c('tweaks-section-title', 'section-title')}>Visual modes</div>
             <div class={c('tweaks-option-row', 'option-row')}>
               <div class={c('settings-copy', 'option-copy')}>
-                <div class={c('settings-copy-title', 'option-title')}>Sunset mode</div>
-                <div class={c('settings-copy-desc', 'option-description')}>Warm high-contrast palette for red blue-blocking glasses.</div>
+                <div class={c('settings-copy-title', 'option-title')} id="tweaks-sunset-mode-title">Sunset mode</div>
+                <div class={c('settings-copy-desc', 'option-description')} id="tweaks-sunset-mode-desc">Warm high-contrast palette for red blue-blocking glasses.</div>
               </div>
               <label class="toggle-switch" title="Use warm tokens that remain legible through red lenses">
-                <input type="checkbox" id="tweaks-sunset-mode" checked={view.sunset} data-tweaks-action="toggle-sunset">
+                <input type="checkbox" id="tweaks-sunset-mode" checked={view.sunset} data-tweaks-action="toggle-sunset" aria-labelledby="tweaks-sunset-mode-title" aria-describedby="tweaks-sunset-mode-desc">
                 <span class="toggle-slider"></span>
               </label>
             </div>
             <div class={c('tweaks-option-row', 'option-row')} id="tweaks-crt-effects-row" hidden={!view.crtSupported}>
               <div class={c('settings-copy', 'option-copy')}>
-                <div class={c('settings-copy-title', 'option-title')}>CRT effects</div>
-                <div class={c('settings-copy-desc', 'option-description')}>Scanlines and phosphor glow for Terminal, Synth Sunrise, and Neuromancer.</div>
+                <div class={c('settings-copy-title', 'option-title')} id="tweaks-crt-effects-title">CRT effects</div>
+                <div class={c('settings-copy-desc', 'option-description')} id="tweaks-crt-effects-desc">Scanlines and phosphor glow for Terminal, Synth Sunrise, and Neuromancer.</div>
               </div>
               <label class="toggle-switch" title="Apply CRT scanline effects to terminal-style themes">
-                <input type="checkbox" id="tweaks-crt-effects" checked={view.crt} disabled={!view.crtSupported} data-tweaks-action="toggle-crt">
+                <input type="checkbox" id="tweaks-crt-effects" checked={view.crt} disabled={!view.crtSupported} data-tweaks-action="toggle-crt" aria-labelledby="tweaks-crt-effects-title" aria-describedby="tweaks-crt-effects-desc">
                 <span class="toggle-slider"></span>
               </label>
             </div>

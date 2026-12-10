@@ -139,8 +139,11 @@ export function brandAsset(adapterId: string) {
 export function brandMarkMono(adapterId: string, { size = 18 } = {}) {
   const a = brandAsset(adapterId);
   if (!a) return '';
-  // Theme-aware logo asset — preferred when registered.
-  const theme = document.documentElement?.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  // Theme-aware logo asset — preferred when registered. Sunset mode always uses dark surfaces.
+  const root = document.documentElement;
+  const theme = root?.getAttribute('data-theme') === 'light' && root?.getAttribute('data-sunset-mode') !== 'on'
+    ? 'light'
+    : 'dark';
   const themedIcon = theme === 'dark' ? a.iconLight : a.iconDark;
   if (themedIcon) {
     return `<img class="wearable-vendor-icon-img" src="${themedIcon}" alt="" height="${size}" loading="lazy" />`;

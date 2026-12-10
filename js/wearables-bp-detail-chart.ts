@@ -72,10 +72,12 @@ export function renderBloodPressureChart(
   const pairedAdapter = adapterById(pairedMetric?.primarySource);
   const pairedLabel = pairedAdapter?.displayName || primaryLabel;
   const sysColor = tc.lineColor || '#60a5fa';
-  const diaColor = '#a78bfa';
-  const manualColor = '#f59e0b';
+  const diaColor = document.documentElement.dataset.sunsetMode === 'on'
+    ? (tc.orange || '#ff7a1a')
+    : (tc.purple || '#a78bfa');
+  const manualColor = tc.yellow || '#f59e0b';
   // Keep manual diastolic visually distinct from the primary diastolic line.
-  const manualDiaColor = '#f43f5e';
+  const manualDiaColor = tc.red || '#f43f5e';
 
   const baselineDatasets: BloodPressureDataset[] = [];
   if (xDates.length && typeof m.baseline === 'number' && isFinite(m.baseline)) {
@@ -176,7 +178,7 @@ export function renderBloodPressureChart(
       maintainAspectRatio: false,
       interaction: { mode: datasets.some(d => d._kind === 'manual') ? 'nearest' : 'index', intersect: false, axis: 'x' },
       plugins: {
-        legend: { display: true },
+        legend: { display: true, labels: { color: tc.legendColor } },
         tooltip: {
           backgroundColor: tc.tooltipBg, titleColor: tc.tooltipTitle,
           bodyColor: tc.tooltipBody, borderColor: tc.tooltipBorder, borderWidth: 1,

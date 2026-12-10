@@ -75,3 +75,81 @@ test('dark theme primary dashboard CTA hover text stays readable', async ({ page
     expect(ratio, `${theme} hover contrast ${ratio.toFixed(2)} (${styles.color} on ${styles.backgroundColor})`).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test('all themes, sunset combinations, and Glass Tweaks preserve contrast and active/mobile styling', async ({ page }) => {
+  await page.goto('/app', { waitUntil: 'networkidle' });
+
+  const allThemes = ['dark', 'light', 'cyberterm', 'glass', 'synth-sunrise', 'neuromancer'];
+  for (const theme of allThemes) {
+    for (const sunset of [false, true]) {
+      const sample = await page.evaluate(async ({ nextTheme, nextSunset }) => {
+        const mod = await import('/js/theme.js');
+        mod.setSunsetMode(false);
+        await mod.setTheme(nextTheme);
+        mod.setSunsetMode(nextSunset);
+        const btn = document.createElement('button');
+        btn.id = 'on-accent-audit-btn';
+        btn.className = 'confirm-btn-primary';
+        btn.textContent = 'Save';
+        btn.style.cssText = 'position:fixed;left:24px;top:24px;z-index:9999;background:var(--accent)';
+        document.body.appendChild(btn);
+        await new Promise(requestAnimationFrame);
+        const cs = getComputedStyle(document.documentElement);
+        const bs = getComputedStyle(btn);
+        const result = {
+          btnColor: bs.color,
+          btnBg: bs.backgroundColor,
+          syncBg: cs.getPropertyValue('--sync-popover-bg').trim(),
+          textPrimary: cs.getPropertyValue('--text-primary').trim(),
+        };
+        btn.remove();
+        return result;
+      }, { nextTheme: theme, nextSunset: sunset });
+
+      const fg = parseCssColor(sample.btnColor)!;
+      const bg = parseCssColor(sample.btnBg)!;
+      const ratio = contrastRatio(fg, bg);
+      expect(ratio, `${theme} sunset=${sunset} on-accent contrast ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+      if (sunset) {
+        expect(sample.syncBg, `${theme} sunset sync popover bg`).toBe('#21100a');
+      }
+    }
+  }
+
+  // Verify Glass Tweaks active border isn't clobbered by glass button base rule
+  const glassActive = await page.evaluate(async () => {
+    const mod = await import('/js/theme.js');
+    mod.setSunsetMode(false);
+    await mod.setTheme('glass');
+    const loader = await import('/js/settings-loader.js');
+    await loader.openTweaksPanel();
+    await new Promise(requestAnimationFrame);
+    const activeBtn = document.querySelector<HTMLElement>('.tweaks-theme-btn.active')!;
+    const inactiveBtn = document.querySelector<HTMLElement>('.tweaks-theme-btn:not(.active)')!;
+    const out = {
+      activePressed: activeBtn.getAttribute('aria-pressed'),
+      activeBorder: getComputedStyle(activeBtn).borderTopColor,
+      inactiveBorder: getComputedStyle(inactiveBtn).borderTopColor,
+    };
+    await loader.closeTweaksPanel();
+    return out;
+  });
+  expect(glassActive.activePressed).toBe('true');
+  expect(glassActive.activeBorder).not.toBe(glassActive.inactiveBorder);
+
+  // Verify mobile Neuromancer square corners
+  await page.setViewportSize({ width: 393, height: 844 });
+  const mobileNeuroRadius = await page.evaluate(async () => {
+    const mod = await import('/js/theme.js');
+    mod.setSunsetMode(false);
+    await mod.setTheme('neuromancer');
+    const card = document.createElement('div');
+    card.className = 'm-stat-card';
+    document.body.appendChild(card);
+    await new Promise(requestAnimationFrame);
+    const radius = getComputedStyle(card).borderTopLeftRadius;
+    card.remove();
+    return radius;
+  });
+  expect(mobileNeuroRadius).toBe('0px');
+});

@@ -92,7 +92,9 @@ let pendingThemeId: unknown = '';
 function markThemeControls(themeId: unknown) {
   const buttons = (Array.from(document.querySelectorAll('.settings-theme-btn,.tweaks-theme-btn')) as HTMLElement[]);
   buttons.forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.themeId === themeId);
+    const active = btn.dataset.themeId === themeId;
+    btn.classList.toggle('active', active);
+    if (btn.classList.contains('tweaks-theme-btn')) btn.setAttribute('aria-pressed', String(active));
   });
 }
 
@@ -265,16 +267,27 @@ export function updateTweaksUI() {
     crtToggle.disabled = !crtSupported;
   }
   const themeButtons = (Array.from(panel.querySelectorAll('.tweaks-theme-btn')) as HTMLElement[]);
-  themeButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.themeId === theme));
+  themeButtons.forEach(btn => {
+    const active = btn.dataset.themeId === theme;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
   const accentButtons = (Array.from(panel.querySelectorAll('.tweaks-accent-btn')) as HTMLElement[]);
   accentButtons.forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.accentId === accentId);
-    if (btn.dataset.accentId === '') {
-      const swatch = (btn.querySelector('.tweaks-accent-swatch') as HTMLElement | null);
-      const spec = accentSwatchSpec(null, theme);
-      swatch?.style.setProperty('--tweak-accent', spec.color);
-      swatch?.style.setProperty('--tweak-gradient', spec.gradient);
+    const btnAccentId = btn.dataset.accentId || '';
+    const active = btnAccentId === accentId;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+    if (sunset) btn.setAttribute('aria-disabled', 'true');
+    else btn.removeAttribute('aria-disabled');
+    const accentOption = TWEAK_ACCENTS.find(option => option.id === btnAccentId) || null;
+    if (accentOption) {
+      btn.title = sunset ? `${accentOption.label} (paused in Sunset mode)` : accentOption.label;
     }
+    const swatch = (btn.querySelector('.tweaks-accent-swatch') as HTMLElement | null);
+    const spec = accentSwatchSpec(accentOption, theme);
+    swatch?.style.setProperty('--tweak-accent', spec.color);
+    swatch?.style.setProperty('--tweak-gradient', spec.gradient);
   });
 }
 

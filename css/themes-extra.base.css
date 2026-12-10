@@ -400,6 +400,12 @@
 @utility shared-themes-extra-root-data-crt-effects-on-data-theme-cyberterm-body-after-root-data-crt-effects-on-data-theme-2 {
     animation: none;
   }
+@utility shared-themes-extra-data-theme-neuromancer-mobile-square {
+    border-radius: 0;
+  }
+@utility shared-themes-extra-data-theme-synth-sunrise-mobile-radius {
+    border-radius: var(--radius);
+  }
 
 /* ============================================================
    themes-extra.css
@@ -455,7 +461,6 @@
 [data-theme="cyberterm"] body { @apply gb:shared-themes-extra-data-theme-cyberterm-body; }
 /* Signature touches - minimal, only on the chrome */
 [data-theme="cyberterm"] .header h1::before { @apply gb:shared-themes-extra-data-theme-cyberterm-header-h1-before; }
-@keyframes ct-cursor { 50% { opacity: 0; } }
 
 
 /* ------------------------------------------------------------
@@ -503,11 +508,6 @@
 }
 [data-theme="glass"] body { @apply gb:shared-themes-extra-data-theme-glass-body; }
 [data-theme="glass"] body::before { @apply gb:shared-themes-extra-data-theme-glass-body-before; }
-@keyframes glass-drift {
-  0%   { transform: translate(0,0) scale(1); }
-  50%  { transform: translate(-3%, 2%) scale(1.05); }
-  100% { transform: translate(2%, -2%) scale(1.02); }
-}
 [data-theme="glass"] .header,
 [data-theme="glass"] .sidebar,
 [data-theme="glass"] .main,
@@ -1043,9 +1043,9 @@
 [data-theme="glass"] .tweaks-panel { @apply gb:shared-themes-extra-data-theme-glass-tweaks-panel; }
 [data-theme="glass"] .tweaks-head { @apply gb:shared-themes-extra-data-theme-glass-tweaks-head; }
 [data-theme="glass"] .tweaks-body { @apply gb:shared-themes-extra-data-theme-glass-tweaks-body; }
-[data-theme="glass"] .tweaks-theme-btn,
-[data-theme="glass"] .tweaks-action-grid button,
-[data-theme="glass"] .tweaks-accent-btn,
+[data-theme="glass"] .tweaks-theme-btn:not(.active):not(:hover),
+[data-theme="glass"] .tweaks-action-grid button:not(:hover),
+[data-theme="glass"] .tweaks-accent-btn:not(.active):not(:hover),
 [data-theme="glass"] .tweaks-head .modal-close { @apply gb:shared-themes-extra-data-theme-glass-tweaks-theme-btn-data-theme-glass-tweaks-action-grid-button-data-theme-glas; }
 
 [data-theme="synth-sunrise"] .chat-panel { @apply gb:shared-themes-extra-data-theme-synth-sunrise-chat-panel; }
@@ -1057,6 +1057,21 @@
 @media (max-width: 600px) {
   [data-theme="neuromancer"] .brand-mark,
   [data-theme="neuromancer"] .header h1.brand-mark { @apply gb:shared-themes-extra-data-theme-neuromancer-brand-mark-data-theme-neuromancer-header-h1-brand-mark-max-width-600p; }
+}
+
+@media (max-width: 799px) {
+  [data-theme="neuromancer"] .m-stat-card,
+  [data-theme="neuromancer"] .m-insight,
+  [data-theme="neuromancer"] .m-marker-row,
+  [data-theme="neuromancer"] .m-wear-tile,
+  [data-theme="neuromancer"] .m-tabbar,
+  [data-theme="neuromancer"] .m-tab { @apply gb:shared-themes-extra-data-theme-neuromancer-mobile-square; }
+  [data-theme="synth-sunrise"] .m-stat-card,
+  [data-theme="synth-sunrise"] .m-insight,
+  [data-theme="synth-sunrise"] .m-marker-row,
+  [data-theme="synth-sunrise"] .m-wear-tile,
+  [data-theme="synth-sunrise"] .m-tabbar,
+  [data-theme="synth-sunrise"] .m-tab { @apply gb:shared-themes-extra-data-theme-synth-sunrise-mobile-radius; }
 }
 
 /* ------------------------------------------------------------

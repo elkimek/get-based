@@ -5,7 +5,7 @@ import {projectTherapyComparisonGroup,projectTherapyComparisonMeasurement,projec
 import { state } from './state.js';
 import { saveCorrelationWorkspace } from './correlation-workspace-store.js';
 import { formatValue } from './utils.js';
-import { getChartColors } from './theme.js';
+import { getChartColors, getCorrelationSeriesColors } from './theme.js';
 import { createChartRuntime } from './charts-runtime.js';
 import { getSupplementPeriods } from './supplement-medication-domain.js';
 import { correlationTimelineBounds } from './correlation-timeline-bounds.js';
@@ -25,7 +25,7 @@ type DoseSeries = { id: string | null; name: unknown; unit: string; kind: 'dose'
 type CorrelationSeries = MarkerSeries | DoseSeries;
 interface CorrelationAxis { id: string; unit: string; kind: CorrelationSeries['kind']; position: string }
 interface CorrelationPoint { x: number | null; y: number | null; rawValue?: number | null; label?: string }
-interface CorrelationDataset { therapyId: string | null; label: string; borderColor: string | undefined; backgroundColor: string | undefined; borderDash: number[]; borderWidth: number; tension: number; spanGaps: boolean; yAxisID: string | undefined; pointRadius: number; pointStyle: string; data: CorrelationPoint[]; stepped?: string }
+interface CorrelationDataset { therapyId: string | null; label: string; borderColor: string | undefined; backgroundColor: string | undefined; borderDash: number[]; borderWidth: number; tension: number; spanGaps: boolean; yAxisID: string | undefined; pointRadius: number; pointStyle: string; data: CorrelationPoint[]; stepped?: string; _gbSeriesIndex: number }
 interface CorrelationScale { display: boolean; position: string; beginAtZero?: boolean; min?: number; max?: number; afterFit?: (axis: { width: number }) => void; title?: { display: boolean; text: string; color: string }; ticks?: { color: string }; grid?: { drawOnChartArea?: boolean; color: string } }
 interface CorrelationChart extends ChartInstance { draw(): void; width: number; ctx: CanvasRenderingContext2D }
 interface CorrelationPointer { x: number; y?: number }
@@ -59,7 +59,6 @@ function renderTherapyCorrelationResults(comparison: TherapyComparison, history:
 }
 
 
-const darkStyles = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#fb7185', '#22d3ee', '#e879f9', '#a3e635'];
 const amountUnit = (q: { unit?: unknown; basis?: unknown } | null | undefined) => q ? `${q.unit}${q.basis === 'day' ? '/day' : q.basis === 'marker' ? '' : ' per dose'}` : '';
 const textDose = (q: { value: number | null | undefined; unit?: unknown; basis?: unknown }) => `${formatValue(q.value)} ${amountUnit(q)}`;
 
@@ -84,7 +83,7 @@ return {kind:"choice-group",hidden:capturedHidden,label:capturedLabel,key:captur
 
 export function renderCorrelationWorkspace(selection: CorrelationViewSelection, container: HTMLElement, refresh: () => unknown) {
   destroyTherapyCorrelationCharts();
-  const styles = document.documentElement.dataset.theme === 'light' ? ['#007da8', '#7651b9', '#a45300', '#007f5b', '#b52c4b', '#007786', '#963dad', '#567500'] : darkStyles;
+  const styles = getCorrelationSeriesColors();
   const view = state.correlationView;
   const grouping = view.grouping || 'combined', layout = view.layout || 'overlay', tab = view.tab || 'timeline';
   const rangePreset = view.rangePreset || (view.start || view.end ? 'custom' : 'all');
@@ -371,7 +370,7 @@ return {kind:"readout",name:capturedName,value:capturedValue};
     const tracks = [...container.querySelectorAll('.corr-timeline-panel')][index]!.querySelectorAll<HTMLElement>('[data-corr-track]');
     const axes = axesFor(items);
     let datasets: CorrelationDataset[] = items.flatMap(s => {
-      const common = { therapyId: s.kind === 'dose' ? s.id : '', label: `${s.name}${s.kind === 'dose' ? s.history.quantity?.ingredient ? ` · ${s.history.quantity.ingredient}` : ' dose' : ''} (${s.unit})`, borderColor: s.color, backgroundColor: s.color, borderDash: s.index % 2 ? [7, 4] : [], borderWidth: 2, tension: 0, spanGaps: false, yAxisID: axes.get(scaleKey(s))?.id, pointRadius: s.kind === 'dose' ? 2 : 4, pointStyle: s.index % 2 ? 'rectRot' : 'circle' };
+      const common = { therapyId: s.kind === 'dose' ? s.id : '', label: `${s.name}${s.kind === 'dose' ? s.history.quantity?.ingredient ? ` · ${s.history.quantity.ingredient}` : ' dose' : ''} (${s.unit})`, borderColor: s.color, backgroundColor: s.color, borderDash: s.index % 2 ? [7, 4] : [], borderWidth: 2, tension: 0, spanGaps: false, yAxisID: axes.get(scaleKey(s))?.id, pointRadius: s.kind === 'dose' ? 2 : 4, pointStyle: s.index % 2 ? 'rectRot' : 'circle', _gbSeriesIndex: s.index };
       if (s.marker) return [{ ...common, data: s.marker.rows.map(r => ({ x: correlationDay(r.date), y: r.reason ? null : r.value })) }];
       const segments = segmentsById.get(s.id)!;
       const track = [...tracks].find(t => t.getAttribute('data-corr-track') === s.id)?.querySelector('.corr-use-track');
@@ -413,7 +412,7 @@ return {kind:"usage-segment",accessibility:{role:"img",tabindex:0},usage:capture
         tracks.forEach(t => { t.style.setProperty('--corr-plot-left', `${c.chartArea.left}px`); t.style.setProperty('--corr-plot-right', `${c.width - c.chartArea.right}px`); });
       }, afterDraw: (c: CorrelationChart) => {
         const x = c.scales.x.getPixelForValue(cursor), a = c.chartArea, ctx = c.ctx;
-        ctx.save(); ctx.strokeStyle = colors.tickColor; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = getChartColors().tickColor; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.restore();
       } }],
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
@@ -442,7 +441,7 @@ return {kind:"usage-segment",accessibility:{role:"img",tabindex:0},usage:capture
     const eligible = scatterRows;
     const unit = eligible.length ? amountUnit(eligible[0]!.exposure) : pair.xUnit || '';
     const chart = createChartRuntime(container.querySelector<HTMLCanvasElement>('#corr-scatter')!, {
-      type: 'scatter', data: { datasets: [{ label: `${pair.markerName} × ${pair.therapyName}`, data: eligible.map(r => ({ x: r.exposure.value, y: r.value, date: r.date, exposureDate: r.exposureDate })), backgroundColor: styles[0], pointRadius: 5 }] },
+      type: 'scatter', data: { datasets: [{ label: `${pair.markerName} × ${pair.therapyName}`, data: eligible.map(r => ({ x: r.exposure.value, y: r.value, date: r.date, exposureDate: r.exposureDate })), borderColor: styles[0], backgroundColor: styles[0], pointRadius: 5, _gbSeriesIndex: 0 }] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { title: (p: CorrelationTooltip[]) => p.length ? `${p[0]!.raw.date} · paired date ${p[0]!.raw.exposureDate}` : '' } } }, scales: { x: { title: { display: true, text: `${pair.therapyName} (${unit})`, color: colors.tickColor }, ticks: { color: colors.tickColor }, grid: { color: colors.gridColor } }, y: { title: { display: true, text: `${pair.markerName} (${pair.unit})`, color: colors.tickColor }, ticks: { color: colors.tickColor }, grid: { color: colors.gridColor } } } },
     });
     if (chart) state.chartInstances['correlation-therapy-scatter'] = chart;

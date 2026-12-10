@@ -69,8 +69,10 @@ export function hydrateCliAgentSettings(host = document.querySelector<HTMLElemen
   }); view.setBusy(cliController.isBusy()); void refreshDetectedAgentList({ refresh:true });
 }
 function presentationContext() {
+  const root = document.documentElement;
+  const effectiveTheme = root.dataset.theme === 'light' && root.dataset.sunsetMode !== 'on' ? 'light' : 'dark';
   return { selectedAgent:getAgentHostAgent(),backend:getChatBackend(),collapsed:collapsedAgentOptions,
-    platform:companionPlatformOverride || detectCompanionPlatform(),origin:globalThis.location?.origin || 'https://app.getbased.health',theme:document.documentElement.dataset.theme || 'dark' };
+    platform:companionPlatformOverride || detectCompanionPlatform(),origin:globalThis.location?.origin || 'https://app.getbased.health',theme:effectiveTheme };
 }
 export function setCLICompanionPlatform(platform: string): void {
   if (!['linux','macos','windows'].includes(platform)) return;
