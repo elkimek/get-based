@@ -96,7 +96,7 @@
     "@tailwindcss/cli": "4.3.3",
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.6",
-    "@vitest/coverage-istanbul": "5.1.0",
+    "@vitest/coverage-istanbul": "5.1.2",
     "axe-core": "4.13.0",
     "elliptic": "file:scripts/vendor-packages/elliptic-verify-only",
     "fake-indexeddb": "^6.2.5",
@@ -111,7 +111,7 @@
     "@tailwindcss/node": "4.3.3",
     "postcss": "8.5.26",
     "deepmerge": "file:scripts/vendor-packages/svelte-config-merge",
-    "@vitest/istanbul-lib-instrument": "2.1.0"
+    "@vitest/istanbul-lib-instrument": "2.1.1"
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",
