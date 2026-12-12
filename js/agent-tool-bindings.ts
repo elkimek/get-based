@@ -298,6 +298,16 @@ export async function navigateFromAgent(request: BrowserToolOptions['navigate'],
   return { changed: true as const, opened: view };
 }
 
+export function revealDashboardFromChat(isTurnCurrent: () => boolean = () => true) {
+  const owner = { profile: state.currentProfile, thread: state.currentThreadId, root: state.importedData, history: state.chatHistory };
+  const current = () => isTurnCurrent() && state.currentProfile === owner.profile && state.currentThreadId === owner.thread && state.importedData === owner.root && state.chatHistory === owner.history;
+  if (!current()) return { changed: false as const };
+  if (typeof document !== 'undefined' && document.querySelector('.confirm-overlay.show,.modal-overlay.show,[data-modal-focus-trap],[data-chat-message-editor-host] textarea')) {
+    return { changed: false as const };
+  }
+  return navigateDataViewRuntime('dashboard', getActiveData()) ? { changed: true as const } : { changed: false as const };
+}
+
 function isContextCardDisclosed(card: AgentContextCard): boolean {
   return card === 'lightCircadian'
     ? isLightSunContextEnabled()

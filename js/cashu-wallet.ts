@@ -54,7 +54,6 @@ import {
 import { restoreSeedProofs, SEED_RESTORE_KEY } from './cashu-wallet-seed-restore.js';
 import { _pendingReceiveAmount, _resolveFundingQuoteMint } from './cashu-wallet-funding-accounting.js';
 import {
-  _autoMeltFees,
   _recoverPendingWithdrawUnlocked,
   configureCashuWalletTransferDependencies,
 } from './cashu-wallet-transfers.js';
@@ -71,12 +70,9 @@ export {
   depositToNode,
   startNewNodeSession,
   executeWithdraw,
-  getFeeBalance,
   getMaxWithdrawable,
   recoverPendingDeposit,
   recoverPendingWithdraw,
-  redeemFees,
-  retryFeeAutoMelt,
   savePendingWithdrawToken,
   sendAsToken,
   withdrawToAddress,
@@ -87,7 +83,6 @@ configureCashuWalletStoreCryptoDeps(getCashuWalletStoreCryptoDeps());
 // ═══════════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════════
-const WALLET_FEE_PCT = 0; // disabled for beta testing (normally 0.03 = 3%)
 const MAX_WALLET_BALANCE = 25000; // safety cap until battle-tested
 const SEED_BACKUP_PENDING = 'labcharts-cashu-wallet-backup-pending';
 const cashuWindow = window as Window & typeof globalThis & { cashuts?: CashuRuntime; bip39?: Bip39Runtime };
@@ -467,7 +462,6 @@ export async function createFundingInvoice(amountSats: number) {
 }
 
 /** Check if a funding invoice has been paid and mint the tokens.
- *  Takes 3% fee on Lightning deposits.
  *  Returns { paid, balance, fee }
  */
 export async function checkFundingStatus(quoteId: string, quoteMint: string | null = null, options: FundingOptions = {}): Promise<FundingResult> {
@@ -567,16 +561,10 @@ export async function checkFundingStatus(quoteId: string, quoteMint: string | nu
           // A seed scan cannot attribute unrelated recovered proofs to this quote.
           throw e;
         }
-        const total = _sumProofsAsNumber(cashuts, proofs);
-        const fee = Math.ceil(total * WALLET_FEE_PCT);
-
-        // First commit the mint outputs with its journal. A later fee swap has
-        // its own journal, so neither side of the fee split can disappear.
         await _replaceProofs([], proofs, mintUrl, { deleteKeys: [pendingKey, ...(preparedMint ? [PENDING_SWAP_KEY] : [])] });
-        if (fee > 0 && total > fee) await _collectFee(wallet, cashuts, proofs, fee, mintUrl);
         const balance = _sumProofsAsNumber(cashuts, await _getAllProofs(mintUrl));
         await _deleteMeta(pendingKey);
-        return { paid: true, balance, minted: amount, fee };
+        return { paid: true, balance, minted: amount, fee: 0 };
       }
       return { paid: false, state: checked.state };
     });
@@ -643,15 +631,7 @@ export async function recoverPendingFunding(options: RecoverFundingOptions = {})
 }
 
 /** Receive a Cashu token string (from external source).
- *  Takes fee, stores remaining proofs.
  *  Returns { received, fee, balance } */
-async function _collectFee(wallet: Cashu.Wallet, cashuts: CashuRuntime, proofs: WalletProof[], fee: number, mintUrl: string) {
-  const prepared = await _prepareDurableSwap(wallet, cashuts, 'fee', mintUrl, wallet.ops.send(fee, proofs).includeFees(true), proofs);
-  const { keep, send } = await wallet.completeSwap(prepared.preview as Cashu.SwapPreview);
-  await _replaceProofs(proofs, keep, mintUrl, { feeProofs: send, deleteKeys: [PENDING_SWAP_KEY] });
-  _autoMeltFees([], mintUrl);
-}
-
 async function _receiveTokenUnlocked(tokenString: string, backupRestore = false) {
   await _ensureNoPendingSwap();
   const cashuts = await _cashuLib();
@@ -696,10 +676,8 @@ async function _receiveTokenUnlocked(tokenString: string, backupRestore = false)
   await _replaceProofs(prepared.record.localInputs, proofs, tokenMint, { deleteKeys: [journalKey], meta });
   if (changed) { _wallet = null; _mintUrl = null; localStorage.setItem('labcharts-cashu-wallet-mint', tokenMint); }
   const total = _sumProofsAsNumber(cashuts, proofs);
-  const fee = backupRestore || isRecovery ? 0 : Math.ceil(total * WALLET_FEE_PCT);
-  if (fee > 0 && total > fee) await _collectFee(wallet, cashuts, proofs, fee, tokenMint);
   const balance = _sumProofsAsNumber(cashuts, await _getAllProofs(tokenMint));
-  return { received: total - fee, fee, balance };
+  return { received: total, fee: 0, balance };
 }
 
 export async function receiveToken(tokenString: string) {
@@ -753,7 +731,7 @@ configureCashuWalletTransferDependencies({
   withWalletLock: fn => _withWalletLock(fn),
 });
 
-/** Get fee percentage */
+/** Wallet fee percentage (always 0; fee collection removed) */
 export function getFeePct() {
-  return WALLET_FEE_PCT;
+  return 0;
 }

@@ -154,7 +154,7 @@ export function toggleRoutstrPrivateMode(on: boolean) {
   const restoreKey = on ? 'labcharts-routstr-model-private' : 'labcharts-routstr-model-regular';
   localStorage.setItem(previousKey, getRoutstrModel());
   const restored = localStorage.getItem(restoreKey);
-  const privatePreferredIds = ['tinfoil-gemma4-31b', 'tinfoil-kimi-k2-6', 'tinfoil-deepseek-v4-pro', 'tinfoil-glm-5-2'];
+  const privatePreferredIds = ['tinfoil-glm-5-3-flash', 'tinfoil-deepseek-v4-1-flash', 'tinfoil-gemma4-31b', 'tinfoil-kimi-k2-6', 'tinfoil-deepseek-v4-pro', 'tinfoil-glm-5-2'];
   const preferred = on ? privatePreferredIds.map(id => models.find(model => model.id === id)).find(Boolean) : null;
   const next = restored && models.some(model => model.id === restored) ? restored : (preferred?.id || models[0]!.id);
   setRoutstrModel(next);

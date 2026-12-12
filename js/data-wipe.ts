@@ -24,7 +24,7 @@ async function deleteIndexedDBDatabase(name: string) {
       request.onsuccess = () => resolve(undefined);
       request.onerror = () => reject(request.error || new Error('IndexedDB deletion failed.'));
       request.onblocked = () => reject(
-        new Error('Deletion is blocked by another open Get Based tab. Close it and try again.'),
+        new Error('Deletion is blocked by another open getbased tab. Close it and try again.'),
       );
     } catch (error) {
       reject(error);
@@ -132,7 +132,7 @@ async function deleteAppCaches(errors: Error[]) {
     errors.push(failure('Could not enumerate application caches', error));
     return;
   }
-  const appKeys = keys.filter(key => key.startsWith('labcharts-'));
+  const appKeys = keys.filter(key => key.startsWith('labcharts-') || key === 'transformers-cache');
   const results = await Promise.allSettled(appKeys.map(async key => {
     const deleted = await caches.delete(key);
     if (!deleted) throw new Error('Cache was not deleted.');
@@ -168,13 +168,17 @@ export async function eraseAllLocalAppData() {
   const localKeys = collectStorageKeys(
     globalThis.localStorage,
     key => key.startsWith('labcharts')
+      || key.startsWith('getbased-')
       || key === SHARE_MANAGEMENT_KEY
       || key.startsWith(SHARE_MANAGEMENT_KEY + ':')
       || key.startsWith('meteo:')
       || key.startsWith('meteo-cache-')
       || key === 'cashu-fee-proofs'
       || key === 'wearables-mock-off'
-      || key === 'wearables-strip-collapsed',
+      || key === 'wearables-strip-collapsed'
+      || key === 'wearable-detail-range'
+      || key === 'nutrition-history-range'
+      || key === 'nutrition-history-view',
     'local storage',
     errors,
   );
@@ -191,7 +195,7 @@ export async function eraseAllLocalAppData() {
   removeStorageKeys(globalThis.localStorage, localKeys, 'local storage', errors);
   removeStorageKeys(globalThis.sessionStorage, sessionKeys, 'session storage', errors);
   await deleteIndexedDBDatabasesByPrefix(
-    ['labcharts-', 'getbased-nutrition-', 'getbased-evolu8-'],
+    ['labcharts-', 'getbased-nutrition-', 'getbased-evolu8-', 'evolu'],
     [
       ...profileIds.flatMap(id => [
         `labcharts-wearables-${id}`,

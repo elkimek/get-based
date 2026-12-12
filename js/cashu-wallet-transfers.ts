@@ -1,8 +1,8 @@
-// Cashu outbound transfers, recovery journals, Lightning melts, and fee handling.
+// Cashu outbound transfers, recovery journals, and Lightning melts.
 
 
 import type * as Cashu from '@cashu/cashu-ts';
-import type { PendingDeposit, ApprovedWithdraw, FeeMeltJournal, WalletProof } from './cashu-wallet-storage-types.js';
+import type { PendingDeposit, ApprovedWithdraw, WalletProof } from './cashu-wallet-storage-types.js';
 import type { CashuRuntime, CashuWalletTransferDeps, PendingWithdraw, MeltQuote } from './cashu-wallet-runtime-types.js';
 
 import { positiveSats, canonicalRoutstrUrl, validateLightningInvoice } from './routstr-validation.js';
@@ -15,7 +15,6 @@ import {
   _amountToNumber,
   _normalizeMintUrl,
   _getAllProofs,
-  _getAllFeeProofs,
   _getMeta,
   _setMeta,
   _deleteMeta,
@@ -24,13 +23,7 @@ import {
   _saveProofs,
   _replaceProofs,
   _pruneSpentProofs,
-  _saveFeeProofs,
-  _replaceFeeProofs,
 } from './cashu-wallet-store.js';
-
-const FEE_LN_ADDRESS = 'denimgecko11@primal.net';
-const FEE_MELT_MIN_SATS = 100;
-const FEE_LOCK_NAME = 'getbased-cashu-fees';
 
 const cashuWalletTransferDeps: CashuWalletTransferDeps = {
   cashuLib: null,
@@ -111,25 +104,6 @@ function _sumProofsAsNumber(cashuts: Pick<CashuRuntime, 'sumProofs'>, proofs: Wa
 function _withWalletLock<Value>(fn: () => Promise<Value>): Promise<Value> {
   if (!cashuWalletTransferDeps.withWalletLock) throw new Error('Cashu transfers require withWalletLock');
   return cashuWalletTransferDeps.withWalletLock(fn);
-}
-
-let _feeLock = Promise.resolve();
-
-function _withFeeLock<Value>(fn: () => Promise<Value>): Promise<Value> {
-  if (navigator.locks?.request) {
-    return navigator.locks.request(FEE_LOCK_NAME, { mode: 'exclusive' }, () => _withModuleFeeLock(fn));
-  }
-  return _withModuleFeeLock(fn);
-}
-
-function _withModuleFeeLock<Value>(fn: () => Promise<Value>): Promise<Value> {
-  let release!: () => void;
-  const gate = new Promise<void>(r => release = r);
-  const prev = _feeLock;
-  _feeLock = prev.then(() => gate);
-  return prev.then(async () => {
-    try { return await fn(); } finally { release(); }
-  });
 }
 
 /** Deposit sats to a Routstr node. Uses topup if session key exists, otherwise creates new.
@@ -442,33 +416,6 @@ export async function getMaxWithdrawable(expectedMint?: string) {
   return Math.max(0, Math.floor(balance * 0.98) - 2);
 }
 
-/** Retry melting accumulated fee proofs. Returns { melted, remaining } */
-export async function retryFeeAutoMelt(operationMint: string | undefined = undefined) {
-  return _withWalletLock(() => _withFeeLock(async () => {
-    const cashuts = await _cashuLib();
-    const mintUrl = _normalizeMintUrl(operationMint || await getMintUrl());
-    await _reconcileFeeMelt(mintUrl);
-    const total = _sumProofsAsNumber(cashuts, await _getAllFeeProofs(mintUrl));
-    if (!total) return { melted: 0, remaining: 0 };
-    try {
-      let amount = Math.max(1, total - 5);
-      const wallet = await _getWallet(mintUrl);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const invoice = await _lnAddressToInvoice(FEE_LN_ADDRESS, amount);
-        if (!invoice) return { melted: 0, remaining: total, reason: 'below minimum' };
-        const quote = await wallet.createMeltQuoteBolt11(invoice);
-        const inputs = await _getAllFeeProofs(mintUrl);
-        const fees = _amountToNumber(wallet.getFeesForProofs?.(inputs) || 0);
-        const needed = _amountToNumber(quote.amount) + _amountToNumber(quote.fee_reserve) + fees;
-        if (needed > total) { amount -= needed - total; if (amount < 1) break; continue; }
-        await _meltFeePool(wallet, cashuts, mintUrl, inputs, quote);
-        return { melted: amount, remaining: await getFeeBalance(mintUrl) };
-      }
-      return { melted: 0, remaining: total, reason: 'insufficient routing fee reserve' };
-    } catch (error) { return { melted: 0, remaining: total, reason: getErrorMessage(error), error: true }; }
-  }));
-}
-
 /** Send sats from wallet as a Cashu token string.
  *  Returns { token, amount, remaining } */
 export async function sendAsToken(amountSats: number, expectedMint?: string) {
@@ -542,85 +489,6 @@ async function _lnAddressToInvoice(address: string, amountSats: number) {
   return validateLightningInvoice(cbData.pr, amountSats).invoice;
 }
 
-/** Recover fee melts before any reuse of the fee pool. */
-async function _reconcileFeeMelt(mintUrl: string) {
-  const record = (await _getMeta('pendingFeeMelt') as FeeMeltJournal | null);
-  if (!record) return;
-  if (record.mint !== mintUrl) throw new Error('Recover fees at their original mint first');
-  const wallet = await _getWallet(mintUrl);
-  const cashuts = await _cashuLib();
-  const quote = await wallet.checkMeltQuoteBolt11(record.quoteId);
-  const quoteState = String(quote.state || '').toUpperCase();
-  if (quoteState === 'PAID') {
-    for (const signature of quote.change || []) await wallet.keyChain.ensureKeysetKeys(signature.id);
-    const outputs = record.outputs.map(output => cashuts.OutputData.deserialize(output));
-    const change = wallet.createMeltChangeProofs(outputs, quote.change || []);
-    await _replaceFeeProofs(record.inputs, change, mintUrl, ['pendingFeeMelt']);
-    return;
-  }
-  if (quoteState === 'UNPAID') {
-    const state = await wallet.groupProofsByState(record.inputs);
-    if (state.unspent.length === record.inputs.length && !state.pending.length) {
-      await _deleteMeta('pendingFeeMelt');
-      return;
-    }
-  }
-  throw new Error('Fee payment remains unconfirmed; proofs and recovery outputs are retained');
-}
-async function _meltFeePool(wallet: Cashu.Wallet, cashuts: CashuRuntime, mintUrl: string, inputs: WalletProof[], quote: MeltQuote) {
-  validateLightningInvoice(quote.request, _amountToNumber(quote.amount));
-  if (!wallet.prepareMelt || !cashuts.OutputData) throw new Error('Durable fee melts are unavailable');
-  const preview = await wallet.prepareMelt('bolt11', quote, inputs);
-  await _setMeta('pendingFeeMelt', {
-    mint: mintUrl, quoteId: quote.quote,
-    inputs: inputs.map(proof => ({ ...proof, amount: _amountToNumber(proof.amount) })),
-    outputs: preview.outputData.map(output => cashuts.OutputData.serialize(output)),
-  });
-  const result = await wallet.completeMelt(preview);
-  if (String(result.quote?.state || '').toUpperCase() !== 'PAID') throw new Error('Fee payment is not confirmed paid');
-  await _replaceFeeProofs(inputs, result.change || [], mintUrl, ['pendingFeeMelt']);
-}
-
-/** Persist first; background remittance never owns the only copy of fee proofs. */
-const _autoMeltFailuresByMint = new Map<string, number>();
-function _recordAutoMeltResult(mintUrl: string, failed: boolean) {
-  let _autoMeltConsecutiveFailures = 0;
-  if (failed) _autoMeltConsecutiveFailures = (_autoMeltFailuresByMint.get(mintUrl) || 0) + 1;
-  if (failed) _autoMeltFailuresByMint.set(mintUrl, _autoMeltConsecutiveFailures);
-  else _autoMeltFailuresByMint.delete(mintUrl);
-  if (_autoMeltConsecutiveFailures === 3 && typeof window !== 'undefined') {
-    (window as Window & { showNotification?: (message: string, type: string, duration: number) => void }).showNotification?.('Cashu fee payments are repeatedly unconfirmed. Check Settings → AI → Routstr for recovery.', 'warning', 7000);
-  }
-}
-export async function _autoMeltFees(feeProofs: WalletProof[], operationMint?: string) {
-  let mintUrl!: string;
-  void _withWalletLock(() => _withFeeLock(async () => {
-    mintUrl = _normalizeMintUrl(operationMint || await getMintUrl());
-    await _saveFeeProofs(feeProofs, mintUrl);
-    const cashuts = await _cashuLib();
-    return _sumProofsAsNumber(cashuts, await _getAllFeeProofs(mintUrl)) >= FEE_MELT_MIN_SATS;
-  })).then(ready => ready ? retryFeeAutoMelt(mintUrl) : null).then(result => {
-    _recordAutoMeltResult(mintUrl, !!result?.error);
-  }).catch(() => { if (mintUrl) _recordAutoMeltResult(mintUrl, true); });
-}
-export async function getFeeBalance(forMint?: string) {
-  return _sumProofsAsNumber(await _cashuLib(), await _getAllFeeProofs(forMint));
-}
-export async function redeemFees(bolt11Invoice: string) {
-  const invoice = validateLightningInvoice(bolt11Invoice);
-  return _withWalletLock(() => _withFeeLock(async () => {
-    const mintUrl = await getMintUrl();
-    await _reconcileFeeMelt(mintUrl);
-    const cashuts = await _cashuLib();
-    const inputs = await _getAllFeeProofs(mintUrl);
-    if (!inputs.length) throw new Error('No fee proofs to redeem');
-    const wallet = await _getWallet(mintUrl);
-    const quote = await wallet.createMeltQuoteBolt11(invoice.invoice) as MeltQuote;
-    if (_amountToNumber(quote.amount) * 1000 !== invoice.msats) throw new Error('Fee invoice amount mismatch');
-    await _meltFeePool(wallet, cashuts, mintUrl, inputs, quote);
-    return { paid: true, amount: invoice.msats / 1000 };
-  }));
-}
 export function depositTokenToNode(nodeUrl: string, token: string, expectedKey?: string) {
   return _withWalletLock(async () => {
     let tokenMint: string | undefined;

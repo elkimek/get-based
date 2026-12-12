@@ -23,7 +23,7 @@ export const TIER2_BIOLOGY_SCORE_DEFINITIONS = [
       { key: 'basophils', label: 'Basophils', weight: 0.25, paths: 'differential.basophils', evidenceGroup: 'differential', direction: 'lower-better' },
       { key: 'platelets', label: 'Platelets', weight: 0.35, paths: 'hematology.platelets', direction: 'band' },
       { key: 'hsCrp', label: 'hs-CRP', weight: 0.45, paths: 'proteins.hsCRP', evidenceGroup: 'inflammation', direction: 'lower-better' },
-      { key: 'vitaminD', label: '25-OH vitamin D', weight: 0.25, paths: 'vitamins.vitaminD', direction: 'band' },
+      { key: 'vitaminD', label: '25-OH vitamin D', weight: 0.25, paths: ['vitamins.vitaminD', 'vitamins.vitaminD3'], direction: 'band' },
     ],
   },
   {

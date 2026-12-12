@@ -42,10 +42,11 @@ it('fails closed while profile encryption is locked without marking a claim atte
   await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('Unlock'), retryablePrecondition: true });
   expect(mocks.set).not.toHaveBeenCalled();
 });
-it('fails closed when cross-tab locking is unavailable without marking a claim attempted', async () => {
+it('serializes concurrent claims through the in-process fallback when Web Locks are unavailable (e.g. LAN HTTP self-hosting)', async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
-  await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('coordinate'), retryablePrecondition: true });
-  expect(mocks.set).not.toHaveBeenCalled();
+  const results = await Promise.allSettled([claimAgentDraft('a', 'lan-proposal'), claimAgentDraft('a', 'lan-proposal')]);
+  expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
+  expect(JSON.parse(localStorage.getItem('labcharts-a-agent-draft-claims')!).claims).toEqual({ 'lan-proposal': true });
 });
 it.each(['__proto__', '', 'bad/id'])('rejects unsafe proposal identifiers: %s', async id => {
   await expect(claimAgentDraft('a', id)).rejects.toThrow('identifier');

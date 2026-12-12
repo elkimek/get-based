@@ -64,14 +64,12 @@ type AuditWallet = Pick<
   typeof import('../js/cashu-wallet.js'),
   | 'createFundingInvoice'
   | 'depositTokenToNode'
-  | 'getFeeBalance'
   | 'getMintUrl'
   | 'getWalletBalance'
   | 'receiveToken'
   | 'recoverPendingDeposit'
   | 'recoverPendingWalletOperation'
   | 'recoverPendingWithdraw'
-  | 'retryFeeAutoMelt'
   | 'setMintUrl'
   | 'withdrawToAddress'
 >;
@@ -746,7 +744,7 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
   });
 
   // P3 #12
-  it('handles lowercase melt quote states and reports operationMint fee balance in retryFeeAutoMelt', async () => {
+  it('handles lowercase melt quote states in pendingWithdraw recovery', async () => {
     const wallet = await loadWallet() as AuditWallet;
     const store = await import('../js/cashu-wallet-store.js');
     await wallet.setMintUrl(MINT_A);
@@ -765,19 +763,6 @@ describe('Tier 3.1a Audit: Cashu Wallet, Routstr & PPQ Billing', () => {
     expect(await wallet.recoverPendingWithdraw()).toBeNull();
     expect(await readIdbMeta('pendingWithdraw')).toBeNull();
     expect(await wallet.getWalletBalance()).toBe(4);
-
-    // retryFeeAutoMelt(MINT_B) while MINT_A is active and holds separate fee proofs
-    await store._saveFeeProofs([{ ...proof('fee-mint-a', 80), id: 'keyset-stub' }], MINT_A);
-    await store._saveFeeProofs([{ ...proof('fee-mint-b', 120), id: 'keyset-stub' }], MINT_B);
-    stub.meltState = 'paid';
-    globalThis.fetch = lnurlFetch(amount => makeTestInvoice(amount));
-
-    const meltResult = await wallet.retryFeeAutoMelt(MINT_B);
-    expect(meltResult.melted).toBe(115);
-    // Remaining must reflect MINT_B (1 sat melt change from stub), NOT MINT_A (80 sats)
-    expect(meltResult.remaining).toBe(1);
-    expect(await wallet.getFeeBalance(MINT_A)).toBe(80);
-    expect(await wallet.getFeeBalance(MINT_B)).toBe(1);
   });
 
   // P3 #13

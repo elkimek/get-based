@@ -357,8 +357,8 @@ function providerIsAvailable(provider: AtmosphereProvider, ctx: ProviderContext)
       try {
         if (typeof console !== 'undefined' && console.warn) {
           console.warn(ctx.selfhostBearer
-            ? '[meteo] selfhost URL rejected — bearer-bearing requests require https:// and public hosts; falling back to Open-Meteo.'
-            : '[meteo] selfhost URL rejected — must be public http(s), not loopback / RFC1918 / link-local; falling back to Open-Meteo.');
+            ? '[meteo] selfhost URL rejected — bearer-bearing requests require https:// and public hosts; refusing third-party Open-Meteo fallback.'
+            : '[meteo] selfhost URL rejected — must be public http(s), not loopback / RFC1918 / link-local; refusing third-party Open-Meteo fallback.');
         }
       } catch {}
       _warnedAboutRejectedSelfhostUrl = true;
@@ -454,7 +454,9 @@ function providerOrder(cfg: MeteoConfigReader, coords: { lat?: number; lon?: num
   // NOAA NWS doesn't allow browser CORS, so it's explicit-only and only useful
   // for non-browser callers. CAMS runs through the deployment-owned fixed
   // operation; failure falls through to browser-direct Open-Meteo.
-  if (cfg.mode === 'selfhost') return availableProviders([PROVIDERS.selfhost, PROVIDERS.openMeteo], ctx);
+  // Self-host mode must fail closed to cache / offline zenith math rather than
+  // leaking coordinates to third-party Open-Meteo.
+  if (cfg.mode === 'selfhost') return availableProviders([PROVIDERS.selfhost], ctx);
   if (cfg.mode === 'cams') return availableProviders([PROVIDERS.cams, PROVIDERS.openMeteo], ctx);
   if (cfg.mode === 'noaa') return availableProviders([PROVIDERS.noaa, PROVIDERS.openMeteo], ctx);
   if (cfg.mode === 'open-meteo') return availableProviders([PROVIDERS.openMeteo], ctx);

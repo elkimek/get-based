@@ -231,7 +231,7 @@ export async function callPpqPrivateAPI(opts: ProviderRequestOptions) {
     enclaveModelId,
     'PPQ Private',
     { ...opts, webSearch: false } as ProviderRequestOptions,
-    { 'X-Private-Model': modelId, 'x-query-source': 'getbased' },
+    { 'X-Private-Model': modelId },
     { useProxy: false, fetchImpl: secure.fetch }
   );
 }

@@ -1,4 +1,4 @@
-type SecurityWalletOperations = Pick<typeof import('../js/cashu-wallet.js'), "clearPendingWithdraw" | "createFundingInvoice" | "createWithdrawQuote" | "depositToNode" | "startNewNodeSession" | "depositTokenToNode" | "executeWithdraw" | "finishNodeRefund" | "getFeeBalance" | "getMintUrl" | "getPendingNodeRefund" | "getPendingNodeRefunds" | "getWalletBalance" | "getWalletMints" | "receiveToken" | "recoverPendingDeposit" | "recoverPendingWalletOperation" | "recoverPendingWithdraw" | "refundNodeToToken" | "sendAsToken" | "setMintUrl" | "withdrawToAddress">;
+type SecurityWalletOperations = Pick<typeof import('../js/cashu-wallet.js'), "clearPendingWithdraw" | "createFundingInvoice" | "createWithdrawQuote" | "depositToNode" | "startNewNodeSession" | "depositTokenToNode" | "executeWithdraw" | "finishNodeRefund" | "getMintUrl" | "getPendingNodeRefund" | "getPendingNodeRefunds" | "getWalletBalance" | "getWalletMints" | "receiveToken" | "recoverPendingDeposit" | "recoverPendingWalletOperation" | "recoverPendingWithdraw" | "refundNodeToToken" | "sendAsToken" | "setMintUrl" | "withdrawToAddress">;
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import type {Mock} from 'vitest';
 type JournalFixtureRead = Record<string, unknown> & {localInputs: {secret?: unknown}[]; outputs: {blindedMessage: {B_: string}}[]};
@@ -65,45 +65,6 @@ describe('Routstr security boundaries', () => {
     expect(localStorage.getItem('labcharts-ollama-model')).toBe('llama3.2');
     expect(localStorage.getItem('labcharts-routstr-sessions')).not.toContain('sk-node-secret');
     expect(getRoutstrSessionKey(NODE)).toBe('sk-node-secret');
-  });
-  it('warns once after three consecutive background fee failures while retaining the pool', async () => {
-    const wallet = await funded();
-    const notify = vi.fn();
-    vi.stubGlobal('window', { ...globalThis.window, showNotification: notify });
-    const { _autoMeltFees } = await import('../js/cashu-wallet-transfers.js');
-    for (let attempt = 1; attempt <= 4; attempt++) {
-      await (_autoMeltFees as (proofs: ReturnType<typeof proof>[], mint: Parameters<typeof _autoMeltFees>[1]) => ReturnType<typeof _autoMeltFees>)(attempt === 1 ? [proof('fee-reserve', 120)] : [], MINT);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(attempt));
-    }
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
-    expect(await wallet.getFeeBalance()).toBe(120);
-  });
-  it('isolates fee warnings by mint and resets the streak after a successful no-op', async () => {
-    await funded();
-    const notify = vi.fn();
-    vi.stubGlobal('window', { ...globalThis.window, showNotification: notify });
-    const { _autoMeltFees } = await import('../js/cashu-wallet-transfers.js');
-    const a = 'https://fee-a.test', b = 'https://fee-b.test';
-    let requests = 0;
-    const attempt = async (mint: string, inputs: ReturnType<typeof proof>[] = []) => {
-      await (_autoMeltFees as (proofs: ReturnType<typeof proof>[], mint: Parameters<typeof _autoMeltFees>[1]) => ReturnType<typeof _autoMeltFees>)(inputs, mint);
-      requests++;
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(requests));
-    };
-    await attempt(a, [proof('fee-a', 120)]);
-    await attempt(a);
-    await attempt(b, [proof('fee-b', 120)]);
-    expect(notify).not.toHaveBeenCalled();
-    (globalThis.fetch as Mock<typeof realFetch>).mockImplementation(async () => jsonResponse({ tag: 'payRequest', metadata: LNURL_METADATA,
-      callback: 'https://lnurl.test/pay', minSendable: 1000000, maxSendable: 2000000 }));
-    await attempt(a);
-    (globalThis.fetch as Mock<typeof realFetch>).mockImplementation(async () => { throw new Error('Offline mint'); });
-    await attempt(a);
-    await attempt(a);
-    expect(notify).not.toHaveBeenCalled();
-    await attempt(a);
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
-    expect(stub.instances.some(wallet => wallet.url === a)).toBe(true);
   });
   it('retains funded keys by canonical node and rejects forwarding another node key', async () => {
     const wallet = await funded();

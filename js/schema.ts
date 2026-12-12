@@ -605,6 +605,7 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'thyroid.tgAb': { optimalMin: 0, optimalMax: 18 },
   // Vitamins
   'vitamins.vitaminD': { optimalMin: 100.0, optimalMax: 200.0 },
+  'vitamins.vitaminD3': { optimalMin: 100.0, optimalMax: 200.0 },
   'vitamins.calcitriol': { optimalMin: 60.0, optimalMax: 160.0 },
   'vitamins.vitaminA': { optimalMin: 1.40, optimalMax: 2.10 },
   'vitamins.vitaminB12': { optimalMin: 300, optimalMax: 500 },

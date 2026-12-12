@@ -100,8 +100,7 @@ const walletExports = [
   'recoverPendingWithdraw', 'clearPendingWithdraw',
   'createWithdrawQuote', 'executeWithdraw', 'withdrawToAddress',
   'getMaxWithdrawable', 'sendAsToken', 'exportWallet', 'importWallet',
-  'clearWallet', 'destroyWalletDB', 'getFeePct',
-  'getFeeBalance', 'redeemFees', 'retryFeeAutoMelt'
+  'clearWallet', 'destroyWalletDB', 'getFeePct'
 ];
 for (const fn of walletExports) {
   assert(`cashu-wallet.js exports ${fn}`, walletSrc.includes(`export function ${fn}`) || walletSrc.includes(`export async function ${fn}`));
@@ -146,7 +145,7 @@ assert('Mnemonic key in SENSITIVE_PATTERNS', cryptoSrc.includes('labcharts-cashu
 assert('Mnemonic in API_KEY_LS_KEYS cache', cryptoSrc.includes("'labcharts-cashu-wallet-mnemonic'"));
 assert('Legacy plaintext mnemonic migration', walletStoreSrc.includes("_setMeta('walletMnemonic', null)"));
 assert('Wallet has global lock', walletSrc.includes('_withWalletLock'));
-assert('Fee operations have separate lock', walletSrc.includes('_withFeeLock'));
+assert('Fee lock removed with fee pipeline', !walletSrc.includes('_withFeeLock'));
 assert('MAX_WALLET_BALANCE safety cap', walletSrc.includes('MAX_WALLET_BALANCE'));
 
 // ═══════════════════════════════════════
@@ -220,16 +219,15 @@ assert('Provider panel recovery uses module-owned receiveToken mint-switch path'
 assert('Wallet runtime exposes pending deposit clear callback', walletRuntimeSrc.includes('clearPendingDeposit as cashuClearPendingDeposit') && walletRuntimeSrc.includes('cashuClearPendingDeposit'));
 
 // ═══════════════════════════════════════
-// 6. CASHU WALLET — FEE MECHANISM
+// 6. CASHU WALLET — NO FEE SKIMMING
 // ═══════════════════════════════════════
-console.log('6. Fee Mechanism');
+console.log('6. Zero-Fee Wallet');
 
-assert('Fee percentage constant exists', walletSrc.includes('WALLET_FEE_PCT'));
-assert('Fee collected on Lightning deposits', walletSrc.includes('await _collectFee(wallet, cashuts, proofs, fee, mintUrl)'));
-assert('Fee minimum threshold for melt', walletSrc.includes('FEE_MELT_MIN_SATS'));
-assert('Fee auto-melt is fire-and-forget and bound to its mint', walletSrc.includes('void _withWalletLock') && walletSrc.includes('ready ? retryFeeAutoMelt(mintUrl) : null'));
-assert('Fee Lightning address configured', walletSrc.includes('FEE_LN_ADDRESS'));
-assert('LNURL-pay resolution', walletSrc.includes('.well-known/lnurlp/'));
+assert('Fee skimming pipeline removed (no hardcoded Lightning fee address or auto-melt)',
+  !walletSrc.includes('FEE_LN_ADDRESS') && !walletSrc.includes('WALLET_FEE_PCT')
+  && !walletSrc.includes('_collectFee') && !walletSrc.includes('_autoMeltFees')
+  && !walletSrc.includes('retryFeeAutoMelt') && !walletSrc.includes('redeemFees'));
+assert('LNURL-pay resolution retained for user withdrawals', walletSrc.includes('.well-known/lnurlp/'));
 assert('Fee text gated on cashuGetFeePct', walletPanelSrc.includes('cashuGetFeePct'));
 
 // ═══════════════════════════════════════

@@ -376,9 +376,22 @@ export function isAnalyticsEnabled() {
   const value = safeStorageGet('labcharts-analytics-disabled');
   return value !== undefined && value !== 'true';
 }
+function disableUmamiInSession(): void {
+  if (typeof document !== 'undefined') {
+    for (const script of Array.from(document.querySelectorAll('script[src*="umami"]'))) {
+      script.remove();
+    }
+  }
+  const g = globalThis as { umami?: { track?: (...args: unknown[]) => void } };
+  if (g.umami && typeof g.umami === 'object') {
+    try { g.umami.track = () => {}; } catch {}
+  }
+}
+
 export function setAnalyticsEnabled(on: boolean): boolean {
   const saved = safeStorageSet('labcharts-analytics-disabled', on ? 'false' : 'true');
   analyticsSessionDisabled = saved ? null : !on;
+  if (!on) disableUmamiInSession();
   if (!saved && !on) {
     showNotification('Could not save analytics opt-out to browser storage. Free storage or retry in Settings → Privacy so it persists on reload.', 'error', 6000);
   }
@@ -449,8 +462,12 @@ function handleAnalyticsConsentActionClick(event: MouseEvent): void {
 // Settings control.
 export function maybeShowAnalyticsConsent() {
   if (hasSeenAnalyticsConsent()) return;
-  // Skip on offline/Tor where Umami doesn't load anyway
-  if (location.protocol === 'file:' || location.hostname.endsWith('.onion')) {
+  const host = String(location.hostname || '').toLowerCase().replace(/\.$/, '');
+  const isOfficialAnalyticsHost = host === 'getbased.health' || host.endsWith('.getbased.health')
+    || host === 'get-based.vercel.app' || host === 'get-based-managed-subscription-v2.vercel.app';
+  const isLoopbackHost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+  // Skip on offline exports, Tor, and third-party self-hosted origins where official Umami never loads.
+  if (location.protocol === 'file:' || host.endsWith('.onion') || (!isOfficialAnalyticsHost && !isLoopbackHost)) {
     markAnalyticsConsentSeen();
     return;
   }

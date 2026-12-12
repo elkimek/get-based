@@ -129,12 +129,34 @@ function corsHeaders(req: Request): Record<string, string> {
   };
 }
 
+function isOperatedShareHostname(value: string) {
+  const hostname = String(value || '').toLowerCase().replace(/\.$/, '');
+  return hostname === 'getbased.health'
+    || hostname.endsWith('.getbased.health')
+    || hostname === 'get-based.vercel.app';
+}
+
+function isOperatedShareHost(req: Request, requestUrl: URL) {
+  if (typeof process !== 'undefined' && process.env?.GETBASED_OPERATED_RELAY === '1') return true;
+  const productionUrl = typeof process !== 'undefined'
+    ? String(process.env?.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '')
+    : '';
+  if (isOperatedShareHostname(productionUrl)) return true;
+  const hostnames = [requestUrl.hostname];
+  for (const header of ['host', 'x-forwarded-host']) {
+    const value = req.headers.get(header);
+    if (value) hostnames.push(String(value).split(',')[0]!.trim().split(':')[0]!);
+  }
+  return hostnames.some(isOperatedShareHostname);
+}
+
 function isAllowedOrigin(req: Request, origin: string | null) {
   try {
     const requestUrl = new URL(req.url);
     const originUrl = new URL(origin as string);
     if (originUrl.origin === requestUrl.origin) return true;
     if (process.env.NODE_ENV === 'development' && ['localhost', '127.0.0.1'].includes(originUrl.hostname)) return true;
+    if (!isOperatedShareHost(req, requestUrl)) return false;
     return new Set([
       'https://getbased.health',
       'https://www.getbased.health',

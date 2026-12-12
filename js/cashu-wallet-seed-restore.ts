@@ -26,15 +26,14 @@ export async function restoreSeedProofs(mnemonic: string, { bip39, cashuts, getM
   const mintUrl = _normalizeMintUrl(await getMintUrl());
   const currentMnemonic = await _loadMnemonic();
   if (currentMnemonic && currentMnemonic !== mnemonic) {
-    const [proofs, feeProofs, pendingQuotes, pendingDeposit, pendingWithdraw, pendingSwap] = await Promise.all([
+    const [proofs, pendingQuotes, pendingDeposit, pendingWithdraw, pendingSwap] = await Promise.all([
       _getWalletMintInventory().then(mints => mints.filter(mint => mint.balance > 0)),
-      _getWalletMintInventory().then(mints => mints.filter(mint => mint.feeBalance > 0)),
       _getMetaEntries('pending').then(entries => entries.filter(entry => entry.value)),
       (_getMeta('pendingDeposit') as Promise<PendingDeposit | string | null>),
       (_getMeta('pendingWithdraw') as Promise<string | null>),
       (_getMeta(PENDING_SWAP_KEY) as Promise<DurableJournal | null>),
     ]);
-    if (proofs.length || feeProofs.length || pendingQuotes.length || pendingDeposit || pendingWithdraw || pendingSwap) {
+    if (proofs.length || pendingQuotes.length || pendingDeposit || pendingWithdraw || pendingSwap) {
       throw new Error('Cannot replace the wallet seed while funds or recovery records exist. Back up and empty this wallet first.');
     }
   }

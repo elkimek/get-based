@@ -537,7 +537,7 @@ import { readServiceWorkerSource } from '../scripts/service-worker-source.js';
     'importDataJSON','clearAllData','loadDemoData'
   ];
 
-  // cashu-wallet.js (33 exports; 32 former browser aliases, now module-only)
+  // cashu-wallet.js (30 exports; former browser aliases remain module-only)
   const cashuWalletExports = [
     'getMintUrl','setMintUrl','generateWalletSeed','getWalletMnemonic','hasWalletSeed',
     'extractTokenMintUrl','restoreWalletFromSeed','getWalletBalance','recoverPendingWalletOperation',
@@ -545,7 +545,7 @@ import { readServiceWorkerSource } from '../scripts/service-worker-source.js';
     'receiveToken','depositToNode','recoverPendingDeposit','clearPendingDeposit',
     'recoverPendingWithdraw','clearPendingWithdraw','savePendingWithdrawToken',
     'createWithdrawQuote','executeWithdraw','withdrawToAddress','getMaxWithdrawable',
-    'retryFeeAutoMelt','sendAsToken','getFeeBalance','redeemFees','exportWallet',
+    'sendAsToken','exportWallet',
     'importWallet','clearWallet','destroyWalletDB','getFeePct'
   ];
   const cashuWalletLegacyGlobals = [

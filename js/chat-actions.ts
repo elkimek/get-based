@@ -25,7 +25,7 @@ import { chatDataPatchAllowed, CHAT_NATIVE_UI_NOTICE } from '../shared/chat-cont
 import { applyAgentDraft, undoAgentDraft } from './agent-drafts.js';
 import { agentContextCardModel, projectContextChanges } from './agent-context-fields.js';
 import { draftNavigationTarget } from './agent-draft-presentation.js';
-import { navigateFromAgent } from './agent-tool-bindings.js';
+import { navigateFromAgent, revealDashboardFromChat } from './agent-tool-bindings.js';
 import { isLegacyAgentDraft, prepareLegacyAgentDraftReview } from './agent-draft-upgrade.js';
 import { claimAgentDraft } from './agent-draft-claims.js';
 import { getAIOutputAttribution } from './cli-agent-brand-assets.js';
@@ -152,6 +152,16 @@ async function updateAgentDraftById(index: number | null, draftId: string, apply
       if (!quiet) showNotification('Proposed change discarded', 'info');
       return 'ok';
     }
+    if (draft.kind === 'context' && typeof document !== 'undefined') {
+      const ctxProposal = normalizeAgentContextProposal(draft.payload);
+      if (ctxProposal && document.querySelector('[data-context-form-view]')?.getAttribute('data-context-form-view') === ctxProposal.card) {
+        const editor = await import('./context-lifestyle-form-view.js');
+        if (editor?.hasLifestyleFormDraft(ctxProposal.card)) {
+          throw Object.assign(new Error('Save or close the open context editor before applying this proposal.'), { retryablePrecondition: true });
+        }
+      }
+    }
+    if (!isCurrent()) return 'skipped';
     draft.status = 'applying';
     refresh();
     claimAttempted = true;
@@ -240,15 +250,15 @@ async function updateAllAgentDrafts(actionEl: HTMLElement, apply: boolean) {
           // Reveal the Profile Context cards on the left-hand Dashboard so the
           // user sees their newly saved cards fill in live and learns where they live.
           try { sessionStorage.setItem('welcome-details-open', '1'); } catch {}
-          void navigateFromAgent({ view: 'dashboard', marker: '' }, isCurrent).then(result => {
-            if (!result?.changed || !isCurrent()) return;
+          const revealed = revealDashboardFromChat(isCurrent);
+          if (revealed.changed && isCurrent()) {
             requestAnimationFrame(() => {
               const section = document.querySelector('#main-content [data-context-cards-view], #main-content .context-cards-grid');
               if (section instanceof HTMLElement && typeof section.scrollIntoView === 'function') {
                 section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
               }
             });
-          }).catch(() => {});
+          }
         }
       } else {
         showNotification(`Discarded ${succeeded} ${succeeded === 1 ? 'proposed change' : 'proposed changes'}.`, 'info');
