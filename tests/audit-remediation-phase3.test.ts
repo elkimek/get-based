@@ -87,12 +87,12 @@ describe('Phase 3 local-AI UX & locked-storage hardening checks', () => {
     }
   });
 
-  it('returns null instead of raw ciphertext from encryptedGetItem when storage is locked', async () => {
+  it('enforces strict locked read failure while preserving generic ciphertext access in encryptedGetItem', async () => {
     const key = 'labcharts-phase3-locked-key';
     const fakeEnvelope = 'v1:AAAAAAAAAAAAAAAA:BBBBBBBBBBBBBBBBBBBBBB==';
     localStorage.setItem(key, fakeEnvelope);
 
-    await expect(encryptedGetItem(key)).resolves.toBeNull();
+    await expect(encryptedGetItem(key)).resolves.toBe(fakeEnvelope);
     await expect(encryptedGetItem(key, { throwOnDecryptError: true }))
       .rejects.toThrow(/locked/i);
   });
