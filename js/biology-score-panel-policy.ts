@@ -107,10 +107,12 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
   // metabolic-lipid balance (AIP, or triglycerides fallback) when available so
   // Cardiovascular Lipids is not reduced to a single lipoprotein number.
   if (def.id === 'cardiovascularLipoprotein') {
+    const aip = available.find(i => i.key === 'aip' && !i.profileContextOnly && Number.isFinite(i.partial));
+    const tg = available.find(i => i.key === 'triglycerides' && !i.profileContextOnly && Number.isFinite(i.partial));
     const apoB = available.find(i => i.key === 'apoB' && !i.profileContextOnly && Number.isFinite(i.partial));
     if (apoB) {
       def.panelRoute = 'apoB';
-      def.panelLabel = 'ApoB particle panel';
+      def.panelLabel = (aip || tg) ? 'ApoB & metabolic lipids' : 'ApoB particle panel';
       for (const fallback of available.filter(i => (i.key === 'nonHdl' || i.key === 'ldl') && i.core)) {
         fallback.core = false; fallback.recencyRequired = false;
       }
@@ -124,8 +126,6 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
         flags.push('Scored from standard lipids (Non-HDL / LDL); ApoB directly counts atherogenic particles and improves precision when available.');
       }
     }
-    const aip = available.find(i => i.key === 'aip' && !i.profileContextOnly && Number.isFinite(i.partial));
-    const tg = available.find(i => i.key === 'triglycerides' && !i.profileContextOnly && Number.isFinite(i.partial));
     if (aip) {
       aip.core = true;
       aip.weight = 0.8;

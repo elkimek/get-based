@@ -13,12 +13,12 @@ export const BIOLOGY_SCORE_COPY: Record<string, ScoreCopy> = {
     question: 'How do fasting glucose, insulin sensitivity, and triglyceride/HDL balance fit together?',
   },
   thyroidCoherence: {
-    scopeLabel: 'TSH & Free T4 axis',
+    scopeLabel: 'TSH, Free T4 & Free T3',
     question: 'How do TSH, Free T4, and Free T3 fit together, and what clinical or assay context explains any disagreement?',
   },
   cardiovascularLipoprotein: {
-    scopeLabel: 'ApoB & atherogenic lipids',
-    question: 'What do ApoB, Non-HDL/LDL, and Lp(a) show about cholesterol-carrying particle burden?',
+    scopeLabel: 'ApoB & metabolic lipids',
+    question: 'What do ApoB, Non-HDL/LDL, AIP/triglycerides, and Lp(a) show about lipoprotein and metabolic-lipid balance?',
   },
   redoxStress: {
     scopeLabel: 'CRP & systemic inflammation',
