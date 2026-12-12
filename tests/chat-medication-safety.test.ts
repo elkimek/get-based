@@ -97,7 +97,7 @@ describe('chat prescription-medication boundary', () => {
     expect(prompt).toContain('Recorded therapy history.');
     if (personalityPrompt) {
       expect(prompt).toContain(personalityPrompt);
-      expect(personalityPrompt).toContain('preserve data accuracy and shared prescription-safety boundaries');
+      expect(personalityPrompt).toContain('preserve data accuracy and shared educational, non-diagnostic, and prescription-safety boundaries');
       expect(JSON.parse(personalityPrompt.split('\n').at(-1)!)).toEqual({ preferences: 'custom' in persona ? persona.custom!.promptText : persona.promptAddition });
       expect(personalityPrompt.split('\n').filter(line => line.startsWith('## '))).toEqual(['## Communication Persona']);
     }

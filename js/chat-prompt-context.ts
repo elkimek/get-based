@@ -46,7 +46,7 @@ export function buildPersonalityPrompt(personality: PromptPersonalityReader | nu
   if (typeof preferences !== 'string' || !preferences.trim()) return '';
   // Quote both generated and hand-written personas as JSON preferences so their
   // headings/newlines cannot forge additional system instruction sections.
-  return '\n\n## Communication Persona\nActive persona voice and interpretive framing; preserve data accuracy and shared prescription-safety boundaries.\n'
+  return '\n\n## Communication Persona\nActive persona voice and interpretive framing; preserve data accuracy and shared educational, non-diagnostic, and prescription-safety boundaries.\n'
     + JSON.stringify({ preferences });
 }
 

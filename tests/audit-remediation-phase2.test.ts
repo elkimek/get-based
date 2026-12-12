@@ -39,7 +39,8 @@ describe('Phase 2 ethos restoration & non-regression checks', () => {
     };
     expect(recs.slots['lipids.cholesterol']?.freeActions?.join(' ')).toContain('seed oils');
     expect(recs.slots['lipids.cholesterol']?.directions).toEqual(['high']);
-    expect(recs.slots['vitamins.vitaminD']?.freeActions?.join(' ')).toContain('without sunscreen');
+    expect(recs.slots['vitamins.vitaminD']?.freeActions?.join(' ')).toContain('photoadaptation');
+    expect(recs.slots['vitamins.vitaminD']?.freeActions?.join(' ')).toContain('respecting photosensitivity');
     expect(recs.slots['vitamins.vitaminD']?.directions).toEqual(['low']);
     expect(recs.slots['electrolytes.magnesium']?.freeActions?.join(' ')).toContain('Epsom salt baths');
 
