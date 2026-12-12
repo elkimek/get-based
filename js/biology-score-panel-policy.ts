@@ -128,9 +128,11 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
     }
     if (aip) {
       aip.core = true;
+      aip.recencyRequired = true;
       aip.weight = 0.8;
     } else if (tg) {
       tg.core = true;
+      tg.recencyRequired = true;
       tg.weight = 0.5;
     }
     return;
@@ -140,7 +142,10 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
   // is present and interpretable, without penalizing TSH + FT4-only panels.
   if (def.id === 'thyroidCoherence') {
     const ft3 = available.find(i => i.key === 'ft3' && !i.profileContextOnly && Number.isFinite(i.partial));
-    if (ft3) ft3.core = true;
+    if (ft3) {
+      ft3.core = true;
+      ft3.recencyRequired = true;
+    }
     return;
   }
 

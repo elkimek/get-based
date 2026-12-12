@@ -47,27 +47,35 @@ it('serializes concurrent claims through the in-process fallback when Web Locks 
   const results = await Promise.allSettled([claimAgentDraft('a', 'lan-proposal'), claimAgentDraft('a', 'lan-proposal')]);
   expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
   expect(JSON.parse(localStorage.getItem('labcharts-a-agent-draft-claims')!).claims).toEqual({ 'lan-proposal': true });
-  expect(localStorage.getItem('labcharts-a-agent-draft-inflight-lan-proposal')).toBeNull();
+  expect(localStorage.getItem('labcharts-a-agent-draft-claims-lock')).toBeNull();
 });
-it('blocks duplicate cross-tab claims without Web Locks when another tab holds an inflight marker', async () => {
+it('serializes cross-tab journal updates via per-profile lock without Web Locks so neither same-draft nor different-draft claims are lost', async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
-  const markerKey = 'labcharts-a-agent-draft-inflight-cross-tab-proposal';
-  localStorage.setItem(markerKey, `other-tab:${Date.now()}`);
-  await expect(claimAgentDraft('a', 'cross-tab-proposal')).rejects.toThrow('already attempted');
-  expect(mocks.set).not.toHaveBeenCalled();
-  expect(localStorage.getItem(markerKey)).toContain('other-tab:');
+  const lockKey = 'labcharts-a-agent-draft-claims-lock';
+  localStorage.setItem(lockKey, `other-tab:${Date.now()}`);
+
+  // Simulate another tab finishing its journal write for draft-1 and releasing the lock.
+  const pending = claimAgentDraft('a', 'draft-2');
+  setTimeout(() => {
+    localStorage.setItem('labcharts-a-agent-draft-claims', JSON.stringify({ version: 1, claims: { 'draft-1': true } }));
+    localStorage.removeItem(lockKey);
+  }, 40);
+  await expect(pending).resolves.toBeUndefined();
+  expect(JSON.parse(localStorage.getItem('labcharts-a-agent-draft-claims')!).claims).toEqual({
+    'draft-1': true,
+    'draft-2': true,
+  });
+  expect(localStorage.getItem(lockKey)).toBeNull();
 
   // Also verify losing a simultaneous write race aborts before writing the journal.
-  localStorage.removeItem(markerKey);
   let release!: (value: string | null) => void;
   mocks.get.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-  const pending = claimAgentDraft('a', 'cross-tab-proposal');
-  await vi.waitFor(() => expect(mocks.get).toHaveBeenCalled());
-  localStorage.setItem(markerKey, `winning-tab:${Date.now()}`);
+  const raced = claimAgentDraft('a', 'draft-3');
+  await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+  localStorage.setItem(lockKey, `winning-tab:${Date.now()}`);
   release(null);
-  await expect(pending).rejects.toThrow('already attempted');
-  expect(mocks.set).not.toHaveBeenCalled();
-  expect(localStorage.getItem(markerKey)).toContain('winning-tab:');
+  await expect(raced).rejects.toMatchObject({ message: expect.stringContaining('Another tab'), retryablePrecondition: true });
+  expect(localStorage.getItem(lockKey)).toContain('winning-tab:');
 });
 it.each(['__proto__', '', 'bad/id'])('rejects unsafe proposal identifiers: %s', async id => {
   await expect(claimAgentDraft('a', id)).rejects.toThrow('identifier');

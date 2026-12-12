@@ -7,7 +7,9 @@ import { runNativeCommandWithLocks } from './native-command-locks.js';
 
 interface StoredClaims { version?: unknown; claims?: Record<string, unknown> | null }
 
-const INFLIGHT_CLAIM_TTL_MS = 30_000;
+const LOCK_TTL_MS = 30_000;
+const LOCK_WAIT_MS = 2_000;
+const LOCK_RETRY_MS = 25;
 const fallbackQueues = new Map<string, Promise<unknown>>();
 function runWithFallbackQueue<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = fallbackQueues.get(key) || Promise.resolve();
@@ -17,16 +19,42 @@ function runWithFallbackQueue<T>(key: string, task: () => Promise<T>): Promise<T
   return next;
 }
 
-function readInflightClaim(markerKey: string): string | null {
+function readActiveCrossTabLock(lockKey: string): string | null {
   try {
-    const raw = localStorage.getItem(markerKey);
+    const raw = localStorage.getItem(lockKey);
     if (!raw) return null;
     const sep = raw.lastIndexOf(':');
     const ts = sep > 0 ? Number(raw.slice(sep + 1)) : NaN;
-    if (!Number.isFinite(ts) || Date.now() - ts > INFLIGHT_CLAIM_TTL_MS) return null;
+    if (!Number.isFinite(ts) || Date.now() - ts > LOCK_TTL_MS) return null;
     return raw;
   } catch {
     return null;
+  }
+}
+
+async function acquireCrossTabLock(lockKey: string): Promise<string> {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  const nonce = typeof crypto?.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  while (true) {
+    if (readActiveCrossTabLock(lockKey) === null) {
+      const token = `${nonce}:${Date.now()}`;
+      try {
+        localStorage.setItem(lockKey, token);
+      } catch {
+        throw new Error('Proposal history could not be saved.');
+      }
+      await Promise.resolve();
+      if (localStorage.getItem(lockKey) === token) return token;
+    }
+    if (Date.now() >= deadline) {
+      throw Object.assign(
+        new Error('Another tab is currently applying a proposal. Try again in a moment.'),
+        { retryablePrecondition: true },
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, LOCK_RETRY_MS));
   }
 }
 
@@ -38,28 +66,23 @@ export async function claimAgentDraft(profileId: string, draftId: string) {
   const locks = globalThis.navigator?.locks;
   const hasWebLocks = typeof locks?.request === 'function';
   const key = `labcharts-${profileId}-agent-draft-claims`;
-  const markerKey = `labcharts-${profileId}-agent-draft-inflight-${draftId}`;
+  const lockKey = `${key}-lock`;
   const runClaim = async () => {
     authorization.assert();
     if (getEncryptionEnabled() && !isUnlocked()) throw Object.assign(new Error('Unlock your data before applying a proposal.'), { retryablePrecondition: true });
-    let inflightToken: string | null = null;
+    let lockToken: string | null = null;
     if (!hasWebLocks) {
-      if (readInflightClaim(markerKey) !== null) {
-        throw new Error('This proposal was already attempted. Check your data before proposing the change again.');
-      }
-      const nonce = typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
-      const token = `${nonce}:${Date.now()}`;
-      try {
-        localStorage.setItem(markerKey, token);
-        inflightToken = token;
-      } catch {
-        throw new Error('Proposal history could not be saved.');
-      }
+      lockToken = await acquireCrossTabLock(lockKey);
     }
     try {
+      authorization.assert();
+      if (getEncryptionEnabled() && !isUnlocked()) throw Object.assign(new Error('Unlock your data before applying a proposal.'), { retryablePrecondition: true });
       const stored = await encryptedGetItem(key, { throwOnDecryptError: true }); authorization.assert();
-      if (inflightToken !== null && localStorage.getItem(markerKey) !== inflightToken) {
-        throw new Error('This proposal was already attempted. Check your data before proposing the change again.');
+      if (lockToken !== null && localStorage.getItem(lockKey) !== lockToken) {
+        throw Object.assign(
+          new Error('Another tab updated proposal history. Try again in a moment.'),
+          { retryablePrecondition: true },
+        );
       }
       if (stored === null && localStorage.getItem(key) !== null) throw new Error('Proposal history could not be read.');
       const journal = stored === null ? { version: 1, claims: {} } : JSON.parse(stored) as StoredClaims | null;
@@ -74,8 +97,8 @@ export async function claimAgentDraft(profileId: string, draftId: string) {
       // change are not an atomic transaction, so retrying may duplicate the data.
       await encryptedSetItem(key, JSON.stringify(journal));
     } finally {
-      if (inflightToken !== null) {
-        try { if (localStorage.getItem(markerKey) === inflightToken) localStorage.removeItem(markerKey); } catch {}
+      if (lockToken !== null) {
+        try { if (localStorage.getItem(lockKey) === lockToken) localStorage.removeItem(lockKey); } catch {}
       }
     }
   };

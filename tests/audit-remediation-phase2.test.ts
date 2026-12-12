@@ -82,5 +82,30 @@ describe('Phase 2 ethos restoration & non-regression checks', () => {
     const cv = computeBiologyScores(cvData as Parameters<typeof computeBiologyScores>[0], { profileContext: { sex: 'male', ageYears: 34 } })
       .find(s => s.id === 'cardiovascularLipoprotein')!;
     expect(cv.score).toBeLessThanOrEqual(69);
+
+    // Promoted Free T3 carries recencyRequired so an old Free T3 draw flags staleness
+    const isoDaysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const oldDate = isoDaysAgo(200);
+    const newerDate = isoDaysAgo(150);
+    const staleThyroidData = {
+      dates: [oldDate, newerDate],
+      categories: {
+        thyroid: {
+          label: 'thyroid',
+          icon: '',
+          markers: {
+            tsh: { name: 'TSH', unit: 'mU/l', refMin: 0.4, refMax: 4.0, values: [null, 1.5] },
+            ft4: { name: 'Free T4', unit: 'pmol/l', refMin: 12, refMax: 22, values: [null, 16] },
+            ft3: { name: 'Free T3', unit: 'pmol/l', refMin: 3.1, refMax: 6.8, values: [5.0, null] },
+          },
+        },
+      },
+      entryContextByDate: { [oldDate]: { fasting: true }, [newerDate]: { fasting: true } },
+    };
+    const thyroid = computeBiologyScores(
+      staleThyroidData as unknown as Parameters<typeof computeBiologyScores>[0],
+      { profileContext: { sex: 'male', ageYears: 34 } },
+    ).find(s => s.id === 'thyroidCoherence')!;
+    expect(thyroid.recencyStatus).not.toBe('fresh');
   });
 });
