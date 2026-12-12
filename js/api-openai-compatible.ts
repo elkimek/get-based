@@ -241,7 +241,7 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
 
   // Thinking models burn reasoning tokens against max_tokens, so low caps need
   // extra room while still constraining total output.
-  const isThinkingModel = /deepseek-(?:r1|v4)|kimi-k|qwq|qwen3(?:[.\-:]|$)|glm-[45]|claude-.*sonnet|claude-.*opus|(?:^|[/:_.-])cloud(?:$|[/:_.-])/i.test(model as string);
+  const isThinkingModel = /deepseek-(?:r1|v4)|kimi-k|qwq|qwen[34](?:[.\-:]|$)|gemma4|gpt-oss|(?:^|[/:_.-])o[134](?:[-.:]|$)|gemini-(?:2\.5|3|4)|grok-4|glm-[45]|claude-.*(?:sonnet|opus|fable)|muse-|(?:^|[/:_.-])cloud(?:$|[/:_.-])/i.test(model as string);
   const effectiveMaxTokens = isThinkingModel && !strictTokenLimit && providerName !== 'Local AI'
     ? Math.max(maxTokens || 4096, 16384)
     : (maxTokens || 4096);

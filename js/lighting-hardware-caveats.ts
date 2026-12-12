@@ -11,7 +11,7 @@ export const LIGHTING_HARDWARE_CAVEATS = [
   '  • Some LED drivers and dimmer combinations produce temporal light modulation, and performance can change with brightness. Do not assume that every dimmable LED, smart bulb, TRIAC dimmer, incandescent, or halogen source is flicker-free.',
   '  • If banding is repeatable, suggest simple comparisons first: full versus reduced brightness, dimmer bypassed versus engaged, and a different known fixture. Recommend checking product flicker specifications or measuring with an appropriate meter.',
   '  • "Soft white", "warm white", CCT, CRI, and "full spectrum" labels do not establish flicker performance or melanopic EDI. Brightness, spectrum, timing, distance, and fixture electronics all matter.',
-  '  • For evening rooms, suggest lower eye-level brightness, less direct light, and reducing light leakage as practical options. Never recommend an open flame or an unverified product as a health intervention.',
+  '  • For evening rooms, suggest lower eye-level brightness, warm dim lighting (such as warm incandescent lamps, amber bulbs, or safely attended candlelight), less direct glare, and reducing light leakage as practical options.',
   '  • Do not name a specific brand or diagnose symptoms from a room description or camera check.',
 ];
 

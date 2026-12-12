@@ -289,7 +289,7 @@ const {
   assert('AQ classification trusts consolidated EAQI instead of raw instantaneous concentrations',
     trustedAq?.label === 'Good' && trustedAq?.index === 18 && trustedAq?.why === 'NO₂');
   assert('WHO UVI condition labels do not infer vitamin D or personal burn time',
-    conditionsInterpretation._uviConditionLabel(6.5) === 'High UV · protection needed');
+    conditionsInterpretation._uviConditionLabel(6.5) === 'High UV · strong UVB, watch MED');
 
   const priorInterpretationDeps = conditionsInterpretation.configureLightConditionsInterpretation({
     solarZenithAngle: date => {

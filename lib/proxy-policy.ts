@@ -121,8 +121,8 @@ export function isAllowedProxyCallerOrigin(req: ProxyCaller) {
     const caller = new URL(origin);
     const requestUrl = new URL(req.url);
     if (caller.origin === requestUrl.origin) return true;
-    if (ALLOWED_CALLER_ORIGINS.has(caller.origin)) return true;
-    return isGetbasedOperatedRelayHost(req) && MANAGED_PREVIEW_CALLER_ORIGINS.has(caller.origin);
+    if (!isGetbasedOperatedRelayHost(req)) return false;
+    return ALLOWED_CALLER_ORIGINS.has(caller.origin) || MANAGED_PREVIEW_CALLER_ORIGINS.has(caller.origin);
   } catch {
     return false;
   }

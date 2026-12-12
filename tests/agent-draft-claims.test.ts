@@ -42,10 +42,40 @@ it('fails closed while profile encryption is locked without marking a claim atte
   await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('Unlock'), retryablePrecondition: true });
   expect(mocks.set).not.toHaveBeenCalled();
 });
-it('fails closed when cross-tab locking is unavailable without marking a claim attempted', async () => {
+it('serializes concurrent claims through the in-process fallback when Web Locks are unavailable (e.g. LAN HTTP self-hosting)', async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
-  await expect(claimAgentDraft('a', 'proposal')).rejects.toMatchObject({ message: expect.stringContaining('coordinate'), retryablePrecondition: true });
-  expect(mocks.set).not.toHaveBeenCalled();
+  const results = await Promise.allSettled([claimAgentDraft('a', 'lan-proposal'), claimAgentDraft('a', 'lan-proposal')]);
+  expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
+  expect(JSON.parse(localStorage.getItem('labcharts-a-agent-draft-claims')!).claims).toEqual({ 'lan-proposal': true });
+  expect(localStorage.getItem('labcharts-a-agent-draft-claims-lock')).toBeNull();
+});
+it('serializes cross-tab journal updates via per-profile lock without Web Locks so neither same-draft nor different-draft claims are lost', async () => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+  const lockKey = 'labcharts-a-agent-draft-claims-lock';
+  localStorage.setItem(lockKey, `other-tab:${Date.now()}`);
+
+  // Simulate another tab finishing its journal write for draft-1 and releasing the lock.
+  const pending = claimAgentDraft('a', 'draft-2');
+  setTimeout(() => {
+    localStorage.setItem('labcharts-a-agent-draft-claims', JSON.stringify({ version: 1, claims: { 'draft-1': true } }));
+    localStorage.removeItem(lockKey);
+  }, 40);
+  await expect(pending).resolves.toBeUndefined();
+  expect(JSON.parse(localStorage.getItem('labcharts-a-agent-draft-claims')!).claims).toEqual({
+    'draft-1': true,
+    'draft-2': true,
+  });
+  expect(localStorage.getItem(lockKey)).toBeNull();
+
+  // Also verify losing a simultaneous write race aborts before writing the journal.
+  let release!: (value: string | null) => void;
+  mocks.get.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const raced = claimAgentDraft('a', 'draft-3');
+  await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+  localStorage.setItem(lockKey, `winning-tab:${Date.now()}`);
+  release(null);
+  await expect(raced).rejects.toMatchObject({ message: expect.stringContaining('Another tab'), retryablePrecondition: true });
+  expect(localStorage.getItem(lockKey)).toContain('winning-tab:');
 });
 it.each(['__proto__', '', 'bad/id'])('rejects unsafe proposal identifiers: %s', async id => {
   await expect(claimAgentDraft('a', id)).rejects.toThrow('identifier');

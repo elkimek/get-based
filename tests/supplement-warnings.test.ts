@@ -54,8 +54,8 @@ describe('mitochondrial primary-study evidence', () => {
     const evidenceItems = entries.flatMap(entry => entry.evidence);
 
     expect(data[0]!._meta.schemaVersion).toBe(2);
-    expect(entries).toHaveLength(41);
-    expect(evidenceItems).toHaveLength(46);
+    expect(entries).toHaveLength(48);
+    expect(evidenceItems).toHaveLength(53);
     expect(new Set(evidenceItems.map(item => item.id)).size).toBe(evidenceItems.length);
     expect(entries.every(entry => !('effects' in entry) && !('pmid' in entry))).toBe(true);
     expect(evidenceItems.every(item => (

@@ -5453,8 +5453,8 @@
       "source": "functional medicine target — Wright/Cohen"
     },
     "vitamins.vitaminD": {
-      "low": 50,
-      "high": 80,
+      "low": 125,
+      "high": 200,
       "source": "GrassrootsHealth optimal window"
     }
   },

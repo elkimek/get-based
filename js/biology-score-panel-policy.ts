@@ -103,12 +103,16 @@ function isOutsideReferenceRange(item: ScorePart) {
 }
 
 export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], flags: string[]) {
-  // Prefer gold-standard ApoB over Non-HDL / LDL fallback when ApoB is present.
+  // Prefer ApoB over Non-HDL / LDL fallback when ApoB is present, and include
+  // metabolic-lipid balance (AIP, or triglycerides fallback) when available so
+  // Cardiovascular Lipids is not reduced to a single lipoprotein number.
   if (def.id === 'cardiovascularLipoprotein') {
+    const aip = available.find(i => i.key === 'aip' && !i.profileContextOnly && Number.isFinite(i.partial));
+    const tg = available.find(i => i.key === 'triglycerides' && !i.profileContextOnly && Number.isFinite(i.partial));
     const apoB = available.find(i => i.key === 'apoB' && !i.profileContextOnly && Number.isFinite(i.partial));
     if (apoB) {
       def.panelRoute = 'apoB';
-      def.panelLabel = 'ApoB particle panel';
+      def.panelLabel = (aip || tg) ? 'ApoB & metabolic lipids' : 'ApoB particle panel';
       for (const fallback of available.filter(i => (i.key === 'nonHdl' || i.key === 'ldl') && i.core)) {
         fallback.core = false; fallback.recencyRequired = false;
       }
@@ -121,6 +125,26 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
         def.panelLabel = 'Standard lipid panel (Non-HDL / LDL)';
         flags.push('Scored from standard lipids (Non-HDL / LDL); ApoB directly counts atherogenic particles and improves precision when available.');
       }
+    }
+    if (aip) {
+      aip.core = true;
+      aip.recencyRequired = true;
+      aip.weight = 0.8;
+    } else if (tg) {
+      tg.core = true;
+      tg.recencyRequired = true;
+      tg.weight = 0.5;
+    }
+    return;
+  }
+
+  // Include active Free T3 in the headline Thyroid Coherence core whenever it
+  // is present and interpretable, without penalizing TSH + FT4-only panels.
+  if (def.id === 'thyroidCoherence') {
+    const ft3 = available.find(i => i.key === 'ft3' && !i.profileContextOnly && Number.isFinite(i.partial));
+    if (ft3) {
+      ft3.core = true;
+      ft3.recencyRequired = true;
     }
     return;
   }

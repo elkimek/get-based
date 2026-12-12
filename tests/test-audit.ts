@@ -1411,7 +1411,7 @@ assert('System prompt forbids invented missing context', chatSystemPromptSrc.inc
 assert('System prompt has role boundaries', chatSystemPromptSrc.includes('## Role and Boundaries'));
 assert('System prompt has response experience rules', chatSystemPromptSrc.includes('## Response Experience'));
 assert('System prompt has evidence and ranges rules', chatSystemPromptSrc.includes('## Evidence and Ranges'));
-assert('System prompt treats lifestyle as modifiers', chatSystemPromptSrc.includes('as modifiers or hypotheses, not automatic causes'));
+assert('System prompt treats lifestyle as modifiers', chatSystemPromptSrc.includes('as meaningful biological modifiers') && chatSystemPromptSrc.includes('without claiming automatic causation'));
 assert('System prompt encourages conversational warmth', chatSystemPromptSrc.includes('conversational, warm, concise'));
 assert('Health goals lead personal-context use', chatSystemPromptSrc.indexOf("Prioritize the user's question and major goals") < chatSystemPromptSrc.indexOf('Treat the interpretive lens'));
 

@@ -22,7 +22,6 @@ import {
   setOpenRouterModel,
   getRoutstrModel,
   getRoutstrModelDisplay,
-  isRoutstrTinfoilModel,
   getPpqModel,
   getPpqModelDisplay,
   isPpqPrivateModel,
@@ -283,7 +282,7 @@ export function isRecommendedModel(provider: string, modelId: string) {
     return PPQ_RECOMMENDED.some(function(r) { return modelId === r || modelStartsWithRecommended(modelId, r); });
   }
   if (provider === 'custom') return isCustomRecommendedModel(modelId);
-  if (provider === 'ollama') return /(^|\/)qwen3-vl($|[-:])/.test(normalizedModelId(modelId));
+  if (provider === 'ollama') return /(^|\/)(?:qwen4(?::|$)|qwen3(?:\.[568]|-vl)(?:$|:|-)|gemma4(?:$|:|-)|gpt-oss(?:$|:|-)|llama3\.3(?:$|:|-)|deepseek-r1(?:$|:|-))/.test(normalizedModelId(modelId));
   return false;
 }
 
@@ -640,7 +639,6 @@ export function supportsVision(provider = getAIProvider(), modelId: string = get
     } catch { return false; }
   }
   if (provider === 'routstr') {
-    if (isRoutstrTinfoilModel(modelId)) return false;
     try {
       const visionIds: unknown = JSON.parse(localStorage.getItem('labcharts-routstr-vision-models') || '[]');
       return (visionIds as { some: typeof Array.prototype.some }).some(function(vid: string) { return visionIdMatches(modelId, vid, /-\d{8}$/); });

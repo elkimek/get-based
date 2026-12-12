@@ -378,16 +378,12 @@ const _origProfileSex = state ? state.profileSex : null;
       /TIMEOUT_MS\s*=\s*10000/.test(lensSrc));
   }
 
-  // ─── 12. v1.6.7 Cashu auto-melt persistent-failure surface ──────────
-  console.log('%c 12. Cashu auto-melt failure counter ', 'font-weight:bold;color:#0891b2');
+  // ─── 12. Cashu fee auto-melt pipeline removed ────────────────────────
+  console.log('%c 12. Cashu fee pipeline removal ', 'font-weight:bold;color:#0891b2');
   {
     const cashuSrc = await fetchSrc('js/cashu-wallet-transfers.js');
-    assert('cashu-wallet.js: _autoMeltConsecutiveFailures module counter',
-      /_autoMeltConsecutiveFailures/.test(cashuSrc));
-    assert('cashu-wallet.js: surfaces notification at 3rd consecutive failure',
-      /_autoMeltConsecutiveFailures\s*===?\s*3/.test(cashuSrc));
-    assert('cashu-wallet.js: success path resets the counter',
-      /_autoMeltConsecutiveFailures\s*=\s*0/.test(cashuSrc));
+    assert('cashu-wallet-transfers.js: fee auto-melt pipeline removed',
+      !/FEE_LN_ADDRESS|_autoMeltFees|_autoMeltConsecutiveFailures/.test(cashuSrc));
   }
 
   // ─── 13. v1.6.15 + v1.6.16 Sessions list cap + "View all" modal ─────

@@ -58,8 +58,8 @@ export function createRecommendationActions<Data, Context, Catalog>({
     const ctx = buildDashboardWidgetContext(getActiveData());
     const candidate = getGlobalRecommendationCandidates(ctx, catalog, { includeDismissed: true }).find(c => c.id === id);
     const prompt = candidate
-      ? `Help me understand this general-information tip from getbased.\nSource: ${candidate.source}\nTip topic: ${candidate.label}\nWhy it appeared: ${candidate.reason}\nExample shown: ${candidate.primaryAction || 'none listed'}\nExplain the evidence limits, relevant safety factors, questions to discuss with a qualified healthcare professional, and non-product alternatives. Do not turn this into a diagnosis or treatment plan.`
-      : 'Help me understand the general-information tips currently shown in getbased. Explain their evidence limits, safety factors, and useful questions for a qualified healthcare professional. Do not rank them as treatment priorities or turn them into a care plan.';
+      ? `Help me understand this tip from getbased in the context of my labs and profile.\nSource: ${candidate.source}\nTip topic: ${candidate.label}\nWhy it appeared: ${candidate.reason}\nExample shown: ${candidate.primaryAction || 'none listed'}\nConnect it to my relevant markers, lifestyle, and goals, explain the mechanism and evidence strength, highlight high-leverage lifestyle/food levers first, and note any key interactions or cautions.`
+      : 'Help me understand the tips currently shown in getbased in the context of my labs, lifestyle, and goals. Explain which patterns are most relevant, how the underlying mechanisms work, and practical non-product levers to explore first.';
     openRecommendationsChatPanel(prompt);
   }
 

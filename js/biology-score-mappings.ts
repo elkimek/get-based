@@ -10,7 +10,7 @@ export const CUSTOM_BIOLOGY_SCORE_MAPPINGS: Record<string, ScoreInput[]> = {
     { key: 'tpoAb', label: 'TPO antibodies', weight: 0.4, paths: ['thyroid.tpoAb', 'thyroid.antiTPO', 'thyroid.aTPO'], recencyRequired: false, direction: 'lower-better' },
     { key: 'tgAb', label: 'Thyroglobulin antibodies', weight: 0.3, paths: ['thyroid.tgAb', 'thyroid.antiTG', 'thyroid.aTG'], recencyRequired: false, direction: 'lower-better' },
     { key: 'trab', label: 'TSH receptor antibodies (TRAb)', weight: 0.3, paths: 'thyroid.trab', recencyRequired: false, plannerOptional: false, direction: 'lower-better' },
-    { key: 'reverseT3', label: 'Reverse T3', weight: 0.45, paths: ['thyroid.reverseT3', 'thyroid.rT3', 'thyroid.rt3'], plannerOptional: false, contextOnly: 'Reverse T3 adds exploratory context; it does not measure tissue hypothyroidism or conversion efficiency.' },
+    { key: 'reverseT3', label: 'Reverse T3', weight: 0.45, paths: ['thyroid.reverseT3', 'thyroid.rT3', 'thyroid.rt3'], plannerOptional: false, contextOnly: 'Reverse T3 adds peripheral thyroid-metabolism context alongside TSH, Free T4, Free T3, illness, and energy availability.' },
   ],
   ironHandling: [
     { key: 'ferritin', label: 'Ferritin', weight: 1.2, paths: 'iron.ferritin', core: true, direction: 'band' },

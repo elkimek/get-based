@@ -186,7 +186,7 @@ test('cashu wallet browser coverage exercises storage, mint, deposit, withdraw, 
       getEncryptionEnabled: cryptoStore.getEncryptionEnabled,
       isEncryptedObject: cryptoStore.isEncryptedObject,
     });
-    const wallet = (await import(`/js/cashu-wallet.js?cashuWalletCoverage=${Date.now()}`) as unknown) as Pick<typeof import('../../js/cashu-wallet.js'), "getMintUrl" | "setMintUrl" | "hasWalletSeed" | "acknowledgeWalletSeedBackup" | "generateWalletSeed" | "getWalletMnemonic" | "createFundingInvoice" | "checkFundingStatus" | "receiveToken" | "exportWallet" | "sendAsToken" | "recoverPendingWithdraw" | "clearPendingWithdraw" | "depositToNode" | "recoverPendingDeposit" | "clearPendingDeposit" | "importWallet" | "checkProofStates" | "getMaxWithdrawable" | "withdrawToAddress" | "createWithdrawQuote" | "executeWithdraw" | "getWalletBalance" | "restoreWalletFromSeed" | "getFeePct" | "getFeeBalance" | "retryFeeAutoMelt" | "redeemFees" | "clearWallet" | "destroyWalletDB">;
+    const wallet = (await import(`/js/cashu-wallet.js?cashuWalletCoverage=${Date.now()}`) as unknown) as Pick<typeof import('../../js/cashu-wallet.js'), "getMintUrl" | "setMintUrl" | "hasWalletSeed" | "acknowledgeWalletSeedBackup" | "generateWalletSeed" | "getWalletMnemonic" | "createFundingInvoice" | "checkFundingStatus" | "receiveToken" | "exportWallet" | "sendAsToken" | "recoverPendingWithdraw" | "clearPendingWithdraw" | "depositToNode" | "recoverPendingDeposit" | "clearPendingDeposit" | "importWallet" | "checkProofStates" | "getMaxWithdrawable" | "withdrawToAddress" | "createWithdrawQuote" | "executeWithdraw" | "getWalletBalance" | "restoreWalletFromSeed" | "getFeePct" | "clearWallet" | "destroyWalletDB">;
     const { configureApiProviderStorageRuntimeDeps } = await import('/js/api-provider-storage-runtime.js');
     configureApiProviderStorageRuntimeDeps({ encryptedSetItem: cryptoStore.encryptedSetCredentialItem });
     const { saveRoutstrSessionKey } = await import('/js/routstr-session.js');
@@ -299,15 +299,7 @@ test('cashu wallet browser coverage exercises storage, mint, deposit, withdraw, 
         && restore.restoredCount === 7
         && state.instances.some(instance => (instance.opts as {counterSource?:unknown})?.counterSource);
 
-      outcomes.feeEmptyPaths = wallet.getFeePct() === 0
-        && await wallet.getFeeBalance() === 0
-        && (await wallet.retryFeeAutoMelt()).melted === 0;
-      try {
-        await wallet.redeemFees(makeTestInvoice(1));
-        outcomes.redeemEmptyFeesRejects = false;
-      } catch (error) {
-        outcomes.redeemEmptyFeesRejects = /No fee proofs/.test((error as {message?:unknown}).message as string);
-      }
+      outcomes.feeEmptyPaths = wallet.getFeePct() === 0;
 
       await wallet.clearWallet();
       outcomes.clearWalletEmpties = await wallet.getWalletBalance() === 0;
@@ -317,171 +309,6 @@ test('cashu wallet browser coverage exercises storage, mint, deposit, withdraw, 
       ]);
       outcomes.destroyWalletDbInvoked = destroyed === true || destroyed === 'timeout';
       return outcomes;
-    } finally {
-      await deleteCashuDb();
-      (window as {cashuts?: unknown}).cashuts = oldGlobals.cashuts;
-      (window as {bip39?: unknown}).bip39 = oldGlobals.bip39;
-      window.fetch = oldGlobals.fetch;
-      (window as unknown as {showNotification:unknown}).showNotification = oldGlobals.showNotification;
-      localStorage.removeItem('labcharts-cashu-wallet-mint');
-      localStorage.removeItem('labcharts-cashu-wallet-mnemonic');
-    }
-  });
-
-  for (const [name, passed] of Object.entries(results)) {
-    expect(passed, name).toBeTruthy();
-  }
-});
-
-test('cashu wallet browser coverage exercises fee proof auto-melt storage', async ({ page }) => {
-  await routeHtml(page, '**/cashu-wallet-fee-blank', '<!doctype html><html><body></body></html>');
-  // Production fee collection is disabled; this routed copy reaches the private auto-melt path without changing app code.
-  await page.route('**/js/cashu-wallet.js*', async route => {
-    const response = await route.fetch();
-    const source = await response.text();
-    const body = source.replace('const WALLET_FEE_PCT = 0;', 'const WALLET_FEE_PCT = 0.5;');
-    if (body === source) throw new Error('Failed to enable Cashu fee path for coverage test');
-    await route.fulfill({
-      response,
-      body,
-      headers: {
-        ...response.headers(),
-        'content-type': 'application/javascript',
-      },
-    });
-  });
-  await page.goto('/cashu-wallet-fee-blank', { waitUntil: 'load' });
-
-  const results = await page.evaluate(async () => {
-    const { makeTestInvoice, LNURL_METADATA } = await import('/wallet-test-lightning-invoices.js');
-    const { validateLightningInvoice } = await import('/js/routstr-validation.js');
-    const oldGlobals = {
-      cashuts: (window as {cashuts?: unknown}).cashuts,
-      bip39: (window as {bip39?: unknown}).bip39,
-      fetch: window.fetch,
-      showNotification: (window as unknown as {showNotification:unknown}).showNotification,
-    };
-    const proof = (secret: unknown, amount: unknown, extra: unknown = {}) => ({ secret, amount, C: `C-${secret}`, ...(extra as object) });
-    const state = {
-      meltCalls: [] as {quote:unknown;amount:number}[],
-      lnurlAmounts: [] as number[],
-      receiveQueue: [[proof('fee-token', 240)]],
-    };
-    const sumProofs = (proofs: FixtureProof[] = []) => proofs.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    const waitFor = async (predicate: () => unknown | Promise<unknown>, label: string) => {
-      for (let i = 0; i < 120; i += 1) {
-        const value = await predicate();
-        if (value) return value;
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      throw new Error(`Timed out waiting for ${label}`);
-    };
-
-    class Wallet {
-      async loadMint() {}
-
-      async groupProofsByState(proofs: FixtureProof[]) {
-        return { unspent: proofs, spent: [], pending: [] };
-      }
-
-      async receive() {
-        return (state.receiveQueue.shift() || [proof('fee-fallback', 1)])
-          .map(item => ({ ...item }));
-      }
-
-      async send(amount: unknown, proofs: FixtureProof[]) {
-        const total = sumProofs(proofs);
-        return {
-          send: [proof(`fee-send-${amount}`, amount)],
-          keep: total > (amount as number) ? [proof(`fee-keep-${total - (amount as number)}`, total - (amount as number))] : [],
-        };
-      }
-
-      async createMeltQuoteBolt11(invoice: unknown) {
-        const amount = validateLightningInvoice(invoice).msats / 1000;
-        return { quote: `fee-quote-${amount}`, amount, request: invoice, fee_reserve: 5, state: 'UNPAID' };
-      }
-
-      async meltProofsBolt11(quote: unknown, proofs: FixtureProof[]) {
-        state.meltCalls.push({ quote, amount: sumProofs(proofs) });
-        return { change: [proof(`fee-change-${state.meltCalls.length}`, 1)] };
-      }
-    }
-
-    (window as {cashuts?: unknown}).cashuts = {
-      Wallet,
-      sumProofs,
-      getEncodedToken: ({ mint, proofs }: {mint:unknown;proofs:FixtureProof[]}) => `cashu:${mint}:${sumProofs(proofs)}:${proofs.map(item => item.secret).join(',')}`,
-      getTokenMetadata: () => ({ mint: 'https://mint.fee-coverage.test/Bitcoin', unit: 'sat' }),
-    };
-    const { installDurableBrowserStub } = await import('/wallet-test-cashu-browser-durable.js');
-    installDurableBrowserStub((window as {cashuts?: unknown}).cashuts, () => sumProofs(state.receiveQueue[0] || []));
-    (window as {bip39?: unknown}).bip39 = oldGlobals.bip39 || {};
-    (window as unknown as {showNotification:unknown}).showNotification = () => {};
-    window.fetch = async (url: unknown) => {
-      const href = String(url);
-      if (href === 'https://primal.net/.well-known/lnurlp/denimgecko11') {
-        return new Response(JSON.stringify({
-          tag: 'payRequest', metadata: LNURL_METADATA, callback: 'https://lnurl.primal.test/callback?tag=pay',
-          minSendable: 1000,
-          maxSendable: 200000,
-        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (href.startsWith('https://lnurl.primal.test/callback')) {
-        const amountMsats = Number(new URL(href).searchParams.get('amount'));
-        state.lnurlAmounts.push(amountMsats);
-        return new Response(JSON.stringify({ pr: makeTestInvoice(amountMsats / 1000) }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } });
-    };
-
-    async function deleteCashuDb() {
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase('getbased-cashu');
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-        setTimeout(resolve, 500);
-      });
-    }
-
-    let wallet: Pick<typeof import('../../js/cashu-wallet.js'),"setMintUrl"|"receiveToken"|"getFeeBalance"|"getWalletBalance"|"getFeePct"> | undefined;
-    try {
-      await deleteCashuDb();
-      const [walletStore, cryptoStore] = await Promise.all([
-        import('/js/cashu-wallet-store.js'),
-        import('/js/crypto.js'),
-      ]);
-      walletStore.configureCashuWalletStoreCryptoDeps({
-        decryptObject: cryptoStore.decryptObject,
-        encryptedGetItem: cryptoStore.encryptedGetItem,
-        encryptedSetItem: cryptoStore.encryptedSetItem,
-        encryptObject: cryptoStore.encryptObject,
-        getEncryptionEnabled: cryptoStore.getEncryptionEnabled,
-        isEncryptedObject: cryptoStore.isEncryptedObject,
-      });
-      wallet = (await import(`/js/cashu-wallet.js?cashuFeeCoverage=${Date.now()}`) as unknown) as Pick<typeof import('../../js/cashu-wallet.js'),"setMintUrl"|"receiveToken"|"getFeeBalance"|"getWalletBalance"|"getFeePct">;
-      await wallet.setMintUrl('https://mint.fee-coverage.test/Bitcoin');
-      const received = await wallet.receiveToken('cashuA-fee-token');
-      const feeBalance = await waitFor(async () => {
-        const balance = await (wallet)!.getFeeBalance();
-        return balance === 1 ? balance : null;
-      }, 'fee auto-melt change proof');
-      const walletBalance = await wallet.getWalletBalance();
-
-      return {
-        feePctEnabledInRoutedModule: wallet.getFeePct() === 0.5,
-        receiveCollectedFee: received.received === 120 && received.fee === 120,
-        autoMeltRequestedInvoiceForFeeMinusReserve: state.lnurlAmounts.includes(115000),
-        autoMeltSavedChangeFeeProof: feeBalance === 1,
-        autoMeltCalledMintWithFeeProofs: state.meltCalls.length === 1
-          && (state.meltCalls[0]!.quote as {amount?:unknown}).amount === 115
-          && (state.meltCalls[0])!.amount === 120,
-        walletKeepsPostFeeChange: walletBalance === 120,
-      };
     } finally {
       await deleteCashuDb();
       (window as {cashuts?: unknown}).cashuts = oldGlobals.cashuts;

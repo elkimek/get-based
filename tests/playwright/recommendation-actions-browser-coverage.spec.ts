@@ -131,9 +131,9 @@ test('recommendation actions browser coverage handles detail modal discussion an
         && (chatPrompts[0] as {includes(value:string):unknown}).includes('Tip topic: Vitamin D')
         && (chatPrompts[0] as {includes(value:string):unknown}).includes('Why it appeared: 25(OH)D is low')
         && (chatPrompts[0] as {includes(value:string):unknown}).includes('Example shown: none listed')
-        && (chatPrompts[0] as {includes(value:string):unknown}).includes('Do not turn this into a diagnosis or treatment plan.')
-        && (chatPrompts[1] as {includes(value:string):unknown}).includes('general-information tips currently shown in getbased')
-        && (chatPrompts[1] as {includes(value:string):unknown}).includes('Do not rank them as treatment priorities')
+        && (chatPrompts[0] as {includes(value:string):unknown}).includes('Connect it to my relevant markers, lifestyle, and goals')
+        && (chatPrompts[1] as {includes(value:string):unknown}).includes('tips currently shown in getbased in the context of my labs')
+        && (chatPrompts[1] as {includes(value:string):unknown}).includes('practical non-product levers to explore first')
         && renderCalls.some(call => call.kind === 'candidateLookup'
           && (call.ctx as {data?:unknown}).data === activeData
           && call.cachedCatalog === catalog

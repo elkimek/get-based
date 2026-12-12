@@ -85,7 +85,7 @@ export const TIER1_BIOLOGY_SCORE_DEFINITIONS = [
     coherenceWeight: 0.9,
     summary: 'Vitamin D, calcium-phosphate regulation, magnesium, and DEXA / bone-turnover context.',
     inputs: [
-      { key: 'vitaminD', label: '25-OH vitamin D', weight: 1.45, paths: 'vitamins.vitaminD', core: true, direction: 'band' },
+      { key: 'vitaminD', label: '25-OH vitamin D', weight: 1.45, paths: ['vitamins.vitaminD', 'vitamins.vitaminD3'], core: true, direction: 'band' },
       { key: 'calcium', label: 'Total calcium', weight: 1.0, paths: 'electrolytes.calciumTotal', core: true, coreGroup: 'calciumStatus', coreGroupLabel: 'Calcium (total with albumin context, or ionized)', evidenceGroup: 'calciumStatus', direction: 'band' },
       { key: 'calciumIonized', label: 'Ionized calcium', weight: 1.0, paths: 'electrolytes.calciumIonized', core: true, coreGroup: 'calciumStatus', coreGroupLabel: 'Calcium (total with albumin context, or ionized)', evidenceGroup: 'calciumStatus', direction: 'band' },
       { key: 'phosphorus', label: 'Phosphorus', weight: 0.85, paths: 'electrolytes.phosphorus', direction: 'band' },

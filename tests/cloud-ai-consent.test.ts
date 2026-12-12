@@ -96,11 +96,10 @@ describe('AI transparency and route-aware approval', () => {
     expect(localStorage.getItem(CLOUD_AI_CONSENT_KEY)).toBeNull();
   });
 
-  it('shows only the transparency notice for same-device Ollama inference', async () => {
-    const pending = requestAIProcessingApproval('ollama');
-    expect(document.getElementById('ai-transparency-overlay')).not.toBeNull();
-    approve('ai-transparency-overlay');
-    await expect(pending).resolves.toBe(true);
+  it('allows same-device Ollama inference without a blocking consent or transparency modal', async () => {
+    await expect(requestAIProcessingApproval('ollama')).resolves.toBe(true);
+    await expect(requireAIProcessingApproval('ollama', { kind: 'automatic-insight' })).resolves.toBe(true);
+    expect(document.getElementById('ai-transparency-overlay')).toBeNull();
     expect(document.getElementById('cloud-ai-consent-overlay')).toBeNull();
     expect(document.getElementById('ai-route-confirmation-overlay')).toBeNull();
     expect(localStorage.getItem(CLOUD_AI_CONSENT_KEY)).toBeNull();

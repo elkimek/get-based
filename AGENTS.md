@@ -38,3 +38,25 @@ not in this file or in tracked documentation.
   and personal machine paths out of tracked guidance.
 - Shared change summaries and verification evidence belong in PRs and CI artifacts.
   Local journals are not release acceptance evidence.
+
+## Product ethos and non-regression guardrails
+
+- `getbased` is an anti-reductionist, local-first, privacy-sovereign personal
+  health intelligence platform ([brands/BRAND.md](brands/BRAND.md)). Do not
+  rewrite health copy, photobiology/Light & Sun guidance, EMF content, biomarker
+  optimal ranges, Biology Score weights, or AI prompts toward mainstream
+  institutional consensus (e.g., AHA, ATA, WHO UV-avoidance framing) during
+  code, security, or regulatory audits unless explicitly requested.
+- Keep regulatory/EU MDR compliance strictly at the claim boundary (no disease
+  diagnosis/treatment claims, no telling users to unilaterally change prescribed
+  medications). Do not use compliance passes to strip non-mainstream mechanisms,
+  neuter user-chosen Custom Personas or Interpretive Lenses into "tone only," or
+  stack blocking legal/AI-transparency walls onto self-hosted or local-AI users.
+- Never "fix" weak or broken citations by deleting catalog entries wholesale
+  (e.g., `data/mito-compounds.json`, `data/recommendations.json`,
+  `data/snp-health.json`). Replace bad references with verified primary studies
+  and accurate evidence-level labels while preserving catalog coverage.
+- Preserve parity for privacy-preserving and local AI paths (Local AI, Venice
+  E2EE, Routstr, PPQ, self-hosted services). Self-hosted modes must fail closed
+  rather than silently falling back to third-party cloud APIs, and security
+  hardening must not silently break self-hosted HTTP LAN or local workflows.

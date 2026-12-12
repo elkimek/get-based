@@ -196,21 +196,22 @@ export function buildFocusContext() {
 }
 
 function canRunAutomaticFocusLensQuery() {
-  if (!hasAcknowledgedAITransparency()) return false;
   const route = getAssistantExecutionRoute();
   if (route.adapter === 'codex') {
     const options = { endpoint: getAgentHostEndpoint(), modelId: route.model || '', agentId: route.provider, targetId: route.target };
     const details = cloudAIConsentDetails('codex-agent', options);
-    return details.boundary === 'same-device'
-      || (details.boundary === 'private-network' && hasAIRouteConfirmation('codex-agent', options))
+    if (details.boundary === 'same-device') return true;
+    if (!hasAcknowledgedAITransparency()) return false;
+    return (details.boundary === 'private-network' && hasAIRouteConfirmation('codex-agent', options))
       || (details.boundary === 'remote' && hasCloudAIConsent('codex-agent', options));
   }
   const provider = getAIProvider();
   if (isAppExtensionAICredentialOwned(provider)) return false;
   const options = { modelId: getActiveModelId(provider) };
   const details = cloudAIConsentDetails(provider, options);
-  return details.boundary === 'same-device'
-    || (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
+  if (details.boundary === 'same-device') return true;
+  if (!hasAcknowledgedAITransparency()) return false;
+  return (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
     || (details.boundary === 'remote' && hasCloudAIConsent(provider, options));
 }
 
@@ -276,11 +277,11 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
         }
       }
       const focusSystem = `You summarize blood work for a personal health dashboard card. Write 3-5 clear, natural sentences, no more. Rules:
-- Start with the single most notable out-of-range finding and why it matters for this person's goals or context
+- Start with the single most notable finding (outside lab reference or meaningfully outside getbased optimal targets) and why it matters for this person's goals or context
 - Then mention 1-2 secondary findings worth keeping an eye on
 - End with one practical next step to explore (such as a follow-up check, lifestyle habit, or question for their doctor)
 - Connect findings to each other when relevant (e.g. liver markers + hormones)
-- Only flag values genuinely outside reference range
+- Distinguish values outside lab reference ranges from values outside getbased optimal bands; never invent concerns for markers squarely within optimal range
 - Frame as educational context \u2014 never diagnose conditions, recommend specific supplements/products, or advise changing prescription medications
 - Do not add boilerplate disclaimers like "I am not a doctor"
 - Only reference data provided below \u2014 never infer or assume
@@ -341,6 +342,19 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
       }
     } catch(e) {
       if (!current()) return;
+      if (e instanceof Error && (
+        e.name === 'AITransparencyDeclinedError'
+        || e.name === 'CloudAIConsentDeclinedError'
+        || e.name === 'AIRouteConfirmationDeclinedError'
+      )) {
+        replaceFocusCardBody(el, {
+          kind: 'message',
+          text: opts.userInitiated
+            ? 'AI insight paused until processing is approved.'
+            : 'Click Refresh to approve AI insights for this destination.',
+        });
+        return;
+      }
       // Show why. The transport raises actionable messages here (e.g. a local
       // model spending its output budget on reasoning); collapsing them all to
       // "Could not load insight" sends people debugging the network instead.

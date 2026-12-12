@@ -74,14 +74,15 @@ function makeShareRequest(method: string, body: unknown, { id, origin = 'https:/
 
 function makeProxyRequest(body: unknown, {
   method = 'POST',
-  origin = 'https://app.getbased.health',
+  origin,
   rawBody,
   clientIp,
   requestUrl = 'https://health.example.net/api/proxy',
   signal,
 }: { method?: string; origin?: string | null; rawBody?: string; clientIp?: string; requestUrl?: string; signal?: AbortSignal } = {}) {
   const headers = new Headers();
-  if (origin) headers.set('origin', origin);
+  const resolvedOrigin = origin === undefined ? new URL(requestUrl).origin : origin;
+  if (resolvedOrigin) headers.set('origin', resolvedOrigin);
   if (clientIp) headers.set('x-forwarded-for', clientIp);
   if (body !== undefined || rawBody !== undefined) headers.set('content-type', 'application/json');
   return new Request(requestUrl, {
@@ -750,10 +751,18 @@ describe('AI proxy runtime behavior', () => {
   it('applies caller CORS rails, JSON guards, and runtime OAuth client-id overrides', async () => {
     const preflight = await proxyHandler(makeProxyRequest(undefined, {
       method: 'OPTIONS',
+      requestUrl: 'https://getbased.health/api/proxy',
       origin: 'https://app.getbased.health',
     }));
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe('https://app.getbased.health');
+
+    const selfHostCrossOriginPreflight = await proxyHandler(makeProxyRequest(undefined, {
+      method: 'OPTIONS',
+      requestUrl: 'https://health.example.net/api/proxy',
+      origin: 'https://app.getbased.health',
+    }));
+    expect(selfHostCrossOriginPreflight.status).toBe(403);
 
     const blockedPreflight = await proxyHandler(makeProxyRequest(undefined, {
       method: 'OPTIONS',

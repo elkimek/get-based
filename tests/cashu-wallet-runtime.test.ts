@@ -1,4 +1,4 @@
-type CashuWalletOperations = Pick<typeof import('../js/cashu-wallet.js'), "checkProofStates" | "checkFundingStatus" | "clearPendingDeposit" | "clearPendingWithdraw" | "acknowledgeWalletSeedBackup" | "createFundingInvoice" | "createWithdrawQuote" | "depositToNode" | "destroyWalletDB" | "executeWithdraw" | "exportWallet" | "generateWalletSeed" | "getFeeBalance" | "getFeePct" | "getLocalWalletBalance" | "getMaxWithdrawable" | "getMintUrl" | "getWalletBalance" | "getWalletMints" | "getWalletMnemonic" | "hasWalletSeed" | "receiveToken" | "recoverPendingDeposit" | "recoverPendingFunding" | "recoverPendingWalletOperation" | "recoverPendingWithdraw" | "redeemFees" | "restoreWalletFromSeed" | "retryFeeAutoMelt" | "savePendingWithdrawToken" | "sendAsToken" | "setMintUrl" | "subscribeFundingQuotes" | "withdrawToAddress">;
+type CashuWalletOperations = Pick<typeof import('../js/cashu-wallet.js'), "checkProofStates" | "checkFundingStatus" | "clearPendingDeposit" | "clearPendingWithdraw" | "acknowledgeWalletSeedBackup" | "createFundingInvoice" | "createWithdrawQuote" | "depositToNode" | "destroyWalletDB" | "executeWithdraw" | "exportWallet" | "generateWalletSeed" | "getFeePct" | "getLocalWalletBalance" | "getMaxWithdrawable" | "getMintUrl" | "getWalletBalance" | "getWalletMints" | "getWalletMnemonic" | "hasWalletSeed" | "receiveToken" | "recoverPendingDeposit" | "recoverPendingFunding" | "recoverPendingWalletOperation" | "recoverPendingWithdraw" | "restoreWalletFromSeed" | "savePendingWithdrawToken" | "sendAsToken" | "setMintUrl" | "subscribeFundingQuotes" | "withdrawToAddress">;
 import { proof, AmountStub, installCashuStub, loadWallet, readCashuStore, openCashuTestDB, seedExistingUserCashuState, readIdbMeta, readIdbStore, jsonResponse } from './helpers/cashu-wallet.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -897,7 +897,6 @@ describe('Cashu wallet runtime behavior', () => {
 
     await expect(wallet.getMintUrl()).resolves.toBe('https://mint.existing.test/Bitcoin');
     await expect(wallet.getWalletBalance()).resolves.toBe(50);
-    await expect(wallet.getFeeBalance()).resolves.toBe(2);
     await expect(wallet.getWalletMnemonic()).resolves.toBe(existingUserFixture.mnemonic);
     expect(await readIdbStore('proofs') as RawRowReader[]).toEqual(expect.arrayContaining(
       existingUserFixture.proofs.map(p => expect.objectContaining({ ...p, _mint: existingUserFixture.mintUrl }))
@@ -950,13 +949,10 @@ describe('Cashu wallet runtime behavior', () => {
     expect(localStorage.getItem('labcharts-cashu-wallet-mnemonic')).toBeTruthy();
   });
 
-  it('handles empty fee pools without mutating the wallet', async () => {
+  it('reports zero fee percentage with fee skimming removed', async () => {
     const wallet = await loadWallet() as CashuWalletOperations;
 
     expect(wallet.getFeePct()).toBe(0);
-    await expect(wallet.getFeeBalance()).resolves.toBe(0);
-    await expect(wallet.retryFeeAutoMelt()).resolves.toEqual({ melted: 0, remaining: 0 });
-    await expect(wallet.redeemFees(makeTestInvoice(1))).rejects.toThrow('No fee proofs to redeem');
   });
 
   it('shares the first wallet database open so clearing data can close every connection', async () => {

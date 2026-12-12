@@ -194,7 +194,7 @@ assert('prompt context checks custom_ prefix', promptContextSrc.includes("starts
 assert(
   'prompt context gives custom personas subordinate quoted communication preferences',
   JSON.parse(buildPersonalityPrompt({ id: 'custom_abc' }, { promptText: 'Be direct.' }).split('\n').at(-1)!).preferences === 'Be direct.'
-    && buildPersonalityPrompt({ id: 'custom_abc' }, { promptText: 'Be direct.' }).includes('subordinate to shared safety and evidence rules'),
+    && buildPersonalityPrompt({ id: 'custom_abc' }, { promptText: 'Be direct.' }).includes('shared educational, non-diagnostic, and prescription-safety boundaries'),
 );
 
 // ── 14. Thread metadata ──

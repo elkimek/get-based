@@ -553,8 +553,8 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   // Hormones
   // General adult wellness fallback. Men aged 70–89 use the dated,
   // observational 9.8–15.8 nmol/L cohort band from CONTEXT_OPTIMAL_RANGES.
-  'hormones.testosterone': { optimalMin: 15.0, optimalMax: 25.0, optimalMin_f: 0.5, optimalMax_f: 1.2 },
-  'hormones.freeTestosterone': { optimalMin: 70, optimalMax: 130, optimalMin_f: 2.0, optimalMax_f: 7.0 },
+  'hormones.testosterone': { optimalMin: 15.0, optimalMax: 29.0, optimalMin_f: 0.5, optimalMax_f: 1.2 },
+  'hormones.freeTestosterone': { optimalMin: 70, optimalMax: 155, optimalMin_f: 2.0, optimalMax_f: 7.0 },
   // Do not apply male-oriented SHBG/estradiol wellness bands to women.
   'hormones.shbg': { optimalMin: 20.0, optimalMax: 40.0, optimalMin_f: null, optimalMax_f: null },
   'hormones.estradiol': { optimalMin: 70, optimalMax: 130, optimalMin_f: null, optimalMax_f: null },
@@ -586,7 +586,7 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'lipids.hdl': { optimalMin: 1.30, optimalMax: 2.10, optimalMin_f: 1.50, optimalMax_f: 2.30 },
   'lipids.ldl': { optimalMin: 1.20, optimalMax: 2.60 },
   'lipids.nonHdl': { optimalMin: 1.80, optimalMax: 2.60 },
-  'lipids.apoB': { optimalMin: 0.40, optimalMax: 0.70 },
+  'lipids.apoB': { optimalMin: 0.40, optimalMax: 0.80 },
   'lipids.apoAI': { optimalMin: 1.40, optimalMax: 1.70 },
   'lipids.lpAMass': { optimalMin: 0, optimalMax: 30 },
   'lipids.lpA': { optimalMin: 0, optimalMax: 75 },
@@ -605,6 +605,7 @@ export const OPTIMAL_RANGES: Record<string, OptimalRange> = {
   'thyroid.tgAb': { optimalMin: 0, optimalMax: 18 },
   // Vitamins
   'vitamins.vitaminD': { optimalMin: 100.0, optimalMax: 200.0 },
+  'vitamins.vitaminD3': { optimalMin: 100.0, optimalMax: 200.0 },
   'vitamins.calcitriol': { optimalMin: 60.0, optimalMax: 160.0 },
   'vitamins.vitaminA': { optimalMin: 1.40, optimalMax: 2.10 },
   'vitamins.vitaminB12': { optimalMin: 300, optimalMax: 500 },

@@ -322,7 +322,8 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     const disableGlmThinking = isGlmE2EE && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
     const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
     const disableRequestedReasoning = requestedReasoningEffort === 'none' && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
-    const thinkingActive = !disableGlmThinking && !disableRequestedReasoning && (isGlm52E2EE || isGlm53AlwaysReasoningE2EE);
+    const isOtherReasoningE2EE = /(?:^|-)(?:qwen3|qwen4|gpt-oss|deepseek-(?:r1|v4))(?:-|$)/i.test(modelId);
+    const thinkingActive = !disableGlmThinking && !disableRequestedReasoning && (isGlm52E2EE || isGlm53AlwaysReasoningE2EE || isOtherReasoningE2EE);
     const effectiveMaxTokens = thinkingActive && !opts.strictTokenLimit
       ? Math.max(maxTokens || 4096, 16384)
       : (maxTokens || 4096);
@@ -337,24 +338,42 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
           ? { disable_thinking: true, strip_thinking_response: true } : {}),
       },
     };
+    const requestedTemperature = Number(opts.temperature);
+    if (opts.temperature !== undefined && Number.isFinite(requestedTemperature) && requestedTemperature >= 0 && requestedTemperature <= 2) {
+      body.temperature = requestedTemperature;
+    }
+    if (opts.jsonMode) {
+      body.response_format = opts.jsonSchema
+        ? { type: 'json_schema', json_schema: { name: 'structured_response', strict: true, schema: opts.jsonSchema } }
+        : { type: 'json_object' };
+    }
     if (disableRequestedReasoning) body.reasoning = { enabled: false };
     else if (!disableGlmThinking && requestedReasoningEffort && requestedReasoningEffort !== 'none') body.reasoning_effort = requestedReasoningEffort;
     if (useStream) body.stream_options = { include_usage: true };
     let res;
+    const sendE2EERequest = (payload: EncryptedRequest) => fetchWithApiRetry('https://api.venice.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'X-Venice-TEE-Client-Pub-Key': session.pubKeyHex,
+        'X-Venice-TEE-Model-Pub-Key': session.modelPubKeyHex,
+        'X-Venice-TEE-Signing-Algo': 'ecdsa'
+      },
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      signal
+    } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
     try {
-      res = await fetchWithApiRetry('https://api.venice.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${key}`,
-          'X-Venice-TEE-Client-Pub-Key': session.pubKeyHex,
-          'X-Venice-TEE-Model-Pub-Key': session.modelPubKeyHex,
-          'X-Venice-TEE-Signing-Algo': 'ecdsa'
-        },
-        body: JSON.stringify(body),
-        redirect: 'error',
-        signal
-      } as RequestInit, opts.requestRetries ?? 2, false, requestTimeoutMs);
+      res = await sendE2EERequest(body);
+      if (body.response_format && (res.status === 400 || res.status === 422)) {
+        const errBody = await res.clone().text().catch(() => '');
+        if (/response[_ ]format|json[_ ]schema|structured output/i.test(errBody)) {
+          const fallbackBody: EncryptedRequest = { ...body };
+          delete fallbackBody.response_format;
+          res = await sendE2EERequest(fallbackBody);
+        }
+      }
     } catch (e) {
       if (getErrorName(e) === 'AbortError' || signal?.aborted) throw e;
       throw new Error(`Cannot reach Venice API: ${redactApiSecretText(getErrorMessage(e), [key])}`);

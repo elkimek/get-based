@@ -65,7 +65,7 @@ export async function fetchRoutstrModels({ isCurrent = () => true }: { isCurrent
       .sort(function(a, b) { return (a.name || a.id).localeCompare(b.name || b.id); });
     const all = enabled.filter(function(m) {
       if (isRoutstrTinfoilModel(m.id)) return false;
-      if (!m.id || !m.enabled) return false;
+      if (!m.id) return false;
       if (ROUTSTR_EXCLUDE.some(function(ex) { return m.id.includes(ex); })) return false;
       return ROUTSTR_CURATED.some(function(prefix) { return m.id.startsWith(prefix); });
     }).sort(function(a, b) { return (a.name || a.id).localeCompare(b.name || b.id); });

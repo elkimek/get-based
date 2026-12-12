@@ -2,7 +2,7 @@
   {
     "_meta": {
       "schemaVersion": 2,
-      "verifiedOn": "2026-12-04",
+      "verifiedOn": "2026-12-12",
       "scope": "Conservative primary-study evidence matched to tracked supplements and medications.",
       "inclusionRule": "Every displayed statement must be directly supported by its cited primary study and must disclose the study model, exposure context, and main limitation.",
       "legacyAudit": "The previous 114-entry catalog was retired after an end-to-end PMID audit found review citations, unrelated papers, over-broad claims, and model-to-human extrapolation. Entries return only after claim-level verification."
@@ -878,6 +878,146 @@
         "limitations": "Applies specifically to high-dose combined vitamin C and E during endurance training; it does not establish harm from dietary intake, lower doses, or non-exercising use.",
         "pmid": 24492839,
         "title": "Vitamin C and E supplementation hampers cellular adaptation to endurance training in humans: a double-blind, randomised, controlled trial."
+      }
+    ]
+  },
+  {
+    "name": "Methylene blue",
+    "aliases": ["methylene blue", "methylthioninium chloride"],
+    "category": "supplement",
+    "evidence": [
+      {
+        "id": "methylene-blue-17928358",
+        "direction": "beneficial",
+        "scopeLabel": "Nanomolar concentration in human fibroblasts",
+        "summary": "Nanomolar methylene blue increased cytochrome c oxidase (complex IV) activity, heme synthesis, and mitochondrial oxygen consumption while delaying replicative senescence in cultured primary human fibroblasts.",
+        "studyType": "human_cells",
+        "studyLabel": "Human cells / ex vivo",
+        "model": "Primary human fetal lung fibroblasts (IMR90) in culture",
+        "exposure": "10–100 nM methylene blue in cell culture media.",
+        "limitations": "In-vitro human cell-culture study; it does not establish clinical benefit, dosing, or safety in people (note: methylene blue is a potent MAOI with serious serotonergic drug interactions).",
+        "pmid": 17928358,
+        "title": "Methylene blue delays cellular senescence and enhances key mitochondrial biochemical pathways."
+      }
+    ]
+  },
+  {
+    "name": "Melatonin",
+    "aliases": ["melatonin", "n-acetyl-5-methoxytryptamine"],
+    "category": "supplement",
+    "evidence": [
+      {
+        "id": "melatonin-11854034",
+        "direction": "beneficial",
+        "scopeLabel": "Isolated brain and liver mitochondria",
+        "summary": "Nanomolar melatonin increased respiratory-chain complex I and IV activity, stimulated oxidative phosphorylation, and increased ATP production in rat brain and liver mitochondria.",
+        "studyType": "isolated_mitochondria",
+        "studyLabel": "Isolated animal mitochondria",
+        "model": "Mitochondria isolated from rat brain and liver",
+        "exposure": "1–100 nM melatonin applied to isolated mitochondrial preparations.",
+        "limitations": "Preclinical isolated-mitochondria mechanism study; it does not prove oral melatonin supplementation enhances mitochondrial ATP synthesis in humans.",
+        "pmid": 11854034,
+        "title": "Melatonin increases the activity of the oxidative phosphorylation enzymes and the production of ATP in rat brain and liver mitochondria."
+      }
+    ]
+  },
+  {
+    "name": "Alpha-lipoic acid",
+    "aliases": ["alpha-lipoic acid", "alpha lipoic acid", "r-lipoic acid", "r-ala", "thioctic acid"],
+    "category": "supplement",
+    "evidence": [
+      {
+        "id": "alpha-lipoic-acid-21108628",
+        "direction": "beneficial",
+        "scopeLabel": "Adipocyte mitochondrial biogenesis",
+        "summary": "Lipoic acid and lipoamide stimulated mitochondrial biogenesis, increased mitochondrial DNA and respiratory-complex expression, and raised oxygen consumption in 3T3-L1 adipocytes via eNOS-cGMP-PKG signaling.",
+        "studyType": "isolated_tissue",
+        "studyLabel": "Preclinical cells",
+        "model": "Differentiated murine 3T3-L1 adipocytes in culture",
+        "exposure": "Direct in-vitro lipoic acid / lipoamide incubation in cultured adipocytes.",
+        "limitations": "Preclinical cell-culture mechanism study; it does not establish clinical mitochondrial biogenesis or fat-loss effects at oral human supplement doses.",
+        "pmid": 21108628,
+        "title": "Lipoamide or lipoic acid stimulates mitochondrial biogenesis in 3T3-L1 adipocytes via the endothelial NO synthase-cGMP-protein kinase G signalling pathway."
+      }
+    ]
+  },
+  {
+    "name": "Quercetin",
+    "aliases": ["quercetin", "quercetin dihydrate", "quercetin phytosome"],
+    "category": "supplement",
+    "evidence": [
+      {
+        "id": "quercetin-19927026",
+        "direction": "mixed",
+        "scopeLabel": "Untrained men (2 weeks)",
+        "summary": "Two weeks of 1,000 mg/day quercetin produced a small improvement in 12-minute treadmill performance in untrained men, while skeletal-muscle mitochondrial biogenesis mRNA markers and mtDNA copy number showed only modest non-significant shifts versus placebo.",
+        "studyType": "human_trial",
+        "studyLabel": "Human RCT",
+        "model": "26 untrained young adult males in a randomized double-blind placebo-controlled crossover trial",
+        "exposure": "1,000 mg/day oral quercetin for 2 weeks.",
+        "limitations": "Short 2-week duration in untrained young men; skeletal-muscle mitochondrial biogenesis endpoints did not reach statistical significance.",
+        "pmid": 19927026,
+        "title": "Quercetin's influence on exercise performance and muscle mitochondrial biogenesis."
+      }
+    ]
+  },
+  {
+    "name": "Ibuprofen",
+    "aliases": ["ibuprofen", "advil", "motrin", "nurofen"],
+    "category": "medication",
+    "evidence": [
+      {
+        "id": "ibuprofen-10643865",
+        "direction": "adverse",
+        "scopeLabel": "Isolated rat liver mitochondria",
+        "summary": "Ibuprofen induced inner-membrane permeability transition, collapsed mitochondrial membrane potential, and caused matrix swelling in isolated rat liver mitochondria in the presence of calcium and phosphate.",
+        "studyType": "isolated_mitochondria",
+        "studyLabel": "Isolated animal mitochondria",
+        "model": "Mitochondria isolated from rat liver",
+        "exposure": "Direct in-vitro ibuprofen incubation without whole-body pharmacokinetics.",
+        "limitations": "Isolated animal-mitochondria mechanism study; it does not quantify mitochondrial risk at routine short-term human analgesic doses.",
+        "pmid": 10643865,
+        "title": "Ibuprofen-induced liver mitochondrial permeability transition."
+      }
+    ]
+  },
+  {
+    "name": "Fluoxetine",
+    "aliases": ["fluoxetine", "prozac", "sarafem"],
+    "category": "medication",
+    "evidence": [
+      {
+        "id": "fluoxetine-10544958",
+        "direction": "adverse",
+        "scopeLabel": "Isolated rat brain mitochondria",
+        "summary": "Fluoxetine interacted with the inner mitochondrial membrane lipid bilayer in isolated rat brain mitochondria, inhibiting electron transport chain activity and F1F0-ATPase-coupled oxidative phosphorylation.",
+        "studyType": "isolated_mitochondria",
+        "studyLabel": "Isolated animal mitochondria",
+        "model": "Mitochondria isolated from rat brain",
+        "exposure": "Direct in-vitro fluoxetine exposure on isolated rat brain mitochondria.",
+        "limitations": "Preclinical in-vitro mechanism study; it does not prove clinical mitochondrial injury or outweigh prescribed psychiatric indications.",
+        "pmid": 10544958,
+        "title": "Fluoxetine interacts with the lipid bilayer of the inner membrane in isolated rat brain mitochondria, inhibiting electron transport and F1F0-ATPase activity."
+      }
+    ]
+  },
+  {
+    "name": "Glyphosate",
+    "aliases": ["glyphosate", "roundup"],
+    "category": "supplement",
+    "evidence": [
+      {
+        "id": "glyphosate-16263381",
+        "direction": "adverse",
+        "scopeLabel": "Formulated Roundup vs technical glyphosate",
+        "summary": "In isolated rat liver mitochondria, the formulated glyphosate herbicide Roundup depressed state 3 respiration, uncoupled oxidative phosphorylation, and inhibited succinate dehydrogenase and complex III, whereas isolated technical glyphosate alone showed much weaker acute effects.",
+        "studyType": "isolated_mitochondria",
+        "studyLabel": "Isolated animal mitochondria",
+        "model": "Mitochondria isolated from rat liver",
+        "exposure": "Direct in-vitro exposure to Roundup formulation and technical glyphosate.",
+        "limitations": "Isolated animal-mitochondria toxicology study showing formulation-dependent effects; it does not directly measure dietary human tissue concentrations.",
+        "pmid": 16263381,
+        "title": "Comparative effects of the Roundup and glyphosate on mitochondrial oxidative phosphorylation."
       }
     ]
   }
