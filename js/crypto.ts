@@ -394,7 +394,8 @@ export async function encryptedGetItem(key: string, options: { throwOnDecryptErr
   if (isDeviceCredentialValue(raw)) {
     plaintext = await decryptDeviceCredential(key, raw);
     if (plaintext !== null && isCredentialKey(key)) updateKeyCache(key, plaintext);
-  } else if (isEncryptedValue(raw) && _sessionKey) {
+  } else if (isEncryptedValue(raw)) {
+    if (!_sessionKey) return null;
     const parsed = parseEncryptedValue(raw);
     if (!parsed) {
       if (options.throwOnDecryptError) throw new Error('Stored data has an invalid encryption envelope.');

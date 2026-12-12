@@ -196,21 +196,22 @@ export function buildFocusContext() {
 }
 
 function canRunAutomaticFocusLensQuery() {
-  if (!hasAcknowledgedAITransparency()) return false;
   const route = getAssistantExecutionRoute();
   if (route.adapter === 'codex') {
     const options = { endpoint: getAgentHostEndpoint(), modelId: route.model || '', agentId: route.provider, targetId: route.target };
     const details = cloudAIConsentDetails('codex-agent', options);
-    return details.boundary === 'same-device'
-      || (details.boundary === 'private-network' && hasAIRouteConfirmation('codex-agent', options))
+    if (details.boundary === 'same-device') return true;
+    if (!hasAcknowledgedAITransparency()) return false;
+    return (details.boundary === 'private-network' && hasAIRouteConfirmation('codex-agent', options))
       || (details.boundary === 'remote' && hasCloudAIConsent('codex-agent', options));
   }
   const provider = getAIProvider();
   if (isAppExtensionAICredentialOwned(provider)) return false;
   const options = { modelId: getActiveModelId(provider) };
   const details = cloudAIConsentDetails(provider, options);
-  return details.boundary === 'same-device'
-    || (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
+  if (details.boundary === 'same-device') return true;
+  if (!hasAcknowledgedAITransparency()) return false;
+  return (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
     || (details.boundary === 'remote' && hasCloudAIConsent(provider, options));
 }
 
@@ -341,6 +342,19 @@ export async function loadFocusCard(opts: FocusCardOptions = {}) {
       }
     } catch(e) {
       if (!current()) return;
+      if (e instanceof Error && (
+        e.name === 'AITransparencyDeclinedError'
+        || e.name === 'CloudAIConsentDeclinedError'
+        || e.name === 'AIRouteConfirmationDeclinedError'
+      )) {
+        replaceFocusCardBody(el, {
+          kind: 'message',
+          text: opts.userInitiated
+            ? 'AI insight paused until processing is approved.'
+            : 'Click Refresh to approve AI insights for this destination.',
+        });
+        return;
+      }
       // Show why. The transport raises actionable messages here (e.g. a local
       // model spending its output budget on reasoning); collapsing them all to
       // "Could not load insight" sends people debugging the network instead.

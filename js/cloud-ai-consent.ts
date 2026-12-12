@@ -545,8 +545,8 @@ function requestRemoteSensitiveDataApproval(details: ConsentDetails, kind: strin
 
 function processingApprovalSatisfied(provider: string, options: AIProcessingOptions) {
   const details = cloudAIConsentDetails(provider, options);
-  if (!hasAcknowledgedAITransparency()) return false;
   if (details.boundary === 'same-device') return true;
+  if (!hasAcknowledgedAITransparency()) return false;
   if (details.boundary === 'private-network') {
     return hasAIRouteConfirmation(provider, { ...options, endpoint: details.endpoint });
   }
@@ -559,8 +559,9 @@ function processingApprovalSatisfied(provider: string, options: AIProcessingOpti
 }
 
 /**
- * Provider-neutral first-use gate. The transparency record is separate from
- * route confirmation and remote sensitive-data approval records.
+ * Provider-neutral first-use gate. Same-device local inference never leaves
+ * the user's machine and proceeds without a blocking transparency modal;
+ * private-network and remote destinations require explicit approval.
  */
 export function requestAIProcessingApproval(provider: string, { kind = 'text', endpoint = '', modelId = '', agentId, targetId }: AIProcessingApprovalOptions = {}) {
   if (isAppExtensionAICredentialOwned(provider)) {
@@ -574,6 +575,7 @@ export function requestAIProcessingApproval(provider: string, { kind = 'text', e
   }
   const initialOptions: AIProcessingOptions = { endpoint, modelId, agentId, targetId };
   const initialDetails = cloudAIConsentDetails(provider, initialOptions);
+  if (initialDetails.boundary === 'same-device') return Promise.resolve(true);
   // Pin the resolved endpoint so a queued request approves the exact destination
   // it started with even if live settings change while another prompt is open.
   const options: AIProcessingOptions = {
@@ -582,20 +584,16 @@ export function requestAIProcessingApproval(provider: string, { kind = 'text', e
     agentId,
     targetId,
   };
-  const promptKey = initialDetails.boundary === 'same-device'
-    ? 'transparency'
-    : `processing:${initialDetails.scope}`;
+  const promptKey = `processing:${initialDetails.scope}`;
   return runPrompt(promptKey, async () => {
     const details = cloudAIConsentDetails(provider, options);
+    if (details.boundary === 'same-device') return true;
     const needsTransparency = !hasAcknowledgedAITransparency();
     const needsDestination = details.boundary === 'private-network'
       ? !hasAIRouteConfirmation(provider, { ...options, endpoint: details.endpoint })
-      : details.boundary === 'remote'
-        ? !hasCloudAIConsent(provider, { endpoint: details.endpoint, modelId, agentId, targetId })
-        : false;
+      : !hasCloudAIConsent(provider, { endpoint: details.endpoint, modelId, agentId, targetId });
     if (needsTransparency && needsDestination) return requestCombinedDestinationActivation(details, kind);
     if (needsTransparency && !await showAITransparencyPrompt()) return false;
-    if (details.boundary === 'same-device') return true;
     if (details.boundary === 'private-network') {
       if (!needsDestination) return true;
       return requestRouteConfirmation(details, kind);
@@ -616,8 +614,8 @@ export async function requireAIProcessingApproval(provider: string, options: AIP
     throw new CloudAIConsentDeclinedError();
   }
   const details = cloudAIConsentDetails(provider, options);
-  const destinationApproved = details.boundary === 'same-device'
-    || (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
+  if (details.boundary === 'same-device') return true;
+  const destinationApproved = (details.boundary === 'private-network' && hasAIRouteConfirmation(provider, options))
     || (details.boundary === 'remote' && hasCloudAIConsent(provider, options));
   if (options.kind === 'automatic-insight' && (!hasAcknowledgedAITransparency() || !destinationApproved)) {
     if (!hasAcknowledgedAITransparency()) throw new AITransparencyDeclinedError();
