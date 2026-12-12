@@ -55,6 +55,10 @@ describe('Phase 3 local-AI UX & locked-storage hardening checks', () => {
     }));
     await expect(requireAIProcessingApproval('ollama', { kind: 'automatic-insight' }))
       .rejects.toMatchObject({ name: 'AITransparencyDeclinedError' });
+
+    // codex-agent routes through the loopback Companion to remote OpenAI Codex — must stay remote & gated
+    await expect(requireAIProcessingApproval('codex-agent', { kind: 'automatic-insight', endpoint: 'http://127.0.0.1:8324' }))
+      .rejects.toMatchObject({ name: 'AITransparencyDeclinedError' });
   });
 
   it('renders a calm refresh prompt instead of a raw error when automatic Focus Card awaits remote consent', async () => {

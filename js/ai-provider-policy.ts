@@ -177,7 +177,7 @@ export function getAIProcessingDestination(provider: string, { endpoint = '', mo
   const resolvedEndpoint = selectedEndpoint(provider, endpoint);
   const origin = safeInferenceOrigin(resolvedEndpoint);
   let boundary: AIProcessingDestination['boundary'];
-  if (provider === 'personal-agent-gateway') boundary = 'remote';
+  if (provider === 'personal-agent-gateway' || provider === 'codex-agent') boundary = 'remote';
   else if (provider === 'browser-local') boundary = 'same-device';
   else if (cloudModel) boundary = 'remote';
   else {
