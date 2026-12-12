@@ -308,6 +308,7 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon' },
         { id: 'grok-41-fast', name: 'Grok 4.1 Fast' },
         { id: 'x-ai/grok-4.3', name: 'Grok 4.3' },
+        { id: 'z-ai/glm-5.4', name: 'GLM 5.4' },
         { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' },
         { id: 'glm-5.3', name: 'GLM 5.3' },
         { id: 'z-ai/glm-5.2', name: 'GLM 5.2' },
@@ -318,16 +319,18 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
       const routstrLatestGrokRecommended = !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-fable-5.2"]')
         && !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="google/gemini-4-neon"]')
         && !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="x-ai/grok-4.3"]')
-        && !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3-flash"]')
+        && !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.4"]')
         && !!routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k3"]')
         && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="grok-41-fast"]')
         && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="google/gemini-3.7-flash"]')
         && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.7-code"]')
+        && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3-flash"]')
         && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="glm-5.3"]')
         && !routstrRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.2"]')
         && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="grok-41-fast"]')
         && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="google/gemini-3.7-flash"]')
         && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="moonshotai/kimi-k2.7-code"]')
+        && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.3-flash"]')
         && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="glm-5.3"]')
         && !!document.querySelector<HTMLElement>('#routstr-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.2"]');
 
@@ -342,6 +345,7 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         { id: 'google/gemini-3.5-flash', name: 'Gemini 3.5 Flash' },
         { id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash' },
         { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon' },
+        { id: 'glm-5.4', name: 'GLM 5.4' },
         { id: 'glm-5.3-flash', name: 'GLM 5.3 Flash' },
         { id: 'glm-5.3', name: 'GLM 5.3' },
         { id: 'z-ai/glm-5.2', name: 'GLM 5.2' },
@@ -361,12 +365,14 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="gemini-3-flash-preview"]')
         && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="google/gemini-3.7-flash"]')
         && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="gemini-3-flash-preview"]');
-      const ppqLatestGlmKimiRecommended = !!ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="glm-5.3-flash"]')
+      const ppqLatestGlmKimiRecommended = !!ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="glm-5.4"]')
         && !!ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k3"]')
+        && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="glm-5.3-flash"]')
         && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="glm-5.3"]')
         && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.2"]')
         && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.7-code"]')
         && !ppqRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.6"]')
+        && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="glm-5.3-flash"]')
         && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="glm-5.3"]')
         && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.2"]')
         && !!document.querySelector<HTMLElement>('#ppq-model-select optgroup[label="Other models"] option[value="moonshotai/kimi-k2.7-code"]')
@@ -384,6 +390,7 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
         { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' },
         { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { id: 'z-ai/glm-5.4', name: 'GLM 5.4' },
         { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' },
         { id: 'z-ai/glm-5.3', name: 'GLM 5.3' },
         { id: 'z-ai/glm-5.2', name: 'GLM 5.2' },
@@ -394,13 +401,15 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
       const customRecommendedGroup = document.querySelector<HTMLElement>('#custom-model-select optgroup[label="Recommended"]');
       const customGlmKimiRecommended = !!customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="claude-fable-5-2"]')
         && !!customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="gemini-4-neon"]')
-        && !!customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3-flash"]')
+        && !!customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.4"]')
         && !!customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k3"]')
+        && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3-flash"]')
         && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3"]')
         && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="gemini-3.7-flash"]')
         && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.2"]')
         && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.7-code"]')
         && !customRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.6"]')
+        && !!document.querySelector<HTMLElement>('#custom-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.3-flash"]')
         && !!document.querySelector<HTMLElement>('#custom-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.3"]')
         && !!document.querySelector<HTMLElement>('#custom-model-select optgroup[label="Other models"] option[value="gemini-3.7-flash"]')
         && !!document.querySelector<HTMLElement>('#custom-model-select optgroup[label="Other models"] option[value="z-ai/glm-5.2"]')

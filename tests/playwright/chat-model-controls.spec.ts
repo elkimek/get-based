@@ -304,6 +304,10 @@ test('current recommendations replace older releases while preserving the select
       { id: 'openai/gpt-6.2-sol-pro', name: 'GPT-6.2 Sol Pro' },
       { id: 'openai/gpt-6.2-sol', name: 'GPT-6.2 Sol' },
       { id: 'openai/gpt-6.2-astra', name: 'GPT-6.2 Astra' },
+      { id: 'openai/gpt-6.3-astra-pro', name: 'GPT-6.3 Astra Pro' },
+      { id: 'openai/gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+      { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' },
+      { id: 'z-ai/glm-5.4', name: 'GLM 5.4' },
     ]));
   });
   await page.goto('/app');
@@ -311,12 +315,13 @@ test('current recommendations replace older releases while preserving the select
   await expect(page.locator('#chat-model-menu-label')).toHaveText('Gemini 4 Argon');
   await page.locator('#chat-model-menu-toggle').click();
   await expect(page.locator('.chat-model-option-group-label')).toHaveText(['Recommended', 'Other models']);
-  const recommended = await page.locator('.chat-model-option').evaluateAll(options => options.slice(0, 6).map(option => option.getAttribute('data-chat-model-value')));
+  const recommended = await page.locator('.chat-model-option').evaluateAll(options => options.slice(0, 7).map(option => option.getAttribute('data-chat-model-value')));
   expect(recommended).toEqual(['~deepseek/deepseek-flash-latest',
     'google/gemini-4-neon',
-    'anthropic/claude-fable-5.2', 'qwen/qwen4-max', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-astra']);
+    'anthropic/claude-fable-5.2', 'qwen/qwen4-max', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4']);
   await expect(page.locator('[data-chat-model-value="google/gemini-4-argon"]')).toBeVisible();
-  await expect(page.locator('[data-chat-model-value="openai/gpt-6.1-sol"]')).toBeVisible();
+  await expect(page.locator('[data-chat-model-value="openai/gpt-6.2-astra"]')).toBeVisible();
+  await expect(page.locator('[data-chat-model-value="z-ai/glm-5.3-flash"]')).toBeVisible();
   await expect(page.locator('[data-chat-model-value="deepseek/deepseek-v4-pro-0813"]')).toBeVisible();
   await page.locator('[data-chat-model-value="~deepseek/deepseek-flash-latest"]').click();
   await expect(page.locator('#chat-model-menu-label')).toHaveText('DeepSeek Flash Latest');

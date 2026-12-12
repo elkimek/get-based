@@ -59,7 +59,7 @@ assert('isRecommendedModel handles custom Sonnet 5', apiModelsSrc.includes("prov
 assert('isRecommendedModel handles custom Fable 5.2', api.isRecommendedModel('custom', 'claude-fable-5-2'));
 assert('isRecommendedModel handles custom Gemini 4 Neon', api.isRecommendedModel('custom', 'gemini-4-neon'));
 assert('Custom Gemini 4 Hydrogen is outside Recommended', !api.isRecommendedModel('custom', 'gemini-4-hydrogen'));
-assert('isRecommendedModel handles custom GLM 5.3 Flash and Kimi K3', apiModelsSrc.includes('glm-5-3-flash') && apiModelsSrc.includes('kimi-k3'));
+assert('isRecommendedModel handles custom GLM 5.4, GPT-6.3 Astra, GLM 5.3 Flash fallback, and Kimi K3', api.isRecommendedModel('custom', 'z-ai/glm-5.4') && api.isRecommendedModel('custom', 'glm-5.4') && api.isRecommendedModel('custom', 'gpt-6.3-astra') && !api.isRecommendedModel('custom', 'gpt-6.2-astra') && apiModelsSrc.includes('glm-5-3-flash') && apiModelsSrc.includes('kimi-k3'));
 assert('callClaudeAPI handles custom', apiSrc.includes('custom: async () => (await loadCustomApi()).callCustomAPI') && apiSrc.includes('dispatch({ ...opts, requestCurrent })'));
 assert('supportsWebSearch false for custom', /provider === 'custom'\)\s+return false/.test(apiModelsSrc));
 assert('supportsVision true for custom', /provider === 'custom'\)\s+return true/.test(apiModelsSrc));

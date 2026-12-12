@@ -134,19 +134,24 @@ Normal tracking works without AI. Select a provider in Settings:
 | Custom API | Your OpenAI-compatible endpoint or proxy. |
 
 Model pickers share the recommendation policy in `js/api-models.ts`. GPT-6.2
-Sol and Astra replace older GPT recommendations where the provider offers them.
-On OpenRouter, PPQ, Routstr and Custom API, the initial selection prefers Sol,
-then Astra, with provider-specific fallbacks. Older models remain selectable
-when the provider still lists them, and a catalog refresh preserves a valid saved
-selection. Custom API connections to OpenAI use getbased's structured chat tool
-protocol with these models because native tool calling requires the Responses API.
-Recommended models also include DeepSeek V4.1 Flash 1017 or the provider's
-current Flash alias, Qwen4-Max, Claude Fable 5.2, and Gemini 4 Neon. DeepSeek V4 Pro,
-its aliases, and other Gemini tiers appear under Other models when listed by the
-provider. PPQ's private recommendations use its exact published IDs for Kimi K3.1
-Pro, DeepSeek V4.1 Flash and GLM 5.3. Provider catalogs remain
-authoritative for availability, pricing and capabilities; a recommendation does
-not establish health-analysis accuracy or change the provider's privacy tier.
+Sol and GPT-6.3 Astra replace older GPT recommendations where the provider
+offers them (retiring GPT-6.2 Astra to Other models), and GLM 5.4 replaces GLM
+5.3 Flash in Recommended where offered while keeping GLM 5.3 Flash as the
+provider fallback (for example on Venice) and primary low-cost flash default.
+On OpenRouter, PPQ, Routstr and Custom API, the initial selection prefers the
+flash default chain, then GPT-6.2 Sol, then GPT-6.3 Astra, with
+provider-specific fallbacks. Older models remain selectable when the provider
+still lists them, and a catalog refresh preserves a valid saved selection.
+Custom API connections to OpenAI use getbased's structured chat tool protocol
+with GPT-6.2/6.3 Sol and Astra because native tool calling requires the
+Responses API. Recommended models also include DeepSeek V4.1 Flash 1017 or the
+provider's current Flash alias, Qwen4-Max, Claude Fable 5.2, and Gemini 4 Neon.
+DeepSeek V4 Pro, its aliases, and other Gemini tiers appear under Other models
+when listed by the provider. PPQ's private recommendations use its exact
+published IDs for Kimi K3.1 Pro, DeepSeek V4.1 Flash and GLM 5.3. Provider
+catalogs remain authoritative for availability, pricing and capabilities; a
+recommendation does not establish health-analysis accuracy or change the
+provider's privacy tier.
 
 The first remote activation presents the provider-neutral AI notice and
 recipient-specific approval together, but stores them separately. Enabled
