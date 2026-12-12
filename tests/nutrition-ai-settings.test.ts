@@ -373,28 +373,29 @@ describe('meal-photo model routing', () => {
     expect(renderNutritionAISettings()).toContain('$0.5 in · $2 out / 1M');
   });
 
-  it('offers both GPT-6.2 Venice vision tiers and preserves the selected legacy Sol route', () => {
+  it('offers GPT-6.3 Astra and GPT-6.2 Sol Venice vision tiers and preserves the selected legacy Sol route', () => {
     updateKeyCache('labcharts-venice-key', 'test-venice-key');
     setAIProvider('venice');
     setVeniceModel('openai-gpt-56-sol');
     localStorage.setItem('labcharts-venice-models', JSON.stringify([
+      { id: 'openai-gpt-63-astra', name: 'GPT-6.3 Astra' },
       { id: 'openai-gpt-62-astra', name: 'GPT-6.2 Astra' },
       { id: 'openai-gpt-62-sol', name: 'GPT-6.2 Sol' },
       { id: 'openai-gpt-56-sol', name: 'OpenAI GPT 5.6 Sol' },
     ]));
     localStorage.setItem('labcharts-venice-vision-models', JSON.stringify([
-      'openai-gpt-62-astra', 'openai-gpt-62-sol', 'openai-gpt-56-sol',
+      'openai-gpt-63-astra', 'openai-gpt-62-astra', 'openai-gpt-62-sol', 'openai-gpt-56-sol',
     ]));
 
     expect(getMealAISelection()).toMatchObject({
       provider: 'venice', model: 'openai-gpt-56-sol', usesChatModel: true, available: true,
     });
     expect(listNutritionVisionModels().filter(model => model.provider === 'venice')).toEqual([
-      expect.objectContaining({ provider: 'venice', model: 'openai-gpt-62-astra' }),
       expect.objectContaining({ provider: 'venice', model: 'openai-gpt-62-sol' }),
+      expect.objectContaining({ provider: 'venice', model: 'openai-gpt-63-astra' }),
     ]);
     expect(renderNutritionAISettings()).toContain('Follow chat assistant — OpenAI GPT 5.6 Sol');
-    expect(renderNutritionAISettings()).toContain('GPT-6.2 Astra');
+    expect(renderNutritionAISettings()).toContain('GPT-6.3 Astra');
     expect(renderNutritionAISettings()).toContain('GPT-6.2 Sol');
     expect(renderNutritionAISettings()).toContain('OpenAI GPT 5.6 Sol');
   });

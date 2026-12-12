@@ -9,14 +9,14 @@ import {
   notifyAIModelCatalogChanged,
   setCustomApiModel,
 } from './api-provider-storage.js';
-import { GPT_62_DEFAULT_CANDIDATES, findPreferredModel, modelMetadataIsAvailable, modelMetadataSupportsVision } from './api-models.js';
+import { GPT_6_DEFAULT_CANDIDATES, findPreferredModel, modelMetadataIsAvailable, modelMetadataSupportsVision } from './api-models.js';
 import { callOpenAICompatibleAPI, redactApiSecretText } from './api-openai-compatible.js';
 import { normalizeCustomApiBaseUrl } from './url-safety.js';
 
 import type { CatalogModel } from './api-models.js';
 import type { ProviderRequestOptions } from './api-openai-compatible.js';
 
-const CUSTOM_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_62_DEFAULT_CANDIDATES, 'openai/gpt-5.5', 'gpt-5.5', 'anthropic/claude-sonnet-5', 'claude-sonnet-5', 'anthropic/claude-sonnet-4.6', 'claude-sonnet-4.6'];
+const CUSTOM_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_6_DEFAULT_CANDIDATES, 'gpt-6.2-astra', 'openai/gpt-6.2-astra', 'openai/gpt-5.5', 'gpt-5.5', 'anthropic/claude-sonnet-5', 'claude-sonnet-5', 'anthropic/claude-sonnet-4.6', 'claude-sonnet-4.6'];
 const CUSTOM_METADATA_TIMEOUT_MS = 15000;
 
 function _customApiFetchModels(url: string, key: unknown) {

@@ -97,8 +97,8 @@ export function modelMetadataSupportsVision(model: CatalogModel | null | undefin
     || model.model_spec?.capabilities?.supportsVision === true;
 }
 
-export const GPT_62_DEFAULT_CANDIDATES = [
-  'gpt-6.2-sol', 'openai/gpt-6.2-sol', 'gpt-6.2-astra', 'openai/gpt-6.2-astra',
+export const GPT_6_DEFAULT_CANDIDATES = [
+  'gpt-6.2-sol', 'openai/gpt-6.2-sol', 'gpt-6.3-astra', 'openai/gpt-6.3-astra',
 ] as const;
 
 // Curated: latest-gen medically capable models only (prefixes matched against IDs)
@@ -109,6 +109,7 @@ const OPENROUTER_CURATED = [
   'openai/gpt-5', 'openai/gpt-6-astra', 'openai/gpt-6-sol',
   'openai/gpt-6.1-sol', 'openai/gpt-6.1-terra',
   'openai/gpt-6.2-astra', 'openai/gpt-6.2-sol',
+  'openai/gpt-6.3-astra',
   'google/gemini-4', 'google/gemini-3', 'google/gemini-2',
   'meta/muse-',
   'deepseek/deepseek', '~deepseek/deepseek',
@@ -132,7 +133,7 @@ const OPENROUTER_RECOMMENDED = [
   'moonshotai/kimi-k3',
   'x-ai/grok-4',
 ];
-const OPENROUTER_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_62_DEFAULT_CANDIDATES, 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
+const OPENROUTER_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_6_DEFAULT_CANDIDATES, 'openai/gpt-6.2-astra', 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
 
 // Bare prefixes also match namespaced IDs through modelStartsWithRecommended.
 const ROUTSTR_RECOMMENDED = ['muse-wonder', 'muse-spark-1.3', 'claude-sonnet-5', 'claude-sonnet-4.6', 'claude-opus-5.5', 'claude-opus-4.7', 'glm-5.3-flash', 'kimi-k3', 'grok-4'];
@@ -150,17 +151,35 @@ function isClaudeSonnet5Model(modelId: unknown) {
   return /(^|[/-])claude-sonnet-5($|[-:])/.test(normalizedModelId(modelId));
 }
 
-export function gpt62BaseModelId(modelId: unknown) {
+function normalizedGpt6BaseId(modelId: unknown) {
   if (/:(?:batch|free)$/.test(normalizedModelId(modelId))) return '';
-  const id = recommendedOptionId(modelId).replace(/^openai-gpt-62-/, 'openai-gpt-6-2-');
-  return /^(?:openai[/-])?gpt-6-2-(?:sol|astra)$/.test(id) ? id : '';
+  return recommendedOptionId(modelId).replace(/^openai-gpt-6([23])-/, 'openai-gpt-6-$1-');
+}
+
+export function gpt6ResponsesBaseModelId(modelId: unknown) {
+  const id = normalizedGpt6BaseId(modelId);
+  return /^(?:openai[/-])?gpt-6-(?:2-(?:sol|astra)|3-astra)$/.test(id) ? id : '';
+}
+
+function gpt6RecommendedBaseModelId(modelId: unknown) {
+  const id = normalizedGpt6BaseId(modelId);
+  return /^(?:openai[/-])?gpt-6-(?:2-sol|3-astra)$/.test(id) ? id : '';
+}
+
+function glm54BaseModelId(modelId: unknown) {
+  if (/:(?:batch|free)$/.test(normalizedModelId(modelId))) return '';
+  const id = recommendedOptionId(modelId)
+    .replace(/^(?:z-ai|zai-org)\//, '')
+    .replace(/^(?:z-ai|zai-org|zai)-/, '');
+  return id === 'glm-5-4' ? id : '';
 }
 
 function isCurrentAnalysisModel(modelId: unknown) {
   const id = recommendedOptionId(modelId)
     .replace(/^(?:anthropic|openai|google|qwen)\//, '')
     .replace(/^openai-/, '');
-  return !!gpt62BaseModelId(modelId)
+  return !!gpt6RecommendedBaseModelId(modelId)
+    || !!glm54BaseModelId(modelId)
     || id === 'claude-fable-5-2'
     || id === 'gemini-4-neon'
     || /^qwen-?4-max$/.test(id);
@@ -224,9 +243,9 @@ export function modelMatchesPreferredId(modelId: unknown, preferredId: unknown) 
 
 export function findPreferredModel<Model extends StoredProviderModel>(models: Model[], preferredIds: readonly unknown[]) {
   for (const id of preferredIds) {
-    const gpt62Id = gpt62BaseModelId(id);
-    const found = gpt62Id
-      ? models.find(model => model?.id === id) || models.find(model => gpt62BaseModelId(model?.id) === gpt62Id)
+    const gpt6Id = gpt6ResponsesBaseModelId(id);
+    const found = gpt6Id
+      ? models.find(model => model?.id === id) || models.find(model => gpt6ResponsesBaseModelId(model?.id) === gpt6Id)
       : models.find(model => modelMatchesPreferredId(model?.id, id));
     if (found) return found;
   }
@@ -312,7 +331,7 @@ function recommendedFamilyKey(modelId: unknown) {
   }
   if (/^qwen\d.*vl/.test(slug)) return 'qwen-vl';
   if (/^gpt-oss/.test(slug)) return 'gpt-oss';
-  if (/^glm-5/.test(slug)) return 'glm-5';
+  if (/^(?:(?:z-ai|zai-org|zai)-)?glm-5/.test(slug)) return 'glm-5';
   if (/^kimi-k\d/.test(slug)) return 'kimi';
   return slug;
 }
@@ -349,7 +368,8 @@ function compareRecommendedModelVersion(a: StoredProviderModel, b: StoredProvide
     const diff = (aParts[i] || 0) - (bParts[i] || 0);
     if (diff !== 0) return diff;
   }
-  return Number(!!gpt62BaseModelId(a.id)) - Number(!!gpt62BaseModelId(b.id))
+  return Number(!!gpt6ResponsesBaseModelId(a.id) || !!glm54BaseModelId(a.id))
+    - Number(!!gpt6ResponsesBaseModelId(b.id) || !!glm54BaseModelId(b.id))
     || recommendedVariantPenalty(a) - recommendedVariantPenalty(b);
 }
 

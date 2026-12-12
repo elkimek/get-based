@@ -93,7 +93,7 @@ assert('Curated: qwen prefix', apiModelsSrc.includes("'qwen/qwen'"));
 assert('Curated: z-ai/glm-5 prefix', apiModelsSrc.includes("'z-ai/glm-5'"));
 assert('Curated: moonshotai Kimi family prefix', apiModelsSrc.includes("'moonshotai/kimi-'"));
 assert('Recommended: Kimi K3', apiModelsSrc.includes("'moonshotai/kimi-k3'"));
-assert('Recommended: GLM 5.3 Flash', apiModelsSrc.includes("'z-ai/glm-5.3-flash'"));
+assert('Recommended: GLM 5.4 and GLM 5.3 Flash fallback', api.isRecommendedModel('openrouter', 'z-ai/glm-5.4') && apiModelsSrc.includes("'z-ai/glm-5.3-flash'"));
 assert('Kimi K2.7 Code remains available but is no longer recommended', apiModelsSrc.includes("'moonshotai/kimi-'"));
 assert('Curated: x-ai/grok prefix', apiModelsSrc.includes("'x-ai/grok'"));
 assert('OPENROUTER_EXCLUDE exists', apiModelsSrc.includes('OPENROUTER_EXCLUDE'));
@@ -104,7 +104,7 @@ assert('Exclude filter applied in fetch', apiModelsSrc.includes('OPENROUTER_EXCL
 assert('fetchOpenRouterModels extracts pricing.prompt', apiModelsSrc.includes('m.pricing.prompt'));
 assert('fetchOpenRouterModels converts to per-million', apiModelsSrc.includes('* 1_000_000'));
 assert('fetchOpenRouterModels caches pricing', apiModelsSrc.includes("'labcharts-openrouter-pricing'"));
-assert('OpenRouter recommends GPT-6.2 Sol and Astra', api.isRecommendedModel('openrouter', 'openai/gpt-6.2-sol') && api.isRecommendedModel('openrouter', 'openai/gpt-6.2-astra'));
+assert('OpenRouter recommends GPT-6.2 Sol and GPT-6.3 Astra (not GPT-6.2 Astra)', api.isRecommendedModel('openrouter', 'openai/gpt-6.2-sol') && api.isRecommendedModel('openrouter', 'openai/gpt-6.3-astra') && !api.isRecommendedModel('openrouter', 'openai/gpt-6.2-astra'));
 assert('getOpenRouterPricing function exists', apiProviderStorageSrc.includes('function getOpenRouterPricing('));
 assert('api.getOpenRouterPricing is function', typeof api.getOpenRouterPricing === 'function');
 

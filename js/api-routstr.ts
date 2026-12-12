@@ -12,7 +12,7 @@ import {
   syncRoutstrModelSelection,
 } from './api-provider-storage.js';
 import {
-  GPT_62_DEFAULT_CANDIDATES,
+  GPT_6_DEFAULT_CANDIDATES,
   deduplicateModels,
   findPreferredModel,
   isRecommendedModel,
@@ -23,8 +23,8 @@ import { callOpenAICompatibleAPI } from './api-openai-compatible.js';
 import { notifyRoutstrRequestSettled } from './routstr-balance-settlement.js';
 import { canonicalRoutstrUrl } from './url-safety.js';
 
-const ROUTSTR_CURATED = [...GPT_62_DEFAULT_CANDIDATES, 'deepseek/deepseek', '~deepseek/deepseek', 'gemini-4', 'google/gemini-4', 'muse-', 'meta/muse-', 'claude-', 'anthropic/claude-', 'gpt-6-astra', 'openai/gpt-6-astra', 'gpt-6-sol', 'openai/gpt-6-sol', 'gpt-6.1-sol', 'openai/gpt-6.1-sol', 'gpt-6.1-terra', 'openai/gpt-6.1-terra', 'openai/gpt-5', 'gpt-5', 'gpt-4', 'gemini-3', 'gemini-2', 'glm-5', 'z-ai/glm-5', 'kimi-', 'moonshotai/kimi-', 'grok-4', 'x-ai/grok-4', 'grok-3', 'llama-', 'qwen', 'deepseek-', 'mistral-', 'mimo-'];
-const ROUTSTR_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_62_DEFAULT_CANDIDATES, 'gpt-6-astra', 'openai/gpt-6-astra', 'gpt-6.1-sol', 'openai/gpt-6.1-sol', 'gpt-5.5', 'openai/gpt-5.5', 'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-sonnet-4.6'];
+const ROUTSTR_CURATED = [...GPT_6_DEFAULT_CANDIDATES, 'gpt-6.2-astra', 'openai/gpt-6.2-astra', 'deepseek/deepseek', '~deepseek/deepseek', 'gemini-4', 'google/gemini-4', 'muse-', 'meta/muse-', 'claude-', 'anthropic/claude-', 'gpt-6-astra', 'openai/gpt-6-astra', 'gpt-6-sol', 'openai/gpt-6-sol', 'gpt-6.1-sol', 'openai/gpt-6.1-sol', 'gpt-6.1-terra', 'openai/gpt-6.1-terra', 'openai/gpt-5', 'gpt-5', 'gpt-4', 'gemini-3', 'gemini-2', 'glm-5', 'z-ai/glm-5', 'kimi-', 'moonshotai/kimi-', 'grok-4', 'x-ai/grok-4', 'grok-3', 'llama-', 'qwen', 'deepseek-', 'mistral-', 'mimo-'];
+const ROUTSTR_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_6_DEFAULT_CANDIDATES, 'gpt-6.2-astra', 'openai/gpt-6.2-astra', 'gpt-6-astra', 'openai/gpt-6-astra', 'gpt-6.1-sol', 'openai/gpt-6.1-sol', 'gpt-5.5', 'openai/gpt-5.5', 'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-sonnet-4.6'];
 const ROUTSTR_EXCLUDE = ['codex', 'audio', 'image', 'oss', 'safeguard', 'coder', 'embed', 'tts', 'whisper', 'beta', 'preview', 'free', 'gratis'];
 const ROUTSTR_PRIVATE_REQUEST_TIMEOUT_MS = 180000;
 const ROUTSTR_PRIVATE_MAX_OUTPUT_TOKENS = 4096;

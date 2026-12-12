@@ -83,48 +83,64 @@ afterEach(() => {
 });
 
 describe('API provider runtime behavior', () => {
-  it('promotes current November releases and retires superseded recommendations across providers', () => {
+  it('promotes current releases and retires superseded recommendations across providers', () => {
     for (const provider of ['openrouter', 'ppq', 'routstr', 'venice', 'custom']) {
       const current = (provider === 'venice'
-        ? ['qwen-4-max', 'gemini-4-neon', 'claude-fable-5-2', 'openai-gpt-62-sol', 'openai-gpt-62-astra']
-        : ['qwen/qwen4-max', 'google/gemini-4-neon', 'anthropic/claude-fable-5.2', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-astra'])
+        ? ['qwen-4-max', 'gemini-4-neon', 'claude-fable-5-2', 'openai-gpt-62-sol', 'openai-gpt-63-astra', 'z-ai-glm-5-4']
+        : ['qwen/qwen4-max', 'google/gemini-4-neon', 'anthropic/claude-fable-5.2', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4'])
         .map(id => ({ id }));
       const old = ['qwen/qwen3-max', 'google/gemini-3.8-flash', 'gemini-3-8-flash',
         'anthropic/claude-fable-5.1', 'claude-fable-5-1', 'openai/gpt-6-sol', 'openai-gpt-6-sol',
         'openai/gpt-6-astra', 'openai-gpt-6-astra', 'openai/gpt-6.1-sol', 'openai-gpt-61-sol',
-        'openai/gpt-5.4', 'openai-gpt-55'].map(id => ({ id }));
-      expect(selectLatestRecommendedModels(provider, [...old, ...current])).toEqual(current);
+        'openai/gpt-6.2-astra', 'openai-gpt-62-astra',
+        'openai/gpt-5.4', 'openai-gpt-55', 'z-ai/glm-5.3', 'z-ai-glm-5-3', 'z-ai/glm-5.2'].map(id => ({ id }));
+      const supersededGlmFlash = [{ id: provider === 'venice' ? 'z-ai-glm-5-3-flash' : 'z-ai/glm-5.3-flash' }];
+      expect(selectLatestRecommendedModels(provider, [...old, ...current, ...supersededGlmFlash])).toEqual(current);
+      expect(selectLatestRecommendedModels(provider, [...old, ...supersededGlmFlash, ...current]).map(m => m.id).sort())
+        .toEqual(current.map(m => m.id).sort());
       expect(selectLatestRecommendedModels(provider, old)).toEqual([]);
+      // GLM 5.3 Flash remains the GLM fallback when a provider has not listed GLM 5.4 yet.
+      expect(selectLatestRecommendedModels(provider, supersededGlmFlash)).toEqual(supersededGlmFlash);
       for (const suffix of ['-preview', '-cyber', '-coder', '-distill']) {
         for (const model of current) expect(isRecommendedModel(provider, model.id + suffix), model.id + suffix).toBe(false);
       }
-      for (const model of current.slice(-2)) {
+      for (const model of current.slice(-3)) {
         expect(isRecommendedModel(provider, model.id + '-pro')).toBe(false);
         expect(isRecommendedModel(provider, model.id + ':batch')).toBe(false);
-        expect(isRecommendedModel(provider, model.id + '-20261117')).toBe(true);
+        expect(isRecommendedModel(provider, model.id + ':free')).toBe(false);
+        expect(isRecommendedModel(provider, model.id + '-20261211')).toBe(true);
       }
       expect(isRecommendedModel(provider, 'other/qwen4-max')).toBe(false);
+      expect(isRecommendedModel(provider, 'other/glm-5.4')).toBe(false);
       expect(isRecommendedModel(provider, 'openai/gpt-6.1-terra')).toBe(false);
     }
+    expect(isRecommendedModel('venice', 'zai-org-glm-5-4')).toBe(true);
+    expect(isRecommendedModel('venice', 'e2ee-glm-5-4')).toBe(false);
+    expect(isRecommendedModel('routstr', 'tinfoil-glm-5-4')).toBe(false);
+    expect(isRecommendedModel('ppq', 'private/glm-5-4')).toBe(false);
+    expect(isRecommendedModel('ollama', 'glm-5.4')).toBe(false);
   });
 
-  it('keeps GPT Sol separate from Astra and prefers the base Neon route', () => {
+  it('keeps GPT Sol separate from Astra and prefers base Neon and GLM 5.4 routes', () => {
     const sol = { id: 'openai/gpt-6.2-sol' };
-    const astra = { id: 'openai/gpt-6.2-astra' };
+    const astra = { id: 'openai/gpt-6.3-astra' };
+    const glm54 = { id: 'z-ai/glm-5.4' };
     const fable = { id: 'anthropic/claude-fable-5.2' };
     const hydrogen = { id: 'google/gemini-4-hydrogen' };
     const neon = { id: 'google/gemini-4-neon' };
     const qwen = { id: 'qwen/qwen4-max' };
-    const models = [sol, astra, fable, neon, qwen];
+    const models = [sol, astra, glm54, fable, neon, qwen];
     expect(selectLatestRecommendedModels('openrouter', models.flatMap(model => [{ id: model.id + ':batch' }, model]))).toEqual(models);
     expect(selectLatestModelFamilies([
       { id: 'openai-gpt-6-sol' }, { id: 'openai-gpt-61-sol' },
       { id: 'openai-gpt-62-sol-pro' }, { id: 'openai-gpt-62-sol' },
       { id: 'openai-gpt-6-astra' }, { id: 'openai-gpt-62-astra' },
+      { id: 'openai-gpt-63-astra-pro' }, { id: 'openai-gpt-63-astra' },
+      { id: 'z-ai-glm-5-3-flash' }, { id: 'z-ai-glm-5-4' },
       { id: 'google/gemini-3.8-flash' }, hydrogen,
       { id: neon.id + ':batch' }, neon,
       { id: 'anthropic/claude-fable-5.1' }, fable,
-    ])).toEqual([{ id: 'openai-gpt-62-sol' }, { id: 'openai-gpt-62-astra' }, hydrogen, neon, fable]);
+    ])).toEqual([{ id: 'openai-gpt-62-sol' }, { id: 'openai-gpt-63-astra' }, { id: 'z-ai-glm-5-4' }, hydrogen, neon, fable]);
   });
 
   it('discovers new releases with original pricing and vision metadata while preserving saved older selections', async () => {
@@ -232,18 +248,19 @@ describe('API provider runtime behavior', () => {
 
   it('shows Sol alongside Astra after a PPQ catalog refresh and excludes Nano', async () => {
     const sol = { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' };
-    const astra = { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' };
+    const astra = { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' };
+    const oldAstra = { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' };
     const nano = { id: 'gpt-5.4-nano', name: 'GPT-5.4 Nano' };
     const solPro = { id: `${sol.id}-pro`, name: 'A GPT-6.2 Sol Pro' };
-    (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [nano, solPro, sol, { ...astra, enabled: false }] }));
+    (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [nano, solPro, oldAstra, sol, { ...astra, enabled: false }] }));
     const initial = await fetchPpqModels();
-    expect(initial.map(model => model.id)).toContain(nano.id);
+    expect(initial.map(model => model.id)).toEqual(expect.arrayContaining([nano.id, oldAstra.id]));
     expect(selectLatestRecommendedModels('ppq', initial)).toEqual([sol]);
     expect(getPpqModel()).toBe(sol.id);
 
-    (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [nano, sol, astra] }));
+    (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [nano, oldAstra, sol, astra] }));
     const refreshed = await fetchPpqModels();
-    expect(selectLatestRecommendedModels('ppq', refreshed)).toEqual([astra, sol]);
+    expect(selectLatestRecommendedModels('ppq', refreshed)).toEqual([sol, astra]);
     expect(getPpqModel()).toBe(sol.id);
   });
 
@@ -251,9 +268,10 @@ describe('API provider runtime behavior', () => {
     localStorage.setItem('labcharts-routstr-node', 'https://node.example.com/');
     for (const fetchModels of [fetchPpqModels, fetchRoutstrModels]) {
       for (const prefix of ['', 'openai/']) {
-        const astra = { id: prefix + 'gpt-6.2-astra', name: 'GPT-6.2 Astra', enabled: true };
-        (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [astra] }));
-        expect(await fetchModels()).toEqual([astra]);
+        const astra = { id: prefix + 'gpt-6.3-astra', name: 'GPT-6.3 Astra', enabled: true };
+        const oldAstra = { id: prefix + 'gpt-6.2-astra', name: 'GPT-6.2 Astra', enabled: true };
+        (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: [oldAstra, astra] }));
+        expect(await fetchModels()).toEqual([astra, oldAstra]);
       }
     }
   });
@@ -262,7 +280,7 @@ describe('API provider runtime behavior', () => {
     for (const provider of ['openrouter', 'routstr', 'ppq', 'custom', 'venice']) {
       const prefix = provider === 'venice' ? 'openai-' : 'openai/';
       const sol = { id: prefix + 'gpt-6.2-sol' };
-      const astra = { id: prefix + 'gpt-6.2-astra' };
+      const astra = { id: prefix + 'gpt-6.3-astra' };
       const catalog = [sol, { id: prefix + 'gpt-5.4-nano' }, { id: prefix + 'gpt-5.4-mini' }];
       expect(selectLatestRecommendedModels(provider, catalog)).toEqual([sol]);
       expect(selectLatestRecommendedModels(provider, [...catalog, astra])).toEqual([sol, astra]);
@@ -360,8 +378,8 @@ describe('API provider runtime behavior', () => {
     (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({
       data: [
         {
-          id: 'openai/gpt-6.2-astra',
-          name: 'GPT 6.2 Astra',
+          id: 'openai/gpt-6.3-astra',
+          name: 'GPT 6.3 Astra',
           pricing: { prompt: '0.000008', completion: '0.000040' },
           architecture: { modality: 'text->text' },
         },
@@ -441,7 +459,7 @@ describe('API provider runtime behavior', () => {
       'anthropic/claude-sonnet-4.6',
       'anthropic/claude-sonnet-5',
       'z-ai/glm-5.3-flash',
-      'openai/gpt-6.2-astra',
+      'openai/gpt-6.3-astra',
       'moonshotai/kimi-k3',
       'google/gemini-3.5-flash',
       'openai/gpt-5.5',
@@ -456,7 +474,7 @@ describe('API provider runtime behavior', () => {
       'z-ai/glm-5.3-flash': { input: 0.075, output: 0.25 },
       'moonshotai/kimi-k2.7-code': { input: 0.56, output: 3.5 },
       'moonshotai/kimi-k3': { input: 3, output: 15 },
-      'openai/gpt-6.2-astra': { input: 8, output: 40 },
+      'openai/gpt-6.3-astra': { input: 8, output: 40 },
     });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-openrouter-pricing'))['qwen/qwen3.8-27b']!.input).toBeCloseTo(0.4);
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-openrouter-pricing'))['qwen/qwen3.8-27b']!.output).toBe(3);
@@ -472,7 +490,7 @@ describe('API provider runtime behavior', () => {
     expect(localStorage.getItem('labcharts-openrouter-model')).toBe('z-ai/glm-5.3-flash');
     expect(catalogChanged).toHaveBeenCalled();
 
-    expect(await fetchOpenRouterModelPricing('openai/gpt-6.2-astra')).toEqual({ input: 8, output: 40 });
+    expect(await fetchOpenRouterModelPricing('openai/gpt-6.3-astra')).toEqual({ input: 8, output: 40 });
 
     localStorage.setItem('labcharts-openrouter-pricing', '{}');
     updateKeyCache('labcharts-openrouter-key', 'sk-or');
@@ -992,42 +1010,50 @@ describe('API provider runtime behavior', () => {
     expect(staleCacheBodies[1]).not.toHaveProperty('reasoning');
   });
 
-  it('uses supported Chat Completions parameters for GPT-6.2 on a direct OpenAI connection', async () => {
+  it('uses supported Chat Completions parameters for GPT-6.2/6.3 on a direct OpenAI connection', async () => {
     setCustomApiUrl('https://api.openai.com/v1');
-    setCustomApiModel('gpt-6.2-sol');
     updateKeyCache('labcharts-custom-key', 'sk-custom');
     const request = { messages: [{ role: 'user', content: 'Hello' }], temperature: 0, reasoningEffort: 'none' };
-    await expect(callCustomAPI({ ...request, tools: [{
-      type: 'function', function: { name: 'read_example', description: 'Read an example', parameters: { type: 'object', properties: {} } },
-    }] })).rejects.toMatchObject({ code: 'ai_tools_unsupported' });
-    expect(fetch).not.toHaveBeenCalled();
+    for (const modelId of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']) {
+      (fetch as Mock<typeof realFetch>).mockClear();
+      setCustomApiModel(modelId);
+      await expect(callCustomAPI({ ...request, tools: [{
+        type: 'function', function: { name: 'read_example', description: 'Read an example', parameters: { type: 'object', properties: {} } },
+      }] })).rejects.toMatchObject({ code: 'ai_tools_unsupported' });
+      expect(fetch).not.toHaveBeenCalled();
 
-    (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{}' } }] }));
-    await expect(callCustomAPI({ ...request, jsonMode: true })).resolves.toMatchObject({ text: '{}' });
-    const [url, init] = (fetch as Mock<typeof realFetch>).mock.calls[0]!;
-    expect(url).toBe('https://api.openai.com/v1/chat/completions');
-    const body = JSON.parse(String(init!.body));
-    expect(body).toMatchObject({ model: 'gpt-6.2-sol', reasoning_effort: 'low', max_completion_tokens: 4096, response_format: { type: 'json_schema' } });
-    expect(body).not.toHaveProperty('temperature');
+      (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: '{}' } }] }));
+      await expect(callCustomAPI({ ...request, jsonMode: true })).resolves.toMatchObject({ text: '{}' });
+      const [url, init] = (fetch as Mock<typeof realFetch>).mock.calls[0]!;
+      expect(url).toBe('https://api.openai.com/v1/chat/completions');
+      const body = JSON.parse(String(init!.body));
+      expect(body).toMatchObject({ model: modelId, reasoning_effort: 'low', max_completion_tokens: 4096, response_format: { type: 'json_schema' } });
+      expect(body).not.toHaveProperty('temperature');
+    }
   });
 
   it('reports model capabilities across providers', () => {
+    expect(needsMaxCompletionTokens('openai/gpt-6.3-astra')).toBe(true);
+    expect(needsMaxCompletionTokens('gpt-6.3-astra')).toBe(true);
     expect(needsMaxCompletionTokens('openai/gpt-6.2-astra')).toBe(true);
     expect(needsMaxCompletionTokens('gpt-6.2-astra')).toBe(true);
     for (const provider of ['openrouter', 'routstr', 'ppq', 'custom', 'venice']) {
       const prefix = provider === 'venice' ? 'openai-' : provider === 'openrouter' ? 'openai/' : '';
-      const astra = { id: prefix + 'gpt-6.2-astra', name: 'GPT-6.2 Astra', enabled: true };
+      const astra = { id: prefix + (provider === 'venice' ? 'gpt-63-astra' : 'gpt-6.3-astra'), name: 'GPT-6.3 Astra', enabled: true };
+      const oldAstra = { id: prefix + (provider === 'venice' ? 'gpt-62-astra' : 'gpt-6.2-astra'), name: 'GPT-6.2 Astra', enabled: true };
       const oldModels = ['sol', 'terra', 'luna'].map(tier => ({
         id: prefix + 'gpt-5.6-' + tier,
       }));
       expect(isRecommendedModel(provider, astra.id)).toBe(true);
+      expect(isRecommendedModel(provider, oldAstra.id)).toBe(false);
       for (const model of oldModels) expect(isRecommendedModel(provider, model.id)).toBe(false);
       expect(selectLatestRecommendedModels(provider, [
-        ...oldModels, { id: prefix + 'gpt-5.4' }, astra,
+        ...oldModels, oldAstra, { id: prefix + 'gpt-5.4' }, astra,
       ])).toEqual([astra]);
     }
     for (const provider of ['routstr', 'ppq', 'custom']) {
-      expect(isRecommendedModel(provider, 'openai/gpt-6.2-astra')).toBe(true);
+      expect(isRecommendedModel(provider, 'openai/gpt-6.3-astra')).toBe(true);
+      expect(isRecommendedModel(provider, 'openai/gpt-6.2-astra')).toBe(false);
       expect(isRecommendedModel(provider, 'openai/gpt-6.2-sol')).toBe(true);
     }
     expect(needsMaxCompletionTokens('openai/gpt-5.4')).toBe(true);
@@ -1151,12 +1177,13 @@ describe('API provider runtime behavior', () => {
       { id: 'openai-gpt-55', name: 'GPT-5.5' },
       { id: 'openai-gpt-6-astra', name: 'GPT-6 Astra' },
       { id: 'openai-gpt-62-astra', name: 'GPT-6.2 Astra' },
+      { id: 'openai-gpt-63-astra', name: 'GPT-6.3 Astra' },
       { id: 'openai-gpt-56-luna:batch', name: 'GPT-5.6 Luna batch' },
       { id: 'openai-gpt-56-luna', name: 'GPT-5.6 Luna' },
       { id: 'openai-gpt-56-sol', name: 'GPT-5.6 Sol' },
       { id: 'openai-gpt-56-terra', name: 'GPT-5.6 Terra' },
     ])).toEqual([
-      { id: 'openai-gpt-62-astra', name: 'GPT-6.2 Astra' },
+      { id: 'openai-gpt-63-astra', name: 'GPT-6.3 Astra' },
     ]);
     expect(selectLatestRecommendedModels('openrouter', [
       { id: 'anthropic/claude-fable-5', name: 'Claude Fable 5' },
@@ -1169,10 +1196,11 @@ describe('API provider runtime behavior', () => {
       { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon' },
       { id: 'z-ai/glm-5.2', name: 'GLM 5.2' },
       { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' },
+      { id: 'z-ai/glm-5.4', name: 'GLM 5.4' },
     ])).toEqual([
       { id: 'anthropic/claude-fable-5.2', name: 'Claude Fable 5.2' },
       { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon' },
-      { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' },
+      { id: 'z-ai/glm-5.4', name: 'GLM 5.4' },
     ]);
     expect(selectLatestRecommendedModels('openrouter', [
       { id: 'moonshotai/kimi-k3-fastapi', name: 'Kimi K3 FastAPI' },
