@@ -97,7 +97,7 @@ describe('marker schema compatibility contract', () => {
     expect(Object.keys(facadeMarkerSchema)).toEqual(EXPECTED_CATEGORIES);
     expect(dotKeys).toHaveLength(211);
     expect(new Set(dotKeys).size).toBe(dotKeys.length);
-    expect(checksum).toBe('59d08fb47787cb6487682f36eb3a0afef1c33e63cc11ba27aaac7d09f89c91d8');
+    expect(checksum).toBe('33a1beb7abe57180cde6f14f1165dc6bf0a987c2603810aa22a980154fc9ff6e');
   });
 
   it('accounts for reference-range coverage across every built-in marker', () => {

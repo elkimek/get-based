@@ -103,7 +103,9 @@ function isOutsideReferenceRange(item: ScorePart) {
 }
 
 export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], flags: string[]) {
-  // Prefer gold-standard ApoB over Non-HDL / LDL fallback when ApoB is present.
+  // Prefer ApoB over Non-HDL / LDL fallback when ApoB is present, and include
+  // metabolic-lipid balance (AIP, or triglycerides fallback) when available so
+  // Cardiovascular Lipids is not reduced to a single lipoprotein number.
   if (def.id === 'cardiovascularLipoprotein') {
     const apoB = available.find(i => i.key === 'apoB' && !i.profileContextOnly && Number.isFinite(i.partial));
     if (apoB) {
@@ -122,6 +124,23 @@ export function applyPanelContext(def: ScoreDefinition, available: ScorePart[], 
         flags.push('Scored from standard lipids (Non-HDL / LDL); ApoB directly counts atherogenic particles and improves precision when available.');
       }
     }
+    const aip = available.find(i => i.key === 'aip' && !i.profileContextOnly && Number.isFinite(i.partial));
+    const tg = available.find(i => i.key === 'triglycerides' && !i.profileContextOnly && Number.isFinite(i.partial));
+    if (aip) {
+      aip.core = true;
+      aip.weight = 0.8;
+    } else if (tg) {
+      tg.core = true;
+      tg.weight = 0.5;
+    }
+    return;
+  }
+
+  // Include active Free T3 in the headline Thyroid Coherence core whenever it
+  // is present and interpretable, without penalizing TSH + FT4-only panels.
+  if (def.id === 'thyroidCoherence') {
+    const ft3 = available.find(i => i.key === 'ft3' && !i.profileContextOnly && Number.isFinite(i.partial));
+    if (ft3) ft3.core = true;
     return;
   }
 

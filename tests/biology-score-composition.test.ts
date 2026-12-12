@@ -89,12 +89,12 @@ it('keeps a useful sparse domain visible without a premature overview or histori
   expect(score(d, 'cardiovascularLipoprotein').overviewMembership!.label).toBe('Ready for overview');
 });
 
-it('uses TSH and FT4 as the core, keeping FT3 results and exceptions additional', () => {
+it('keeps TSH+FT4 complete on 2-marker panels while activating FT3 as a core contributor when measured', () => {
   const d = add(data(), 'thyroid.tsh', 1.5); add(d, 'thyroid.ft4', 16);
   const before = score(d, 'thyroidCoherence'); add(d, 'thyroid.ft3', 50);
   const after = score(d, 'thyroidCoherence');
-  expect(before.coreTotal).toBe(2); expect(after.score).toBe(before.score);
-  expect(item(after, 'ft3')!.core).toBe(false); expect(after.attention).toContain('T3');
+  expect(before.coreTotal).toBe(2); expect(after.score!).toBeLessThan(before.score!);
+  expect(item(after, 'ft3')!.core).toBe(true); expect(after.attention).toContain('T3');
 });
 
 it('ApoA1-related ratios cannot dilute an unfavorable ApoB core result', () => {

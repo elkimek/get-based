@@ -108,7 +108,7 @@ test('chat prompt context attestation and discussion prompt helpers cover browse
     const builtInPersona = promptContext.buildPersonalityPrompt({ promptAddition: 'Use evidence.' }, null);
     outcomes.personalityPromptsCoverCustomAndBuiltIn =
       JSON.parse(customPersona.split('\n').at(-1)!).preferences === 'Challenge weak claims.'
-      && customPersona.includes('subordinate to shared safety and evidence rules')
+      && customPersona.includes('preserve data accuracy and shared prescription-safety boundaries')
       && JSON.parse(builtInPersona.split('\n').at(-1)!).preferences === 'Use evidence.'
       && promptContext.buildPersonalityPrompt({ id: 'custom_empty' }, { promptText: '' }) === '';
 

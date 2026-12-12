@@ -10,10 +10,10 @@
   "slots": {
     "vitamins.vitaminD": {
       "freeActions": [
-        "Midday sun on arms/legs when UV index is ≥3 (UVB peaks 10am–2pm; at Central European latitudes UVB is minimal from October to March — avoid burning)",
-        "Gradual morning outdoor light builds skin photoadaptation — start with 10–15 min based on skin type",
-        "Spend time outdoors barefoot on natural ground alongside daylight exposure",
-        "Regular cold exposure and outdoor movement support general metabolic and circadian health"
+        "Midday sun with generous skin exposed when UV index is ≥3 (UVB peaks 10am–2pm; at mid/high latitudes UVB is minimal from October to March — pace exposure to avoid burning)",
+        "Morning outdoor sunlight without sunscreen builds gradual photoadaptation — start with 10–15 min based on skin type",
+        "Ground barefoot on natural earth alongside sunlight exposure",
+        "Cold exposure after sun and regular outdoor movement support circadian and metabolic signaling"
       ],
       "productForms": [
         "UVB light panel",
@@ -72,8 +72,8 @@
     "electrolytes.magnesium": {
       "freeActions": [
         "Drink mineral-rich spring water throughout the day",
-        "Reduce chronic stress and high alcohol/caffeine intake, which increase urinary magnesium loss",
-        "Spend time outdoors and prioritize consistent sleep — circadian disruption increases stress-driven magnesium depletion"
+        "Ground barefoot on natural earth and use Epsom salt baths for relaxation and evening recovery",
+        "Reduce chronic stress, evening artificial light, and excess alcohol/caffeine, which accelerate magnesium loss"
       ],
       "foodForms": [
         "Pumpkin seeds",
@@ -146,8 +146,8 @@
       ],
       "label": "Zinc",
       "freeActions": [
-        "Prioritize bioavailable animal zinc sources (oysters, beef) or soak/sprout seeds and legumes to reduce phytates that block absorption",
-        "Pair with morning sunlight, restorative sleep, and a low-stress evening environment (phone out of bedroom, WiFi off at night)"
+        "Prioritize bioavailable animal zinc sources (oysters, grass-fed beef) or soak/sprout seeds and legumes to reduce phytates",
+        "Pair morning outdoor sunlight with restorative sleep and lower bedroom nnEMF (phone out of bedroom, WiFi off at night)"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/3630857/"
@@ -276,9 +276,9 @@
     },
     "lipids.ldl": {
       "freeActions": [
-        "Increase soluble fiber and reduce ultra-processed foods and refined fats",
-        "Morning sunlight + daily outdoor movement to support circadian lipid clearance",
-        "Prioritize restorative sleep in darkness and limit late-night artificial light"
+        "Reduce oxidative drivers — seed oils, ultra-processed foods, late-night artificial light, and excess bedroom nnEMF",
+        "Morning sunlight, daily outdoor movement, and cold exposure to support circadian lipid turnover",
+        "Prioritize 7–9h sleep in darkness and include soluble fiber from whole foods; evaluate LDL alongside TG/HDL, ApoB, and hs-CRP"
       ],
       "foodForms": [
         "Oats/soluble fiber",
@@ -315,8 +315,8 @@
       "label": "Selenium (Thyroid)",
       "freeActions": [
         "Morning outdoor sunlight within 30 min of waking — TSH has a strong circadian rhythm entrained by light",
-        "Sleep 7–9h in complete darkness (sleep loss disrupts overnight TSH pulsatility)",
-        "Ensure adequate iodine and selenium from whole foods and avoid extreme caloric restriction"
+        "Sleep 7–9h in complete darkness and minimize bedroom nnEMF (phone away from neck/head, WiFi off at night)",
+        "Use filtered water (reduce fluoride/chlorine), get whole-food iodine and selenium, and avoid chronic under-eating"
       ],
       "references": [
         "https://pubmed.ncbi.nlm.nih.gov/38243784/"
@@ -359,8 +359,8 @@
       "freeActions": [
         "Sleep 7–9h in a dark, cool room (below 19°C) — testosterone peaks during overnight sleep and drops rapidly with sleep debt",
         "Heavy compound resistance training (squat, deadlift, press) with adequate recovery",
-        "Morning outdoor sunlight within 30 min of waking to anchor circadian hormone rhythms",
-        "Keep electronics out of the bedroom and avoid heat/phone exposure directly against the groin"
+        "Morning outdoor sunlight within 30 min of waking and gradual cold exposure to anchor circadian HPG signaling",
+        "Reduce nnEMF and heat exposure — phone out of bedroom, WiFi off at night, keep phones/laptops off the groin"
       ],
       "foodForms": [
         "Oysters",
@@ -985,10 +985,10 @@
     },
     "lipids.cholesterol": {
       "freeActions": [
-        "Increase soluble fiber (oats, legumes, psyllium) to bind bile acids and increase hepatic LDL clearance",
-        "Replace refined carbohydrates and ultra-processed foods with whole foods and olive oil",
-        "Regular outdoor movement, morning sunlight, and cold exposure to support overall cardiometabolic health",
-        "Evaluate total cholesterol alongside ApoB, LDL-C, HDL-C, triglycerides, and personal/family risk"
+        "Morning and midday outdoor sunlight (UVB converts skin 7-dehydrocholesterol toward vitamin D; circadian light regulates hepatic lipid metabolism)",
+        "Cold exposure and regular outdoor movement to support brown fat, bile acid turnover, and HDL/TG balance",
+        "Eliminate refined seed oils and ultra-processed foods — focus on oxidative stress and metabolic health, not total cholesterol in isolation",
+        "Evaluate total cholesterol alongside TG/HDL ratio, ApoB, HDL-C, fasting insulin, thyroid status, and hs-CRP"
       ],
       "foodForms": [
         "Fatty fish — salmon, sardines, mackerel (omega-3s improve the HDL fraction within total cholesterol)",

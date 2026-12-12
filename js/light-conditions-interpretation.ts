@@ -30,17 +30,16 @@ export function _solarZenithAngle(date: Date, coords: SolarCoordinates | null | 
   }
 }
 
-// Current-condition interpretation follows the WHO UVI protection bands.
-// UVI is erythema-weighted, so this widget deliberately does not infer
-// vitamin-D synthesis or a personal burn time from the scalar value.
+// Current-condition UVI bands framed for photobiology: UVB synthesis window
+// alongside burn-risk pacing (MED math lives in the session model).
 export function _uviConditionLabel(uvi: NumericReading) {
   if (!Number.isFinite(uvi)) return '';
   if (uvi! < 1) return 'Very low UV';
   if (uvi! < 3) return 'Low UV';
-  if (uvi! < 6) return 'Moderate UV · protection recommended';
-  if (uvi! < 8) return 'High UV · protection needed';
-  if (uvi! < 11) return 'Very high UV · extra protection';
-  return 'Extreme UV · avoid unprotected exposure';
+  if (uvi! < 6) return 'Moderate UV · active UVB window';
+  if (uvi! < 8) return 'High UV · strong UVB, watch MED';
+  if (uvi! < 11) return 'Very high UV · brief sessions, high burn risk';
+  return 'Extreme UV · rapid burn risk';
 }
 
 // Format minutes as "Xh Ym" / "Xm" / "<1m"
@@ -126,7 +125,7 @@ export function _computeUvaWindow(coords: SolarCoordinates | null | undefined, d
   return { firstUVA, lastUVA, continuousUva: false };
 }
 
-export const SHADOW_RULE_HINT = 'Shadow rule: when your shadow is shorter than you, UV is high (strong sunburn risk). When shadow is longer than you, UV is weak. Used by dermatology orgs as a no-meter outdoor heuristic.';
+export const SHADOW_RULE_HINT = 'Shadow rule: when your shadow is shorter than you, the sun is above ~45° — active UVB / vitamin D synthesis window with faster burn accumulation. When longer than you, UVB is low while UVA, visible, and NIR remain present.';
 
 // Friendly cloud-cover narrative — "Overcast" / "Partly cloudy" / "Clear sky".
 export function _cloudNarrative(percent: NumericReading) {
