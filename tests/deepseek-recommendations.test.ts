@@ -149,7 +149,11 @@ describe('DeepSeek current-family recommendations', () => {
     const rev1214 = { id: 'deepseek/deepseek-v4.1-flash-1214' };
     const rollingTee = { id: '~deepseek/deepseek-flash-latest:tee' };
     const rolling = { id: '~deepseek/deepseek-flash-latest' };
+    const bareRollingLatest = { id: 'deepseek-flash-latest' };
+    const bareRolling = { id: 'deepseek-flash' };
     expect(findPreferredModel([base, rev1017, rev1214, rollingTee, rolling], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rolling);
+    expect(findPreferredModel([rev1214, bareRollingLatest], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(bareRollingLatest);
+    expect(findPreferredModel([rev1214, bareRolling], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(bareRolling);
     expect(findPreferredModel([base, rev1017, rev1214], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rev1214);
     expect(findPreferredModel([base, rev1017], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rev1017);
     expect(findPreferredModel([{ id: 'deepseek-v4-1-flash' }, { id: 'deepseek-v4-1-flash-1017' }, { id: 'deepseek-v4-1-flash-1214' }], FLASH_DEFAULT_MODEL_CANDIDATES))

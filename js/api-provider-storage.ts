@@ -273,9 +273,9 @@ function ppqPrivateModelsCacheKnown() {
 export const FLASH_DEFAULT_MODEL_CANDIDATES = [
   // 1. Primary: Z-AI GLM 5.3 Flash (fast, capable, low cost)
   'z-ai/glm-5.3-flash', 'z-ai-glm-5-3-flash', 'zai-org-glm-5-3-flash', 'glm-5.3-flash', 'glm-5-3-flash',
-  // 2. Fallback 1: DeepSeek Flash (rolling alias -> V4.1 Flash 1214 -> 1017 -> base)
-  '~deepseek/deepseek-flash-latest', 'deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-flash',
-  'deepseek-flash-latest', 'deepseek-v4.1-flash-1214', 'deepseek-v4-1-flash-1214', 'deepseek-ai/deepseek-v4.1-flash-1214', 'deepseek-flash',
+  // 2. Fallback 1: DeepSeek Flash (rolling aliases -> V4.1 Flash 1214 -> 1017 -> base)
+  '~deepseek/deepseek-flash-latest', 'deepseek/deepseek-flash-latest', 'deepseek-flash-latest', 'deepseek/deepseek-flash', 'deepseek-flash',
+  'deepseek/deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1214', 'deepseek-v4-1-flash-1214', 'deepseek-ai/deepseek-v4.1-flash-1214',
   'deepseek/deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1017', 'deepseek-v4-1-flash-1017',
   'deepseek/deepseek-v4.1-flash', '~deepseek/deepseek-v4.1-flash', 'deepseek-v4.1-flash', 'deepseek-v4-1-flash',
   // 3. Fallback 2: Grok 4.1 Fast / Grok 4
