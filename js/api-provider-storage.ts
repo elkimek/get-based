@@ -273,9 +273,11 @@ function ppqPrivateModelsCacheKnown() {
 export const FLASH_DEFAULT_MODEL_CANDIDATES = [
   // 1. Primary: Z-AI GLM 5.3 Flash (fast, capable, low cost)
   'z-ai/glm-5.3-flash', 'z-ai-glm-5-3-flash', 'zai-org-glm-5-3-flash', 'glm-5.3-flash', 'glm-5-3-flash',
-  // 2. Fallback 1: DeepSeek Flash / V4.1 Flash
-  'deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-flash', '~deepseek/deepseek-v4.1-flash',
-  'deepseek-v4.1-flash', 'deepseek-v4-1-flash', 'deepseek-flash',
+  // 2. Fallback 1: DeepSeek Flash (rolling alias -> V4.1 Flash 1214 -> 1017 -> base)
+  '~deepseek/deepseek-flash-latest', 'deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-flash',
+  'deepseek-flash-latest', 'deepseek-v4.1-flash-1214', 'deepseek-v4-1-flash-1214', 'deepseek-ai/deepseek-v4.1-flash-1214', 'deepseek-flash',
+  'deepseek/deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1017', 'deepseek-v4-1-flash-1017',
+  'deepseek/deepseek-v4.1-flash', '~deepseek/deepseek-v4.1-flash', 'deepseek-v4.1-flash', 'deepseek-v4-1-flash',
   // 3. Fallback 2: Grok 4.1 Fast / Grok 4
   'x-ai/grok-4.1-fast', 'grok-41-fast', 'grok-4.1-fast', 'x-ai/grok-4', 'grok-4',
 ] as const;
@@ -302,7 +304,11 @@ function modelMatchesPreferredId(modelId: unknown, preferredId: unknown) {
 
 function findPreferredStoredModel(models: StoredProviderModel[], preferredIds: readonly unknown[]) {
   for (const id of preferredIds) {
-    const found = models.find(function(model) { return modelMatchesPreferredId(model?.id, id); });
+    if (!id) continue;
+    const normalizedPreferred = normalizedPreferredModelId(id);
+    const found = models.find(function(model) { return model?.id === id; })
+      || models.find(function(model) { return normalizedPreferredModelId(model?.id) === normalizedPreferred; })
+      || models.find(function(model) { return modelMatchesPreferredId(model?.id, id); });
     if (found) return found;
   }
   return null;

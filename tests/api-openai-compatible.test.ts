@@ -355,8 +355,28 @@ describe('native tool-call transport', () => {
       {},
       { useProxy: false, fetchImpl },
     );
+    await callOpenAICompatibleAPI(
+      'https://openrouter.ai/api/v1/chat/completions',
+      'test-key',
+      '~deepseek/deepseek-flash-latest',
+      'OpenRouter',
+      { messages: [{ role: 'user', content: 'summarize' }], maxTokens: 500, forceNonStream: true },
+      {},
+      { useProxy: false, fetchImpl },
+    );
+    await callOpenAICompatibleAPI(
+      'https://openrouter.ai/api/v1/chat/completions',
+      'test-key',
+      'deepseek/deepseek-v4.1-flash-1214',
+      'OpenRouter',
+      { messages: [{ role: 'user', content: 'summarize' }], maxTokens: 500, forceNonStream: true },
+      {},
+      { useProxy: false, fetchImpl },
+    );
 
     expect(bodies[0]!.max_tokens).toBe(16384);
     expect(bodies[1]!.max_tokens).toBe(500);
+    expect(bodies[2]!.max_tokens).toBe(16384);
+    expect(bodies[3]!.max_tokens).toBe(16384);
   });
 });

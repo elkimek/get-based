@@ -242,10 +242,14 @@ export function modelMatchesPreferredId(modelId: unknown, preferredId: unknown) 
 
 export function findPreferredModel<Model extends StoredProviderModel>(models: Model[], preferredIds: readonly unknown[]) {
   for (const id of preferredIds) {
+    if (!id) continue;
     const gpt6Id = gpt6ResponsesBaseModelId(id);
+    const normalizedPreferred = normalizedModelId(id);
     const found = gpt6Id
       ? models.find(model => model?.id === id) || models.find(model => gpt6ResponsesBaseModelId(model?.id) === gpt6Id)
-      : models.find(model => modelMatchesPreferredId(model?.id, id));
+      : models.find(model => model?.id === id)
+        || models.find(model => normalizedModelId(model?.id) === normalizedPreferred)
+        || models.find(model => modelMatchesPreferredId(model?.id, id));
     if (found) return found;
   }
   return null;

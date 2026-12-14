@@ -287,6 +287,7 @@ test('current recommendations replace older releases while preserving the select
     localStorage.setItem('labcharts-openrouter-models', JSON.stringify([
       { id: 'deepseek/deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731' },
       { id: 'deepseek/deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash 1017' },
+      { id: 'deepseek/deepseek-v4.1-flash-1214', name: 'DeepSeek V4.1 Flash 1214' },
       { id: '~deepseek/deepseek-flash-latest', name: 'DeepSeek Flash Latest' },
       { id: 'deepseek/deepseek-v4-pro-0813', name: 'DeepSeek V4 Pro 0813' },
       { id: '~deepseek/deepseek-pro-latest', name: 'DeepSeek Pro Latest' },

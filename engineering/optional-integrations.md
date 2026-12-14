@@ -144,11 +144,12 @@ provider-specific fallbacks. Older models remain selectable when the provider
 still lists them, and a catalog refresh preserves a valid saved selection.
 Custom API connections to OpenAI use getbased's structured chat tool protocol
 with GPT-6.2/6.3 Sol and Astra because native tool calling requires the
-Responses API. Recommended models also include DeepSeek V4.1 Flash 1017 or the
-provider's current Flash alias, Qwen4-Max, Claude Fable 5.2, and Gemini 4 Neon.
-DeepSeek V4 Pro, its aliases, and other Gemini tiers appear under Other models
-when listed by the provider. PPQ's private recommendations use its exact
-published IDs for Kimi K3.1 Pro, DeepSeek V4.1 Flash and GLM 5.3. Provider
+Responses API. Recommended models also include DeepSeek V4.1 Flash 1214 or the
+provider's current Flash alias (falling back to earlier V4.1 Flash revisions
+such as 1017 where 1214 is not yet listed), Qwen4-Max, Claude Fable 5.2, and
+Gemini 4 Neon. DeepSeek V4 Pro, its aliases, and other Gemini tiers appear under
+Other models when listed by the provider. PPQ's private recommendations use its
+exact published IDs for Kimi K3.1 Pro, DeepSeek V4.1 Flash and GLM 5.3. Provider
 catalogs remain authoritative for availability, pricing and capabilities; a
 recommendation does not establish health-analysis accuracy or change the
 provider's privacy tier.

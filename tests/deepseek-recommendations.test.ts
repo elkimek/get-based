@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchOpenRouterModels, fetchPpqModels, fetchRoutstrModels, fetchVeniceModels,
-  isRecommendedModel, selectLatestRecommendedModels,
+  findPreferredModel, isRecommendedModel, selectLatestRecommendedModels,
 } from '../js/api.js';
+import { FLASH_DEFAULT_MODEL_CANDIDATES } from '../js/api-provider-storage.js';
 import { jsonResponse } from './helpers/http-responses.js';
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -13,7 +14,7 @@ const ids = (models: Array<{ id: string }>) => models.map(model => model.id).sor
 describe('DeepSeek current-family recommendations', () => {
   it.each(providers)('prefers the rolling Flash alias and keeps newer Pro releases eligible for %s', provider => {
     const catalog = [
-      'deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-v4.1-flash-1017',
+      'deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-v4.1-flash-1017', 'deepseek/deepseek-v4.1-flash-1214',
       '~deepseek/deepseek-v4-flash-latest', '~deepseek/deepseek-flash-latest',
       'deepseek/deepseek-v4-pro-0813', '~deepseek/deepseek-pro-latest',
       'deepseek/deepseek-v5-pro-20270101',
@@ -26,10 +27,11 @@ describe('DeepSeek current-family recommendations', () => {
   it.each(providers)('selects the newest release and revision across provider spellings for %s', provider => {
     for (const prefix of ['', 'deepseek/', 'deepseek-ai/']) {
       const catalog = ['deepseek-v4-flash-0731', 'deepseek-v4-1-flash', 'deepseek-v4.1-flash-1017:batch',
-        'deepseek-v4-1-flash-1017', 'deepseek-v4-pro', 'deepseek-v4-pro-0813', 'deepseek-v3.2']
+        'deepseek-v4-1-flash-1017', 'deepseek-v4.1-flash-1214:batch', 'deepseek-v4-1-flash-1214',
+        'deepseek-v4-pro', 'deepseek-v4-pro-0813', 'deepseek-v3.2']
         .map(id => ({ id: prefix + id }));
       expect(ids(selectLatestRecommendedModels(provider, catalog)))
-        .toEqual([prefix + 'deepseek-v4-1-flash-1017']);
+        .toEqual([prefix + 'deepseek-v4-1-flash-1214']);
     }
   });
 
@@ -60,8 +62,10 @@ describe('DeepSeek current-family recommendations', () => {
   it.each(providers)('does not promote specialized, legacy, third-party or unapproved private routes for %s', provider => {
     for (const id of ['deepseek-v3.2', 'deepseek-r1-0528', 'deepseek-v4-flash-vision-exp',
       'deepseek-v4-pro-preview', 'deepseek-v4-pro-coder', 'deepseek-v4-pro-0813-fast',
-      'deepseek-v4-flash-distill', 'other/deepseek-flash-latest', 'private/deepseek-flash-latest',
-      'tinfoil-deepseek-flash-latest', 'e2ee-deepseek-flash-latest']) {
+      'deepseek-v4-flash-distill', 'deepseek/deepseek-v4.1-flash-1214:tee',
+      'deepseek-v4-1-flash-1214-uncensored', 'deepseek-v4-1-flash-1214-ultrafast',
+      'other/deepseek-flash-latest', 'private/deepseek-flash-latest',
+      'tinfoil-deepseek-flash-latest', 'e2ee-deepseek-flash-latest', 'e2ee-deepseek-v4-1-flash-1214']) {
       expect(isRecommendedModel(provider, id), id).toBe(false);
     }
   });
@@ -114,16 +118,17 @@ describe('DeepSeek current-family recommendations', () => {
       ['routstr', fetchRoutstrModels], ['venice', fetchVeniceModels],
     ] as const) {
       const prefix = provider === 'venice' ? '' : 'deepseek/';
-      const revision = { id: prefix + 'deepseek-v4.1-flash-1017', name: 'DeepSeek Flash 1017', enabled: true, type: 'text',
+      const olderFlash = { id: prefix + 'deepseek-v4.1-flash-1017', name: 'DeepSeek Flash 1017', enabled: true, type: 'text' };
+      const revision = { id: prefix + 'deepseek-v4.1-flash-1214', name: 'DeepSeek Flash 1214', enabled: true, type: 'text',
         architecture: { input_modalities: ['text', 'image'] } };
       const old = { id: prefix + 'deepseek-v4-pro-0813', enabled: true, type: 'text' };
       const rolling = { id: '~deepseek/deepseek-flash-latest', enabled: true, type: 'text' };
       const disabled = { id: '~deepseek/deepseek-pro-latest', enabled: false, type: 'text' };
-      const rows = [old, revision, rolling, disabled];
+      const rows = [old, olderFlash, revision, rolling, disabled];
       localStorage.setItem(`labcharts-${provider}-model`, old.id);
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ data: rows })));
       const catalog = await fetchModels();
-      expect(ids(catalog)).toEqual(ids([old, revision, rolling]));
+      expect(ids(catalog)).toEqual(ids([old, olderFlash, revision, rolling]));
       expect(ids(selectLatestRecommendedModels(provider, catalog))).toEqual([rolling.id]);
       expect(localStorage.getItem(`labcharts-${provider}-model`)).toBe(old.id);
       if (provider !== 'venice') {
@@ -131,10 +136,23 @@ describe('DeepSeek current-family recommendations', () => {
         expect(vision).toContain(revision.id);
         expect(vision).not.toContain(rolling.id);
       }
-      // A missing rolling alias must expose the newest actual release instead.
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ data: [old, revision, { ...rolling, enabled: false }] })));
+      // A missing rolling alias must expose the newest actual release (1214 over 1017) instead.
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ data: [old, olderFlash, revision, { ...rolling, enabled: false }] })));
       const refreshed = await fetchModels();
       expect(ids(selectLatestRecommendedModels(provider, refreshed))).toEqual([revision.id]);
     }
+  });
+
+  it('prefers rolling Flash alias, then 1214, then 1017, over unversioned DeepSeek V4.1 Flash defaults and avoids TEE shadowing', () => {
+    const base = { id: 'deepseek/deepseek-v4.1-flash' };
+    const rev1017 = { id: 'deepseek/deepseek-v4.1-flash-1017' };
+    const rev1214 = { id: 'deepseek/deepseek-v4.1-flash-1214' };
+    const rollingTee = { id: '~deepseek/deepseek-flash-latest:tee' };
+    const rolling = { id: '~deepseek/deepseek-flash-latest' };
+    expect(findPreferredModel([base, rev1017, rev1214, rollingTee, rolling], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rolling);
+    expect(findPreferredModel([base, rev1017, rev1214], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rev1214);
+    expect(findPreferredModel([base, rev1017], FLASH_DEFAULT_MODEL_CANDIDATES)).toEqual(rev1017);
+    expect(findPreferredModel([{ id: 'deepseek-v4-1-flash' }, { id: 'deepseek-v4-1-flash-1017' }, { id: 'deepseek-v4-1-flash-1214' }], FLASH_DEFAULT_MODEL_CANDIDATES))
+      .toEqual({ id: 'deepseek-v4-1-flash-1214' });
   });
 });
