@@ -322,7 +322,7 @@ export async function callVeniceAPI(opts: ProviderRequestOptions) {
     const disableGlmThinking = isGlmE2EE && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
     const requestedReasoningEffort = String(opts.reasoningEffort || '').trim();
     const disableRequestedReasoning = requestedReasoningEffort === 'none' && !isGlm52E2EE && !isGlm53AlwaysReasoningE2EE;
-    const isOtherReasoningE2EE = /(?:^|-)(?:qwen3|qwen4|gpt-oss|deepseek-(?:r1|v4))(?:-|$)/i.test(modelId);
+    const isOtherReasoningE2EE = /(?:^|-)(?:qwen3|qwen4|gpt-oss|deepseek-(?:r1|v4|flash|pro))(?:-|$)/i.test(modelId);
     const thinkingActive = !disableGlmThinking && !disableRequestedReasoning && (isGlm52E2EE || isGlm53AlwaysReasoningE2EE || isOtherReasoningE2EE);
     const effectiveMaxTokens = thinkingActive && !opts.strictTokenLimit
       ? Math.max(maxTokens || 4096, 16384)
