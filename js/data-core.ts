@@ -739,7 +739,7 @@ export function createDataCore(ports: DataCorePorts) {
             ...(marker.contextOptimalRanges && { contextOptimalRanges: indices.map(i => marker.contextOptimalRanges![i]) }),
             ...(marker.contextOptimalRangeLabels && { contextOptimalRangeLabels: indices.map(i => marker.contextOptimalRangeLabels![i]) }),
             ...(marker.unverifiedConventionDates && { unverifiedConventionDates: indices.map(i => marker.unverifiedConventionDates![i]) }),
-            ...(marker.cycleDerivedContextDates && { cycleDerivedContextDates: indices.map(i => marker.cycleDerivedContextDates![i]) }),
+            ...(marker.contextGuidanceSources && { contextGuidanceSources: indices.map(i => marker.contextGuidanceSources![i]) }),
           };
         }
       }

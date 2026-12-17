@@ -519,6 +519,67 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
       if (canonical?.contextRefRanges) expect(canonical.contextRefRanges[0]).toBeNull();
       if (canonical?.contextRangeLabels) expect(canonical.contextRangeLabels[0]).toBeNull();
     }
+
+    // 4. Turning off Insight Context Cards also withholds hormone-therapy / contraception
+    //    labels from BOTH male TRT ratios (diagnoses flag) AND female FAI (cycle contraceptive).
+    setInsightContextCardsEnabled(true);
+    invalidateLabContextCache();
+    state.profileSex = 'male';
+    state.profileDob = '1990-01-01';
+    state.unitSystem = 'EU';
+    state.importedData.diagnoses = { conditions: [], flags: { hormoneTherapy: true } };
+    state.importedData.menstrualCycle = null;
+    state.importedData.entries = [
+      {
+        date: '2026-06-01',
+        context: { sampleTime: '08:30' },
+        markers: {
+          'hormones.testosterone': 24,
+          'hormones.estradiol': 120,
+          'hormones.lh': 0.5,
+          'hormones.cortisol': 380,
+          'hormones.dheaS': 6.0,
+          'hormones.dht': 2.0,
+          'hormones.shbg': 30,
+        },
+      },
+    ];
+    invalidateActiveDataCache();
+    const trtUi = getActiveData();
+    expect(trtUi.categories.calculatedRatios!.markers.testosteroneEstradiolRatio!.contextRangeLabels?.[0]).toBe('Hormone therapy / TRT context');
+    expect(trtUi.categories.hormones!.markers.fai!.contextRangeLabels?.[0]).toBe('Hormone therapy / TRT context');
+
+    setInsightContextCardsEnabled(false);
+    invalidateLabContextCache();
+    const trtAi = createLabContextDisclosure().project(trtUi);
+    for (const key of ['testosteroneEstradiolRatio', 'testosteroneLhRatio', 'testosteroneCortisolRatio', 'dheaSCortisolRatio', 'testosteroneDhtRatio'] as const) {
+      expect(trtAi.categories.calculatedRatios!.markers[key]!.contextRangeLabels?.[0] ?? null).toBeNull();
+      expect(trtAi.categories.calculatedRatios!.markers[key]!.contextRefRanges?.[0] ?? null).toBeNull();
+    }
+    expect(trtAi.categories.hormones!.markers.fai!.contextRangeLabels?.[0] ?? null).toBeNull();
+    expect(trtAi.categories.hormones!.markers.fai!.contextRefRanges?.[0] ?? null).toBeNull();
+
+    // Female cycle-card contraceptive on FAI
+    setInsightContextCardsEnabled(true);
+    invalidateLabContextCache();
+    state.profileSex = 'female';
+    state.importedData.diagnoses = { conditions: [], flags: {} };
+    state.importedData.menstrualCycle = { cycleStatus: 'regular', contraceptive: 'combined pill', periods: [] };
+    state.importedData.entries = [
+      {
+        date: '2026-06-01',
+        markers: { 'hormones.testosterone': 1.0, 'hormones.shbg': 80, 'hormones.estradiol': 150 },
+      },
+    ];
+    invalidateActiveDataCache();
+    const contraUi = getActiveData();
+    expect(contraUi.categories.hormones!.markers.fai!.contextRangeLabels?.[0]).toBe('Hormone therapy / contraception context');
+    setInsightContextCardsEnabled(false);
+    invalidateLabContextCache();
+    const contraAi = createLabContextDisclosure().project(contraUi);
+    expect(contraAi.categories.hormones!.markers.fai!.contextRangeLabels?.[0] ?? null).toBeNull();
+    expect(contraAi.categories.hormones!.markers.fai!.contextRefRanges?.[0] ?? null).toBeNull();
+    expect(contraAi.categories.calculatedRatios!.markers.testosteroneEstradiolRatio!.contextRangeLabels?.[0] ?? null).toBeNull();
   });
 
   it('computes T:C, DHEA-S/Cortisol, T:DHT, and de Simone WBV with morning/age/sex/domain context across EU, ANZ, and US', () => {

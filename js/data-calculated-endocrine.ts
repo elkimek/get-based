@@ -10,7 +10,10 @@ import type { LabCollectionContext } from '../types/lab-data.js';
 import type { LabViewCollections } from './lab-view-collections.js';
 import type { getBiologyProfileContext } from './profile-context.js';
 
-type ContextGuidance = { range: MarkerViewRange; label: string; cycleDerived?: boolean } | null;
+type ContextGuidance = { range: MarkerViewRange; label: string; requiresSources?: readonly string[] } | null;
+
+const INSIGHT_CARD_SOURCES = Object.freeze(['insight-cards']);
+const HORMONE_THERAPY_SOURCES = Object.freeze(['insight-cards', 'supplements-meds']);
 
 export interface EndocrineCalculatedContext {
   data: MarkerViewData;
@@ -215,9 +218,9 @@ export function populateEndocrineAndViscosityMarkers({
     if (!guidance.some(Boolean)) return;
     marker.contextRefRanges = guidance.map(item => item?.range || null);
     marker.contextRangeLabels = guidance.map(item => item?.label || null);
-    const cycleDerived = guidance.map(item => Boolean(item?.cycleDerived));
-    if (cycleDerived.some(Boolean)) marker.cycleDerivedContextDates = cycleDerived;
-    else delete marker.cycleDerivedContextDates;
+    const guidanceSources = guidance.map(item => item?.requiresSources ?? null);
+    if (guidanceSources.some(Boolean)) marker.contextGuidanceSources = guidanceSources;
+    else delete marker.contextGuidanceSources;
   };
   const resolveCommonReproGate = (dateStr: string, primaryKey: string): ContextGuidance => {
     const sex = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : null;
@@ -227,20 +230,15 @@ export function populateEndocrineAndViscosityMarkers({
     if (age < 18) return { range: { min: null, max: null }, label: 'Adult guidance only (18+)' };
     const ctx = collectionContext(dateStr, primaryKey);
     if (isHormoneTherapyContext(ctx)) {
-      const profileContraceptive = (state.importedData?.menstrualCycle as { contraceptive?: unknown } | null | undefined)?.contraceptive;
-      const fromCycleCard = sex === 'female' && (
-        isHormonalContraception(ctx?.contraception ?? ctx?.contraceptive)
-        || isHormonalContraception(profileContraceptive)
-      );
       return {
         range: { min: null, max: null },
         label: sex === 'female' ? 'Hormone therapy / contraception context' : 'Hormone therapy / TRT context',
-        ...(fromCycleCard ? { cycleDerived: true } : {}),
+        requiresSources: HORMONE_THERAPY_SOURCES,
       };
     }
     if (sex === 'female') {
       const nonCyclingLabel = resolveNonCyclingFemaleLabel(ctx);
-      if (nonCyclingLabel) return { range: { min: null, max: null }, label: nonCyclingLabel, cycleDerived: true };
+      if (nonCyclingLabel) return { range: { min: null, max: null }, label: nonCyclingLabel, requiresSources: INSIGHT_CARD_SOURCES };
     }
     return null;
   };
@@ -274,9 +272,9 @@ export function populateEndocrineAndViscosityMarkers({
       return { range: { min: 94.5, max: 283.6 }, label: age != null ? 'Adult male guidance (18–49)' : 'Adult male guidance' };
     }
     const phaseInfo = resolveFemalePhaseInfo([['hormones', 'estradiol']], dateStr, i);
-    if (phaseInfo) return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase context`, cycleDerived: true };
+    if (phaseInfo) return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase context`, requiresSources: INSIGHT_CARD_SOURCES };
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.estradiol')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', requiresSources: INSIGHT_CARD_SOURCES };
     }
     return { range: { min: null, max: null }, label: 'Requires cycle phase context' };
   });
@@ -295,16 +293,16 @@ export function populateEndocrineAndViscosityMarkers({
         return {
           range: { min: 0.5, max: 2.0 },
           label: phaseInfo.phase === 'menstrual' ? 'Early-cycle guidance' : 'Follicular phase guidance',
-          cycleDerived: true,
+          requiresSources: INSIGHT_CARD_SOURCES,
         };
       }
       if (phaseInfo.phase === 'ovulatory') {
-        return { range: { min: null, max: null }, label: 'Ovulatory surge — LH/FSH naturally elevated', cycleDerived: true };
+        return { range: { min: null, max: null }, label: 'Ovulatory surge — LH/FSH naturally elevated', requiresSources: INSIGHT_CARD_SOURCES };
       }
-      return { range: { min: null, max: null }, label: 'Luteal phase context', cycleDerived: true };
+      return { range: { min: null, max: null }, label: 'Luteal phase context', requiresSources: INSIGHT_CARD_SOURCES };
     }
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.lh')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', requiresSources: INSIGHT_CARD_SOURCES };
     }
     return { range: { min: null, max: null }, label: 'Requires cycle phase context' };
   });
@@ -323,12 +321,12 @@ export function populateEndocrineAndViscosityMarkers({
     const phaseInfo = resolveFemalePhaseInfo([['hormones', 'progesterone'], ['hormones', 'estradiol']], dateStr, i);
     if (phaseInfo) {
       if (phaseInfo.phase === 'luteal') {
-        return { range: { min: 86.6, max: 433.1 }, label: 'Luteal phase guidance', cycleDerived: true };
+        return { range: { min: 86.6, max: 433.1 }, label: 'Luteal phase guidance', requiresSources: INSIGHT_CARD_SOURCES };
       }
-      return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase — luteal ratio not applicable`, cycleDerived: true };
+      return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase — luteal ratio not applicable`, requiresSources: INSIGHT_CARD_SOURCES };
     }
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.progesterone')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', requiresSources: INSIGHT_CARD_SOURCES };
     }
     return { range: { min: null, max: null }, label: 'Requires luteal cycle phase context' };
   });
@@ -475,7 +473,7 @@ export function populateEndocrineAndViscosityMarkers({
       if (day && collection && !day['hormones.fai']) day['hormones.fai'] = collection;
     }
     if (!hasReferenceOverride('hormones.fai')) {
-      const faiGuidance = sortedDates.map((dateStr, i) => {
+      const faiGuidance: ContextGuidance[] = sortedDates.map((dateStr, i) => {
         if (faiMarker.values?.[i] == null) return null;
         const sex = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : null;
         if (!sex) return { range: { min: null, max: null }, label: 'Requires sex context' };
@@ -483,13 +481,20 @@ export function populateEndocrineAndViscosityMarkers({
         if (age != null && age < 18) return { range: { min: null, max: null }, label: 'Adult reference only (18+)' };
         const ctx = collectionContext(dateStr, 'hormones.fai');
         if (isHormoneTherapyContext(ctx)) {
-          return { range: { min: null, max: null }, label: sex === 'female' ? 'Hormone therapy / contraception context' : 'Hormone therapy / TRT context' };
+          return {
+            range: { min: null, max: null },
+            label: sex === 'female' ? 'Hormone therapy / contraception context' : 'Hormone therapy / TRT context',
+            requiresSources: HORMONE_THERAPY_SOURCES,
+          };
         }
         return null;
       });
       if (faiGuidance.some(Boolean)) {
         faiMarker.contextRefRanges = faiGuidance.map(item => item?.range || null);
         faiMarker.contextRangeLabels = faiGuidance.map(item => item?.label || null);
+        const faiSources = faiGuidance.map(item => item?.requiresSources ?? null);
+        if (faiSources.some(Boolean)) faiMarker.contextGuidanceSources = faiSources;
+        else delete faiMarker.contextGuidanceSources;
       }
     }
   }
