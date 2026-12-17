@@ -10,7 +10,7 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 | Metric | Current |
 | --- | ---: |
 | Modules | 2136 |
-| Internal import edges | 7364 |
+| Internal import edges | 7365 |
 | Dynamic internal edges | 234 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -2022,7 +2022,7 @@ Native browser modules shipped with the static application.
 
 <details><summary><code>data</code> family — 13 modules</summary>
 
-- [`js/data-calculated-markers.ts`](js/data-calculated-markers.ts) → [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/lab-view-collections.ts`](js/lab-view-collections.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/profile-context.ts`](js/profile-context.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
+- [`js/data-calculated-markers.ts`](js/data-calculated-markers.ts) → [`js/cycle-draw-phases.ts`](js/cycle-draw-phases.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/lab-view-collections.ts`](js/lab-view-collections.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/profile-context.ts`](js/profile-context.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
 - [`js/data-core-types.ts`](js/data-core-types.ts) → no in-scope imports
 - [`js/data-core.ts`](js/data-core.ts) → [`js/custom-marker-core.ts`](js/custom-marker-core.ts), [`js/cycle-draw-phases.ts`](js/cycle-draw-phases.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-ordering-view.ts`](js/lab-ordering-view.ts), [`js/marker-baseline.ts`](js/marker-baseline.ts), [`js/marker-range-core.ts`](js/marker-range-core.ts)
 - [`js/data-custom-markers.ts`](js/data-custom-markers.ts) → no in-scope imports

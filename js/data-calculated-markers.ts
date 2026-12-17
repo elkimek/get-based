@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { getBiologyProfileContext } from './profile-context.js';
 import { fractionalAgeAtDate, parseSampleHour, wholeAgeAtDate } from './marker-context-ranges.js';
 import { isHormonalContraception } from './cycle-summary.js';
+import { getRecordedDrawPhase } from './cycle-draw-phases.js';
 import { sameLabViewCollection, type LabViewCollections } from './lab-view-collections.js';
 import { MARKER_SCHEMA, OPTIMAL_RANGES } from './schema.js';
 
@@ -445,16 +446,28 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const isTherapy = (ctx: LabCollectionContext | undefined) =>
       !!profileContext.hormoneTherapy || ctx?.hormoneTherapy === true || isHormonalContraception(ctx?.contraception ?? ctx?.contraceptive);
     const therapyLbl = (s: 'male' | 'female') => `Hormone therapy / ${s === 'female' ? 'contraception' : 'TRT'} context`;
+    const isDirectRatio = (key: string, i: number) =>
+      Object.prototype.hasOwnProperty.call(recomputedPreferred, key)
+        ? recomputedPreferred[key]![i] == null && isFiniteNum(reportedValues[key]?.[i])
+        : isFiniteNum(reportedValues[key]?.[i]);
+    const ratioCtx = (key: string, d: string, i: number, compKey: string) =>
+      collectionContext(d, isDirectRatio(key, i) ? `calculatedRatios.${key}` : `hormones.${compKey}`);
     const attachPhase = (key: string, keys: readonly string[]) => {
       const marker = sex === 'female' ? ratios.markers[key] : null;
       if (!marker) return null;
       const res = sortedDates.map((d, i) => {
         if (marker.values?.[i] == null) return null;
-        const ctx = hCtx(d, keys[0]!);
+        const direct = isDirectRatio(key, i), ctx = ratioCtx(key, d, i, keys[0]!);
         if (isTherapy(ctx) || nonCycling(ctx)) return null;
-        for (const m of keys) {
-          const c = data.categories.hormones?.markers?.[m], lbl = c?.phaseLabels?.[i];
-          if (lbl) return [lbl.toLowerCase(), lbl, c.phaseDisplayLabels?.[i] || lbl, c.phaseCycleDays?.[i] ?? null, c.phaseSources?.[i] ?? null] as const;
+        if (direct) {
+          const rec = getRecordedDrawPhase(ctx);
+          if (rec) return [rec.phase, rec.phaseName, rec.phaseDetailName, rec.cycleDay, rec.source] as const;
+          if (labCollections?.[d] && data.phaseSources?.[i] === 'recorded') return null;
+        } else {
+          for (const m of keys) {
+            const c = data.categories.hormones?.markers?.[m], lbl = c?.phaseLabels?.[i];
+            if (lbl) return [lbl.toLowerCase(), lbl, c.phaseDisplayLabels?.[i] || lbl, c.phaseCycleDays?.[i] ?? null, c.phaseSources?.[i] ?? null] as const;
+          }
         }
         const p = data.phaseLabels?.[i];
         return p ? [p, p[0]!.toUpperCase() + p.slice(1), data.phaseDisplayLabels?.[i] || p, data.phaseCycleDays?.[i] ?? null, data.phaseSources?.[i] ?? null] as const : null;
@@ -467,59 +480,61 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       }
       return res;
     };
-    const commonGate = (d: string, i: number, k: string): ContextGuidance => {
+    const commonGate = (key: string, d: string, i: number, k: string): ContextGuidance => {
       if (!sex) return unrated('Requires sex & age context');
       const age = ages[i];
       if (age == null) return unrated('Requires date of birth');
       if (age < 18) return unrated('Adult guidance only (18+)');
-      const ctx = hCtx(d, k);
+      const ctx = ratioCtx(key, d, i, k);
       if (isTherapy(ctx)) return unrated(therapyLbl(sex), THERAPY_SRC);
       const nc = sex === 'female' ? nonCycling(ctx) : null;
       return nc ? unrated(nc, INSIGHT_SRC) : null;
     };
-    const hourOf = (d: string, k: string) => { const c = hCtx(d, k); return parseSampleHour(c?.sampleTime || c?.drawTime || c?.collectionTime); };
-    const morningGate = (d: string, k1: string, k2: string, req: boolean) => {
-      const h = hourOf(d, k1) ?? hourOf(d, k2);
+    const hourOfCtx = (c: LabCollectionContext | undefined) => parseSampleHour(c?.sampleTime || c?.drawTime || c?.collectionTime);
+    const morningGate = (key: string, d: string, i: number, k1: string, k2: string, req: boolean) => {
+      const h = isDirectRatio(key, i)
+        ? hourOfCtx(collectionContext(d, `calculatedRatios.${key}`))
+        : (hourOfCtx(hCtx(d, k1)) ?? hourOfCtx(hCtx(d, k2)));
       return h == null ? (req ? unrated('Morning sample time required (07:00–10:00)') : null) : (h < 7 || h > 10 ? unrated('Non-morning sample') : null);
     };
     const ageBucket = (age: number) => (age >= 70 ? '70+' : age >= 50 ? '50–69' : '18–49');
     const maleBand = (age: number, l18: number, l50: number, hi: number) =>
       age >= 70 ? unrated('Older-adult male context (70+)') : band(age >= 50 ? l50 : l18, hi, `Adult male guidance (${ageBucket(age)})`);
-    const missingPhase = (d: string, k: string, age: number) =>
-      age >= 52 && !profileContext.cycleStatus && !hCtx(d, k)?.cycleStatus ? unrated('Add cycle or menopause status', INSIGHT_SRC) : unrated('Requires cycle phase context');
+    const missingPhase = (key: string, d: string, i: number, k: string, age: number) =>
+      age >= 52 && !profileContext.cycleStatus && !ratioCtx(key, d, i, k)?.cycleStatus ? unrated('Add cycle or menopause status', INSIGHT_SRC) : unrated('Requires cycle phase context');
     const te2Phase = attachPhase('testosteroneEstradiolRatio', ['estradiol']);
     setContextGuidance('testosteroneEstradiolRatio', (d, i) => {
-      const g = commonGate(d, i, 'testosterone');
+      const g = commonGate('testosteroneEstradiolRatio', d, i, 'testosterone');
       if (g) return g;
-      if (sex === 'male') return morningGate(d, 'testosterone', 'testosterone', false) || maleBand(ages[i]!, 94.5, 75.6, 283.6);
+      if (sex === 'male') return morningGate('testosteroneEstradiolRatio', d, i, 'testosterone', 'testosterone', false) || maleBand(ages[i]!, 94.5, 75.6, 283.6);
       const p = te2Phase?.[i];
-      return p ? unrated(`${p[1]} phase context`, INSIGHT_SRC) : missingPhase(d, 'estradiol', ages[i]!);
+      return p ? unrated(`${p[1]} phase context`, INSIGHT_SRC) : missingPhase('testosteroneEstradiolRatio', d, i, 'estradiol', ages[i]!);
     }, false);
     const lhPhase = attachPhase('lhFshRatio', ['lh', 'fsh']);
     setContextGuidance('lhFshRatio', (d, i) => {
       if (ratios.markers.lhFshRatio!.values?.[i] == null) return null;
-      const g = commonGate(d, i, 'lh');
+      const g = commonGate('lhFshRatio', d, i, 'lh');
       if (g) return g;
       if (sex === 'male') return unrated('Male context');
       const p = lhPhase?.[i];
-      if (!p) return missingPhase(d, 'lh', ages[i]!);
+      if (!p) return missingPhase('lhFshRatio', d, i, 'lh', ages[i]!);
       return p[0] === 'menstrual' || p[0] === 'follicular' ? band(0.5, 2.0, `${p[1]} phase guidance`, INSIGHT_SRC) : unrated(p[0] === 'ovulatory' ? 'Ovulatory surge context' : 'Luteal phase context', INSIGHT_SRC);
     });
     const p4Phase = attachPhase('progesteroneEstradiolRatio', ['progesterone', 'estradiol']);
     setContextGuidance('progesteroneEstradiolRatio', (d, i) => {
-      const g = commonGate(d, i, 'progesterone');
+      const g = commonGate('progesteroneEstradiolRatio', d, i, 'progesterone');
       if (g) return g;
       if (sex === 'male') return unrated('Female luteal metric');
       const p = p4Phase?.[i];
-      if (!p) return missingPhase(d, 'progesterone', ages[i]!);
+      if (!p) return missingPhase('progesteroneEstradiolRatio', d, i, 'progesterone', ages[i]!);
       return p[0] === 'luteal' ? band(86.6, 433.1, 'Luteal phase guidance', INSIGHT_SRC) : unrated(`${p[1]} phase context`, INSIGHT_SRC);
     }, false);
     for (const [key, tKey, reqM, l18, l50, hi] of MALE_ENDOCRINE_BANDS) {
       setContextGuidance(key, (d, i) =>
-        commonGate(d, i, 'testosterone') || morningGate(d, tKey, 'testosterone', reqM) || (sex === 'female' ? unrated('Female context') : maleBand(ages[i]!, l18, l50, hi)), false);
+        commonGate(key, d, i, 'testosterone') || morningGate(key, d, i, tKey, 'testosterone', reqM) || (sex === 'female' ? unrated('Female context') : maleBand(ages[i]!, l18, l50, hi)), false);
     }
     setContextGuidance('dheaSCortisolRatio', (d, i) =>
-      commonGate(d, i, 'dheaS') || morningGate(d, 'cortisol', 'dheaS', true) || unrated(`Morning context (${ageBucket(ages[i]!)})`), false);
+      commonGate('dheaSCortisolRatio', d, i, 'dheaS') || morningGate('dheaSCortisolRatio', d, i, 'cortisol', 'dheaS', true) || unrated(`Morning context (${ageBucket(ages[i]!)})`), false);
     setContextGuidance('estimatedWholeBloodViscosity', (_d, i) => {
       const age = ages[i];
       if (age == null) return unrated('Requires date of birth');

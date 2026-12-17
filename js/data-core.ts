@@ -730,9 +730,13 @@ export function createDataCore(ports: DataCorePorts) {
           const nextMarker: ActiveMarker = {
             ...marker,
             values: indices.map(i => marker.values[i] as number | null),
+            ...(marker.phaseRefRanges && { phaseRefRanges: indices.map(i => marker.phaseRefRanges![i] ?? null) }),
+            ...(marker.phaseLabels && { phaseLabels: indices.map(i => marker.phaseLabels![i] ?? null) }),
+            ...(marker.contextRefRanges && { contextRefRanges: indices.map(i => marker.contextRefRanges![i] ?? null) }),
+            ...(marker.contextRangeLabels && { contextRangeLabels: indices.map(i => marker.contextRangeLabels![i] ?? null) }),
             ...(marker.contextDependencies && { contextDependencies: indices.map(i => marker.contextDependencies![i] || []) }),
           };
-          for (const field of ['personalBaselines', 'phaseRefRanges', 'phaseLabels', 'phaseDisplayLabels', 'phaseCycleDays', 'phaseSources', 'contextRefRanges', 'contextRangeLabels', 'contextOptimalRanges', 'contextOptimalRangeLabels', 'unverifiedConventionDates', 'contextGuidanceSources'] as const) {
+          for (const field of ['personalBaselines', 'phaseDisplayLabels', 'phaseCycleDays', 'phaseSources', 'contextOptimalRanges', 'contextOptimalRangeLabels', 'unverifiedConventionDates', 'contextGuidanceSources'] as const) {
             const arr = marker[field];
             if (arr) (nextMarker as unknown as Record<string, unknown>)[field] = indices.map(i => arr[i] ?? null);
           }

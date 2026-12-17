@@ -488,6 +488,69 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(cr.testosteroneEstradiolRatio!.values[3]).toBeCloseTo(19.04, 1);
     expect(cr.testosteroneLhRatio!.values[4]).toBeCloseTo(144.09, 2);
 
+    // 1b. Split-panel date: direct manual ratio uses its own panel's timing / therapy / cycle context
+    //     rather than borrowing another panel's component hormone context.
+    state.unitSystem = 'EU';
+    state.profileSex = 'male';
+    state.profileDob = '1990-01-01';
+    state.importedData.entries = [
+      {
+        date: '2026-05-29',
+        panelId: 'morning-t',
+        context: { sampleTime: '08:30' },
+        markers: { 'hormones.testosterone': 20 },
+      },
+      {
+        date: '2026-05-29',
+        panelId: 'afternoon-te2',
+        context: { sampleTime: '14:30' },
+        markers: { 'calculatedRatios.testosteroneEstradiolRatio': 180 },
+        markerSources: { 'calculatedRatios.testosteroneEstradiolRatio': { file: null, at: 1700000000003 } },
+      },
+      {
+        date: '2026-05-30',
+        panelId: 'baseline-t',
+        context: { sampleTime: '08:30' },
+        markers: { 'hormones.testosterone': 20 },
+      },
+      {
+        date: '2026-05-30',
+        panelId: 'trt-te2',
+        context: { sampleTime: '08:30', hormoneTherapy: true },
+        markers: { 'calculatedRatios.testosteroneEstradiolRatio': 180 },
+        markerSources: { 'calculatedRatios.testosteroneEstradiolRatio': { file: null, at: 1700000000004 } },
+      },
+    ];
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toBe('Non-morning sample');
+    expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Hormone therapy / TRT context');
+
+    state.profileSex = 'female';
+    state.profileDob = '1992-05-10';
+    state.importedData.menstrualCycle = { cycleStatus: 'regular', periods: [] };
+    state.importedData.entries = [
+      {
+        date: '2026-05-31',
+        panelId: 'follicular-panel',
+        context: { cyclePhase: 'follicular', cycleDay: 4 },
+        markers: { 'hormones.lh': 5, 'hormones.fsh': 5 },
+      },
+      {
+        date: '2026-05-31',
+        panelId: 'ovulatory-lhfsh',
+        context: { cyclePhase: 'ovulatory', cycleDay: 14 },
+        markers: { 'calculatedRatios.lhFshRatio': 3.5 },
+        markerSources: { 'calculatedRatios.lhFshRatio': { file: null, at: 1700000000005 } },
+      },
+    ];
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.lhFshRatio!, 0, 'reference')).toBe('Ovulatory surge context');
+
     // 2. Missing DOB must remain unrated (never fall through into 18–49 adult bands).
     state.unitSystem = 'EU';
     state.profileSex = 'male';
