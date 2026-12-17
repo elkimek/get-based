@@ -116,6 +116,9 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       }
       recomputedPreferred[markerKey] = computedVals;
       marker.values = computedVals.map((value, i) => value ?? (isFiniteNum(directVals?.[i]) ? directVals![i]! : null));
+      const unverifiedDates = sortedDates.map((_, i) => computedVals[i] == null && isFiniteNum(directVals?.[i]));
+      if (unverifiedDates.some(Boolean)) marker.unverifiedConventionDates = unverifiedDates;
+      else delete marker.unverifiedConventionDates;
       const labels = sortedDates.map((date, i) => {
         const extra = extraLabel?.(date, i);
         if (extra) return extra;

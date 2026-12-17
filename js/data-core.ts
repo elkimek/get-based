@@ -657,8 +657,10 @@ export function createDataCore(ports: DataCorePorts) {
         const resolved = (0, ports.resolveMarkerUnitProfile)(dotKey, unitProfile, canonicalUnit);
         const conversion = resolved.conversion;
         if (conversion && (conversion.type !== 'multiply' || conversion.factor !== 1)) (0, ports.captureCanonicalScoring)(marker, data.dates);
-        marker.values = marker.values.map(value =>
-          convertProfileValue(dotKey, value, unitProfile, canonicalUnit, conversion));
+        marker.values = marker.values.map((value, i) =>
+          marker.unverifiedConventionDates?.[i]
+            ? value
+            : convertProfileValue(dotKey, value, unitProfile, canonicalUnit, conversion));
         for (const key of ['refMin', 'refMax', 'optimalMin', 'optimalMax'] as const) {
           if (marker[key] != null) {
             marker[key] = convertProfileValue(dotKey, marker[key], unitProfile, canonicalUnit, conversion);
@@ -736,6 +738,8 @@ export function createDataCore(ports: DataCorePorts) {
             ...(marker.contextRangeLabels && { contextRangeLabels: indices.map(i => marker.contextRangeLabels![i]) }),
             ...(marker.contextOptimalRanges && { contextOptimalRanges: indices.map(i => marker.contextOptimalRanges![i]) }),
             ...(marker.contextOptimalRangeLabels && { contextOptimalRangeLabels: indices.map(i => marker.contextOptimalRangeLabels![i]) }),
+            ...(marker.unverifiedConventionDates && { unverifiedConventionDates: indices.map(i => marker.unverifiedConventionDates![i]) }),
+            ...(marker.cycleDerivedContextDates && { cycleDerivedContextDates: indices.map(i => marker.cycleDerivedContextDates![i]) }),
           };
         }
       }

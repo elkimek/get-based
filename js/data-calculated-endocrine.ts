@@ -10,7 +10,7 @@ import type { LabCollectionContext } from '../types/lab-data.js';
 import type { LabViewCollections } from './lab-view-collections.js';
 import type { getBiologyProfileContext } from './profile-context.js';
 
-type ContextGuidance = { range: MarkerViewRange; label: string } | null;
+type ContextGuidance = { range: MarkerViewRange; label: string; cycleDerived?: boolean } | null;
 
 export interface EndocrineCalculatedContext {
   data: MarkerViewData;
@@ -215,19 +215,32 @@ export function populateEndocrineAndViscosityMarkers({
     if (!guidance.some(Boolean)) return;
     marker.contextRefRanges = guidance.map(item => item?.range || null);
     marker.contextRangeLabels = guidance.map(item => item?.label || null);
+    const cycleDerived = guidance.map(item => Boolean(item?.cycleDerived));
+    if (cycleDerived.some(Boolean)) marker.cycleDerivedContextDates = cycleDerived;
+    else delete marker.cycleDerivedContextDates;
   };
   const resolveCommonReproGate = (dateStr: string, primaryKey: string): ContextGuidance => {
     const sex = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : null;
     if (!sex) return { range: { min: null, max: null }, label: 'Requires sex & age context' };
     const age = wholeAgeAtDate(state.profileDob, dateStr);
-    if (age != null && age < 18) return { range: { min: null, max: null }, label: 'Adult guidance only (18+)' };
+    if (age == null) return { range: { min: null, max: null }, label: 'Requires date of birth for age-adjusted guidance' };
+    if (age < 18) return { range: { min: null, max: null }, label: 'Adult guidance only (18+)' };
     const ctx = collectionContext(dateStr, primaryKey);
     if (isHormoneTherapyContext(ctx)) {
-      return { range: { min: null, max: null }, label: sex === 'female' ? 'Hormone therapy / contraception context' : 'Hormone therapy / TRT context' };
+      const profileContraceptive = (state.importedData?.menstrualCycle as { contraceptive?: unknown } | null | undefined)?.contraceptive;
+      const fromCycleCard = sex === 'female' && (
+        isHormonalContraception(ctx?.contraception ?? ctx?.contraceptive)
+        || isHormonalContraception(profileContraceptive)
+      );
+      return {
+        range: { min: null, max: null },
+        label: sex === 'female' ? 'Hormone therapy / contraception context' : 'Hormone therapy / TRT context',
+        ...(fromCycleCard ? { cycleDerived: true } : {}),
+      };
     }
     if (sex === 'female') {
       const nonCyclingLabel = resolveNonCyclingFemaleLabel(ctx);
-      if (nonCyclingLabel) return { range: { min: null, max: null }, label: nonCyclingLabel };
+      if (nonCyclingLabel) return { range: { min: null, max: null }, label: nonCyclingLabel, cycleDerived: true };
     }
     return null;
   };
@@ -261,9 +274,9 @@ export function populateEndocrineAndViscosityMarkers({
       return { range: { min: 94.5, max: 283.6 }, label: age != null ? 'Adult male guidance (18–49)' : 'Adult male guidance' };
     }
     const phaseInfo = resolveFemalePhaseInfo([['hormones', 'estradiol']], dateStr, i);
-    if (phaseInfo) return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase context` };
+    if (phaseInfo) return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase context`, cycleDerived: true };
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.estradiol')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status' };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
     }
     return { range: { min: null, max: null }, label: 'Requires cycle phase context' };
   });
@@ -282,15 +295,16 @@ export function populateEndocrineAndViscosityMarkers({
         return {
           range: { min: 0.5, max: 2.0 },
           label: phaseInfo.phase === 'menstrual' ? 'Early-cycle guidance' : 'Follicular phase guidance',
+          cycleDerived: true,
         };
       }
       if (phaseInfo.phase === 'ovulatory') {
-        return { range: { min: null, max: null }, label: 'Ovulatory surge — LH/FSH naturally elevated' };
+        return { range: { min: null, max: null }, label: 'Ovulatory surge — LH/FSH naturally elevated', cycleDerived: true };
       }
-      return { range: { min: null, max: null }, label: 'Luteal phase context' };
+      return { range: { min: null, max: null }, label: 'Luteal phase context', cycleDerived: true };
     }
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.lh')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status' };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
     }
     return { range: { min: null, max: null }, label: 'Requires cycle phase context' };
   });
@@ -309,12 +323,12 @@ export function populateEndocrineAndViscosityMarkers({
     const phaseInfo = resolveFemalePhaseInfo([['hormones', 'progesterone'], ['hormones', 'estradiol']], dateStr, i);
     if (phaseInfo) {
       if (phaseInfo.phase === 'luteal') {
-        return { range: { min: 86.6, max: 433.1 }, label: 'Luteal phase guidance' };
+        return { range: { min: 86.6, max: 433.1 }, label: 'Luteal phase guidance', cycleDerived: true };
       }
-      return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase — luteal ratio not applicable` };
+      return { range: { min: null, max: null }, label: `${phaseInfo.phaseLabel} phase — luteal ratio not applicable`, cycleDerived: true };
     }
     if (age != null && age >= 52 && !profileContext.cycleStatus && !collectionContext(dateStr, 'hormones.progesterone')?.cycleStatus) {
-      return { range: { min: null, max: null }, label: 'Add cycle or menopause status' };
+      return { range: { min: null, max: null }, label: 'Add cycle or menopause status', cycleDerived: true };
     }
     return { range: { min: null, max: null }, label: 'Requires luteal cycle phase context' };
   });
@@ -417,7 +431,10 @@ export function populateEndocrineAndViscosityMarkers({
       return { range: { min: null, max: null }, label: 'Reported WBV shear rate unverified' };
     }
     const age = wholeAgeAtDate(state.profileDob, dateStr);
-    if (age != null && age < 18) {
+    if (age == null) {
+      return { range: { min: null, max: null }, label: 'Requires date of birth for adult WBV range' };
+    }
+    if (age < 18) {
       return { range: { min: null, max: null }, label: 'Adult equation only (18+)' };
     }
     const hct = hematocritVals?.[i], tp = totalProteinVals?.[i];

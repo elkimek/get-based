@@ -26,6 +26,10 @@ export interface MarkerViewDefinition {
   phaseDisplayLabels?: Array<string | null | undefined>;
   phaseCycleDays?: Array<number | null | undefined>;
   phaseSources?: Array<string | null | undefined>;
+  /** Dates whose report-only value has an unverified unit/shear convention and must not be rescaled. */
+  unverifiedConventionDates?: Array<boolean | null | undefined>;
+  /** Dates whose contextual range/label depends on cycle/menopause/insight-card context. */
+  cycleDerivedContextDates?: Array<boolean | null | undefined>;
   specimen?: unknown;
   method?: unknown;
   referenceSampleTime?: unknown;

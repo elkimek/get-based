@@ -8,7 +8,7 @@ import { reconcileImportMarkerMappings } from '../js/pdf-import-marker-mapping.j
 import { annotateImportedRatioUnitConventions } from '../js/pdf-import-ratio-units.js';
 import { repairProfileMarkerData } from '../js/profile-marker-migrations.js';
 import { createLabContextDisclosure } from '../js/lab-context-disclosure.js';
-import { invalidateLabContextCache, setGroupInAIContext } from '../js/lab-context-settings.js';
+import { invalidateLabContextCache, setGroupInAIContext, setInsightContextCardsEnabled } from '../js/lab-context-settings.js';
 
 function resetState() {
   (state as { importedData: unknown }).importedData = {
@@ -44,6 +44,7 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
 
   afterEach(() => {
     setGroupInAIContext('Hormones', true);
+    setInsightContextCardsEnabled(true);
     invalidateLabContextCache();
     state.importedData = originalData;
     state.profileSex = originalSex;
@@ -402,7 +403,8 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(siPanel[3]!.ratioUnitConvention).toBeUndefined();
     expect(siPanel[4]!.ratioUnitConvention).toBe('si');
 
-    // Legacy custom ratio migration
+    // Legacy custom ratio migration: unit-invariant LH/FSH migrates cleanly,
+    // while unit-ambiguous saved T:E2 stays custom so its saved value is not rescaled.
     const legacyProfile: {
       entries: Array<{ date: string; markers: Record<string, number> }>;
       customMarkers: Record<string, { name: string; unit: string }>;
@@ -421,7 +423,102 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     };
     repairProfileMarkerData(legacyProfile as never);
     expect(legacyProfile.entries[0]!.markers['calculatedRatios.lhFshRatio']).toBe(1.5);
-    expect(legacyProfile.entries[0]!.markers['calculatedRatios.testosteroneEstradiolRatio']).toBe(18);
+    expect(legacyProfile.entries[0]!.markers['custom.te2Ratio']).toBe(18);
+    expect(legacyProfile.entries[0]!.markers['calculatedRatios.testosteroneEstradiolRatio']).toBeUndefined();
+    expect(legacyProfile.customMarkers['custom.te2Ratio']).toEqual({ name: 'T/E2 Ratio', unit: '' });
+  });
+
+  it('preserves unverified report-only ratios across US mode, requires DOB before adult ranges, and withholds cycle-derived guidance from AI when Insight Context Cards are disabled', () => {
+    // 1. Report-only T:E2 (unknown convention) must NOT be rescaled in US mode,
+    //    while component-computed draw on the same marker converts normally.
+    state.profileSex = 'male';
+    state.profileDob = '1990-01-01';
+    state.importedData.entries = [
+      {
+        date: '2026-05-01',
+        context: { sampleTime: '08:30' },
+        markers: { 'hormones.testosterone': 20, 'hormones.estradiol': 110 },
+      },
+      {
+        date: '2026-05-15',
+        markers: { 'calculatedRatios.testosteroneEstradiolRatio': 18.5 },
+      },
+    ];
+    state.unitSystem = 'US';
+    invalidateActiveDataCache();
+    let cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(cr.testosteroneEstradiolRatio!.values[0]).toBeCloseTo(19.235, 2);
+    expect(cr.testosteroneEstradiolRatio!.values[1]).toBe(18.5);
+    expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Reported T:E2 convention unverified');
+
+    // 2. Missing DOB must remain unrated (never fall through into 18–49 adult bands).
+    state.unitSystem = 'EU';
+    state.profileSex = 'male';
+    state.profileDob = null;
+    state.importedData.entries = [
+      {
+        date: '2026-06-01',
+        context: { sampleTime: '08:30' },
+        markers: {
+          'hormones.testosterone': 20,
+          'hormones.estradiol': 110,
+          'hormones.lh': 4.0,
+          'hormones.cortisol': 400,
+          'hormones.dht': 2.0,
+          'hematology.hematocrit': 45,
+          'proteins.totalProtein': 72,
+        },
+      },
+    ];
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    for (const key of ['testosteroneEstradiolRatio', 'testosteroneLhRatio', 'testosteroneCortisolRatio', 'testosteroneDhtRatio', 'estimatedWholeBloodViscosity'] as const) {
+      expect(getEffectiveRangeForDate(cr[key]!, 0, 'reference')).toEqual({ min: null, max: null });
+      expect(getEffectiveRangeLabelForDate(cr[key]!, 0, 'reference')).toContain('date of birth');
+    }
+
+    // 3. Turning off Insight Context Cards strips cycle-derived contextRefRanges/contextRangeLabels
+    //    (including canonicalScoring) from AI projections even on single-collection dates.
+    state.profileSex = 'female';
+    state.profileDob = '1992-05-10';
+    state.importedData.menstrualCycle = {
+      cycleStatus: 'regular',
+      cycleLength: 28,
+      periodLength: 5,
+      periods: [{ startDate: '2026-03-01', endDate: '2026-03-05' }],
+    };
+    state.importedData.entries = [
+      {
+        date: '2026-03-21', // cycle day 21 → predicted luteal
+        markers: {
+          'hormones.testosterone': 1.0,
+          'hormones.estradiol': 400,
+          'hormones.progesterone': 40,
+          'hormones.lh': 4.0,
+          'hormones.fsh': 4.0,
+        },
+      },
+    ];
+    state.unitSystem = 'US';
+    invalidateActiveDataCache();
+    const uiData = getActiveData();
+    expect(uiData.categories.calculatedRatios!.markers.progesteroneEstradiolRatio!.contextRangeLabels?.[0]).toBe('Luteal phase guidance');
+    expect(uiData.categories.calculatedRatios!.markers.testosteroneEstradiolRatio!.contextRangeLabels?.[0]).toBe('Luteal phase context');
+
+    setInsightContextCardsEnabled(false);
+    invalidateLabContextCache();
+    const aiData = createLabContextDisclosure().project(uiData);
+    for (const key of ['progesteroneEstradiolRatio', 'testosteroneEstradiolRatio', 'lhFshRatio'] as const) {
+      const aiMarker = aiData.categories.calculatedRatios!.markers[key]!;
+      expect(aiMarker.values[0]).not.toBeNull();
+      expect(aiMarker.phaseLabels?.[0] ?? null).toBeNull();
+      expect(aiMarker.contextRefRanges?.[0] ?? null).toBeNull();
+      expect(aiMarker.contextRangeLabels?.[0] ?? null).toBeNull();
+      const canonical = aiMarker.canonicalScoring as { contextRefRanges?: unknown[]; contextRangeLabels?: unknown[] } | undefined;
+      if (canonical?.contextRefRanges) expect(canonical.contextRefRanges[0]).toBeNull();
+      if (canonical?.contextRangeLabels) expect(canonical.contextRangeLabels[0]).toBeNull();
+    }
   });
 
   it('computes T:C, DHEA-S/Cortisol, T:DHT, and de Simone WBV with morning/age/sex/domain context across EU, ANZ, and US', () => {
