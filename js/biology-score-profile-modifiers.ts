@@ -12,11 +12,19 @@ const IRON_CONTEXT_PATHS = new Set(['iron.ferritin', 'iron.transferrinSat', 'iro
 const LIPID_CONTEXT_PATHS = new Set(['lipids.apoB', 'lipids.ldl', 'lipids.nonHdl', 'lipids.hdl', 'lipids.lpA', 'lipids.triglycerides', 'calculatedRatios.apoBapoAIRatio', 'calculatedRatios.cholHdlRatio', 'calculatedRatios.tgHdlRatio']);
 const FATTY_ACID_CONTEXT_PATHS = new Set(['fattyAcids.omega3Index', 'fattyAcids.aaEpaRatio', 'spadiaFA.omega3Index', 'omegaquantFA.omega3Index', 'zinzinoFA.omega3Index', 'metabolomixFA.omega3Index', 'fattyAcidsTest.omega3Index', 'biostarksFA.omega3Index']);
 const BILIRUBIN_CONTEXT_PATHS = new Set(['biochemistry.bilirubinTotal', 'biochemistry.bilirubinDirect', 'biochemistry.bilirubinIndirect']);
-const FEMALE_PHASE_HORMONES = new Set(['hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh']);
+const FEMALE_PHASE_HORMONES = new Set([
+  'hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh', 'hormones.inhibinB',
+  'calculatedRatios.testosteroneEstradiolRatio', 'calculatedRatios.lhFshRatio', 'calculatedRatios.progesteroneEstradiolRatio',
+]);
 const HORMONE_THERAPY_CONTEXT_PATHS = new Set([
   'hormones.testosterone', 'hormones.freeTestosterone', 'hormones.bioactiveTestosterone',
   'hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh',
   'hormones.dht', 'hormones.androstenedione', 'hormones.fai', 'hormones.shbg',
+  'hormones.pregnenolone', 'hormones.inhibinB',
+  'calculatedRatios.testosteroneEstradiolRatio', 'calculatedRatios.lhFshRatio',
+  'calculatedRatios.progesteroneEstradiolRatio', 'calculatedRatios.testosteroneLhRatio',
+  'calculatedRatios.testosteroneCortisolRatio', 'calculatedRatios.dheaSCortisolRatio',
+  'calculatedRatios.testosteroneDhtRatio',
 ]);
 
 function contextOnly(flag: string, weightScale = 1, suppressReferenceAlert = false): ProfileScoreModifier {

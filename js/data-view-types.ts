@@ -22,6 +22,10 @@ export interface MarkerViewDefinition {
   contextRangeLabels?: Array<string | null | undefined>;
   contextOptimalRanges?: Array<MarkerViewRange | null | undefined>;
   contextOptimalRangeLabels?: Array<string | null | undefined>;
+  phaseLabels?: Array<string | null | undefined>;
+  phaseDisplayLabels?: Array<string | null | undefined>;
+  phaseCycleDays?: Array<number | null | undefined>;
+  phaseSources?: Array<string | null | undefined>;
   specimen?: unknown;
   method?: unknown;
   referenceSampleTime?: unknown;

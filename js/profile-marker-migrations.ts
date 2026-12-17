@@ -97,6 +97,14 @@ const CALCULATED_RATIO_PROFILE_ALIASES: ReadonlyArray<readonly [string, readonly
   ['calculatedRatios.fib4Index', ['fib4', 'fib4index', 'fib4score']],
   ['calculatedRatios.systemicImmuneInflammationIndex', ['systemicimmuneinflammationindex', 'sii']],
   ['calculatedRatios.anionGap', ['aniongap']],
+  ['calculatedRatios.testosteroneEstradiolRatio', ['testosteroneestradiolratio', 'testosteronetoestradiolratio', 'testosteroneoestradiolratio', 'testosteronee2ratio', 'te2ratio', 'ttoe2ratio', 'te2']],
+  ['calculatedRatios.lhFshRatio', ['lhfsh', 'lhfshratio', 'lhtofshratio']],
+  ['calculatedRatios.progesteroneEstradiolRatio', ['progesteroneestradiolratio', 'progesteronetoestradiolratio', 'progesteroneoestradiolratio', 'progesteronee2ratio', 'p4e2ratio', 'pge2ratio', 'pe2ratio']],
+  ['calculatedRatios.testosteroneLhRatio', ['testosteronelhratio', 'testosteronetolhratio', 'tlhratio', 'tlh']],
+  ['calculatedRatios.testosteroneCortisolRatio', ['testosteronecortisolratio', 'testosteronetocortisolratio', 'tcratio']],
+  ['calculatedRatios.dheaSCortisolRatio', ['dheascortisolratio', 'dheastocortisolratio']],
+  ['calculatedRatios.testosteroneDhtRatio', ['testosteronedhtratio', 'testosteronetodhtratio', 'tdhtratio']],
+  ['calculatedRatios.estimatedWholeBloodViscosity', ['wholebloodviscosity', 'estimatedwholebloodviscosity', 'wbv']],
 ]);
 
 /**

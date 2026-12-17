@@ -541,6 +541,14 @@ function renderDetailModal(id: string, opts: MarkerModalOptions = {}) {
     'calculatedRatios_apoBapoAIRatio': [['lipids', 'apoB', 'ApoB'], ['lipids', 'apoAI', 'ApoA-I']],
     'calculatedRatios_crpHdlRatio': [['proteins', 'hsCRP', 'hs-CRP'], ['lipids', 'hdl', 'HDL']],
     'calculatedRatios_mlr': [['differential', 'monocytes', 'Monocytes'], ['differential', 'lymphocytes', 'Lymphocytes']],
+    'calculatedRatios_testosteroneEstradiolRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'estradiol', 'Estradiol']],
+    'calculatedRatios_lhFshRatio': [['hormones', 'lh', 'LH'], ['hormones', 'fsh', 'FSH']],
+    'calculatedRatios_progesteroneEstradiolRatio': [['hormones', 'progesterone', 'Progesterone'], ['hormones', 'estradiol', 'Estradiol']],
+    'calculatedRatios_testosteroneLhRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'lh', 'LH']],
+    'calculatedRatios_testosteroneCortisolRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'cortisol', 'Cortisol']],
+    'calculatedRatios_dheaSCortisolRatio': [['hormones', 'dheaS', 'DHEA-S'], ['hormones', 'cortisol', 'Cortisol']],
+    'calculatedRatios_testosteroneDhtRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'dht', 'DHT']],
+    'calculatedRatios_estimatedWholeBloodViscosity': [['hematology', 'hematocrit', 'Hematocrit'], ['proteins', 'totalProtein', 'Total Protein']],
   };
   const inputs = calcInputs[dotKey.replace('.', '_')];
   if (inputs) {

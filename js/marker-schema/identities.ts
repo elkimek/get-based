@@ -230,6 +230,17 @@ const IDENTITY_ROWS: MarkerIdentityRow[] = [
   ['nkCellsPct', 'lymphocyteSubsets.nkCellsPct'],
   ['cd4Cd8Ratio', 'calculatedRatios.cd4Cd8Ratio'],
   ['lmr', 'calculatedRatios.lmr'],
+  ['testosteroneEstradiolRatio', 'calculatedRatios.testosteroneEstradiolRatio'],
+  ['lhFshRatio', 'calculatedRatios.lhFshRatio'],
+  ['progesteroneEstradiolRatio', 'calculatedRatios.progesteroneEstradiolRatio'],
+  ['testosteroneLhRatio', 'calculatedRatios.testosteroneLhRatio'],
+  ['testosteroneCortisolRatio', 'calculatedRatios.testosteroneCortisolRatio'],
+  ['dheaSCortisolRatio', 'calculatedRatios.dheaSCortisolRatio'],
+  ['testosteroneDhtRatio', 'calculatedRatios.testosteroneDhtRatio'],
+  ['estimatedWholeBloodViscosity', 'calculatedRatios.estimatedWholeBloodViscosity'],
+  ['pregnenolone', 'hormones.pregnenolone'],
+  ['inhibinB', 'hormones.inhibinB'],
+  ['lbp', 'proteins.lbp'],
 ];
 
 for (const row of IDENTITY_ROWS) {

@@ -77,6 +77,9 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'hormones.prolactin': { factor: 1, usUnit: 'ng/ml', type: 'multiply' },
   'hormones.pth': { factor: 9.43, usUnit: 'pg/ml', type: 'multiply' },
   'hormones.calcitonin': { factor: 1, usUnit: 'pg/ml', type: 'multiply' },
+  'hormones.pregnenolone': { factor: 31.648, usUnit: 'ng/dl', type: 'multiply' },
+  'hormones.inhibinB': { factor: 1, usUnit: 'pg/ml', type: 'multiply' },
+  'proteins.lbp': { factor: 1, usUnit: '\u00b5g/ml', type: 'multiply' },
   'lipids.cholesterol': { factor: 38.67, usUnit: 'mg/dl', type: 'multiply' },
   'lipids.triglycerides': { factor: 88.57, usUnit: 'mg/dl', type: 'multiply' },
   'lipids.hdl': { factor: 38.67, usUnit: 'mg/dl', type: 'multiply' },
@@ -138,6 +141,19 @@ export const UNIT_CONVERSIONS: Record<string, PrimaryUnitConversion> = {
   'diabetes.hba1c': { type: 'hba1c' },
   'calculatedRatios.tgHdlRatio': { factor: 2.29, usUnit: '', type: 'multiply' },
   'calculatedRatios.ft3ft4Ratio': { factor: 8.3833, usUnit: '', type: 'multiply' },
+  // Reproductive ratios: canonical SI/ANZ molar (or nmol/U for T:LH) → US conventional.
+  // T:E2: (T_nmol * 28.818) / (E2_pmol * 0.2724) = (T_pmol / E2_pmol) * (28.818 / 272.4)
+  'calculatedRatios.testosteroneEstradiolRatio': { factor: 0.105793, usUnit: '', type: 'multiply' },
+  // P4:E2: (P4_nmol * 0.3145 * 1000) / (E2_pmol * 0.2724) = (P4_pmol / E2_pmol) * (0.3145 / 0.2724)
+  'calculatedRatios.progesteroneEstradiolRatio': { factor: 1.1546, usUnit: '', type: 'multiply' },
+  // T:LH: (T_nmol * 28.818) / (LH_U * 1) = (T_nmol / LH_U) * 28.818
+  'calculatedRatios.testosteroneLhRatio': { factor: 28.818, usUnit: '', type: 'multiply' },
+  // T:C: (T_nmol * 28.818) / (Cortisol_nmol * 0.03625) = (T_nmol / Cortisol_nmol) * 794.98
+  'calculatedRatios.testosteroneCortisolRatio': { factor: 794.98, usUnit: '', type: 'multiply' },
+  // DHEA-S/Cortisol: (DHEAS_umol * 36.87) / (Cortisol_nmol * 0.03625) = ((DHEAS_umol * 1000) / Cortisol_nmol) * 1.0171
+  'calculatedRatios.dheaSCortisolRatio': { factor: 1.0171, usUnit: '', type: 'multiply' },
+  // T:DHT: (T_nmol * 28.818) / (DHT_nmol * 29.044) = (T_nmol / DHT_nmol) * 0.9922
+  'calculatedRatios.testosteroneDhtRatio': { factor: 0.9922, usUnit: '', type: 'multiply' },
   'bodyComposition.leanMass': { factor: 2.20462, usUnit: 'lbs', type: 'multiply' },
   'bodyComposition.fatMass': { factor: 2.20462, usUnit: 'lbs', type: 'multiply' },
   'urinalysis.albuminCreatinineRatio': { factor: 8.84, usUnit: 'mg/g', type: 'multiply' },
