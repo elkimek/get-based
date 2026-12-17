@@ -47,6 +47,10 @@ export interface MarkerViewCategory {
 }
 export interface MarkerViewData {
   categories: Record<string, MarkerViewCategory>;
+  phaseLabels?: Array<string | null | undefined>;
+  phaseDisplayLabels?: Array<string | null | undefined>;
+  phaseCycleDays?: Array<number | null | undefined>;
+  phaseSources?: Array<string | null | undefined>;
 }
 export interface CustomMarkerViewDefinition extends MarkerViewDefinition {
   categoryLabel?: string;

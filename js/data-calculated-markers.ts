@@ -2,23 +2,42 @@
 
 import { state } from './state.js';
 import { getBiologyProfileContext } from './profile-context.js';
-import { fractionalAgeAtDate, wholeAgeAtDate } from './marker-context-ranges.js';
+import { fractionalAgeAtDate, parseSampleHour, wholeAgeAtDate } from './marker-context-ranges.js';
+import { isHormonalContraception } from './cycle-summary.js';
 import { sameLabViewCollection, type LabViewCollections } from './lab-view-collections.js';
 import { MARKER_SCHEMA, OPTIMAL_RANGES } from './schema.js';
-import { populateEndocrineAndViscosityMarkers } from './data-calculated-endocrine.js';
 
-import type { MarkerViewData, MarkerValues, MarkerViewRange } from './data-view-types.js';
-import type { LabCollectionContext } from '../types/lab-data.js';
+import type { MarkerViewData, MarkerViewDefinition, MarkerValues, MarkerViewRange } from './data-view-types.js';
+import type { LabCollectionContext, MarkerProvenance } from '../types/lab-data.js';
 type MarkerValueGetter = () => MarkerValues | null | undefined;
 type BortzFeature = [MarkerValueGetter | 'age' | 'crp', number, number, boolean, number | null, 'ceil' | 'floor' | null, (number | undefined)?];
 interface CalculatedMarkerInput {
   data: MarkerViewData;
   sortedDates: string[];
   entryContextByDate: Record<string, LabCollectionContext>;
+  entrySourcesByDate?: Record<string, Record<string, MarkerProvenance | null | undefined>>;
   refOverrides: Record<string, unknown>;
   labCollections?: LabViewCollections;
 }
-type ContextGuidance = {range: MarkerViewRange; label: string} | null;
+type ContextGuidance = {range: MarkerViewRange; label: string; requiresSources?: readonly string[]} | null;
+
+const INSIGHT_SRC = Object.freeze(['insight-cards']);
+const THERAPY_SRC = Object.freeze(['insight-cards', 'supplements-meds']);
+const UNVERIFIED_RATIO = 'Reported ratio convention unverified';
+const NON_CYCLING_PATTERNS: ReadonlyArray<[RegExp, string]> = [
+  [/perimenopaus/, 'Perimenopause'], [/menopaus/, 'Postmenopause'], [/pregnan/, 'Pregnancy'],
+  [/breastfeed|lactat|postpartum/, 'Postpartum / breastfeeding'], [/absent|amenorrh|no_cycle/, 'Absent-cycle'],
+];
+const ENDOCRINE_RATIOS: ReadonlyArray<[string, number, number]> = [
+  ['testosteroneEstradiolRatio', 1000, 1000], ['progesteroneEstradiolRatio', 1000, 1000],
+  ['testosteroneLhRatio', 1, 1000], ['testosteroneCortisolRatio', 1, 10000],
+  ['dheaSCortisolRatio', 1000, 100], ['testosteroneDhtRatio', 1, 100],
+];
+const MALE_ENDOCRINE_BANDS: ReadonlyArray<[string, string, boolean, number, number, number]> = [
+  ['testosteroneLhRatio', 'testosterone', false, 2.0, 1.5, 12.0],
+  ['testosteroneCortisolRatio', 'cortisol', true, 0.025, 0.02, 0.12],
+  ['testosteroneDhtRatio', 'testosterone', false, 7.0, 7.0, 20.0],
+];
 
 const calculatedInputs: Record<string, string[]> = {
   tgHdlRatio: ['lipids.triglycerides', 'lipids.hdl'], ldlHdlRatio: ['lipids.ldl', 'lipids.hdl'],
@@ -51,7 +70,7 @@ const calculatedInputs: Record<string, string[]> = {
 /**
  * Populate calculated-marker values and date-specific guidance in-place.
  */
-export function populateCalculatedMarkers({ data, sortedDates, entryContextByDate, refOverrides, labCollections }: CalculatedMarkerInput) {
+export function populateCalculatedMarkers({ data, sortedDates, entryContextByDate, entrySourcesByDate, refOverrides, labCollections }: CalculatedMarkerInput) {
   // Calculate ratios from component markers
   const ratios = data.categories.calculatedRatios;
   if (ratios) {
@@ -92,12 +111,17 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         || Object.prototype.hasOwnProperty.call(override, 'optimalMax'));
     };
     const recomputedPreferred: Record<string, MarkerValues> = {};
+    const isVerifiedDirectRatio = (markerKey: string, date: string) => {
+      const src = entrySourcesByDate?.[date]?.[`calculatedRatios.${markerKey}`];
+      return !!src && (src.manuallyEdited === true || src.ratioConventionVerified === true || (!src.snapshotId && !src.file));
+    };
     const applyConventionSensitiveRatio = (
       markerKey: string,
       computedVals: MarkerValues,
       directVals: MarkerValues | null | undefined,
       unverifiedLabel: string,
       extraLabel?: (date: string, index: number) => string | null,
+      allowVerifiedDirect = false,
     ) => {
       const marker = ratios.markers[markerKey]!;
       if (marker.referenceRangeSource === 'import') {
@@ -116,13 +140,14 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       }
       recomputedPreferred[markerKey] = computedVals;
       marker.values = computedVals.map((value, i) => value ?? (isFiniteNum(directVals?.[i]) ? directVals![i]! : null));
-      const unverifiedDates = sortedDates.map((_, i) => computedVals[i] == null && isFiniteNum(directVals?.[i]));
+      const unverifiedDates = sortedDates.map((date, i) =>
+        computedVals[i] == null && isFiniteNum(directVals?.[i]) && !(allowVerifiedDirect && isVerifiedDirectRatio(markerKey, date)));
       if (unverifiedDates.some(Boolean)) marker.unverifiedConventionDates = unverifiedDates;
       else delete marker.unverifiedConventionDates;
       const labels = sortedDates.map((date, i) => {
         const extra = extraLabel?.(date, i);
         if (extra) return extra;
-        if (computedVals[i] == null && isFiniteNum(directVals?.[i])) return unverifiedLabel;
+        if (unverifiedDates[i]) return unverifiedLabel;
         return null;
       });
       if (labels.some(Boolean)) {
@@ -137,14 +162,22 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         }
       }
     };
-    const setContextGuidance = (markerKey: string, resolveGuidance: (dateStr: string, index: number) => ContextGuidance) => {
-      if (hasReferenceOverride(`calculatedRatios.${markerKey}`)) return;
-      const marker = ratios.markers[markerKey];
-      if (!marker) return;
-      const guidance = sortedDates.map((dateStr, i) => resolveGuidance(dateStr, i));
+    const applyMarkerGuidance = (marker: MarkerViewDefinition, guidance: ContextGuidance[]) => {
       if (!guidance.some(Boolean)) return;
       marker.contextRefRanges = guidance.map(item => item?.range || null);
       marker.contextRangeLabels = guidance.map(item => item?.label || null);
+      const src = guidance.map(item => item?.requiresSources ?? null);
+      if (src.some(Boolean)) marker.contextGuidanceSources = src;
+      else delete marker.contextGuidanceSources;
+    };
+    const setContextGuidance = (markerKey: string, resolveGuidance: (dateStr: string, index: number) => ContextGuidance, respectImport = true) => {
+      const marker = ratios.markers[markerKey];
+      if (!marker || (respectImport ? hasReferenceOverride(`calculatedRatios.${markerKey}`) : marker.referenceRangeSource === 'manual')) return;
+      applyMarkerGuidance(marker, sortedDates.map((dateStr, i) => {
+        if (!respectImport && marker.values?.[i] == null) return null;
+        if (!respectImport && marker.unverifiedConventionDates?.[i]) return { range: { min: null, max: null }, label: UNVERIFIED_RATIO };
+        return resolveGuidance(dateStr, i);
+      }));
     };
     // Helper: chronological age at blood draw date
     const _ageAt = (dateStr: string) => fractionalAgeAtDate(state.profileDob, dateStr);
@@ -323,35 +356,19 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     // the user's report or a manual edit takes priority and disables these
     // built-in contextual bands for that marker.
 
-    const immunePopulationGuidance: Record<string, Array<[number, number, number, number, string]>> = {
-      nlr: [
-        [45, 55, 0.8, 3.44, 'Population range (45–54)'],
-        [55, 65, 0.79, 3.53, 'Population range (55–64)'],
-        [65, 75, 0.86, 3.92, 'Population range (65–74)'],
-        [75, 85, 0.96, 4.53, 'Population range (75–84)'],
-        [85, Infinity, 0.89, 5.86, 'Population range (85+)'],
-      ],
-      plr: [
-        [45, 55, 62, 211, 'Population range (45–54)'],
-        [55, 65, 60, 226, 'Population range (55–64)'],
-        [65, 75, 60, 239, 'Population range (65–74)'],
-        [75, 85, 61, 268, 'Population range (75–84)'],
-        [85, Infinity, 63, 282, 'Population range (85+)'],
-      ],
-      systemicImmuneInflammationIndex: [
-        [45, 55, 189, 1063, 'Population range (45–54)'],
-        [55, 65, 186, 1109, 'Population range (55–64)'],
-        [65, 75, 186, 1131, 'Population range (65–74)'],
-        [75, 85, 196, 1373, 'Population range (75–84)'],
-        [85, Infinity, 205, 1798, 'Population range (85+)'],
-      ],
+    const immuneAgeBands: ReadonlyArray<[number, number, string]> = [[45, 55, '45–54'], [55, 65, '55–64'], [65, 75, '65–74'], [75, 85, '75–84'], [85, Infinity, '85+']];
+    const immunePopulationGuidance: Record<string, ReadonlyArray<[number, number]>> = {
+      nlr: [[0.8, 3.44], [0.79, 3.53], [0.86, 3.92], [0.96, 4.53], [0.89, 5.86]],
+      plr: [[62, 211], [60, 226], [60, 239], [61, 268], [63, 282]],
+      systemicImmuneInflammationIndex: [[189, 1063], [186, 1109], [186, 1131], [196, 1373], [205, 1798]],
     };
+    const ages = sortedDates.map(d => wholeAgeAtDate(state.profileDob, d));
     for (const [markerKey, bands] of Object.entries(immunePopulationGuidance)) {
-      setContextGuidance(markerKey, (dateStr) => {
-        const age = wholeAgeAtDate(state.profileDob, dateStr);
+      setContextGuidance(markerKey, (_d, i) => {
+        const age = ages[i];
         if (age == null || age < 45) return null;
-        const band = bands.find(([minAge, maxAge]) => age >= minAge && age < maxAge);
-        return band ? { range: { min: band[2], max: band[3] }, label: band[4] } : null;
+        const idx = immuneAgeBands.findIndex(([minAge, maxAge]) => age >= minAge && age < maxAge);
+        return idx < 0 ? null : { range: { min: bands[idx]![0], max: bands[idx]![1] }, label: `Population range (${immuneAgeBands[idx]![2]})` };
       });
     }
 
@@ -392,18 +409,147 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const profileContext = getBiologyProfileContext();
     const creatinineContaminated = !!profileContext.lowMuscleMass;
 
-    populateEndocrineAndViscosityMarkers({
-      data,
-      sortedDates,
-      profileContext,
-      labCollections,
-      getVals,
-      sharesCollection,
-      collectionContext,
-      preferDirectReport,
-      applyConventionSensitiveRatio,
-      hasReferenceOverride,
+    // Endocrine/reproductive ratios, de Simone WBV, and auto-derived FAI
+    const sex = state.profileSex === 'female' ? 'female' : state.profileSex === 'male' ? 'male' : null;
+    const hVals = (k: string) => getVals('hormones', k);
+    const hCtx = (d: string, k: string) => collectionContext(d, `hormones.${k}`);
+    const unrated = (label: string, requiresSources?: readonly string[]): ContextGuidance =>
+      ({ range: { min: null, max: null }, label, ...(requiresSources ? { requiresSources } : {}) });
+    const band = (min: number, max: number, label: string, requiresSources?: readonly string[]): ContextGuidance =>
+      ({ range: { min, max }, label, ...(requiresSources ? { requiresSources } : {}) });
+    for (const [key, scale, round] of ENDOCRINE_RATIOS) {
+      const [nDot, dDot] = calculatedInputs[key]!;
+      const num = hVals(nDot!.slice(9)), den = hVals(dDot!.slice(9)), direct = getVals('calculatedRatios', key);
+      const computed = sortedDates.map((_, i) => {
+        const n = num?.[i], d = den?.[i];
+        return isFiniteNum(n) && isFiniteNum(d) && n >= 0 && d > 0 && sharesCollection(key, i) ? Math.round(((n * scale) / d) * round) / round : null;
+      });
+      applyConventionSensitiveRatio(key, computed, direct, UNVERIFIED_RATIO, undefined, true);
+    }
+    const lhVals = hVals('lh'), fshVals = hVals('fsh');
+    ratios.markers.lhFshRatio!.values = preferDirectReport('lhFshRatio', getVals('calculatedRatios', 'lhFshRatio'),
+      sortedDates.map((_, i) => { const l = lhVals?.[i], f = fshVals?.[i]; return isFiniteNum(l) && isFiniteNum(f) && l >= 0 && f > 0 ? Math.round((l / f) * 1000) / 1000 : null; }));
+    const hctVals = getVals('hematology', 'hematocrit'), directWbv = getVals('calculatedRatios', 'estimatedWholeBloodViscosity');
+    const computedWbv = sortedDates.map((_, i) => {
+      const h = hctVals?.[i], tp = totalProteinVals?.[i];
+      if (!isFiniteNum(h) || !isFiniteNum(tp) || h <= 0 || tp <= 0 || !sharesCollection('estimatedWholeBloodViscosity', i)) return null;
+      const wbv = (0.12 * h) + (0.17 * (tp * 0.1)) - 2.07;
+      return wbv > 0 ? Math.round(wbv * 100) / 100 : null;
     });
+    applyConventionSensitiveRatio('estimatedWholeBloodViscosity', computedWbv, directWbv, UNVERIFIED_RATIO);
+    const nonCycling = (ctx: LabCollectionContext | undefined) => {
+      const raw = String(ctx?.menopauseStatus || ctx?.cycleStatus || profileContext.menopauseStatus || profileContext.cycleStatus || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const hit = NON_CYCLING_PATTERNS.find(([re]) => re.test(raw));
+      return hit ? `${hit[1]} context` : null;
+    };
+    const isTherapy = (ctx: LabCollectionContext | undefined) =>
+      !!profileContext.hormoneTherapy || ctx?.hormoneTherapy === true || isHormonalContraception(ctx?.contraception ?? ctx?.contraceptive);
+    const therapyLbl = (s: 'male' | 'female') => `Hormone therapy / ${s === 'female' ? 'contraception' : 'TRT'} context`;
+    const attachPhase = (key: string, keys: readonly string[]) => {
+      const marker = sex === 'female' ? ratios.markers[key] : null;
+      if (!marker) return null;
+      const res = sortedDates.map((d, i) => {
+        if (marker.values?.[i] == null) return null;
+        const ctx = hCtx(d, keys[0]!);
+        if (isTherapy(ctx) || nonCycling(ctx)) return null;
+        for (const m of keys) {
+          const c = data.categories.hormones?.markers?.[m], lbl = c?.phaseLabels?.[i];
+          if (lbl) return [lbl.toLowerCase(), lbl, c.phaseDisplayLabels?.[i] || lbl, c.phaseCycleDays?.[i] ?? null, c.phaseSources?.[i] ?? null] as const;
+        }
+        const p = data.phaseLabels?.[i];
+        return p ? [p, p[0]!.toUpperCase() + p.slice(1), data.phaseDisplayLabels?.[i] || p, data.phaseCycleDays?.[i] ?? null, data.phaseSources?.[i] ?? null] as const : null;
+      });
+      if (res.some(Boolean)) {
+        marker.phaseLabels = res.map(p => p?.[1] || null);
+        marker.phaseDisplayLabels = res.map(p => p?.[2] || null);
+        marker.phaseCycleDays = res.map(p => p?.[3] ?? null);
+        marker.phaseSources = res.map(p => p?.[4] || null);
+      }
+      return res;
+    };
+    const commonGate = (d: string, i: number, k: string): ContextGuidance => {
+      if (!sex) return unrated('Requires sex & age context');
+      const age = ages[i];
+      if (age == null) return unrated('Requires date of birth');
+      if (age < 18) return unrated('Adult guidance only (18+)');
+      const ctx = hCtx(d, k);
+      if (isTherapy(ctx)) return unrated(therapyLbl(sex), THERAPY_SRC);
+      const nc = sex === 'female' ? nonCycling(ctx) : null;
+      return nc ? unrated(nc, INSIGHT_SRC) : null;
+    };
+    const hourOf = (d: string, k: string) => { const c = hCtx(d, k); return parseSampleHour(c?.sampleTime || c?.drawTime || c?.collectionTime); };
+    const morningGate = (d: string, k1: string, k2: string, req: boolean) => {
+      const h = hourOf(d, k1) ?? hourOf(d, k2);
+      return h == null ? (req ? unrated('Morning sample time required (07:00–10:00)') : null) : (h < 7 || h > 10 ? unrated('Non-morning sample') : null);
+    };
+    const ageBucket = (age: number) => (age >= 70 ? '70+' : age >= 50 ? '50–69' : '18–49');
+    const maleBand = (age: number, l18: number, l50: number, hi: number) =>
+      age >= 70 ? unrated('Older-adult male context (70+)') : band(age >= 50 ? l50 : l18, hi, `Adult male guidance (${ageBucket(age)})`);
+    const missingPhase = (d: string, k: string, age: number) =>
+      age >= 52 && !profileContext.cycleStatus && !hCtx(d, k)?.cycleStatus ? unrated('Add cycle or menopause status', INSIGHT_SRC) : unrated('Requires cycle phase context');
+    const te2Phase = attachPhase('testosteroneEstradiolRatio', ['estradiol']);
+    setContextGuidance('testosteroneEstradiolRatio', (d, i) => {
+      const g = commonGate(d, i, 'testosterone');
+      if (g) return g;
+      if (sex === 'male') return morningGate(d, 'testosterone', 'testosterone', false) || maleBand(ages[i]!, 94.5, 75.6, 283.6);
+      const p = te2Phase?.[i];
+      return p ? unrated(`${p[1]} phase context`, INSIGHT_SRC) : missingPhase(d, 'estradiol', ages[i]!);
+    }, false);
+    const lhPhase = attachPhase('lhFshRatio', ['lh', 'fsh']);
+    setContextGuidance('lhFshRatio', (d, i) => {
+      if (ratios.markers.lhFshRatio!.values?.[i] == null) return null;
+      const g = commonGate(d, i, 'lh');
+      if (g) return g;
+      if (sex === 'male') return unrated('Male context');
+      const p = lhPhase?.[i];
+      if (!p) return missingPhase(d, 'lh', ages[i]!);
+      return p[0] === 'menstrual' || p[0] === 'follicular' ? band(0.5, 2.0, `${p[1]} phase guidance`, INSIGHT_SRC) : unrated(p[0] === 'ovulatory' ? 'Ovulatory surge context' : 'Luteal phase context', INSIGHT_SRC);
+    });
+    const p4Phase = attachPhase('progesteroneEstradiolRatio', ['progesterone', 'estradiol']);
+    setContextGuidance('progesteroneEstradiolRatio', (d, i) => {
+      const g = commonGate(d, i, 'progesterone');
+      if (g) return g;
+      if (sex === 'male') return unrated('Female luteal metric');
+      const p = p4Phase?.[i];
+      if (!p) return missingPhase(d, 'progesterone', ages[i]!);
+      return p[0] === 'luteal' ? band(86.6, 433.1, 'Luteal phase guidance', INSIGHT_SRC) : unrated(`${p[1]} phase context`, INSIGHT_SRC);
+    }, false);
+    for (const [key, tKey, reqM, l18, l50, hi] of MALE_ENDOCRINE_BANDS) {
+      setContextGuidance(key, (d, i) =>
+        commonGate(d, i, 'testosterone') || morningGate(d, tKey, 'testosterone', reqM) || (sex === 'female' ? unrated('Female context') : maleBand(ages[i]!, l18, l50, hi)), false);
+    }
+    setContextGuidance('dheaSCortisolRatio', (d, i) =>
+      commonGate(d, i, 'dheaS') || morningGate(d, 'cortisol', 'dheaS', true) || unrated(`Morning context (${ageBucket(ages[i]!)})`), false);
+    setContextGuidance('estimatedWholeBloodViscosity', (_d, i) => {
+      const age = ages[i];
+      if (age == null) return unrated('Requires date of birth');
+      if (age < 18) return unrated('Adult guidance only (18+)');
+      const h = hctVals?.[i], tp = totalProteinVals?.[i];
+      if (!isFiniteNum(h) || !isFiniteNum(tp) || h < 32 || h > 53 || tp < 54 || tp > 95) return unrated('Outside validated input range');
+      return band(sex === 'male' ? 3.6 : 3.2, sex === 'female' ? 4.8 : 5.2, `Adult${sex ? ` ${sex}` : ''} range`);
+    }, false);
+    const faiMarker = data.categories.hormones?.markers?.fai;
+    if (faiMarker) {
+      const tVals = hVals('testosterone'), shbgVals = hVals('shbg'), directFai = faiMarker.values?.slice() || [], faiDeps = ['hormones.testosterone', 'hormones.shbg'];
+      faiMarker.values = sortedDates.map((_, i) => {
+        if (isFiniteNum(directFai[i])) return directFai[i]!;
+        const t = tVals?.[i], s = shbgVals?.[i];
+        return isFiniteNum(t) && isFiniteNum(s) && t >= 0 && s > 0 && sharesCollection('fai', i, faiDeps) ? Math.round(((t / s) * 100) * 100) / 100 : null;
+      });
+      faiMarker.contextDependencies = sortedDates.map((_, i) => (faiMarker.values?.[i] != null && !isFiniteNum(directFai[i]) ? faiDeps : []));
+      for (const [i, deps] of faiMarker.contextDependencies.entries()) {
+        const day = deps.length ? labCollections?.[sortedDates[i]!] : null, col = day?.[deps[0]!];
+        if (day && col && !day['hormones.fai']) day['hormones.fai'] = col;
+      }
+      if (!hasReferenceOverride('hormones.fai')) {
+        applyMarkerGuidance(faiMarker, sortedDates.map((d, i) => {
+          if (faiMarker.values?.[i] == null) return null;
+          if (!sex) return unrated('Requires sex & age context');
+          if (ages[i] != null && ages[i]! < 18) return unrated('Adult guidance only (18+)');
+          return isTherapy(hCtx(d, 'fai')) ? unrated(therapyLbl(sex), THERAPY_SRC) : null;
+        }));
+      }
+    }
 
     // PhenoAge (Levine 2018) — biological age from 9 biomarkers + chronological age
     ratios.markers.phenoAge!.values = sortedDates.map((dateStr, i) => {

@@ -13,9 +13,8 @@ import {
   startImportBenchmark,
   updateImportBenchmark,
 } from './import-benchmarks.js';
-import { normalizeToSI } from './pdf-import-marker-mapping.js';
 import { getUsageTokens } from './pdf-import-ai-utils.js';
-import { calculateCost, trackUsage } from './schema.js';
+import { calculateCost, normalizeToSI, trackUsage } from './schema.js';
 import { state } from './state.js';
 
 export const IMPORT_REFERENCE_MANIFEST_PATH = '/data/import-benchmark-reference-us-v2.gold.json';

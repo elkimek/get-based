@@ -17,14 +17,11 @@ const FEMALE_PHASE_HORMONES = new Set([
   'calculatedRatios.testosteroneEstradiolRatio', 'calculatedRatios.lhFshRatio', 'calculatedRatios.progesteroneEstradiolRatio',
 ]);
 const HORMONE_THERAPY_CONTEXT_PATHS = new Set([
+  ...FEMALE_PHASE_HORMONES,
   'hormones.testosterone', 'hormones.freeTestosterone', 'hormones.bioactiveTestosterone',
-  'hormones.estradiol', 'hormones.progesterone', 'hormones.lh', 'hormones.fsh',
-  'hormones.dht', 'hormones.androstenedione', 'hormones.fai', 'hormones.shbg',
-  'hormones.pregnenolone', 'hormones.inhibinB',
-  'calculatedRatios.testosteroneEstradiolRatio', 'calculatedRatios.lhFshRatio',
-  'calculatedRatios.progesteroneEstradiolRatio', 'calculatedRatios.testosteroneLhRatio',
-  'calculatedRatios.testosteroneCortisolRatio', 'calculatedRatios.dheaSCortisolRatio',
-  'calculatedRatios.testosteroneDhtRatio',
+  'hormones.dht', 'hormones.androstenedione', 'hormones.fai', 'hormones.shbg', 'hormones.pregnenolone',
+  'calculatedRatios.testosteroneLhRatio', 'calculatedRatios.testosteroneCortisolRatio',
+  'calculatedRatios.dheaSCortisolRatio', 'calculatedRatios.testosteroneDhtRatio',
 ]);
 
 function contextOnly(flag: string, weightScale = 1, suppressReferenceAlert = false): ProfileScoreModifier {

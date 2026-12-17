@@ -46,33 +46,34 @@ function markerUnitByKey(markers: Array<ImportedRatioMarker | null | undefined>,
   return normalizedUnit(markers.find(marker => marker?.mappedKey === key)?.unit);
 }
 
+const RATIO_UNIT_RULES: ReadonlyArray<[string, string, string, readonly string[], readonly string[], readonly string[], readonly string[]]> = [
+  ['calculatedRatios.tgHdlRatio', 'lipids.triglycerides', 'lipids.hdl', ['mg/dl', 'mg/l', 'g/l'], ['mg/dl', 'mg/l', 'g/l'], ['mmol/l'], ['mmol/l']],
+  ['calculatedRatios.ft3ft4Ratio', 'thyroid.ft3', 'thyroid.ft4', ['pg/ml'], ['ng/dl'], ['pmol/l'], ['pmol/l']],
+  // When T (nmol/L) and E2 (pmol/L) appear together on an SI report, labs vary between
+  // nmol/pmol and molar pmol/pmol; leave ambiguous reports unverified so components recompute.
+  ['calculatedRatios.testosteroneEstradiolRatio', 'hormones.testosterone', 'hormones.estradiol', ['ng/dl'], ['pg/ml'], ['pmol/l'], ['pmol/l']],
+  ['calculatedRatios.progesteroneEstradiolRatio', 'hormones.progesterone', 'hormones.estradiol', ['pg/ml'], ['pg/ml'], ['pmol/l'], ['pmol/l']],
+  ['calculatedRatios.testosteroneLhRatio', 'hormones.testosterone', 'hormones.lh', ['ng/dl'], ['u/l', 'iu/l', 'miu/ml', 'mu/ml'], ['nmol/l'], ['u/l', 'iu/l', 'miu/ml', 'mu/ml']],
+  ['calculatedRatios.testosteroneCortisolRatio', 'hormones.testosterone', 'hormones.cortisol', ['ng/dl'], ['ug/dl', 'mcg/dl'], ['nmol/l'], ['nmol/l']],
+  ['calculatedRatios.dheaSCortisolRatio', 'hormones.dheaS', 'hormones.cortisol', ['ug/dl', 'mcg/dl'], ['ug/dl', 'mcg/dl'], ['nmol/l'], ['nmol/l']],
+  ['calculatedRatios.testosteroneDhtRatio', 'hormones.testosterone', 'hormones.dht', ['ng/dl'], ['ng/dl'], ['nmol/l'], ['nmol/l']],
+];
+
 /**
  * A ratio printed without a unit can still use either SI component numbers or
  * conventional US component numbers. Preserve that convention as metadata so
  * storage normalization is deterministic without changing the report's label.
  */
 export function annotateImportedRatioUnitConventions(markers: Array<ImportedRatioMarker | null | undefined>): void {
-  const tgHdl = markers.find(marker => marker?.mappedKey === 'calculatedRatios.tgHdlRatio');
-  if (tgHdl) {
-    const tgUnit = markerUnitByKey(markers, 'lipids.triglycerides');
-    const hdlUnit = markerUnitByKey(markers, 'lipids.hdl');
-    if (tgUnit && hdlUnit) {
-      delete tgHdl.ratioUnitConvention;
-      const massUnits = new Set(['mg/dl', 'mg/l', 'g/l']);
-      if (massUnits.has(tgUnit) && massUnits.has(hdlUnit)) tgHdl.ratioUnitConvention = 'conventional';
-      else if (tgUnit === 'mmol/l' && hdlUnit === 'mmol/l') tgHdl.ratioUnitConvention = 'si';
-    }
-  }
-
-  const ftRatio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.ft3ft4Ratio');
-  if (ftRatio) {
-    const ft3Unit = markerUnitByKey(markers, 'thyroid.ft3');
-    const ft4Unit = markerUnitByKey(markers, 'thyroid.ft4');
-    if (ft3Unit && ft4Unit) {
-      delete ftRatio.ratioUnitConvention;
-      if (ft3Unit === 'pg/ml' && ft4Unit === 'ng/dl') ftRatio.ratioUnitConvention = 'conventional';
-      else if (ft3Unit === 'pmol/l' && ft4Unit === 'pmol/l') ftRatio.ratioUnitConvention = 'si';
-    }
+  for (const [ratioKey, numKey, denKey, convNum, convDen, siNum, siDen] of RATIO_UNIT_RULES) {
+    const ratio = markers.find(marker => marker?.mappedKey === ratioKey);
+    if (!ratio) continue;
+    const nUnit = markerUnitByKey(markers, numKey);
+    const dUnit = markerUnitByKey(markers, denKey);
+    if (!nUnit || !dUnit) continue;
+    delete ratio.ratioUnitConvention;
+    if (convNum.includes(nUnit) && convDen.includes(dUnit)) ratio.ratioUnitConvention = 'conventional';
+    else if (siNum.includes(nUnit) && siDen.includes(dUnit)) ratio.ratioUnitConvention = 'si';
   }
 
   // AIP is defined in molar mmol/mmol even on reports whose TG/HDL rows are printed in mg/dL.
@@ -88,76 +89,6 @@ export function annotateImportedRatioUnitConventions(markers: Array<ImportedRati
       bunCreat.ratioUnitConvention = 'molar';
     } else if (isWholeUrea && (unit === 'mg/mg' || unit === 'g/g' || unit === 'mg/dl')) {
       bunCreat.ratioUnitConvention = 'whole-urea';
-    }
-  }
-
-  // Reproductive hormone ratios: annotate only unambiguous component-unit pairings.
-  // When T (nmol/L) and E2 (pmol/L) appear together on an SI report, labs vary between
-  // nmol/pmol and molar pmol/pmol; leave ambiguous reports unverified so components recompute.
-  const te2Ratio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.testosteroneEstradiolRatio');
-  if (te2Ratio) {
-    const tUnit = markerUnitByKey(markers, 'hormones.testosterone');
-    const e2Unit = markerUnitByKey(markers, 'hormones.estradiol');
-    if (tUnit && e2Unit) {
-      delete te2Ratio.ratioUnitConvention;
-      if (tUnit === 'ng/dl' && e2Unit === 'pg/ml') te2Ratio.ratioUnitConvention = 'conventional';
-      else if (tUnit === 'pmol/l' && e2Unit === 'pmol/l') te2Ratio.ratioUnitConvention = 'si';
-    }
-  }
-
-  const p4e2Ratio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.progesteroneEstradiolRatio');
-  if (p4e2Ratio) {
-    const p4Unit = markerUnitByKey(markers, 'hormones.progesterone');
-    const e2Unit = markerUnitByKey(markers, 'hormones.estradiol');
-    if (p4Unit && e2Unit) {
-      delete p4e2Ratio.ratioUnitConvention;
-      if (p4Unit === 'pg/ml' && e2Unit === 'pg/ml') p4e2Ratio.ratioUnitConvention = 'conventional';
-      else if (p4Unit === 'pmol/l' && e2Unit === 'pmol/l') p4e2Ratio.ratioUnitConvention = 'si';
-    }
-  }
-
-  const tLhRatio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.testosteroneLhRatio');
-  if (tLhRatio) {
-    const tUnit = markerUnitByKey(markers, 'hormones.testosterone');
-    const lhUnit = markerUnitByKey(markers, 'hormones.lh');
-    const validLh = lhUnit === 'u/l' || lhUnit === 'iu/l' || lhUnit === 'miu/ml' || lhUnit === 'mu/ml';
-    if (tUnit && validLh) {
-      delete tLhRatio.ratioUnitConvention;
-      if (tUnit === 'ng/dl') tLhRatio.ratioUnitConvention = 'conventional';
-      else if (tUnit === 'nmol/l') tLhRatio.ratioUnitConvention = 'si';
-    }
-  }
-
-  const tcRatio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.testosteroneCortisolRatio');
-  if (tcRatio) {
-    const tUnit = markerUnitByKey(markers, 'hormones.testosterone');
-    const cUnit = markerUnitByKey(markers, 'hormones.cortisol');
-    if (tUnit && cUnit) {
-      delete tcRatio.ratioUnitConvention;
-      if (tUnit === 'ng/dl' && (cUnit === 'ug/dl' || cUnit === 'mcg/dl')) tcRatio.ratioUnitConvention = 'conventional';
-      else if (tUnit === 'nmol/l' && cUnit === 'nmol/l') tcRatio.ratioUnitConvention = 'si';
-    }
-  }
-
-  const dheasCRatio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.dheaSCortisolRatio');
-  if (dheasCRatio) {
-    const dUnit = markerUnitByKey(markers, 'hormones.dheaS');
-    const cUnit = markerUnitByKey(markers, 'hormones.cortisol');
-    if (dUnit && cUnit) {
-      delete dheasCRatio.ratioUnitConvention;
-      if ((dUnit === 'ug/dl' || dUnit === 'mcg/dl') && (cUnit === 'ug/dl' || cUnit === 'mcg/dl')) dheasCRatio.ratioUnitConvention = 'conventional';
-      else if (dUnit === 'nmol/l' && cUnit === 'nmol/l') dheasCRatio.ratioUnitConvention = 'si';
-    }
-  }
-
-  const tDhtRatio = markers.find(marker => marker?.mappedKey === 'calculatedRatios.testosteroneDhtRatio');
-  if (tDhtRatio) {
-    const tUnit = markerUnitByKey(markers, 'hormones.testosterone');
-    const dhtUnit = markerUnitByKey(markers, 'hormones.dht');
-    if (tUnit && dhtUnit) {
-      delete tDhtRatio.ratioUnitConvention;
-      if (tUnit === 'ng/dl' && dhtUnit === 'ng/dl') tDhtRatio.ratioUnitConvention = 'conventional';
-      else if (tUnit === 'nmol/l' && dhtUnit === 'nmol/l') tDhtRatio.ratioUnitConvention = 'si';
     }
   }
 }

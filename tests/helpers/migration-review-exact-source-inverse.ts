@@ -476,6 +476,19 @@ const records = [
 ] as const;
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
 export function restoreReviewedMigrationSource(file: string, source: string): string {
+  if (file === 'js/marker-detail-modal-impl.ts') {
+    assert.equal(sha(source), '531be7a1bdcd5ec1471ffaa734ffae9e27728741b8aab648518d809167a85c85', 'Exact source with reproductive/endocrine ratio detail inputs: ' + file);
+    const addedRatioInputs = "\n    'calculatedRatios_testosteroneEstradiolRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'estradiol', 'Estradiol']],"
+      + "\n    'calculatedRatios_lhFshRatio': [['hormones', 'lh', 'LH'], ['hormones', 'fsh', 'FSH']],"
+      + "\n    'calculatedRatios_progesteroneEstradiolRatio': [['hormones', 'progesterone', 'Progesterone'], ['hormones', 'estradiol', 'Estradiol']],"
+      + "\n    'calculatedRatios_testosteroneLhRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'lh', 'LH']],"
+      + "\n    'calculatedRatios_testosteroneCortisolRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'cortisol', 'Cortisol']],"
+      + "\n    'calculatedRatios_dheaSCortisolRatio': [['hormones', 'dheaS', 'DHEA-S'], ['hormones', 'cortisol', 'Cortisol']],"
+      + "\n    'calculatedRatios_testosteroneDhtRatio': [['hormones', 'testosterone', 'Testosterone'], ['hormones', 'dht', 'DHT']],"
+      + "\n    'calculatedRatios_estimatedWholeBloodViscosity': [['hematology', 'hematocrit', 'Hematocrit'], ['proteins', 'totalProtein', 'Total Protein']],";
+    assert.equal(source.split(addedRatioInputs).length - 1, 1, 'Exactly one reproductive/endocrine ratio detail inputs block');
+    source = source.replace(addedRatioInputs, '');
+  }
   const themeReviewChartRefresh = themeReviewChartRefreshEdits.find(row => row.file === file);
   if (themeReviewChartRefresh) {
     assert.equal(sha(source), themeReviewChartRefresh.currentSHA256, 'Exact source with reviewed theme chart-refresh metadata: ' + file);

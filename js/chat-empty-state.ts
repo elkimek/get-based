@@ -18,8 +18,7 @@ import { getProfileHeight, getProfileLocation, getProfiles } from './profile.js'
 import { projectProfileContextCards } from './context-cards.js';
 import { disposeChatEmptyCatalog, hydrateChatEmptyCatalog } from './chat-empty-catalog-component.js';
 import { triggerContextCardDNAFilePickerRuntime } from './context-cards-runtime.js';
-import { openMenstrualCycleEditor } from './cycle.js';
-import { openSupplementsEditor } from './supplements.js';
+import { openMenstrualCycleEditor, openSupplementsEditor } from './health-data-loader.js';
 import { hasCardContent } from './utils.js';
 import { healthGoalList } from './health-goals-utils.js';
 import { getActivePersonality } from './chat-personalities.js';

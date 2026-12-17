@@ -240,7 +240,7 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'reference')).toEqual({ min: 0.5, max: 2.0 });
     expect(cr.lhFshRatio!.phaseLabels?.[0]).toBe('Follicular');
     expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
-    expect(getEffectiveRangeLabelForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toContain('not applicable');
+    expect(getEffectiveRangeLabelForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toBe('Follicular phase context');
     expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
     expect(cr.testosteroneEstradiolRatio!.phaseLabels?.[0]).toBe('Follicular');
     expect(getEffectiveRangeForDate(cr.testosteroneLhRatio!, 0, 'reference')).toEqual({ min: null, max: null });
@@ -336,7 +336,7 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
 
     // Report-only T:E2 on draw 1
     expect(cr.testosteroneEstradiolRatio!.values[1]).toBe(18.5);
-    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Reported T:E2 convention unverified');
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Reported ratio convention unverified');
 
     // Split-date different collections on draw 2 → neither T:E2 nor FAI computed
     expect(cr.testosteroneEstradiolRatio!.values[2]).toBeNull();
@@ -443,6 +443,38 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
         date: '2026-05-15',
         markers: { 'calculatedRatios.testosteroneEstradiolRatio': 18.5 },
       },
+      {
+        // Manually entered T:LH (144.09 US → stored as 5 SI) must convert back to 144.09 in US mode
+        date: '2026-05-20',
+        markers: { 'calculatedRatios.testosteroneLhRatio': 5 },
+        markerSources: { 'calculatedRatios.testosteroneLhRatio': { file: null, at: 1700000000000 } },
+      },
+      {
+        // Manually edited imported T:E2 (stored canonical SI) must also convert normally in US mode
+        date: '2026-05-25',
+        markers: { 'calculatedRatios.testosteroneEstradiolRatio': 180 },
+        markerSources: {
+          'calculatedRatios.testosteroneEstradiolRatio': {
+            file: 'report.pdf',
+            snapshotId: 'snap_1',
+            at: 1700000000001,
+            manuallyEdited: true,
+          },
+        },
+      },
+      {
+        // Imported report-only T:LH with verified convention (converted to canonical SI on import)
+        date: '2026-05-28',
+        markers: { 'calculatedRatios.testosteroneLhRatio': 5 },
+        markerSources: {
+          'calculatedRatios.testosteroneLhRatio': {
+            file: 'report.pdf',
+            snapshotId: 'snap_2',
+            at: 1700000000002,
+            ratioConventionVerified: true,
+          },
+        },
+      },
     ];
     state.unitSystem = 'US';
     invalidateActiveDataCache();
@@ -450,7 +482,11 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(cr.testosteroneEstradiolRatio!.values[0]).toBeCloseTo(19.235, 2);
     expect(cr.testosteroneEstradiolRatio!.values[1]).toBe(18.5);
     expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toEqual({ min: null, max: null });
-    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Reported T:E2 convention unverified');
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 1, 'reference')).toBe('Reported ratio convention unverified');
+    expect(cr.testosteroneLhRatio!.values[2]).toBeCloseTo(144.09, 2);
+    expect(getEffectiveRangeForDate(cr.testosteroneLhRatio!, 2, 'reference').min).toBeCloseTo(57.64, 1);
+    expect(cr.testosteroneEstradiolRatio!.values[3]).toBeCloseTo(19.04, 1);
+    expect(cr.testosteroneLhRatio!.values[4]).toBeCloseTo(144.09, 2);
 
     // 2. Missing DOB must remain unrated (never fall through into 18–49 adult bands).
     state.unitSystem = 'EU';
@@ -639,10 +675,10 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeLabelForDate(euCr.testosteroneCortisolRatio!, 1, 'reference')).toContain('Morning sample time required');
     expect(getEffectiveRangeLabelForDate(euCr.dheaSCortisolRatio!, 1, 'reference')).toContain('Morning sample time required');
     expect(getEffectiveRangeForDate(euCr.estimatedWholeBloodViscosity!, 1, 'reference')).toEqual({ min: null, max: null });
-    expect(getEffectiveRangeLabelForDate(euCr.estimatedWholeBloodViscosity!, 1, 'reference')).toContain('de Simone');
+    expect(getEffectiveRangeLabelForDate(euCr.estimatedWholeBloodViscosity!, 1, 'reference')).toBe('Outside validated input range');
     // Draw 2 report-only WBV
     expect(euCr.estimatedWholeBloodViscosity!.values[2]).toBe(16.5);
-    expect(getEffectiveRangeLabelForDate(euCr.estimatedWholeBloodViscosity!, 2, 'reference')).toContain('shear rate unverified');
+    expect(getEffectiveRangeLabelForDate(euCr.estimatedWholeBloodViscosity!, 2, 'reference')).toBe('Reported ratio convention unverified');
 
     // ANZ (RCPA SI)
     state.unitSystem = 'ANZ';

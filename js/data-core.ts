@@ -9,7 +9,7 @@ import { buildMarkerBaselines } from './marker-baseline.js';
 import { healthGoalList } from './health-goals-utils.js';
 import type { LabViewCollections } from './lab-view-collections.js';
 import type { ProfileData as ImportedDataRecord } from '../types/app-state.js';
-import type { LabEntry, LabCollectionContext } from '../types/lab-data.js';
+import type { LabEntry, LabCollectionContext, MarkerProvenance } from '../types/lab-data.js';
 import type { ActiveData, ActiveCategory, ActiveMarker, MarkerViewRange } from './data-view-types.js';
 import type { DataCorePorts, DataContextDependencies, ProfileSaveOptions, ProfileSaveSnapshot, CycleMetadata, DrawPhase, ProfileConversion, Guidance, MarkerRangeOverride } from './data-core-types.js';
 
@@ -367,6 +367,7 @@ export function createDataCore(ports: DataCorePorts) {
     // Keep the date-wide display, with collection ownership for selected values
     // on dates where multiple panels exist.
     const entryLookup: Record<string, Record<string, number | null | undefined>> = {};
+    const entrySourcesByDate: Record<string, Record<string, MarkerProvenance | null | undefined>> = {};
     const entryContextByDate: Record<string, LabCollectionContext> = {};
     const labCollections: LabViewCollections = {};
     const seenDates = new Set<string>();
@@ -377,8 +378,9 @@ export function createDataCore(ports: DataCorePorts) {
     const ENTRY_CONTEXT_KEYS = ['specimen', 'method', 'sampleTime', 'fasting', 'cycleDay', 'cyclePhase', 'cyclePhaseDetail', 'cyclePhaseSource', 'cycleStatus', 'menopauseStatus', 'contraception', 'hormoneTherapy', 'recentHardTraining', 'acuteIllness'];
     for (const [index, entry] of entries.entries()) {
       const targetDay = entryLookup[entry.date] || (entryLookup[entry.date] = {});
+      const targetSources = entrySourcesByDate[entry.date] || (entrySourcesByDate[entry.date] = {});
       const wonKeys: string[] = [];
-      for (const [k, v] of Object.entries(entry.markers || {})) if (v != null || !(k in targetDay)) { targetDay[k] = v; wonKeys.push(k); }
+      for (const [k, v] of Object.entries(entry.markers || {})) if (v != null || !(k in targetDay)) { targetDay[k] = v; targetSources[k] = entry.markerSources?.[k]; wonKeys.push(k); }
       const context = { ...(entry.context || {}) };
       for (const key of ENTRY_CONTEXT_KEYS) {
         if (entry[key] !== undefined && context[key] === undefined) context[key] = entry[key];
@@ -599,6 +601,7 @@ export function createDataCore(ports: DataCorePorts) {
       data,
       sortedDates,
       entryContextByDate,
+      entrySourcesByDate,
       refOverrides,
       labCollections,
     });
@@ -724,23 +727,16 @@ export function createDataCore(ports: DataCorePorts) {
             filteredCat.markers[mKey] = marker;
           }
         } else {
-          filteredCat.markers[mKey] = {
+          const nextMarker: ActiveMarker = {
             ...marker,
             values: indices.map(i => marker.values[i] as number | null),
             ...(marker.contextDependencies && { contextDependencies: indices.map(i => marker.contextDependencies![i] || []) }),
-            ...(marker.personalBaselines && { personalBaselines: indices.map(i => marker.personalBaselines![i] ?? null) }),
-            ...(marker.phaseRefRanges && { phaseRefRanges: indices.map(i => marker.phaseRefRanges![i]) }),
-            ...(marker.phaseLabels && { phaseLabels: indices.map(i => marker.phaseLabels![i]) }),
-            ...(marker.phaseDisplayLabels && { phaseDisplayLabels: indices.map(i => marker.phaseDisplayLabels![i]) }),
-            ...(marker.phaseCycleDays && { phaseCycleDays: indices.map(i => marker.phaseCycleDays![i]) }),
-            ...(marker.phaseSources && { phaseSources: indices.map(i => marker.phaseSources![i]) }),
-            ...(marker.contextRefRanges && { contextRefRanges: indices.map(i => marker.contextRefRanges![i]) }),
-            ...(marker.contextRangeLabels && { contextRangeLabels: indices.map(i => marker.contextRangeLabels![i]) }),
-            ...(marker.contextOptimalRanges && { contextOptimalRanges: indices.map(i => marker.contextOptimalRanges![i]) }),
-            ...(marker.contextOptimalRangeLabels && { contextOptimalRangeLabels: indices.map(i => marker.contextOptimalRangeLabels![i]) }),
-            ...(marker.unverifiedConventionDates && { unverifiedConventionDates: indices.map(i => marker.unverifiedConventionDates![i]) }),
-            ...(marker.contextGuidanceSources && { contextGuidanceSources: indices.map(i => marker.contextGuidanceSources![i]) }),
           };
+          for (const field of ['personalBaselines', 'phaseRefRanges', 'phaseLabels', 'phaseDisplayLabels', 'phaseCycleDays', 'phaseSources', 'contextRefRanges', 'contextRangeLabels', 'contextOptimalRanges', 'contextOptimalRangeLabels', 'unverifiedConventionDates', 'contextGuidanceSources'] as const) {
+            const arr = marker[field];
+            if (arr) (nextMarker as unknown as Record<string, unknown>)[field] = indices.map(i => arr[i] ?? null);
+          }
+          filteredCat.markers[mKey] = nextMarker;
         }
       }
       filtered.categories[catKey] = filteredCat;

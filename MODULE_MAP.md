@@ -9,8 +9,8 @@ The human-maintained architecture contract is in [`ARCHITECTURE.md`](ARCHITECTUR
 
 | Metric | Current |
 | --- | ---: |
-| Modules | 2137 |
-| Internal import edges | 7371 |
+| Modules | 2136 |
+| Internal import edges | 7364 |
 | Dynamic internal edges | 234 |
 | Modules participating in cycles | 0 |
 | Cyclic components | 0 |
@@ -65,7 +65,7 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 
 | High fan-in | Dependants | High fan-out | Imports |
 | --- | ---: | --- | ---: |
-| [`js/state.ts`](js/state.ts) | 349 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
+| [`js/state.ts`](js/state.ts) | 348 | [`js/app-shell-hooks.ts`](js/app-shell-hooks.ts) | 81 |
 | [`js/utils.ts`](js/utils.ts) | 276 | [`js/agent-data-bindings.ts`](js/agent-data-bindings.ts) | 46 |
 | [`js/caught-error.ts`](js/caught-error.ts) | 99 | [`js/chat-send.ts`](js/chat-send.ts) | 43 |
 | [`js/data.ts`](js/data.ts) | 98 | [`js/agent-tool-bindings.ts`](js/agent-tool-bindings.ts) | 37 |
@@ -77,9 +77,9 @@ High fan-in modules have many dependants; high fan-out modules coordinate many d
 | [`js/api.ts`](js/api.ts) | 58 | [`js/sync-configure.ts`](js/sync-configure.ts) | 31 |
 | [`js/lab-context-settings.ts`](js/lab-context-settings.ts) | 56 | [`js/provider-wallet-panels.ts`](js/provider-wallet-panels.ts) | 30 |
 | [`js/crypto.ts`](js/crypto.ts) | 51 | [`js/agent-data-apply.ts`](js/agent-data-apply.ts) | 29 |
-| [`js/data-merge.ts`](js/data-merge.ts) | 46 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 28 |
-| [`js/schema.ts`](js/schema.ts) | 45 | [`js/export-import.ts`](js/export-import.ts) | 28 |
-| [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 40 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
+| [`js/data-merge.ts`](js/data-merge.ts) | 46 | [`js/export-import.ts`](js/export-import.ts) | 28 |
+| [`js/schema.ts`](js/schema.ts) | 45 | [`js/wearables-connect.ts`](js/wearables-connect.ts) | 28 |
+| [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts) | 40 | [`js/chat-empty-state.ts`](js/chat-empty-state.ts) | 27 |
 
 ## Existing cyclic components
 
@@ -895,7 +895,7 @@ Native browser modules shipped with the static application.
 - [`js/chat-draft-storage.ts`](js/chat-draft-storage.ts) → [`js/crypto.ts`](js/crypto.ts), [`js/migration-navigation.ts`](js/migration-navigation.ts)
 - [`js/chat-empty-catalog-component.ts`](js/chat-empty-catalog-component.ts) → [`js/components/ChatEmptyState.svelte`](js/components/ChatEmptyState.svelte), [`js/state.ts`](js/state.ts)
 - [`js/chat-empty-presentation.ts`](js/chat-empty-presentation.ts) → [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts)
-- [`js/chat-empty-state.ts`](js/chat-empty-state.ts) → [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-empty-catalog-component.ts`](js/chat-empty-catalog-component.ts), [`js/chat-empty-presentation.ts`](js/chat-empty-presentation.ts), [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/chat-onboarding.ts`](js/chat-onboarding.ts), [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-profile-onboarding.ts`](js/chat-profile-onboarding.ts), [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/components/ChatEmptyState.svelte`](js/components/ChatEmptyState.svelte), [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts), [`js/context-cards.ts`](js/context-cards.ts), [`js/cycle.ts`](js/cycle.ts), [`js/data.ts`](js/data.ts), [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/profile.ts`](js/profile.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts), [`js/state.ts`](js/state.ts), [`js/supplements.ts`](js/supplements.ts), [`js/utils.ts`](js/utils.ts)
+- [`js/chat-empty-state.ts`](js/chat-empty-state.ts) → [`js/api.ts`](js/api.ts), [`js/app-extension-runtime.ts`](js/app-extension-runtime.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-empty-catalog-component.ts`](js/chat-empty-catalog-component.ts), [`js/chat-empty-presentation.ts`](js/chat-empty-presentation.ts), [`js/chat-onboarding-presentation.ts`](js/chat-onboarding-presentation.ts), [`js/chat-onboarding.ts`](js/chat-onboarding.ts), [`js/chat-optional-onboarding-presentation.ts`](js/chat-optional-onboarding-presentation.ts), [`js/chat-optional-setup-component.ts`](js/chat-optional-setup-component.ts), [`js/chat-personalities.ts`](js/chat-personalities.ts), [`js/chat-profile-onboarding.ts`](js/chat-profile-onboarding.ts), [`js/chat-profile-setup-component.ts`](js/chat-profile-setup-component.ts), [`js/chat-provider-setup-component.ts`](js/chat-provider-setup-component.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/components/ChatEmptyState.svelte`](js/components/ChatEmptyState.svelte), [`js/context-cards-runtime.ts`](js/context-cards-runtime.ts), [`js/context-cards.ts`](js/context-cards.ts), [`js/data.ts`](js/data.ts), [`js/dna-runtime-bridge.ts`](js/dna-runtime-bridge.ts), [`js/health-data-loader.ts`](js/health-data-loader.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/profile.ts`](js/profile.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/runtime-callbacks.ts`](js/runtime-callbacks.ts), [`js/settings-runtime-bridge.ts`](js/settings-runtime-bridge.ts), [`js/state.ts`](js/state.ts), [`js/utils.ts`](js/utils.ts)
 - [`js/chat-header-classes.ts`](js/chat-header-classes.ts) → no in-scope imports
 - [`js/chat-header-contract.ts`](js/chat-header-contract.ts) → no in-scope imports
 - [`js/chat-header-presentation.ts`](js/chat-header-presentation.ts) → [`js/api.ts`](js/api.ts), [`js/chat-backend-selection.ts`](js/chat-backend-selection.ts), [`js/chat-context-status.ts`](js/chat-context-status.ts), [`js/chat-header-contract.ts`](js/chat-header-contract.ts), [`js/chat-header-view.ts`](js/chat-header-view.ts), [`js/chat-personality-models.ts`](js/chat-personality-models.ts), [`js/chat-runtime.ts`](js/chat-runtime.ts), [`js/public-demo-mode.ts`](js/public-demo-mode.ts), [`js/state.ts`](js/state.ts)
@@ -2020,10 +2020,9 @@ Native browser modules shipped with the static application.
 
 </details>
 
-<details><summary><code>data</code> family — 14 modules</summary>
+<details><summary><code>data</code> family — 13 modules</summary>
 
-- [`js/data-calculated-endocrine.ts`](js/data-calculated-endocrine.ts) → [`js/cycle-draw-phases.ts`](js/cycle-draw-phases.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/state.ts`](js/state.ts)
-- [`js/data-calculated-markers.ts`](js/data-calculated-markers.ts) → [`js/data-calculated-endocrine.ts`](js/data-calculated-endocrine.ts), [`js/lab-view-collections.ts`](js/lab-view-collections.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/profile-context.ts`](js/profile-context.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
+- [`js/data-calculated-markers.ts`](js/data-calculated-markers.ts) → [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/lab-view-collections.ts`](js/lab-view-collections.ts), [`js/marker-context-ranges.ts`](js/marker-context-ranges.ts), [`js/profile-context.ts`](js/profile-context.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
 - [`js/data-core-types.ts`](js/data-core-types.ts) → no in-scope imports
 - [`js/data-core.ts`](js/data-core.ts) → [`js/custom-marker-core.ts`](js/custom-marker-core.ts), [`js/cycle-draw-phases.ts`](js/cycle-draw-phases.ts), [`js/cycle-summary.ts`](js/cycle-summary.ts), [`js/health-goals-utils.ts`](js/health-goals-utils.ts), [`js/lab-context-settings.ts`](js/lab-context-settings.ts), [`js/lab-ordering-view.ts`](js/lab-ordering-view.ts), [`js/marker-baseline.ts`](js/marker-baseline.ts), [`js/marker-range-core.ts`](js/marker-range-core.ts)
 - [`js/data-custom-markers.ts`](js/data-custom-markers.ts) → no in-scope imports
@@ -2480,7 +2479,7 @@ Native browser modules shipped with the static application.
 - [`js/import-progress-classes.ts`](js/import-progress-classes.ts) → no in-scope imports
 - [`js/import-progress-presentation.ts`](js/import-progress-presentation.ts) → [`js/constants.ts`](js/constants.ts)
 - [`js/import-progress-rendering.ts`](js/import-progress-rendering.ts) → [`js/components/DropZoneResetPresentation.svelte`](js/components/DropZoneResetPresentation.svelte), [`js/components/ImportProgressPresentation.svelte`](js/components/ImportProgressPresentation.svelte), [`js/import-progress-presentation.ts`](js/import-progress-presentation.ts)
-- [`js/import-reference-benchmark.ts`](js/import-reference-benchmark.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/import-benchmarks.ts`](js/import-benchmarks.ts), [`js/import-loader.ts`](js/import-loader.ts), [`js/pdf-import-ai-utils.ts`](js/pdf-import-ai-utils.ts), [`js/pdf-import-marker-mapping.ts`](js/pdf-import-marker-mapping.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
+- [`js/import-reference-benchmark.ts`](js/import-reference-benchmark.ts) → [`js/ai-feature-routing.ts`](js/ai-feature-routing.ts), [`js/caught-error.ts`](js/caught-error.ts), [`js/import-benchmarks.ts`](js/import-benchmarks.ts), [`js/import-loader.ts`](js/import-loader.ts), [`js/pdf-import-ai-utils.ts`](js/pdf-import-ai-utils.ts), [`js/schema.ts`](js/schema.ts), [`js/state.ts`](js/state.ts)
 - [`js/import-review-classes.ts`](js/import-review-classes.ts) → no in-scope imports
 - [`js/import-review-draft.ts`](js/import-review-draft.ts) → no in-scope imports
 - [`js/import-review-presentation.ts`](js/import-review-presentation.ts) → no in-scope imports
@@ -2739,7 +2738,7 @@ Native browser modules shipped with the static application.
 - [`js/lab-panel-deletions.ts`](js/lab-panel-deletions.ts) → [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts)
 - [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts) → no in-scope imports
 - [`js/lab-panel-mutations.ts`](js/lab-panel-mutations.ts) → [`js/data-merge.ts`](js/data-merge.ts), [`js/lab-panel-deletions.ts`](js/lab-panel-deletions.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts)
-- [`js/lab-report-mutations.ts`](js/lab-report-mutations.ts) → [`js/data-merge-lab-entries.ts`](js/data-merge-lab-entries.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/import-commit-validation.ts`](js/import-commit-validation.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts), [`js/lab-panel-mutations.ts`](js/lab-panel-mutations.ts), [`js/lab-report-samples.ts`](js/lab-report-samples.ts), [`js/pdf-import-marker-mapping.ts`](js/pdf-import-marker-mapping.ts), [`js/schema.ts`](js/schema.ts)
+- [`js/lab-report-mutations.ts`](js/lab-report-mutations.ts) → [`js/data-merge-lab-entries.ts`](js/data-merge-lab-entries.ts), [`js/data-merge.ts`](js/data-merge.ts), [`js/import-commit-validation.ts`](js/import-commit-validation.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts), [`js/lab-panel-mutations.ts`](js/lab-panel-mutations.ts), [`js/lab-report-samples.ts`](js/lab-report-samples.ts), [`js/schema.ts`](js/schema.ts)
 - [`js/lab-report-proposals.ts`](js/lab-report-proposals.ts) → [`js/context-source-registry.ts`](js/context-source-registry.ts), [`js/lab-sample-cycle.ts`](js/lab-sample-cycle.ts), [`js/lab-tool-markers.ts`](js/lab-tool-markers.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts)
 - [`js/lab-report-records.ts`](js/lab-report-records.ts) → [`js/agent-profile-record-store.ts`](js/agent-profile-record-store.ts), [`js/context-source-registry.ts`](js/context-source-registry.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts), [`js/lab-report-mutations.ts`](js/lab-report-mutations.ts), [`js/lab-report-proposals.ts`](js/lab-report-proposals.ts), [`js/lab-report-samples.ts`](js/lab-report-samples.ts), [`js/lab-report-store.ts`](js/lab-report-store.ts), [`js/lab-sample-cycle.ts`](js/lab-sample-cycle.ts), [`js/lab-sample-mutations.ts`](js/lab-sample-mutations.ts), [`js/lab-tool-markers.ts`](js/lab-tool-markers.ts), [`js/profile-data-writes.ts`](js/profile-data-writes.ts), [`js/state.ts`](js/state.ts), [`shared/agent-data-contract.ts`](shared/agent-data-contract.ts)
 - [`js/lab-report-samples.ts`](js/lab-report-samples.ts) → [`js/data-merge.ts`](js/data-merge.ts), [`js/lab-entry.ts`](js/lab-entry.ts), [`js/lab-panel-deletions.ts`](js/lab-panel-deletions.ts), [`js/lab-panel-identity.ts`](js/lab-panel-identity.ts), [`js/unique-id.ts`](js/unique-id.ts)
