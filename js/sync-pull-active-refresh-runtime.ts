@@ -49,8 +49,8 @@ export function refreshPulledChatRuntime() {
     syncPullActiveRefreshDeps.renderThreadList();
     // Replacing state.chatHistory silently orphans a reply that is still generating (no
     // answer, no error). While one runs, keep the live history unless the pulled body differs.
-    return syncPullActiveRefreshDeps.loadChatHistory(
-      syncPullActiveRefreshDeps.isChatStreaming() === true ? { keepUnchangedLive: true } : undefined);
+    if (syncPullActiveRefreshDeps.isChatStreaming() === true) return syncPullActiveRefreshDeps.loadChatHistory({ keepUnchangedLive: true });
+    return syncPullActiveRefreshDeps.loadChatHistory();
   };
 
   const refreshThreads = () => {
