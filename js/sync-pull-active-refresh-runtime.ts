@@ -3,7 +3,7 @@ interface SyncPullActiveRefreshDeps {
   buildSidebar: (() => unknown) | null;
   ensureActiveThread: () => unknown;
   isChatStreaming: () => unknown;
-  loadChatHistory: () => unknown;
+  loadChatHistory: (options?: { keepUnchangedLive?: boolean }) => unknown;
   loadChatThreads: () => unknown;
   navigate: ((route: string, options?: Record<string, unknown>) => unknown) | null;
   refreshChatPersonalities: () => unknown;
@@ -47,10 +47,10 @@ export function refreshPulledChatRuntime() {
     }
     syncPullActiveRefreshDeps.ensureActiveThread();
     syncPullActiveRefreshDeps.renderThreadList();
-    // Reloading history replaces state.chatHistory, which silently orphans a reply that is
-    // still generating (no answer, no error). The finished reply saves and syncs itself.
-    if (syncPullActiveRefreshDeps.isChatStreaming() === true) return false;
-    return syncPullActiveRefreshDeps.loadChatHistory();
+    // Replacing state.chatHistory silently orphans a reply that is still generating (no
+    // answer, no error). While one runs, keep the live history unless the pulled body differs.
+    return syncPullActiveRefreshDeps.loadChatHistory(
+      syncPullActiveRefreshDeps.isChatStreaming() === true ? { keepUnchangedLive: true } : undefined);
   };
 
   const refreshThreads = () => {

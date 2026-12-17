@@ -1,26 +1,24 @@
-// A sync pull must not reload chat history while a reply is still generating.
+// A sync pull during a reply keeps the live history only when the pulled body is unchanged.
 import { expect, it } from 'vitest';
 import { configureSyncPullActiveRefreshDeps, refreshPulledChatRuntime } from '../js/sync-pull-active-refresh-runtime.js';
 
 function run(streaming: boolean) {
-  const calls: string[] = [];
+  const calls: unknown[] = [];
   const previous = configureSyncPullActiveRefreshDeps({
     buildSidebar: () => {}, navigate: () => {},
     refreshChatPersonalities: () => { calls.push('personalities'); },
     loadChatThreads: () => { calls.push('threads'); return true; },
     ensureActiveThread: () => { calls.push('ensure'); },
     renderThreadList: () => { calls.push('render'); },
-    loadChatHistory: () => { calls.push('history'); return true; },
+    loadChatHistory: options => { calls.push(['history', options]); return true; },
     isChatStreaming: () => streaming,
   });
-  try { return { result: refreshPulledChatRuntime(), calls }; }
+  try { refreshPulledChatRuntime(); return calls; }
   finally { configureSyncPullActiveRefreshDeps(previous as never); }
 }
-it('keeps the live history while a reply is generating', () => {
-  const { result, calls } = run(true);
-  expect(calls).toEqual(['personalities', 'threads', 'ensure', 'render']);
-  expect(result).toBe(false);
+it('asks for an identity-preserving reload while a reply is generating', () => {
+  expect(run(true)).toEqual(['personalities', 'threads', 'ensure', 'render', ['history', { keepUnchangedLive: true }]]);
 });
-it('reloads history after a pull when idle', () => {
-  expect(run(false).calls).toEqual(['personalities', 'threads', 'ensure', 'render', 'history']);
+it('reloads history normally after a pull when idle', () => {
+  expect(run(false)).toEqual(['personalities', 'threads', 'ensure', 'render', ['history', undefined]]);
 });
