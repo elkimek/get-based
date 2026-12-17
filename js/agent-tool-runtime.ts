@@ -165,6 +165,16 @@ function matchesUserEvidence(
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
   const flatEvidence = normalizedEvidence.replace(/\n/g, ' ');
   if (normalizedSources.some(source => source.includes(normalizedEvidence) || source.replace(/\n/g, ' ').includes(flatEvidence))) return true;
+  // Models shorten long pasted reports as "first quote ... second quote". Accept that only
+  // when every piece is a verbatim excerpt of one user message, in the original order.
+  const excerpts = flatEvidence.split(/\s*(?:\[\s*)?(?:\.{3,}|…)(?:\s*\])?\s*/).filter(Boolean);
+  if (excerpts.length >= 2 && excerpts.length <= 6 && excerpts.every(part => part.length >= 12)) {
+    if (normalizedSources.some(source => {
+      const flat = source.replace(/\n/g, ' ');
+      let from = 0;
+      return excerpts.every(part => { const at = flat.indexOf(part, from); if (at < 0) return false; from = at + part.length; return true; });
+    })) return true;
+  }
   // During an active user-initiated context interview in this thread (before the
   // interview's draft batch has been created), accept a full message or complete
   // sentence copied verbatim from the user's own interview turns (never assistant
