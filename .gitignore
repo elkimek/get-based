@@ -611,6 +611,7 @@ deploy/profile-share/data/
 /js/data-custom-markers.js
 /js/context-source-registry.js
 /js/profile-context.js
+/js/data-calculated-endocrine.js
 /js/data-calculated-markers.js
 
 /js/marker-analysis.js
