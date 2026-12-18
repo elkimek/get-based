@@ -224,6 +224,18 @@ function webSearchControlRejected(res: Response, errorText: string, hasClientToo
   );
 }
 
+interface ReasoningTextFragment { type: 'reasoning.text'; format?: unknown; index?: unknown; text?: string; signature?: string }
+const REASONING_TEXT_FRAGMENT_KEYS = new Set(['type', 'format', 'index', 'text', 'signature']);
+/** A plain streamed reasoning-text piece with no fields beyond the ones that can be joined safely. */
+function isReasoningTextFragment(value: unknown): value is ReasoningTextFragment {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return item.type === 'reasoning.text'
+    && (item.text === undefined || typeof item.text === 'string')
+    && (item.signature === undefined || typeof item.signature === 'string')
+    && Object.keys(item).every(key => REASONING_TEXT_FRAGMENT_KEYS.has(key));
+}
+
 export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, model: unknown, providerName: string, { system, messages, maxTokens, onStream, signal, requestTimeoutMs, requestRetries, jsonMode, jsonSchema, forceNonStream, temperature, reasoningEffort, strictTokenLimit, tools, requestCurrent }: OpenAICompatibleOptions, extraHeaders: Record<string, string> = {}, { useProxy = false, extraBody = {}, fetchImpl = null, firstReadStallMs = 0, serverTools = [] } : OpenAICompatibleTransportOptions = {}) {
   const directOpenAIGpt6Responses = endpoint === 'https://api.openai.com/v1/chat/completions' && !!gpt6ResponsesBaseModelId(model);
   // OpenAI requires Responses for native tools on these models. Chat can use
@@ -450,10 +462,23 @@ export async function callOpenAICompatibleAPI(endpoint: string, key: unknown, mo
         }
         if (Array.isArray(delta?.reasoning_details)) {
           for (const item of delta.reasoning_details) {
+            const previous = reasoningDetails.at(-1);
+            if (isReasoningTextFragment(item) && isReasoningTextFragment(previous) && previous.signature === undefined
+                && previous.index === item.index && previous.format === item.format) {
+              // Providers stream one reasoning block as many tiny fragments. Join them so the
+              // size limit measures the reasoning itself, not the per-fragment JSON wrapper.
+              const text = item.text ?? '';
+              reasoningDetailsBytes += JSON.stringify(text).length - 2
+                + (item.signature !== undefined ? JSON.stringify(item.signature).length + 13 : 0);
+              if (reasoningDetailsBytes > 128000) throw new Error('AI reasoning metadata exceeded its size limit.');
+              previous.text = (previous.text ?? '') + text;
+              if (item.signature !== undefined) previous.signature = item.signature;
+              continue;
+            }
             const itemSize = (JSON.stringify(item) ?? 'null').length + (reasoningDetails.length > 0 ? 1 : 0);
             reasoningDetailsBytes += itemSize;
             if (reasoningDetailsBytes > 128000) throw new Error('AI reasoning metadata exceeded its size limit.');
-            reasoningDetails.push(item);
+            reasoningDetails.push(isReasoningTextFragment(item) ? { ...item } : item);
           }
         }
         if (delta?.content) {
