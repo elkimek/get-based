@@ -73,15 +73,15 @@ function buildCategorySubgroups(categoryKey: string, withData: Array<[string, Ca
 function projectCategoryChartsPayload(
   categoryKey: string,
   allEntries: CategoryPageEntries,
-  withData: Array<[string, CategoryPageMarker & {values: unknown[]}]>,
+  entries: Array<[string, CategoryPageMarker & {values: unknown[]}]>,
   data: CategoryPageData,
 ) {
-  const sg = buildCategorySubgroups(categoryKey, withData);
-  const visible = sg && sg.activeGroup !== 'all' ? withData.filter(([key]) => resolveRatioSubgroupId(key) === sg.activeGroup) : withData;
+  const sg = buildCategorySubgroups(categoryKey, entries);
+  const withData = sg && sg.activeGroup !== 'all' ? entries.filter(([key]) => resolveRatioSubgroupId(key) === sg.activeGroup) : entries;
   const gapEntries = sg && sg.activeGroup !== 'all' ? allEntries.filter(([key]) => resolveRatioSubgroupId(key) === sg.activeGroup) : allEntries;
   const cards: NonNullable<ReturnType<typeof projectCategoryChartCard>>[] = [];
   const cardByKey = new Map<string, NonNullable<ReturnType<typeof projectCategoryChartCard>>>();
-  for (const [key, marker] of visible) {
+  for (const [key, marker] of withData) {
     if (!safeMarkerId(key)) continue;
     const card = projectCategoryChartCard(categoryKey + '_' + key, marker, data.dateLabels, data.dates);
     if (card) { cards.push(card); cardByKey.set(key, card); }
@@ -92,7 +92,7 @@ function projectCategoryChartsPayload(
       return { id: g.id, heading: g.label, count: gc.length, cards: gc };
     }).filter(s => s.cards.length > 0)
     : null;
-  return { sg, visible, gapEntries, cards, sections };
+  return { sg, visible: withData, gapEntries, cards, sections };
 }
 
 function filterCategoryBySubgroup(cat: CategoryPageCategory, activeGroup: string): CategoryPageCategory {
