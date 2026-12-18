@@ -76,6 +76,21 @@ it('unblocks writes after a successful reload', async () => {
   expect(await loadChatHistory()).toBe(false); m.get.mockResolvedValue('[{"role":"user","content":"Recovered"}]');
   expect(await loadChatHistory()).toBe(true); expect(canSaveChatHistory()).toBe(true); expect(state.chatHistory[0]!.content).toBe('Recovered');
 });
+it('keeps an unchanged live history for a pull that lands during a reply', async () => {
+  const key = `${state.currentProfile}:thread`, live = state.chatHistory; localStorage.setItem(key, 'stored');
+  m.get.mockResolvedValue(JSON.stringify(live));
+  expect(await loadChatHistory({ keepUnchangedLive: true })).toBe(true);
+  expect(state.chatHistory).toBe(live); expect(m.render).not.toHaveBeenCalled();
+  expect(await loadChatHistory()).toBe(true); expect(state.chatHistory).not.toBe(live); expect(state.chatHistory[0]!.content).toBe('Hello');
+});
+it('still replaces the live history during a reply when another device changed the thread', async () => {
+  const key = `${state.currentProfile}:thread`, live = state.chatHistory; localStorage.setItem(key, 'stored');
+  m.get.mockResolvedValue('[{"role":"user","content":"Edited elsewhere"}]');
+  expect(await loadChatHistory({ keepUnchangedLive: true })).toBe(true);
+  expect(state.chatHistory).not.toBe(live); expect(state.chatHistory[0]!.content).toBe('Edited elsewhere'); expect(m.render).toHaveBeenCalledOnce();
+  m.get.mockResolvedValue('[]');
+  expect(await loadChatHistory({ keepUnchangedLive: true })).toBe(true); expect(state.chatHistory).toEqual([]);
+});
 it.each(['resolve', 'reject'])('ignores a stale history load that later %ss', async outcome => {
   const key = `${state.currentProfile}:thread`; localStorage.setItem(key, 'stored'); const gate = deferred(); m.get.mockReturnValueOnce(gate.promise);
   const loading = loadChatHistory(); state.currentThreadId = 'other'; const destination = [{ role: 'user', content: 'Destination' }]; state.chatHistory = destination;

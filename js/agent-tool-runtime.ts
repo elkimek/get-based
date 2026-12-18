@@ -126,15 +126,11 @@ function normalizeEvidenceText(value: string): string {
     .toLocaleLowerCase();
 }
 
-/** Match a multi-turn segment only as a full message or a complete sentence (never stripping trailing qualifiers). */
-function matchesMultiTurnSegment(source: string, segment: string): boolean {
-  if (!segment) return false;
-  if (source === segment || source.replace(/\n/g, ' ') === segment.replace(/\n/g, ' ')) return true;
-  if (segment.length < 6) return false;
-  let from = 0;
+/** Index of the first occurrence at or after `from` that starts and ends on a sentence boundary, or -1. */
+function sentenceAlignedIndex(source: string, segment: string, from = 0): number {
   while (from <= source.length - segment.length) {
     const idx = source.indexOf(segment, from);
-    if (idx < 0) return false;
+    if (idx < 0) return -1;
     const before = idx > 0 ? source[idx - 1] : undefined;
     const after = idx + segment.length < source.length ? source[idx + segment.length] : undefined;
     const startOk = idx === 0
@@ -143,12 +139,36 @@ function matchesMultiTurnSegment(source: string, segment: string): boolean {
     const endOk = after === undefined
       || /[.!?\n;:]/.test(after)
       || (after === ' ' && /[.!?\n;:]/.test(segment[segment.length - 1]!));
-    if (startOk && endOk) return true;
+    if (startOk && endOk) return idx;
     from = idx + 1;
   }
-  return false;
+  return -1;
 }
 
+/** Match a multi-turn segment only as a full message or a complete sentence (never stripping trailing qualifiers). */
+function matchesMultiTurnSegment(source: string, segment: string): boolean {
+  if (!segment) return false;
+  if (source === segment || source.replace(/\n/g, ' ') === segment.replace(/\n/g, ' ')) return true;
+  if (segment.length < 6) return false;
+  return sentenceAlignedIndex(source, segment) >= 0;
+}
+
+/**
+ * Models shorten long pasted reports as "first quote ... second quote". Accept that only when
+ * every piece is one or more complete sentences of the same user message, in the original
+ * order, so an omission can never drop a qualifier from inside a quoted sentence.
+ */
+function matchesOrderedSentenceExcerpts(source: string, evidence: string): boolean {
+  const excerpts = evidence.split(/\s*(?:\[\s*)?(?:\.{3,}|…)(?:\s*\])?\s*/).filter(Boolean);
+  if (excerpts.length < 2 || excerpts.length > 6 || excerpts.some(part => part.length < 12)) return false;
+  let from = 0;
+  return excerpts.every(part => {
+    const at = sentenceAlignedIndex(source, part, from);
+    if (at < 0) return false;
+    from = at + part.length;
+    return true;
+  });
+}
 function matchesUserEvidence(
   evidence: string,
   userMessage: string | undefined,
@@ -165,6 +185,8 @@ function matchesUserEvidence(
   const normalizedSources = sources.map(normalizeEvidenceText).filter(Boolean);
   const flatEvidence = normalizedEvidence.replace(/\n/g, ' ');
   if (normalizedSources.some(source => source.includes(normalizedEvidence) || source.replace(/\n/g, ' ').includes(flatEvidence))) return true;
+  if (normalizedSources.some(source => matchesOrderedSentenceExcerpts(source, normalizedEvidence)
+    || matchesOrderedSentenceExcerpts(source.replace(/\n/g, ' '), flatEvidence))) return true;
   // During an active user-initiated context interview in this thread (before the
   // interview's draft batch has been created), accept a full message or complete
   // sentence copied verbatim from the user's own interview turns (never assistant
