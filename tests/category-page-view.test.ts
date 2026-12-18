@@ -115,15 +115,18 @@ describe('Calculated Ratios subgroup sections and filter pills', () => {
       showCategory('calculatedRatios');
       // Male profile should not render P4:E2 card or "No data yet" gap chip
       expect(document.querySelector('[data-marker-detail-id="calculatedRatios_progesteroneEstradiolRatio"]')).toBeNull();
-      // Subgroup filter tabs & labeled chart sections appear
+      // Subgroup filter buttons & labeled chart sections appear (all buttons stay in Tab order)
       const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-category-page-action="filter-group"]')];
       expect(tabs.map(t => t.dataset.categoryPageGroup)).toEqual(['all', 'endocrine', 'metabolic', 'immune']);
-      expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+      expect(tabs[0]!.getAttribute('aria-pressed')).toBe('true');
+      expect(tabs.every(t => t.getAttribute('tabindex') === null)).toBe(true);
       const sections = [...document.querySelectorAll<HTMLElement>('[data-category-subgroup]')];
       expect(sections.map(s => s.dataset.categorySubgroup)).toEqual(['endocrine', 'metabolic', 'immune']);
 
-      // Clicking Hormones & Endocrine filters charts to only endocrine ratios
+      // Clicking Hormones & Endocrine filters charts to only endocrine ratios and preserves focus
       tabs.find(t => t.dataset.categoryPageGroup === 'endocrine')!.click();
+      expect(document.activeElement?.getAttribute('data-category-page-group')).toBe('endocrine');
+      expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
       expect(document.querySelectorAll('[data-category-subgroup]').length).toBe(0);
       expect(document.querySelector('[data-marker-detail-id="calculatedRatios_testosteroneEstradiolRatio"]')).not.toBeNull();
       expect(document.querySelector('[data-marker-detail-id="calculatedRatios_tgHdlRatio"]')).toBeNull();

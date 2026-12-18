@@ -135,7 +135,11 @@ function handleCategoryPageActionClick(event:Event) {
     if (!safeMarkerId(groupId)) return;
     selectedCategorySubgroups.set(categoryKey, groupId);
     const activeBtn = document.querySelector('.view-toggle .view-btn[role="tab"].active') || document.querySelector('.view-toggle .view-btn[role="tab"]');
-    if (activeBtn) switchView(state.categoryView || 'charts', categoryKey, activeBtn);
+    if (activeBtn) {
+      switchView(state.categoryView || 'charts', categoryKey, activeBtn);
+      const nextPill = document.querySelector<HTMLElement>(`[data-category-page-action="filter-group"][data-category-page-group="${groupId}"]`);
+      nextPill?.focus?.();
+    }
   } else {
     return;
   }

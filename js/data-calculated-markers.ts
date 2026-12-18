@@ -583,7 +583,8 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     }, false);
     setContextGuidance('lmr', (_d, i) => {
       if (ratios.markers.lmr!.values?.[i] == null || !sex) return null;
-      if (ages[i] != null && ages[i]! < 18) return unrated('Adult guidance only (18+)');
+      const age = ages[i];
+      if (age == null || age < 18) return unrated(age == null ? 'Requires date of birth' : 'Adult guidance only (18+)');
       return sex === 'male'
         ? band(2.0, 7.1, 'Population range (male)', [3.5, 6.5, 'Optimal immune balance'])
         : band(2.1, 8.3, 'Population range (female)', [3.8, 7.5, 'Optimal immune balance']);
@@ -596,7 +597,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     ] as const) {
       const m = ratios.markers[k];
       if (!m || hasOptimalOverride(`calculatedRatios.${k}`) || (k === 'mlr' && !sex)) continue;
-      const opts = sortedDates.map((_, i) => m.values?.[i] == null || (ages[i] != null && ages[i]! < 18) ? null : { min, max });
+      const opts = sortedDates.map((_, i) => m.values?.[i] == null || ages[i] == null || ages[i]! < 18 ? null : { min, max });
       if (opts.some(Boolean)) { m.contextOptimalRanges = opts; m.contextOptimalRangeLabels = opts.map(r => r ? lbl : null); }
     }
     const faiMarker = data.categories.hormones?.markers?.fai;

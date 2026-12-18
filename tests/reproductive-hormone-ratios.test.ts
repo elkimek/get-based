@@ -902,6 +902,19 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeLabelForDate(cr.testosteroneCortisolRatio!, 0, 'reference')).toBe('Non-morning sample');
     state.importedData.entries[0]!.context = { sampleTime: '08:15' };
 
+    // Missing DOB withholds adult LMR ranges and adult optimal targets for MLR, PLR, LDL/HDL, and A/G
+    state.profileDob = null;
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'optimal')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.lmr!, 0, 'reference')).toBe('Requires date of birth');
+    expect(cr.mlr!.contextOptimalRanges).toBeUndefined();
+    expect(cr.plr!.contextOptimalRanges).toBeUndefined();
+    expect(cr.ldlHdlRatio!.contextOptimalRanges).toBeUndefined();
+    expect(cr.albuminGlobulinRatio!.contextOptimalRanges).toBeUndefined();
+    state.profileDob = '1965-06-15';
+
     // US mode converts DHEA-S:Cortisol optimal range automatically
     state.unitSystem = 'US';
     invalidateActiveDataCache();
