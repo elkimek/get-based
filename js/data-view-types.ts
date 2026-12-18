@@ -18,6 +18,7 @@ export interface MarkerViewDefinition {
   /** Inputs used by an automatic value at each date; @ keys are context sources. */
   contextDependencies?: readonly (readonly string[])[];
   custom?: boolean;
+  hidden?: unknown;
   contextRefRanges?: Array<MarkerViewRange | null | undefined>;
   contextRangeLabels?: Array<string | null | undefined>;
   contextOptimalRanges?: Array<MarkerViewRange | null | undefined>;
