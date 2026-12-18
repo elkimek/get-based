@@ -20,7 +20,7 @@ interface CalculatedMarkerInput {
   refOverrides: Record<string, unknown>;
   labCollections?: LabViewCollections;
 }
-type ContextGuidance = {range: MarkerViewRange; label: string; requiresSources?: readonly string[]} | null;
+type ContextGuidance = {range: MarkerViewRange; label: string; optimal?: MarkerViewRange | null; optimalLabel?: string; requiresSources?: readonly string[]} | null;
 
 const INSIGHT_SRC = Object.freeze(['insight-cards']);
 const THERAPY_SRC = Object.freeze(['insight-cards', 'supplements-meds']);
@@ -34,10 +34,10 @@ const ENDOCRINE_RATIOS: ReadonlyArray<[string, number, number]> = [
   ['testosteroneLhRatio', 1, 1000], ['testosteroneCortisolRatio', 1, 10000],
   ['dheaSCortisolRatio', 1000, 100], ['testosteroneDhtRatio', 1, 100],
 ];
-const MALE_ENDOCRINE_BANDS: ReadonlyArray<[string, string, boolean, number, number, number]> = [
-  ['testosteroneLhRatio', 'testosterone', false, 2.0, 1.5, 12.0],
-  ['testosteroneCortisolRatio', 'cortisol', true, 0.025, 0.02, 0.12],
-  ['testosteroneDhtRatio', 'testosterone', false, 7.0, 7.0, 20.0],
+const MALE_ENDOCRINE_BANDS: ReadonlyArray<[string, string, boolean, number, number, number, number, number, number]> = [
+  ['testosteroneLhRatio', 'testosterone', false, 2.0, 1.5, 12.0, 3.5, 2.5, 10.0],
+  ['testosteroneCortisolRatio', 'cortisol', true, 0.025, 0.02, 0.12, 0.04, 0.03, 0.09],
+  ['testosteroneDhtRatio', 'testosterone', false, 7.0, 7.0, 20.0, 10.0, 10.0, 16.0],
 ];
 
 const calculatedInputs: Record<string, string[]> = {
@@ -163,22 +163,31 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         }
       }
     };
-    const applyMarkerGuidance = (marker: MarkerViewDefinition, guidance: ContextGuidance[]) => {
+    const applyMarkerGuidance = (marker: MarkerViewDefinition, guidance: ContextGuidance[], setRef = true, setOpt = true) => {
       if (!guidance.some(Boolean)) return;
-      marker.contextRefRanges = guidance.map(item => item?.range || null);
-      marker.contextRangeLabels = guidance.map(item => item?.label || null);
+      if (setRef) {
+        marker.contextRefRanges = guidance.map(item => item?.range || null);
+        marker.contextRangeLabels = guidance.map(item => item?.label || null);
+      }
+      if (setOpt && guidance.some(item => item?.optimal != null)) {
+        marker.contextOptimalRanges = guidance.map(item => item?.optimal || null);
+        marker.contextOptimalRangeLabels = guidance.map(item => item?.optimal ? (item.optimalLabel || item.label) : null);
+      }
       const src = guidance.map(item => item?.requiresSources ?? null);
       if (src.some(Boolean)) marker.contextGuidanceSources = src;
       else delete marker.contextGuidanceSources;
     };
     const setContextGuidance = (markerKey: string, resolveGuidance: (dateStr: string, index: number) => ContextGuidance, respectImport = true) => {
       const marker = ratios.markers[markerKey];
-      if (!marker || (respectImport ? hasReferenceOverride(`calculatedRatios.${markerKey}`) : marker.referenceRangeSource === 'manual')) return;
+      const dotKey = `calculatedRatios.${markerKey}`;
+      const setRef = respectImport ? !hasReferenceOverride(dotKey) : marker?.referenceRangeSource !== 'manual';
+      const setOpt = respectImport ? !hasOptimalOverride(dotKey) : marker?.optimalRangeSource !== 'manual';
+      if (!marker || (!setRef && !setOpt)) return;
       applyMarkerGuidance(marker, sortedDates.map((dateStr, i) => {
         if (!respectImport && marker.values?.[i] == null) return null;
-        if (!respectImport && marker.unverifiedConventionDates?.[i]) return { range: { min: null, max: null }, label: UNVERIFIED_RATIO };
+        if (!respectImport && marker.unverifiedConventionDates?.[i]) return { range: { min: null, max: null }, label: UNVERIFIED_RATIO, optimal: { min: null, max: null }, optimalLabel: UNVERIFIED_RATIO };
         return resolveGuidance(dateStr, i);
-      }));
+      }), setRef, setOpt);
     };
     // Helper: chronological age at blood draw date
     const _ageAt = (dateStr: string) => fractionalAgeAtDate(state.profileDob, dateStr);
@@ -415,17 +424,24 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
     const hVals = (k: string) => getVals('hormones', k);
     const hCtx = (d: string, k: string) => collectionContext(d, `hormones.${k}`);
     const unrated = (label: string, requiresSources?: readonly string[]): ContextGuidance =>
-      ({ range: { min: null, max: null }, label, ...(requiresSources ? { requiresSources } : {}) });
-    const band = (min: number, max: number, label: string, requiresSources?: readonly string[]): ContextGuidance =>
-      ({ range: { min, max }, label, ...(requiresSources ? { requiresSources } : {}) });
+      ({ range: { min: null, max: null }, label, optimal: { min: null, max: null }, optimalLabel: label, ...(requiresSources ? { requiresSources } : {}) });
+    const band = (min: number | null, max: number | null, label: string, opt?: [number | null, number | null, string?], requiresSources?: readonly string[]): ContextGuidance => ({
+      range: { min, max }, label,
+      ...(opt ? { optimal: { min: opt[0], max: opt[1] }, optimalLabel: opt[2] || label.replace(/\bguidance\b|\brange\b/i, 'optimal') } : {}),
+      ...(requiresSources ? { requiresSources } : {}),
+    });
+    const sexRestricted = (key: string) =>
+      (key === 'progesteroneEstradiolRatio' && sex === 'male') || (key === 'testosteroneLhRatio' && sex === 'female');
     for (const [key, scale, round] of ENDOCRINE_RATIOS) {
       const [nDot, dDot] = calculatedInputs[key]!;
       const num = hVals(nDot!.slice(9)), den = hVals(dDot!.slice(9)), direct = getVals('calculatedRatios', key);
-      const computed = sortedDates.map((_, i) => {
+      const restricted = sexRestricted(key);
+      const computed = restricted ? sortedDates.map(() => null) : sortedDates.map((_, i) => {
         const n = num?.[i], d = den?.[i];
         return isFiniteNum(n) && isFiniteNum(d) && n >= 0 && d > 0 && sharesCollection(key, i) ? Math.round(((n * scale) / d) * round) / round : null;
       });
       applyConventionSensitiveRatio(key, computed, direct, UNVERIFIED_RATIO, undefined, true);
+      if (restricted && !direct?.some(isFiniteNum)) ratios.markers[key]!.hidden = true;
     }
     const lhVals = hVals('lh'), fshVals = hVals('fsh');
     ratios.markers.lhFshRatio!.values = preferDirectReport('lhFshRatio', getVals('calculatedRatios', 'lhFshRatio'),
@@ -480,7 +496,7 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       }
       return res;
     };
-    const commonGate = (key: string, d: string, i: number, k: string): ContextGuidance => {
+    const commonGate = (key: string, d: string, i: number, k: string, cycleOnly = true): ContextGuidance => {
       if (!sex) return unrated('Requires sex & age context');
       const age = ages[i];
       if (age == null) return unrated('Requires date of birth');
@@ -488,25 +504,27 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const ctx = ratioCtx(key, d, i, k);
       if (isTherapy(ctx)) return unrated(therapyLbl(sex), THERAPY_SRC);
       const nc = sex === 'female' ? nonCycling(ctx) : null;
-      return nc ? unrated(nc, INSIGHT_SRC) : null;
+      return nc && (cycleOnly || /Pregnancy|Postpartum/.test(nc)) ? unrated(nc, INSIGHT_SRC) : null;
     };
-    const hourOfCtx = (c: LabCollectionContext | undefined) => parseSampleHour(c?.sampleTime || c?.drawTime || c?.collectionTime);
-    const morningGate = (key: string, d: string, i: number, k1: string, k2: string, req: boolean) => {
-      const h = isDirectRatio(key, i)
-        ? hourOfCtx(collectionContext(d, `calculatedRatios.${key}`))
-        : (hourOfCtx(hCtx(d, k1)) ?? hourOfCtx(hCtx(d, k2)));
-      return h == null ? (req ? unrated('Morning sample time required (07:00–10:00)') : null) : (h < 7 || h > 10 ? unrated('Non-morning sample') : null);
+    const sampleHour = (key: string, d: string, i: number, k1: string, k2: string) => {
+      const c = isDirectRatio(key, i) ? collectionContext(d, `calculatedRatios.${key}`) : (hCtx(d, k1) ?? hCtx(d, k2));
+      const c2 = isDirectRatio(key, i) ? undefined : hCtx(d, k2);
+      return parseSampleHour(c?.sampleTime || c?.drawTime || c?.collectionTime) ?? parseSampleHour(c2?.sampleTime || c2?.drawTime || c2?.collectionTime);
+    };
+    const morningGate = (key: string, d: string, i: number, k1: string, k2: string) => {
+      const h = sampleHour(key, d, i, k1, k2);
+      return h != null && (h < 7 || h > 10) ? unrated('Non-morning sample') : null;
     };
     const ageBucket = (age: number) => (age >= 70 ? '70+' : age >= 50 ? '50–69' : '18–49');
-    const maleBand = (age: number, l18: number, l50: number, hi: number) =>
-      age >= 70 ? unrated('Older-adult male context (70+)') : band(age >= 50 ? l50 : l18, hi, `Adult male guidance (${ageBucket(age)})`);
+    const maleBand = (age: number, l18: number, l50: number, hi: number, o18: number, o50: number, oHi: number, prefix = 'Adult male guidance') =>
+      age >= 70 ? unrated('Older-adult male context (70+)') : band(age >= 50 ? l50 : l18, hi, `${prefix} (${ageBucket(age)})`, [age >= 50 ? o50 : o18, oHi, `${prefix.includes('assumed') ? 'Morning optimal' : 'Adult male optimal'} (${ageBucket(age)})`]);
     const missingPhase = (key: string, d: string, i: number, k: string, age: number) =>
       age >= 52 && !profileContext.cycleStatus && !ratioCtx(key, d, i, k)?.cycleStatus ? unrated('Add cycle or menopause status', INSIGHT_SRC) : unrated('Requires cycle phase context');
     const te2Phase = attachPhase('testosteroneEstradiolRatio', ['estradiol']);
     setContextGuidance('testosteroneEstradiolRatio', (d, i) => {
       const g = commonGate('testosteroneEstradiolRatio', d, i, 'testosterone');
       if (g) return g;
-      if (sex === 'male') return morningGate('testosteroneEstradiolRatio', d, i, 'testosterone', 'testosterone', false) || maleBand(ages[i]!, 94.5, 75.6, 283.6);
+      if (sex === 'male') return morningGate('testosteroneEstradiolRatio', d, i, 'testosterone', 'testosterone') || maleBand(ages[i]!, 94.5, 75.6, 283.6, 113.4, 94.5, 236.3);
       const p = te2Phase?.[i];
       return p ? unrated(`${p[1]} phase context`, INSIGHT_SRC) : missingPhase('testosteroneEstradiolRatio', d, i, 'estradiol', ages[i]!);
     }, false);
@@ -515,10 +533,10 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       if (ratios.markers.lhFshRatio!.values?.[i] == null) return null;
       const g = commonGate('lhFshRatio', d, i, 'lh');
       if (g) return g;
-      if (sex === 'male') return unrated('Male context');
+      if (sex === 'male') return maleBand(ages[i]!, 0.5, 0.5, 2.0, 0.7, 0.7, 1.5);
       const p = lhPhase?.[i];
       if (!p) return missingPhase('lhFshRatio', d, i, 'lh', ages[i]!);
-      return p[0] === 'menstrual' || p[0] === 'follicular' ? band(0.5, 2.0, `${p[1]} phase guidance`, INSIGHT_SRC) : unrated(p[0] === 'ovulatory' ? 'Ovulatory surge context' : 'Luteal phase context', INSIGHT_SRC);
+      return p[0] === 'menstrual' || p[0] === 'follicular' ? band(0.5, 2.0, `${p[1]} phase guidance`, [0.5, 1.5, `${p[1]} phase optimal`], INSIGHT_SRC) : unrated(p[0] === 'ovulatory' ? 'Ovulatory surge context' : 'Luteal phase context', INSIGHT_SRC);
     });
     const p4Phase = attachPhase('progesteroneEstradiolRatio', ['progesterone', 'estradiol']);
     setContextGuidance('progesteroneEstradiolRatio', (d, i) => {
@@ -527,22 +545,61 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       if (sex === 'male') return unrated('Female luteal metric');
       const p = p4Phase?.[i];
       if (!p) return missingPhase('progesteroneEstradiolRatio', d, i, 'progesterone', ages[i]!);
-      return p[0] === 'luteal' ? band(86.6, 433.1, 'Luteal phase guidance', INSIGHT_SRC) : unrated(`${p[1]} phase context`, INSIGHT_SRC);
+      return p[0] === 'luteal' ? band(86.6, 433.1, 'Luteal phase guidance', [129.9, 346.4, 'Luteal phase optimal'], INSIGHT_SRC) : unrated(`${p[1]} phase context`, INSIGHT_SRC);
     }, false);
-    for (const [key, tKey, reqM, l18, l50, hi] of MALE_ENDOCRINE_BANDS) {
-      setContextGuidance(key, (d, i) =>
-        commonGate(key, d, i, 'testosterone') || morningGate(key, d, i, tKey, 'testosterone', reqM) || (sex === 'female' ? unrated('Female context') : maleBand(ages[i]!, l18, l50, hi)), false);
+    for (const [key, tKey, reqM, l18, l50, hi, o18, o50, oHi] of MALE_ENDOCRINE_BANDS) {
+      setContextGuidance(key, (d, i) => {
+        const g = commonGate(key, d, i, 'testosterone', key === 'testosteroneLhRatio') || morningGate(key, d, i, tKey, 'testosterone');
+        if (g) return g;
+        const age = ages[i]!, assumed = reqM && sampleHour(key, d, i, tKey, 'testosterone') == null;
+        if (sex === 'female') {
+          if (key === 'testosteroneLhRatio') return unrated('Male Leydig-reserve metric');
+          if (age >= 70) return unrated('Older-adult context (70+)');
+          const [rMin, rMax, oMin, oMax] = key === 'testosteroneCortisolRatio' ? [0.0012, 0.008, 0.002, 0.0055] : [1.5, 6.0, 2.0, 4.5];
+          const lbl = assumed ? `Morning assumed (${ageBucket(age)})` : `Adult female guidance (${ageBucket(age)})`;
+          return band(rMin!, rMax!, lbl, [oMin!, oMax!, `${assumed ? 'Morning' : 'Adult female'} optimal (${ageBucket(age)})`]);
+        }
+        return maleBand(age, l18, l50, hi, o18, o50, oHi, assumed ? 'Morning assumed' : 'Adult male guidance');
+      }, false);
     }
-    setContextGuidance('dheaSCortisolRatio', (d, i) =>
-      commonGate('dheaSCortisolRatio', d, i, 'dheaS') || morningGate('dheaSCortisolRatio', d, i, 'cortisol', 'dheaS', true) || unrated(`Morning context (${ageBucket(ages[i]!)})`), false);
+    setContextGuidance('dheaSCortisolRatio', (d, i) => {
+      const g = commonGate('dheaSCortisolRatio', d, i, 'dheaS', false) || morningGate('dheaSCortisolRatio', d, i, 'cortisol', 'dheaS');
+      if (g) return g;
+      const age = ages[i]!;
+      if (age >= 70) return unrated('Older-adult context (70+)');
+      const assumed = sampleHour('dheaSCortisolRatio', d, i, 'cortisol', 'dheaS') == null;
+      const [rMin, rMax, oMin, oMax] = sex === 'male'
+        ? (age >= 50 ? [6, 28, 10, 25] : [10, 40, 15, 35])
+        : (age >= 50 ? [4, 20, 8, 18] : [7, 30, 12, 28]);
+      return band(rMin!, rMax!, `${assumed ? 'Morning assumed' : 'Morning adult guidance'} (${ageBucket(age)})`, [oMin!, oMax!, `Morning adult optimal (${ageBucket(age)})`]);
+    }, false);
     setContextGuidance('estimatedWholeBloodViscosity', (_d, i) => {
       const age = ages[i];
       if (age == null) return unrated('Requires date of birth');
       if (age < 18) return unrated('Adult guidance only (18+)');
       const h = hctVals?.[i], tp = totalProteinVals?.[i];
       if (!isFiniteNum(h) || !isFiniteNum(tp) || h < 32 || h > 53 || tp < 54 || tp > 95) return unrated('Outside validated input range');
-      return band(sex === 'male' ? 3.6 : 3.2, sex === 'female' ? 4.8 : 5.2, `Adult${sex ? ` ${sex}` : ''} range`);
+      return band(sex === 'male' ? 3.6 : 3.2, sex === 'female' ? 4.8 : 5.2, `Adult${sex ? ` ${sex}` : ''} range`, sex === 'male' ? [3.8, 4.6] : sex === 'female' ? [3.4, 4.3] : [3.5, 4.6]);
     }, false);
+    setContextGuidance('lmr', (_d, i) => {
+      if (ratios.markers.lmr!.values?.[i] == null || !sex) return null;
+      const age = ages[i];
+      if (age == null || age < 18) return unrated(age == null ? 'Requires date of birth' : 'Adult guidance only (18+)');
+      return sex === 'male'
+        ? band(2.0, 7.1, 'Population range (male)', [3.5, 6.5, 'Optimal immune balance'])
+        : band(2.1, 8.3, 'Population range (female)', [3.8, 7.5, 'Optimal immune balance']);
+    });
+    for (const [k, min, max, lbl] of [
+      ['mlr', sex === 'female' ? 0.13 : 0.15, sex === 'female' ? 0.26 : 0.29, 'Optimal immune balance'],
+      ['plr', 80, 150, 'Optimal immune balance'],
+      ['ldlHdlRatio', 0, sex === 'female' ? 1.5 : 2.0, 'Optimal lipid balance'],
+      ['albuminGlobulinRatio', 1.4, 2.2, 'Optimal protein balance'],
+    ] as const) {
+      const m = ratios.markers[k];
+      if (!m || hasOptimalOverride(`calculatedRatios.${k}`) || (k === 'mlr' && !sex)) continue;
+      const opts = sortedDates.map((_, i) => m.values?.[i] == null || ages[i] == null || ages[i]! < 18 ? null : { min, max });
+      if (opts.some(Boolean)) { m.contextOptimalRanges = opts; m.contextOptimalRangeLabels = opts.map(r => r ? lbl : null); }
+    }
     const faiMarker = data.categories.hormones?.markers?.fai;
     if (faiMarker) {
       const tVals = hVals('testosterone'), shbgVals = hVals('shbg'), directFai = faiMarker.values?.slice() || [], faiDeps = ['hormones.testosterone', 'hormones.shbg'];
@@ -556,13 +613,14 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
         const day = deps.length ? labCollections?.[sortedDates[i]!] : null, col = day?.[deps[0]!];
         if (day && col && !day['hormones.fai']) day['hormones.fai'] = col;
       }
-      if (!hasReferenceOverride('hormones.fai')) {
+      const faiRef = !hasReferenceOverride('hormones.fai'), faiOpt = !hasOptimalOverride('hormones.fai');
+      if (faiRef || faiOpt) {
         applyMarkerGuidance(faiMarker, sortedDates.map((d, i) => {
           if (faiMarker.values?.[i] == null) return null;
           if (!sex) return unrated('Requires sex & age context');
           if (ages[i] != null && ages[i]! < 18) return unrated('Adult guidance only (18+)');
           return isTherapy(hCtx(d, 'fai')) ? unrated(therapyLbl(sex), THERAPY_SRC) : null;
-        }));
+        }), faiRef, faiOpt);
       }
     }
 
@@ -673,6 +731,16 @@ export function populateCalculatedMarkers({ data, sortedDates, entryContextByDat
       const bortz = ratios.markers.bortzAge!.values![i];
       return isFiniteNum(pheno) && isFiniteNum(bortz) ? Math.round(((pheno + bortz) / 2) * 10) / 10 : null;
     });
+    for (const ageKey of ['phenoAge', 'bortzAge', 'biologicalAge'] as const) {
+      setContextGuidance(ageKey, (d, i) => {
+        if (ratios.markers[ageKey]?.values?.[i] == null) return null;
+        const chrono = _ageAt(d);
+        if (!isFiniteNum(chrono) || chrono <= 0) return null;
+        const optMax = Math.round(chrono * 10) / 10;
+        const refMax = Math.round((chrono + 2) * 10) / 10;
+        return band(null, refMax, `Chronological pace (age ${Math.floor(chrono)})`, [null, optMax, `Chronological age (${optMax}y)`]);
+      });
+    }
     // Record the actual automatic-value boundary, separately from formulae and
     // report values. Context projections must not disclose a hidden input via
     // a ratio or age estimate. Explicit report ratios have no inferred inputs.

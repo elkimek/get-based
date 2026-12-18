@@ -1,6 +1,6 @@
 import {categoryLiteral} from './category-presentation.js';
-import type {CategoryPageBodyView,CategoryGapSectionView} from './category-page-presentation.js';
-import { renderCategoryPagePresentation,renderCategoryPageBody } from './category-page-presentation.js';
+import type {CategoryPageBodyView,CategoryGapSectionView,CategorySubgroupBarView,CategoryChartSectionView} from './category-page-presentation.js';
+import { renderCategoryPagePresentation,renderCategoryPageBody,setPendingCategoryBodyLayout } from './category-page-presentation.js';
 import type { CategoryPageData, CategoryPageCategory, CategoryPageMarker, CategoryPageEntries, CategoryPageDelegateRoot } from '../types/category-page-view.js';
 // category-page-view.js — category route orchestration and view-mode switching
 
@@ -28,6 +28,81 @@ import {
 } from './category-view-renderers.js';
 
 const categoryPageActionDelegateRoots = new WeakSet<CategoryPageDelegateRoot>();
+const selectedCategorySubgroups = new Map<string, string>();
+const CALCULATED_RATIO_SUBGROUPS: ReadonlyArray<{readonly id: string; readonly label: string; readonly keys: ReadonlySet<string>}> = [
+  { id: 'endocrine', label: 'Hormones & Endocrine', keys: new Set(['testosteroneEstradiolRatio', 'lhFshRatio', 'progesteroneEstradiolRatio', 'testosteroneLhRatio', 'testosteroneCortisolRatio', 'dheaSCortisolRatio', 'testosteroneDhtRatio', 'ft3ft4Ratio']) },
+  { id: 'metabolic', label: 'Lipids & Metabolic', keys: new Set(['tgHdlRatio', 'ldlHdlRatio', 'apoBapoAIRatio', 'cholHdlRatio', 'atherogenicIndexPlasma', 'tygIndex', 'crpHdlRatio']) },
+  { id: 'immune', label: 'Immune & Inflammation', keys: new Set(['nlr', 'plr', 'mlr', 'lmr', 'systemicImmuneInflammationIndex', 'cd4Cd8Ratio']) },
+  { id: 'organ', label: 'Organ & Blood', keys: new Set(['estimatedWholeBloodViscosity', 'deRitisRatio', 'fib4Index', 'albuminGlobulinRatio', 'bunCreatRatio', 'anionGap', 'freeWaterDeficit', 'copperZincRatio']) },
+  { id: 'aging', label: 'Biological Age', keys: new Set(['biologicalAge', 'phenoAge', 'bortzAge']) },
+];
+
+function resolveRatioSubgroupId(markerKey: string): string {
+  for (const group of CALCULATED_RATIO_SUBGROUPS) {
+    if (group.keys.has(markerKey)) return group.id;
+  }
+  return 'other';
+}
+
+function buildCategorySubgroups(categoryKey: string, withData: Array<[string, CategoryPageMarker & {values: unknown[]}]>) {
+  if (categoryKey !== 'calculatedRatios') return null;
+  const buckets = new Map<string, Array<[string, CategoryPageMarker & {values: unknown[]}]>>();
+  for (const entry of withData) {
+    const id = resolveRatioSubgroupId(entry[0]);
+    const list = buckets.get(id);
+    if (list) list.push(entry);
+    else buckets.set(id, [entry]);
+  }
+  const ordered = [
+    ...CALCULATED_RATIO_SUBGROUPS.map(g => ({ id: g.id, label: g.label, entries: buckets.get(g.id) || [] })),
+    ...(buckets.has('other') ? [{ id: 'other', label: 'Other', entries: buckets.get('other')! }] : []),
+  ].filter(g => g.entries.length > 0);
+  if (ordered.length < 2) return null;
+  const saved = selectedCategorySubgroups.get(categoryKey) || 'all';
+  const activeGroup = saved !== 'all' && ordered.some(g => g.id === saved) ? saved : 'all';
+  const bar: CategorySubgroupBarView = {
+    categoryKey,
+    tabs: [
+      { id: 'all', label: 'All', count: withData.length, active: activeGroup === 'all' },
+      ...ordered.map(g => ({ id: g.id, label: g.label, count: g.entries.length, active: activeGroup === g.id })),
+    ],
+  };
+  return { activeGroup, ordered, bar };
+}
+
+function projectCategoryChartsPayload(
+  categoryKey: string,
+  allEntries: CategoryPageEntries,
+  entries: Array<[string, CategoryPageMarker & {values: unknown[]}]>,
+  data: CategoryPageData,
+) {
+  const sg = buildCategorySubgroups(categoryKey, entries);
+  const withData = sg && sg.activeGroup !== 'all' ? entries.filter(([key]) => resolveRatioSubgroupId(key) === sg.activeGroup) : entries;
+  const gapEntries = sg && sg.activeGroup !== 'all' ? allEntries.filter(([key]) => resolveRatioSubgroupId(key) === sg.activeGroup) : allEntries;
+  const cards: NonNullable<ReturnType<typeof projectCategoryChartCard>>[] = [];
+  const cardByKey = new Map<string, NonNullable<ReturnType<typeof projectCategoryChartCard>>>();
+  for (const [key, marker] of withData) {
+    if (!safeMarkerId(key)) continue;
+    const card = projectCategoryChartCard(categoryKey + '_' + key, marker, data.dateLabels, data.dates);
+    if (card) { cards.push(card); cardByKey.set(key, card); }
+  }
+  const sections: CategoryChartSectionView[] | null = sg && sg.activeGroup === 'all'
+    ? sg.ordered.map(g => {
+      const gc = g.entries.flatMap(([k]) => { const c = cardByKey.get(k); return c ? [c] : []; });
+      return { id: g.id, heading: g.label, count: gc.length, cards: gc };
+    }).filter(s => s.cards.length > 0)
+    : null;
+  return { sg, visible: withData, gapEntries, cards, sections };
+}
+
+function filterCategoryBySubgroup(cat: CategoryPageCategory, activeGroup: string): CategoryPageCategory {
+  const markers: Record<string, CategoryPageMarker> = {};
+  for (const [key, marker] of Object.entries(cat.markers)) {
+    if (marker.hidden) continue;
+    if (activeGroup === 'all' || resolveRatioSubgroupId(key) === activeGroup) markers[key] = marker;
+  }
+  return { ...cat, markers };
+}
 
 
 export {configureCategoryPageViewDeps} from './category-page-runtime.js';
@@ -55,6 +130,16 @@ function handleCategoryPageActionClick(event:Event) {
     const view = actionEl.dataset.categoryPageView || '';
     if (view !== 'charts' && view !== 'table' && view !== 'heatmap') return;
     switchView(view, categoryKey, actionEl);
+  } else if (action === 'filter-group') {
+    const groupId = actionEl.dataset.categoryPageGroup || 'all';
+    if (!safeMarkerId(groupId)) return;
+    selectedCategorySubgroups.set(categoryKey, groupId);
+    const activeBtn = document.querySelector('.view-toggle .view-btn[role="tab"].active') || document.querySelector('.view-toggle .view-btn[role="tab"]');
+    if (activeBtn) {
+      switchView(state.categoryView || 'charts', categoryKey, activeBtn);
+      const nextPill = document.querySelector<HTMLElement>(`[data-category-page-action="filter-group"][data-category-page-group="${groupId}"]`);
+      nextPill?.focus?.();
+    }
   } else {
     return;
   }
@@ -147,7 +232,7 @@ export function showCategory(categoryKey:string, preData?:unknown) {
   primeCategoryPageCatalogCache();
   const rawData = (preData || getActiveData()) as CategoryPageData;
   const data = (filterDatesByRange as (data:unknown,options:Parameters<typeof filterDatesByRange>[1])=>CategoryPageData)(rawData, { fallbackToAll: false });
-  const cat = data.categories[categoryKey] as CategoryPageCategory & {label:{toLowerCase():unknown}};
+  let cat = data.categories[categoryKey] as CategoryPageCategory & {label:{toLowerCase():unknown}};
   const rawCat = rawData.categories[categoryKey];
   const allEntries = Object.entries(cat.markers).filter(([, m]) => !m.hidden);
   const withData = allEntries.filter(([, m]) => markerHasData(m)) as Array<[string, CategoryPageMarker & {values:unknown[]}]>;
@@ -160,15 +245,16 @@ export function showCategory(categoryKey:string, preData?:unknown) {
   const range=projectDateRangeFilter();
   const layers=projectChartLayersDropdown();
   let body:CategoryPageBodyView;
+  let visibleChartEntries = withData;
   if(withData.length===0){
     body=state.dateRangeFilter!=='all'&&rawWithData>0?projectNoResultsInRange(cat,categoryKey):{
       kind:'empty-category',glyph:{code:`${getCategoryGlyphCode(categoryKey,cat.label)}`,large:true},lowercaseLabel:categoryLiteral(cat.label.toLowerCase())};
   }else if(cat.singleDate)body={kind:'fatty',view:projectCategoryFattyAcids(cat,categoryKey)};
   else {
     sortCategoryChartEntries(withData,categoryKey);
-    const cards=[];
-    for(const [key,marker]of withData){if(!safeMarkerId(key))continue;const card=projectCategoryChartCard(categoryKey+'_'+key,marker,data.dateLabels,data.dates);if(card)cards.push(card);}
-    body={kind:'charts',cards,gaps:projectMarkerDataGapSections(allEntries,rawCat,categoryKey)};
+    const { sg, visible, gapEntries, cards, sections } = projectCategoryChartsPayload(categoryKey, allEntries, withData, data);
+    visibleChartEntries = visible;
+    body={kind:'charts',cards,gaps:projectMarkerDataGapSections(gapEntries,rawCat,categoryKey),...(sg ? { subgroups: sg.bar } : {}),...(sections ? { sections } : {})};
   }
   main.innerHTML=renderCategoryPagePresentation({key:categoryKey,glyph,label,countLabel,range,layers,body});
 
@@ -182,7 +268,7 @@ export function showCategory(categoryKey:string, preData?:unknown) {
   if (withData.length === 0) { /* no charts to render */ }
   else if (cat.singleDate) { renderFattyAcidsCharts(cat); }
   else {
-    for (const [key, marker] of withData) {
+    for (const [key, marker] of visibleChartEntries) {
       (createLineChart as (id:string,marker:unknown,labels:unknown,dates:unknown,phases:unknown,context:unknown)=>ReturnType<typeof createLineChart>)(categoryKey + "_" + key, marker, data.dateLabels, data.dates, data.phaseLabels, {
         displayLabels: data.phaseDisplayLabels,
         cycleDays: data.phaseCycleDays,
@@ -212,7 +298,7 @@ export function switchView(view:string, categoryKey:string, btn:Element) {
   destroyAllCharts();
   const rawData = getActiveData() as CategoryPageData;
   const data = (filterDatesByRange as (data:unknown,options:Parameters<typeof filterDatesByRange>[1])=>CategoryPageData)(rawData, { fallbackToAll: false });
-  const cat = data.categories[categoryKey] as CategoryPageCategory & {label:{toLowerCase():unknown}};
+  let cat = data.categories[categoryKey] as CategoryPageCategory & {label:{toLowerCase():unknown}};
   const rawCat = rawData.categories[categoryKey];
   // Pre-sanitize date labels at the call boundary — CodeQL's taint analysis
   // (js/xss-through-dom) doesn't trace sanitizers across function calls, so
@@ -228,9 +314,19 @@ export function switchView(view:string, categoryKey:string, btn:Element) {
     return;
   }
   if (view === "table") {
-    container.innerHTML = renderCategoryPageBody({kind:'table',view:projectCategoryTable(cat, safeLabels, categoryKey, data.dates)});
+    const sg = categoryKey === 'calculatedRatios' ? buildCategorySubgroups(categoryKey, Object.entries(cat.markers).filter(([k, m]) => !m.hidden && markerHasData(m) && safeMarkerId(k)) as Array<[string, CategoryPageMarker & {values:unknown[]}]>) : null;
+    if (sg) cat = filterCategoryBySubgroup(cat, sg.activeGroup) as typeof cat;
+    try {
+      if (sg) setPendingCategoryBodyLayout(sg.bar, null);
+      container.innerHTML = renderCategoryPageBody({kind:'table',view:projectCategoryTable(cat, safeLabels, categoryKey, data.dates)});
+    } finally { setPendingCategoryBodyLayout(null, null); }
   } else if (view === "heatmap") {
-    container.innerHTML = renderCategoryPageBody({kind:'heatmap',view:projectCategoryHeatmap(cat, safeLabels, categoryKey)});
+    const sg = categoryKey === 'calculatedRatios' ? buildCategorySubgroups(categoryKey, Object.entries(cat.markers).filter(([k, m]) => !m.hidden && markerHasData(m) && safeMarkerId(k)) as Array<[string, CategoryPageMarker & {values:unknown[]}]>) : null;
+    if (sg) cat = filterCategoryBySubgroup(cat, sg.activeGroup) as typeof cat;
+    try {
+      if (sg) setPendingCategoryBodyLayout(sg.bar, null);
+      container.innerHTML = renderCategoryPageBody({kind:'heatmap',view:projectCategoryHeatmap(cat, safeLabels, categoryKey)});
+    } finally { setPendingCategoryBodyLayout(null, null); }
   } else {
     if (cat.singleDate) {
       container.innerHTML = renderCategoryPageBody({kind:'fatty',view:projectCategoryFattyAcids(cat, categoryKey)});
@@ -238,7 +334,7 @@ export function switchView(view:string, categoryKey:string, btn:Element) {
     } else {
       // Per-key safety check skips legacy customMarkers with unsafe keys so
       // they never reach inline-onclick handlers in renderChartCard.
-      const withData = Object.entries(cat.markers).filter(([key, m]) => markerHasData(m) && safeMarkerId(key)) as Array<[string, CategoryPageMarker & {values:unknown[]}]>;
+      const withData = Object.entries(cat.markers).filter(([key, m]) => (categoryKey !== 'calculatedRatios' || !m.hidden) && markerHasData(m) && safeMarkerId(key)) as Array<[string, CategoryPageMarker & {values:unknown[]}]>;
       if (withData.length === 0) {
         container.innerHTML = state.dateRangeFilter !== 'all' && categoryHasHistoricalData
           ? renderCategoryPageBody(projectNoResultsInRange(cat, categoryKey))
@@ -246,11 +342,12 @@ export function switchView(view:string, categoryKey:string, btn:Element) {
         return;
       }
       sortCategoryChartEntries(withData, categoryKey);
-      const cards=[];
-      for(const [key,marker]of withData){const card=projectCategoryChartCard(categoryKey+'_'+key,marker,data.dateLabels,data.dates);if(card)cards.push(card);}
-      const allEntries=Object.entries(cat.markers).filter(([,marker])=>!marker.hidden);
-      container.innerHTML=renderCategoryPageBody({kind:'charts',cards,gaps:projectMarkerDataGapSections(allEntries,rawCat,categoryKey)});
-      for (const [key, marker] of withData) {
+      const { sg, visible, gapEntries: allEntries, cards, sections } = projectCategoryChartsPayload(categoryKey, Object.entries(cat.markers).filter(([, marker]) => !marker.hidden), withData, data);
+      try {
+        if (sg) setPendingCategoryBodyLayout(sg.bar, sections);
+        container.innerHTML=renderCategoryPageBody({kind:'charts',cards,gaps:projectMarkerDataGapSections(allEntries,rawCat,categoryKey)});
+      } finally { setPendingCategoryBodyLayout(null, null); }
+      for (const [key, marker] of visible) {
         (createLineChart as (id:string,marker:unknown,labels:unknown,dates:unknown,phases:unknown,context:unknown)=>ReturnType<typeof createLineChart>)(categoryKey + "_" + key, marker, data.dateLabels, data.dates, data.phaseLabels, {
           displayLabels: data.phaseDisplayLabels,
           cycleDays: data.phaseCycleDays,

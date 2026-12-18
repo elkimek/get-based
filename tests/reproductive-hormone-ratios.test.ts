@@ -91,11 +91,17 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     const euRatios = euData.categories.calculatedRatios!.markers;
     expect(euRatios.testosteroneEstradiolRatio!.values[0]).toBeCloseTo(181.818, 2);
     expect(euRatios.lhFshRatio!.values[0]).toBe(0.8);
-    expect(euRatios.progesteroneEstradiolRatio!.values[0]).toBeCloseTo(2.727, 2);
+    // Male profiles do not auto-calculate or display the female luteal P4:E2 ratio
+    expect(euRatios.progesteroneEstradiolRatio!.values[0]).toBeNull();
+    expect(euRatios.progesteroneEstradiolRatio!.hidden).toBe(true);
     expect(euRatios.testosteroneLhRatio!.values[0]).toBe(5);
     expect(euData.categories.hormones!.markers.fai!.values[0]).toBe(50);
     expect(getEffectiveRangeForDate(euRatios.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: 94.5, max: 283.6 });
+    expect(getEffectiveRangeForDate(euRatios.testosteroneEstradiolRatio!, 0, 'optimal')).toEqual({ min: 113.4, max: 236.3 });
+    expect(getEffectiveRangeForDate(euRatios.lhFshRatio!, 0, 'reference')).toEqual({ min: 0.5, max: 2.0 });
+    expect(getEffectiveRangeForDate(euRatios.lhFshRatio!, 0, 'optimal')).toEqual({ min: 0.7, max: 1.5 });
     expect(getEffectiveRangeForDate(euRatios.testosteroneLhRatio!, 0, 'reference')).toEqual({ min: 2, max: 12 });
+    expect(getEffectiveRangeForDate(euRatios.testosteroneLhRatio!, 0, 'optimal')).toEqual({ min: 3.5, max: 10 });
 
     // ANZ (RCPA SI — numerically matches EU)
     state.unitSystem = 'ANZ';
@@ -104,7 +110,8 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     const anzRatios = anzData.categories.calculatedRatios!.markers;
     expect(anzRatios.testosteroneEstradiolRatio!.values[0]).toBeCloseTo(181.818, 2);
     expect(anzRatios.lhFshRatio!.values[0]).toBe(0.8);
-    expect(anzRatios.progesteroneEstradiolRatio!.values[0]).toBeCloseTo(2.727, 2);
+    expect(anzRatios.progesteroneEstradiolRatio!.values[0]).toBeNull();
+    expect(anzRatios.progesteroneEstradiolRatio!.hidden).toBe(true);
     expect(anzRatios.testosteroneLhRatio!.values[0]).toBe(5);
     expect(anzData.categories.hormones!.markers.fai!.values[0]).toBe(50);
     expect(getEffectiveRangeForDate(anzRatios.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: 94.5, max: 283.6 });
@@ -173,9 +180,11 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
     expect(getEffectiveRangeLabelForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toContain('Non-morning');
     expect(getEffectiveRangeForDate(cr.testosteroneLhRatio!, 0, 'reference')).toEqual({ min: null, max: null });
-    // Male P4:E2 and LH/FSH remain contextual
-    expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
-    expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'reference')).toEqual({ min: null, max: null });
+    // Male P4:E2 is suppressed/hidden; adult male LH/FSH has non-circadian adult guidance
+    expect(cr.progesteroneEstradiolRatio!.values[0]).toBeNull();
+    expect(cr.progesteroneEstradiolRatio!.hidden).toBe(true);
+    expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'reference')).toEqual({ min: 0.5, max: 2.0 });
+    expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'optimal')).toEqual({ min: 0.7, max: 1.5 });
 
     // Active TRT / hormoneTherapy suppresses endogenous guidance
     state.importedData.entries = [{ date: '2026-06-01', context: { sampleTime: '08:30', hormoneTherapy: true }, markers: baseMarkers }];
@@ -235,15 +244,17 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     let data = getActiveData();
     let cr = data.categories.calculatedRatios!.markers;
 
-    // Draw 0 (follicular): LH/FSH gets 0.5–2.0 guidance; P4:E2 and T:E2 stay contextual; T:LH female-only context
+    // Draw 0 (follicular): LH/FSH gets 0.5–2.0 guidance and 0.5–1.5 optimal; P4:E2 and T:E2 stay contextual; T:LH hidden on female profiles
     expect(cr.lhFshRatio!.values[0]).toBe(1.2);
     expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'reference')).toEqual({ min: 0.5, max: 2.0 });
+    expect(getEffectiveRangeForDate(cr.lhFshRatio!, 0, 'optimal')).toEqual({ min: 0.5, max: 1.5 });
     expect(cr.lhFshRatio!.phaseLabels?.[0]).toBe('Follicular');
     expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
     expect(getEffectiveRangeLabelForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toBe('Follicular phase context');
     expect(getEffectiveRangeForDate(cr.testosteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
     expect(cr.testosteroneEstradiolRatio!.phaseLabels?.[0]).toBe('Follicular');
-    expect(getEffectiveRangeForDate(cr.testosteroneLhRatio!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(cr.testosteroneLhRatio!.values[0]).toBeNull();
+    expect(cr.testosteroneLhRatio!.hidden).toBe(true);
     // Female FAI auto-calculated = 100 * 1.0 / 50 = 2.0%
     expect(data.categories.hormones!.markers.fai!.values[0]).toBe(2);
     expect(getEffectiveRangeForDate(data.categories.hormones!.markers.fai!, 0, 'reference')).toEqual({ min: 0.5, max: 6.9 });
@@ -253,12 +264,13 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeForDate(cr.lhFshRatio!, 1, 'reference')).toEqual({ min: null, max: null });
     expect(getEffectiveRangeLabelForDate(cr.lhFshRatio!, 1, 'reference')).toContain('Ovulatory');
 
-    // Draw 2 (luteal): P4:E2 = 40000/400 = 100 SI molar, gets 86.6–433.1 guidance
+    // Draw 2 (luteal): P4:E2 = 40000/400 = 100 SI molar, gets 86.6–433.1 guidance and 129.9–346.4 optimal
     expect(cr.progesteroneEstradiolRatio!.values[2]).toBe(100);
     expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 2, 'reference')).toEqual({ min: 86.6, max: 433.1 });
+    expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 2, 'optimal')).toEqual({ min: 129.9, max: 346.4 });
     expect(cr.progesteroneEstradiolRatio!.phaseLabels?.[2]).toBe('Luteal');
 
-    // Check US conversion of luteal P4:E2 value and guidance (100 * 1.1546 ≈ 115.46; range ≈ 100–500)
+    // Check US conversion of luteal P4:E2 value and guidance (100 * 1.1546 ≈ 115.46; ref ≈ 100–500; opt ≈ 150–400)
     state.unitSystem = 'US';
     invalidateActiveDataCache();
     cr = getActiveData().categories.calculatedRatios!.markers;
@@ -266,6 +278,9 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     const usP4E2Range = getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 2, 'reference');
     expect(usP4E2Range.min).toBeCloseTo(100, 0);
     expect(usP4E2Range.max).toBeCloseTo(500, 0);
+    const usP4E2Opt = getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 2, 'optimal');
+    expect(usP4E2Opt.min).toBeCloseTo(150, 0);
+    expect(usP4E2Opt.max).toBeCloseTo(400, 0);
 
     // Postmenopause suppresses cycling ranges
     state.unitSystem = 'EU';
@@ -733,10 +748,11 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
     expect(getEffectiveRangeForDate(euCr.testosteroneCortisolRatio!, 0, 'reference')).toEqual({ min: 0.025, max: 0.12 });
     expect(getEffectiveRangeForDate(euCr.testosteroneDhtRatio!, 0, 'reference')).toEqual({ min: 7, max: 20 });
     expect(getEffectiveRangeForDate(euCr.estimatedWholeBloodViscosity!, 0, 'reference')).toEqual({ min: 3.6, max: 5.2 });
-    // Draw 1 missing sampleTime suppresses T:C & DHEA-S/Cortisol; Hct 56 suppresses WBV guidance
-    expect(getEffectiveRangeForDate(euCr.testosteroneCortisolRatio!, 1, 'reference')).toEqual({ min: null, max: null });
-    expect(getEffectiveRangeLabelForDate(euCr.testosteroneCortisolRatio!, 1, 'reference')).toContain('Morning sample time required');
-    expect(getEffectiveRangeLabelForDate(euCr.dheaSCortisolRatio!, 1, 'reference')).toContain('Morning sample time required');
+    // Draw 1 missing sampleTime still provides morning-assumed wellness bands; Hct 56 suppresses WBV guidance
+    expect(getEffectiveRangeForDate(euCr.testosteroneCortisolRatio!, 1, 'reference')).toEqual({ min: 0.025, max: 0.12 });
+    expect(getEffectiveRangeLabelForDate(euCr.testosteroneCortisolRatio!, 1, 'reference')).toContain('Morning assumed');
+    expect(getEffectiveRangeForDate(euCr.dheaSCortisolRatio!, 1, 'reference')).toEqual({ min: 10, max: 40 });
+    expect(getEffectiveRangeLabelForDate(euCr.dheaSCortisolRatio!, 1, 'reference')).toContain('Morning assumed');
     expect(getEffectiveRangeForDate(euCr.estimatedWholeBloodViscosity!, 1, 'reference')).toEqual({ min: null, max: null });
     expect(getEffectiveRangeLabelForDate(euCr.estimatedWholeBloodViscosity!, 1, 'reference')).toBe('Outside validated input range');
     // Draw 2 report-only WBV
@@ -790,5 +806,121 @@ describe('reproductive hormone calculated ratios and auto-calculated FAI', () =>
       'calculatedRatios.testosteroneDhtRatio',
       'calculatedRatios.estimatedWholeBloodViscosity',
     ]);
+  });
+
+  it('provides contextual reference and optimal ranges for DHEA-S:Cortisol, LMR, Biological Age, and preserves direct sex-restricted reports', () => {
+    // Adult male 18–49 with morning draw, LMR inputs, Biological Age inputs, and a directly reported P4:E2
+    state.profileSex = 'male';
+    state.profileDob = '1980-06-15'; // age 45.0 on 2025-06-15
+    state.unitSystem = 'EU';
+    state.importedData.entries = [
+      {
+        date: '2025-06-15',
+        context: { sampleTime: '08:15' },
+        markers: {
+          'hormones.dheaS': 8.0,
+          'hormones.cortisol': 400,
+          'hormones.testosterone': 20,
+          'hormones.dht': 2.0,
+          'hormones.lh': 4.0,
+          'hormones.fsh': 4.0,
+          'hematology.hematocrit': 45,
+          'proteins.totalProtein': 72,
+          'differential.lymphocytes': 2.0,
+          'differential.monocytes': 0.5,
+          'hematology.platelets': 230,
+          'proteins.albumin': 45, 'biochemistry.creatinine': 80, 'biochemistry.glucose': 5.5,
+          'proteins.hsCRP': 1.5, 'differential.lymphocytesPct': 0.30, 'hematology.mcv': 90,
+          'hematology.rdwcv': 13.0, 'biochemistry.alp': 1.2, 'hematology.wbc': 6.5,
+          'biochemistry.urea': 5.5, 'lipids.cholesterol': 5.2, 'biochemistry.cystatinC': 0.9,
+          'diabetes.hba1c': 36, 'biochemistry.ggt': 0.5, 'hematology.rbc': 4.8,
+          'differential.neutrophils': 4.0, 'biochemistry.alt': 0.4, 'hormones.shbg': 40,
+          'vitamins.vitaminD': 60, 'hematology.mch': 31.0, 'lipids.apoAI': 1.5,
+          'calculatedRatios.progesteroneEstradiolRatio': 12.5,
+        },
+        markerSources: {
+          'calculatedRatios.progesteroneEstradiolRatio': { file: 'lab.pdf', at: 1700000000000, snapshotId: 's1', ratioConventionVerified: true },
+        },
+      },
+    ];
+    invalidateActiveDataCache();
+    let cr = getActiveData().categories.calculatedRatios!.markers;
+
+    // Directly reported P4:E2 on male profile is preserved (not hidden) and unrated
+    expect(cr.progesteroneEstradiolRatio!.values[0]).toBe(12.5);
+    expect(cr.progesteroneEstradiolRatio!.hidden).toBeUndefined();
+    expect(getEffectiveRangeForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.progesteroneEstradiolRatio!, 0, 'reference')).toBe('Female luteal metric');
+
+    // DHEA-S:Cortisol morning adult male 18–49 bands
+    expect(cr.dheaSCortisolRatio!.values[0]).toBe(20);
+    expect(getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'reference')).toEqual({ min: 10, max: 40 });
+    expect(getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'optimal')).toEqual({ min: 15, max: 35 });
+
+    // T:C, T:DHT, WBV optimal bands
+    expect(getEffectiveRangeForDate(cr.testosteroneCortisolRatio!, 0, 'optimal')).toEqual({ min: 0.04, max: 0.09 });
+    expect(getEffectiveRangeForDate(cr.testosteroneDhtRatio!, 0, 'optimal')).toEqual({ min: 10, max: 16 });
+    expect(getEffectiveRangeForDate(cr.estimatedWholeBloodViscosity!, 0, 'optimal')).toEqual({ min: 3.8, max: 4.6 });
+
+    // LMR sex-aware population & optimal bands
+    expect(cr.lmr!.values[0]).toBe(4);
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'reference')).toEqual({ min: 2.0, max: 7.1 });
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'optimal')).toEqual({ min: 3.5, max: 6.5 });
+
+    // Biological Age anchored to chronological age (45.0y on 2025-06-15)
+    expect(cr.biologicalAge!.values[0]).toBe(41.3);
+    expect(getEffectiveRangeForDate(cr.biologicalAge!, 0, 'reference')).toEqual({ min: null, max: 47 });
+    expect(getEffectiveRangeForDate(cr.biologicalAge!, 0, 'optimal')).toEqual({ min: null, max: 45 });
+
+    // Postmenopausal female 50–69 gets female adrenal DHEA-S:Cortisol, T:C, T:DHT, and LMR/MLR/PLR/LDL:HDL/A:G optimal bands
+    state.profileSex = 'female';
+    state.profileDob = '1965-06-15'; // age 60 on 2025-06-15
+    state.importedData.menstrualCycle = { cycleStatus: 'postmenopause', periods: [] };
+    state.importedData.entries[0]!.markers['lipids.ldl'] = 2.4;
+    state.importedData.entries[0]!.markers['lipids.hdl'] = 1.6;
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'reference')).toEqual({ min: 4, max: 20 });
+    expect(getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'optimal')).toEqual({ min: 8, max: 18 });
+    expect(getEffectiveRangeForDate(cr.testosteroneCortisolRatio!, 0, 'reference')).toEqual({ min: 0.0012, max: 0.008 });
+    expect(getEffectiveRangeForDate(cr.testosteroneCortisolRatio!, 0, 'optimal')).toEqual({ min: 0.002, max: 0.0055 });
+    expect(getEffectiveRangeForDate(cr.testosteroneDhtRatio!, 0, 'reference')).toEqual({ min: 1.5, max: 6.0 });
+    expect(getEffectiveRangeForDate(cr.testosteroneDhtRatio!, 0, 'optimal')).toEqual({ min: 2.0, max: 4.5 });
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'reference')).toEqual({ min: 2.1, max: 8.3 });
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'optimal')).toEqual({ min: 3.8, max: 7.5 });
+    expect(getEffectiveRangeForDate(cr.mlr!, 0, 'optimal')).toEqual({ min: 0.13, max: 0.26 });
+    expect(getEffectiveRangeForDate(cr.plr!, 0, 'optimal')).toEqual({ min: 80, max: 150 });
+    expect(getEffectiveRangeForDate(cr.ldlHdlRatio!, 0, 'optimal')).toEqual({ min: 0, max: 1.5 });
+    expect(getEffectiveRangeForDate(cr.albuminGlobulinRatio!, 0, 'optimal')).toEqual({ min: 1.4, max: 2.2 });
+
+    // Explicit non-morning sample still suppresses T:C and DHEA-S:Cortisol
+    state.importedData.entries[0]!.context = { sampleTime: '15:00' };
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'optimal')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.dheaSCortisolRatio!, 0, 'reference')).toBe('Non-morning sample');
+    expect(getEffectiveRangeLabelForDate(cr.testosteroneCortisolRatio!, 0, 'reference')).toBe('Non-morning sample');
+    state.importedData.entries[0]!.context = { sampleTime: '08:15' };
+
+    // Missing DOB withholds adult LMR ranges and adult optimal targets for MLR, PLR, LDL/HDL, and A/G
+    state.profileDob = null;
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'reference')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeForDate(cr.lmr!, 0, 'optimal')).toEqual({ min: null, max: null });
+    expect(getEffectiveRangeLabelForDate(cr.lmr!, 0, 'reference')).toBe('Requires date of birth');
+    expect(cr.mlr!.contextOptimalRanges).toBeUndefined();
+    expect(cr.plr!.contextOptimalRanges).toBeUndefined();
+    expect(cr.ldlHdlRatio!.contextOptimalRanges).toBeUndefined();
+    expect(cr.albuminGlobulinRatio!.contextOptimalRanges).toBeUndefined();
+    state.profileDob = '1965-06-15';
+
+    // US mode converts DHEA-S:Cortisol optimal range automatically
+    state.unitSystem = 'US';
+    invalidateActiveDataCache();
+    cr = getActiveData().categories.calculatedRatios!.markers;
+    const usDheaOpt = getEffectiveRangeForDate(cr.dheaSCortisolRatio!, 0, 'optimal');
+    expect(usDheaOpt.min).toBeCloseTo(8 * 1.0171, 1);
+    expect(usDheaOpt.max).toBeCloseTo(18 * 1.0171, 1);
   });
 });
