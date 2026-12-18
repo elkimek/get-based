@@ -28,7 +28,7 @@ describe('stable built-in marker identity contract', () => {
     const identityDotKeys = BUILTIN_MARKER_IDENTITIES.map(identity => identity.currentDotKey);
     const ids = BUILTIN_MARKER_IDENTITIES.map(identity => identity.id);
 
-    expect(BUILTIN_MARKER_IDENTITIES).toHaveLength(211);
+    expect(BUILTIN_MARKER_IDENTITIES).toHaveLength(222);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(identityDotKeys).size).toBe(identityDotKeys.length);
     expect(new Set(identityDotKeys)).toEqual(new Set(schemaDotKeys));
@@ -42,7 +42,7 @@ describe('stable built-in marker identity contract', () => {
 
     // The distinct Lp(a) mass assay has its own id alongside the existing molar assay.
     // A marker move changes currentDotKey, not this checksum or its marker id.
-    expect(checksum).toBe('5584be62e6f8876b6b62f762a6c3d3f042a78249ffd76ee7714520c291f7446e');
+    expect(checksum).toBe('b351bc35f9f4faaa5efcf384b73554220fae8498e63ed9e2b83179541c52c921');
   });
 
   it('keeps authored and generated identity catalogs aligned and immutable at runtime', () => {

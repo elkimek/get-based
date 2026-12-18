@@ -411,6 +411,7 @@ console.log('=== Integration Tests — Batch 2 Fixes ===\n');
     'calculatedRatios.atherogenicIndexPlasma', 'calculatedRatios.tygIndex',
     'calculatedRatios.albuminGlobulinRatio', 'calculatedRatios.fib4Index',
     'calculatedRatios.systemicImmuneInflammationIndex', 'calculatedRatios.anionGap',
+    'calculatedRatios.lhFshRatio', 'calculatedRatios.estimatedWholeBloodViscosity',
     'calculatedRatios.phenoAge', 'calculatedRatios.bortzAge', 'calculatedRatios.biologicalAge',
     // Standard units same in US (fl, pg, 10^9/l, 10^12/l, %)
     'hematology.wbc', 'hematology.rbc', 'hematology.mcv', 'hematology.mch',

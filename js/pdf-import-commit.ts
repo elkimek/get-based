@@ -174,7 +174,7 @@ export async function confirmImport() {
     for (const m of matched) {
       setLabEntryMarker(entry, m.mappedKey!, normalizeToSI(m.mappedKey!, m.value as number, m.unit, m), {
         now: importTs,
-        source: { file: result.fileName || null, at: importTs, snapshotId, ...(m.mappedKey === 'diabetes.homaIR' ? { reported: true } : {}) },
+        source: { file: result.fileName || null, at: importTs, snapshotId, ...(m.mappedKey === 'diabetes.homaIR' ? { reported: true } : {}), ...(m.ratioUnitConvention === 'si' || m.ratioUnitConvention === 'conventional' ? { ratioConventionVerified: true } : {}) },
       });
     }
     // For non-blood imports, testType is the authoritative sidebar group for all markers

@@ -28,6 +28,8 @@ export const HORMONES_CATEGORY = {
     prolactin: { name: "Prolactin", unit: "\u00b5g/l", refMin: 4.0, refMax: 15.2, refMin_f: 4.8, refMax_f: 23.3, desc: "Stimulates milk production; elevated levels can suppress ovulation and indicate pituitary issues." },
     bioactiveTestosterone: { name: "Bioactive Testosterone", unit: "nmol/l", refMin: 4.37, refMax: 14.3, refMin_f: 0.05, refMax_f: 0.60, desc: "The sum of free and weakly albumin-bound testosterone; ready to be utilized by tissues, making it a powerful indicator of bioavailable androgen status." },
     bioactiveTestosteronePercentage: { name: "Bioactive Testosterone %", unit: "%", refMin: 35.0, refMax: 66.3, desc: "The proportion of total testosterone that is biologically active; helps evaluate hormonal availability when SHBG is abnormal." },
-    hCG: { name: "hCG (Chorionic Gonadotropin)", unit: "U/l", refMin: 0.0, refMax: 2.5, desc: "Human chorionic gonadotropin; a hormone produced during pregnancy and also utilized as a highly specific biomarker for certain reproductive conditions." }
+    hCG: { name: "hCG (Chorionic Gonadotropin)", unit: "U/l", refMin: 0.0, refMax: 2.5, desc: "Human chorionic gonadotropin; a hormone produced during pregnancy and also utilized as a highly specific biomarker for certain reproductive conditions." },
+    pregnenolone: { name: "Pregnenolone", unit: "nmol/l", refMin: 0.7, refMax: 7.5, desc: "Upstream steroid precursor for DHEA, progesterone, and cortisol; assay-dependent." },
+    inhibinB: { name: "Inhibin B", unit: "ng/l", refMin: 47, refMax: 308, refMin_f: 0, refMax_f: 200, desc: "Gonadal FSH-inhibiting peptide reflecting Sertoli or follicular function." }
   }
 } satisfies MarkerCategory;

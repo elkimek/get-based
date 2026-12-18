@@ -7,6 +7,7 @@ export interface MarkerProvenance {
   file?: string | null;
   at?: number | string;
   derivedFrom?: readonly string[];
+  ratioConventionVerified?: boolean;
 }
 
 export interface LabCollectionContext {

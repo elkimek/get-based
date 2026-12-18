@@ -95,9 +95,9 @@ describe('marker schema compatibility contract', () => {
       .digest('hex');
 
     expect(Object.keys(facadeMarkerSchema)).toEqual(EXPECTED_CATEGORIES);
-    expect(dotKeys).toHaveLength(211);
+    expect(dotKeys).toHaveLength(222);
     expect(new Set(dotKeys).size).toBe(dotKeys.length);
-    expect(checksum).toBe('33a1beb7abe57180cde6f14f1165dc6bf0a987c2603810aa22a980154fc9ff6e');
+    expect(checksum).toBe('c1e3d40b4c8b87d10000f3545a0ca51162fed94918117916a0ce8a332e3db199');
   });
 
   it('accounts for reference-range coverage across every built-in marker', () => {
@@ -132,6 +132,14 @@ describe('marker schema compatibility contract', () => {
       'boneDensity.bmdFemurNeck',
       'calculatedRatios.cd4Cd8Ratio',
       'calculatedRatios.lmr',
+      'calculatedRatios.testosteroneEstradiolRatio',
+      'calculatedRatios.lhFshRatio',
+      'calculatedRatios.progesteroneEstradiolRatio',
+      'calculatedRatios.testosteroneLhRatio',
+      'calculatedRatios.testosteroneCortisolRatio',
+      'calculatedRatios.dheaSCortisolRatio',
+      'calculatedRatios.testosteroneDhtRatio',
+      'calculatedRatios.estimatedWholeBloodViscosity',
       'calculatedRatios.phenoAge',
       'calculatedRatios.bortzAge',
       'calculatedRatios.biologicalAge',

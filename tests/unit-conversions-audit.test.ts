@@ -43,6 +43,7 @@ const IUPAC_MOLAR_MASS: Record<string, number | { bun: number; urea: number }> =
   'hormones.freeTestosterone': 288.424,
   'hormones.estradiol': 272.382,
   'hormones.progesterone': 314.462,
+  'hormones.pregnenolone': 316.478,
   'hormones.dheaS': 368.488,
   'hormones.dht': 290.44,
   'hormones.androstenedione': 286.409,

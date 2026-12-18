@@ -97,6 +97,10 @@ const CALCULATED_RATIO_PROFILE_ALIASES: ReadonlyArray<readonly [string, readonly
   ['calculatedRatios.fib4Index', ['fib4', 'fib4index', 'fib4score']],
   ['calculatedRatios.systemicImmuneInflammationIndex', ['systemicimmuneinflammationindex', 'sii']],
   ['calculatedRatios.anionGap', ['aniongap']],
+  // LH/FSH is unit-invariant across EU (U/L), ANZ (IU/L), and US (mIU/mL).
+  // Unit- or shear-convention-sensitive hormone/WBV ratios stay custom until
+  // confirmed or recomputed from component markers so saved values are never rescaled.
+  ['calculatedRatios.lhFshRatio', ['lhfsh', 'lhfshratio', 'lhtofshratio']],
 ]);
 
 /**

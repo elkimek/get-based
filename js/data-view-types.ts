@@ -22,6 +22,14 @@ export interface MarkerViewDefinition {
   contextRangeLabels?: Array<string | null | undefined>;
   contextOptimalRanges?: Array<MarkerViewRange | null | undefined>;
   contextOptimalRangeLabels?: Array<string | null | undefined>;
+  phaseLabels?: Array<string | null | undefined>;
+  phaseDisplayLabels?: Array<string | null | undefined>;
+  phaseCycleDays?: Array<number | null | undefined>;
+  phaseSources?: Array<string | null | undefined>;
+  /** Dates whose report-only value has an unverified unit/shear convention and must not be rescaled. */
+  unverifiedConventionDates?: Array<boolean | null | undefined>;
+  /** Context source slugs required to disclose each date's contextual range/label to AI. */
+  contextGuidanceSources?: Array<readonly string[] | null | undefined>;
   specimen?: unknown;
   method?: unknown;
   referenceSampleTime?: unknown;
@@ -39,6 +47,10 @@ export interface MarkerViewCategory {
 }
 export interface MarkerViewData {
   categories: Record<string, MarkerViewCategory>;
+  phaseLabels?: Array<string | null | undefined>;
+  phaseDisplayLabels?: Array<string | null | undefined>;
+  phaseCycleDays?: Array<number | null | undefined>;
+  phaseSources?: Array<string | null | undefined>;
 }
 export interface CustomMarkerViewDefinition extends MarkerViewDefinition {
   categoryLabel?: string;

@@ -5,14 +5,25 @@ import type { MarkerCategory } from './types.js';
 // Buttle et al. 2021 (PMCID PMC8405018) for MLR; Li et al. 2025
 // (DOI 10.3389/fnut.2025.1580904) for hs-CRP/HDL-C;
 // AASLD 2023 practice guidance (PMID 36727674) for FIB-4; PMID 40087045 for
-// sex-aware TyG risk cutoffs; NHIS/NCHS Series 2 No. 210 for A/G; and PMID
-// 11369334 for the representative modern anion gap.
+// sex-aware TyG risk cutoffs; NHIS/NCHS Series 2 No. 210 for A/G; PMID
+// 11369334 for the representative modern anion gap; Pavlovich et al. 2001
+// (PMID 11176482) for male T:E2 threshold; Andersson et al. 2004 (PMID
+// 15181071) for male T:LH age-dependent Leydig-reserve context; and de Simone
+// et al. 1990 (PMID 2297818) for estimated high-shear whole blood viscosity.
 
 export const CALCULATED_RATIOS_CATEGORY = {
   label: "Calculated Ratios", icon: "\uD83D\uDCD0", calculated: true,
   markers: {
     cd4Cd8Ratio: { name: "CD4/CD8 Ratio", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "CD4 T-cell count divided by CD8 T-cell count from the same recorded date, with matching count units. Prefer a laboratory-reported ratio; otherwise derive from absolute counts. Interpret using the laboratory interval and clinical context; no universal optimal range or automatic Immune Health Grade." },
     lmr: { name: "Lymphocyte-Monocyte Ratio (LMR)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Absolute lymphocytes divided by absolute monocytes from the same recorded date; the reciprocal of MLR when both counts are positive. Published prognostic cutoffs vary by population and disease; no universal optimal range. Do not count LMR and MLR as independent evidence." },
+    testosteroneEstradiolRatio: { name: "Testosterone/Estradiol Ratio (T:E2)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Testosterone/estradiol; sex, age, and cycle dependent, no universal cutoff." },
+    lhFshRatio: { name: "LH/FSH Ratio", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "LH/FSH; sex, age, and cycle-phase dependent, no universal cutoff." },
+    progesteroneEstradiolRatio: { name: "Progesterone/Estradiol Ratio (P4:E2)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Progesterone/estradiol; mid-luteal female metric, no universal cutoff." },
+    testosteroneLhRatio: { name: "Testosterone/LH Ratio (T:LH)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Testosterone/LH; male Leydig-reserve index, no universal cutoff." },
+    testosteroneCortisolRatio: { name: "Testosterone/Cortisol Ratio (T:C)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Morning testosterone/cortisol; morning draw required, no universal cutoff." },
+    dheaSCortisolRatio: { name: "DHEA-S/Cortisol Ratio", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Morning DHEA-S/cortisol; morning draw required, no universal cutoff." },
+    testosteroneDhtRatio: { name: "Testosterone/DHT Ratio (T:DHT)", unit: "", refMin: null, refMax: null, rangePolicy: "contextual", desc: "Testosterone/DHT; 5\u03b1-reductase index, no universal cutoff." },
+    estimatedWholeBloodViscosity: { name: "Estimated Whole Blood Viscosity (WBV)", unit: "cP", refMin: null, refMax: null, rangePolicy: "contextual", desc: "High-shear (208 s\u207b\u00b9) de Simone WBV; no universal cutoff." },
     tgHdlRatio: { name: "TG/HDL Ratio", unit: "", refMin: 0, refMax: 1.75, desc: "Triglycerides divided by HDL; a strong surrogate marker for insulin resistance and small dense LDL particles." },
     ldlHdlRatio: { name: "LDL/HDL Ratio", unit: "", refMin: 0, refMax: 2.5, refMax_f: 2.0, desc: "Balance of atherogenic to protective cholesterol; a simple predictor of coronary heart disease risk." },
     apoBapoAIRatio: { name: "ApoB/ApoA-I Ratio", unit: "", refMin: 0, refMax: 0.9, refMax_f: 0.8, desc: "Ratio of atherogenic to protective lipoprotein particles; considered the best single lipid marker for cardiovascular risk." },

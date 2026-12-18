@@ -17,6 +17,7 @@ export interface LabEntryDraft {
 export interface LabMarkerSource {
   reported?: boolean;
   file?: unknown; at?: unknown; snapshotId?: unknown; derivedFrom?: readonly string[]; manuallyEdited?: unknown;
+  ratioConventionVerified?: boolean;
 }
 interface LabEditOptions { now?: number | undefined; stamp?: boolean | undefined }
 interface MarkerEditOptions extends LabEditOptions {

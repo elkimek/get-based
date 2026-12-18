@@ -17,7 +17,7 @@ import type { CanonicalScoringMarker } from './biology-score-types.js';
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const cycleFields = ['cycleDay', 'cyclePhase', 'cyclePhaseDetail', 'cyclePhaseSource'];
-const dateFields = ['phaseRefRanges', 'phaseLabels', 'phaseDisplayLabels', 'phaseCycleDays', 'phaseSources', 'contextRefRanges', 'contextRangeLabels', 'contextOptimalRanges', 'contextOptimalRangeLabels'] as const;
+const dateFields = ['phaseRefRanges', 'phaseLabels', 'phaseDisplayLabels', 'phaseCycleDays', 'phaseSources', 'contextRefRanges', 'contextRangeLabels', 'contextOptimalRanges', 'contextOptimalRangeLabels', 'unverifiedConventionDates', 'contextGuidanceSources'] as const;
 
 export function createLabContextDisclosure(options: Pick<LabContextOptions, 'skipGroupFilter' | 'ignoreContextToggles'> = {}) {
   const imported = state.importedData, includeLabs = options.ignoreContextToggles || isLabMarkersContextEnabled();
@@ -157,18 +157,25 @@ export function createLabContextDisclosure(options: Pick<LabContextOptions, 'ski
         };
         // Rebuild the display baseline after source and date permissions below.
         delete next.personalBaselines;
+        const guidanceAllowed = (i: number) => {
+          const req = marker.contextGuidanceSources?.[i];
+          return !req?.length || req.every(sourceEnabled);
+        };
         for (const field of dateFields) if (Array.isArray(marker[field])) {
           // Do not attach one draw's phase or contextual range to another draw.
           Object.assign(next, { [field]: marker[field]!.map((value, i) => {
             if (field.startsWith('phase')) return phaseAllowed(i) ? value : null;
             if (values[i] == null) return null;
+            if (field === 'contextGuidanceSources') return guidanceAllowed(i) ? value : null;
+            if (field.startsWith('context') && !guidanceAllowed(i)) return null;
             // A TyG result with no applicable guidance must stay unrated.
             if (key === 'calculatedRatios.tygIndex') return value;
             return multiple.has(valueDates[i] || '') ? null : value;
           }) });
         }
         const canonical = marker.canonicalScoring as CanonicalScoringMarker | undefined;
-        if (canonical && (canonical.phaseRefRanges || replacements.size)) {
+        const hasRestrictedCanonical = Boolean(marker.contextGuidanceSources?.some((req, i) => req?.length && !guidanceAllowed(i)));
+        if (canonical && (canonical.phaseRefRanges || replacements.size || hasRestrictedCanonical)) {
           const scoring = { ...canonical };
           if (replacements.size) {
             scoring.values = [...canonical.values];
@@ -178,6 +185,13 @@ export function createLabContextDisclosure(options: Pick<LabContextOptions, 'ski
             const allowed = new Set(valueDates.flatMap((date, i) => phaseAllowed(i) ? [canonical.dateIndices?.[date] ?? i] : []));
             scoring.phaseRefRanges = canonical.phaseRefRanges.map((range, i) => allowed.has(i) ? range : null);
             if (canonical.phaseLabels) scoring.phaseLabels = canonical.phaseLabels.map((label, i) => allowed.has(i) ? label : null);
+          }
+          if (hasRestrictedCanonical) {
+            const blocked = new Set(valueDates.flatMap((date, i) => !guidanceAllowed(i) ? [canonical.dateIndices?.[date] ?? i] : []));
+            for (const cField of ['contextRefRanges', 'contextRangeLabels', 'contextOptimalRanges', 'contextOptimalRangeLabels'] as const) {
+              const arr = scoring[cField];
+              if (Array.isArray(arr)) (scoring as Record<string, unknown>)[cField] = arr.map((item, i) => blocked.has(i) ? null : item);
+            }
           }
           next.canonicalScoring = scoring;
         }

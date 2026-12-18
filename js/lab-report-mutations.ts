@@ -2,9 +2,8 @@
 import type { ProfileData } from '../types/app-state.js';
 import type { LabEntry } from '../types/lab-data.js';
 import type { ImportReviewMarker, PendingImport, ImportMarkerReference } from './pdf-import-review-runtime.js';
-import { MARKER_SCHEMA } from './schema.js';
+import { MARKER_SCHEMA, normalizeToSI } from './schema.js';
 import { prepareImportCommit } from './import-commit-validation.js';
-import { normalizeToSI } from './pdf-import-marker-mapping.js';
 import { deleteLabEntryMarker, getLabEntryMarkerValueTimestamp, normalizeLabFastingStatus, normalizeLabSampleTime, setLabEntryCollectionContext, setLabEntryMarker } from './lab-entry.js';
 import { recordTombstone, deleteImportedArrayItems } from './data-merge.js';
 import { removeLabPanel } from './lab-panel-mutations.js';
@@ -235,7 +234,13 @@ export function restoreLatestSnapshotMarkerForKey(data: ProfileData, entry: LabE
   const marker = prepared.markers[0]!;
   setLabEntryMarker(entry, dotKey, normalizeToSI(dotKey, marker.value as number, marker.unit, marker), {
     now,
-    source: { file: snap.fileName || null, at: now, snapshotId: snap.id, ...(dotKey === 'diabetes.homaIR' ? { reported: true } : {}) },
+    source: {
+      file: snap.fileName || null,
+      at: now,
+      snapshotId: snap.id,
+      ...(dotKey === 'diabetes.homaIR' ? { reported: true } : {}),
+      ...(marker.ratioUnitConvention === 'si' || marker.ratioUnitConvention === 'conventional' ? { ratioConventionVerified: true } : {}),
+    },
   });
   return true;
 }
