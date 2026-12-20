@@ -244,8 +244,13 @@ function main() {
     defaultValue: '', placeholder: '', cancelLabel: 'Cancel', okLabel: 'OK'})).window.document;
   const input = promptDocument.querySelector('#prompt-dialog-input');
   const ok = promptDocument.querySelector('#prompt-ok');
+  const promptDialogSlice = utils.match(/export function showPromptDialog\([\s\S]*?^function showPromptDialogNow[^\n]*/m)?.[0] ?? '';
+  const defaultsTextInput = /export function showPromptDialog[^\n]*inputType = 'text'/.test(utils)
+    || (/export function showPromptDialog\(message,\s*options = \{\}\)/.test(promptDialogSlice)
+      && /showPromptDialogNow\(message,\s*options\)/.test(promptDialogSlice)
+      && /function showPromptDialogNow[^\n]*inputType = 'text'/.test(promptDialogSlice));
   assert('showPromptDialog uses a normal text control',
-    /export function showPromptDialog[^\n]*inputType = 'text'/.test(utils)
+    defaultsTextInput
       && utils.includes('renderUtilsPrompt({ message, inputType, defaultValue, placeholder, cancelLabel, okLabel })')
       && input?.tagName === 'INPUT' && input.getAttribute('type') === 'text' && input.classList.contains('confirm-input'));
   assert('showPromptDialog uses a primary, non-destructive action',

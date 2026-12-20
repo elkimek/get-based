@@ -103,7 +103,17 @@ export function createSvelteFacadePlugin({root, client, facadeRoot}: Options): F
           || compiled.map.sourcesContent?.length !== 1 || compiled.map.sourcesContent[0] !== authored) {
           throw new Error('Unqualified authored Svelte source map');
         }
-        return {code: compiled.code, map: {...compiled.map, sources: [source.file]}};
+        // Svelte emits only line-separator semicolons for pure static-markup
+        // server components (no JS expressions). Rolldown 1.2.19+ prunes
+        // unreferenced sources from merged chunk maps, so anchor the exported
+        // component function to line 1, col 1 of the authored .svelte file.
+        let mappings = compiled.map.mappings;
+        if (/^;*$/.test(mappings)) {
+          const lines = compiled.code.split('\n');
+          const fnLine = Math.max(0, lines.findIndex(line => line.startsWith('export default function ')));
+          mappings = ';'.repeat(fnLine) + 'AAAA' + ';'.repeat(Math.max(0, lines.length - fnLine - 1));
+        }
+        return {code: compiled.code, map: {...compiled.map, sources: [source.file], mappings}};
       }
       const file = id.endsWith(RETRY) ? id.slice(0, -RETRY.length) : id;
       if (!file.startsWith(js)) return null;

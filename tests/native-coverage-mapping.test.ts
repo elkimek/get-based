@@ -17,7 +17,7 @@ import {createNativeCoverageFixture} from './helpers/native-coverage-fixture.js'
 import type {NativeEnvironment, NativeGeometry, NativeObservation, NativeSnapshot, NativeTransform, NativeCapture, NativeRaw, NativeSuiteCapture} from '../scripts/native-coverage-types.mjs';
 
 // Pure synthetic syntax/transport controls. Public SDK output is real; no native/test behavior is claimed.
-async function fixture(canonical: string, post = canonical, client = false) {
+async function fixture(canonical: string, post = canonical, client = false, inlineSourceMap = true) {
   const root = process.cwd(), relative = 'js/__native-coverage-syntax-fixture.js', file = path.join(root, relative);
   const environment: NativeEnvironment = client ? {name: 'jsdom', viteEnvironment: 'client', consumer: 'client'} : {name: 'node', viteEnvironment: 'ssr', consumer: 'server'};
   const mapFile = path.basename(file);
@@ -26,8 +26,8 @@ async function fixture(canonical: string, post = canonical, client = false) {
   const sourcesContent = generated.sourcesContent.filter((entry): entry is string => typeof entry === 'string');
   const initialMap = {file: mapFile, version: generated.version, sources: generated.sources, sourcesContent, names: generated.names, mappings: generated.mappings, toString: () => generated.toString(), toUrl: () => generated.toUrl()};
   const transformed = await moduleRunnerTransform(post, initialMap, file, post); expect(transformed?.map).toBeTruthy();
-  const map = transformed!.map as EncodedSourceMap, inline = 'data:application/json;base64,' + Buffer.from(JSON.stringify(map)).toString('base64');
-  const trailer = '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + inline + '\n', cache = '\n//# vitestCache=' + Buffer.from('{}').toString('base64');
+  const map = transformed!.map as EncodedSourceMap, inline = inlineSourceMap ? 'data:application/json;base64,' + Buffer.from(JSON.stringify(map)).toString('base64') : '';
+  const trailer = inlineSourceMap ? '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + inline + '\n' : '', cache = '\n//# vitestCache=' + Buffer.from('{}').toString('base64');
   const code = transformed!.code.replace(/^#!.*/, hashbang => ' '.repeat(hashbang.length));
   const runtime = NATIVE_WRAPPER_PREFIX + code.trimEnd() + trailer + cache + '\n}}', lines = runtime.split('\n');
   const snapshot: NativeSnapshot = {file: relative, scriptId: 'synthetic', url: pathToFileURL(file).href, source: {file: 'synthetic-source.js', sha256: nativeDigest(runtime), bytes: Buffer.byteLength(runtime)}, sourceLength: runtime.length, metadata: {scriptId: 'synthetic', url: pathToFileURL(file).href, startLine: 0, startColumn: 0, endLine: lines.length - 1, endColumn: lines.at(-1)!.length, executionContextId: 1, hash: nativeDigest(runtime), sourceMapURL: inline}};
@@ -67,6 +67,15 @@ describe('native own-entry identities and whole public source witnesses', () => 
     await expect(replayNativeTransform(value.root, value.relative, source, value.runtime, {...value.snapshot, metadata: {...value.snapshot.metadata, sourceMapURL: 'data:application/json;base64,broken'}}, NATIVE_WRAPPER_PREFIX.length, value.geometry, value.observation, value.environment)).rejects.toThrow();
     await expect(replayNativeTransform(value.root, value.relative, source, value.runtime, value.snapshot, NATIVE_WRAPPER_PREFIX.length, value.geometry, {...value.observation, code: source + '/* altered */'}, value.environment)).rejects.toThrow();
     await expect(replayNativeTransform(value.root, value.relative, source, value.runtime, value.snapshot, NATIVE_WRAPPER_PREFIX.length, value.geometry, {...value.observation, ordering: [...value.observation.ordering, {name: 'later-mutator', order: 'post'}]}, value.environment)).rejects.toThrow();
+  });
+  it('replays a no-trailer Vitest 5.1.2+ module with empty sourceMapURL and rejects stray map comments or altered runtime bytes', async () => {
+    const value = await fixture(source, source, false, false);
+    const replay = (runtime: string) => replayNativeTransform(value.root, value.relative, value.canonical, runtime, value.snapshot, NATIVE_WRAPPER_PREFIX.length, value.geometry, value.observation, value.environment);
+    await expect(replay(value.runtime)).resolves.toMatchObject({canonical: source, runtime: value.runtime});
+    const cacheAt = value.runtime.lastIndexOf('\n//# vitestCache=');
+    await expect(replay(value.runtime.slice(0, cacheAt) + '\n//# sourceMappingSource=vite-generated' + value.runtime.slice(cacheAt))).rejects.toThrow();
+    await expect(replay(value.runtime.slice(0, cacheAt) + '\n//# sourceMappingURL=data:application/json;base64,e30=' + value.runtime.slice(cacheAt))).rejects.toThrow();
+    await expect(replay(value.runtime.replace('return value ? 1 : 0;', 'return value ? 2 : 0;'))).rejects.toThrow();
   });
   it('accepts public SSR builtin and bare imports before rejecting changed external literals', async () => {
     const canonical = "import path from 'node:path'; import external from 'unloaded-pure-fixture'; " + source;

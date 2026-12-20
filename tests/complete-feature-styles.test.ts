@@ -9,8 +9,9 @@ import {completeFeatureStyleOwnership} from '../scripts/complete-feature-style-o
 import {restoreReadableCategoryStatusCss} from './helpers/category-presentation-style-inverse.js';
 // The complete-recipe fixture predates later accepted Svelte utility changes.
 // Keep its native 27 receivers/82 declarations exact; independently pin every
-// current output byte to accepted build04e0, not to a freshly generated fixture.
-const acceptedNutritionCss = '835909c298df0bffbca565f50ae5ff2a0386880fe8c7ecd99f84a8d004256b9a';
+// current output byte to the accepted complete stylesheet (updated after #1759
+// nutrition drink/history UX and #1799 theme contrast token changes).
+const acceptedNutritionCss = 'fba1de288bbed54017566877422a81fab9938c8413e1cb3b7b1a11671dc45a5d';
 function nutritionRecipeProjection(css:string){
  const tree=postcss.parse(css);
  const first=tree.nodes.findIndex(node=>node.type==='rule'&&node.selector==='body.nutrition-comparison-presenting');

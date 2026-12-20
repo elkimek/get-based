@@ -220,8 +220,8 @@ beforeAll(async () => {
   const sdkImports = graph.get(sdkEdge.url)!.dependencies.filter(edge => edge.kind === 'static');
   assert.equal(sdkImports.length, 3, 'Exact accepted SDK static imports');
   const acceptedImports = [
-    {legacy: './BaNbYf_w.js', body: '49e31bba082196935782ac14bbedbc2a8e7c4229f918bc086ab5dd08ca015034'},
     {legacy: './LT_5sPUk.js', owners: 'e513b0fa5435549b28c724448b96192e9ade9e4f88bf3392e2084891ef4d65fb'},
+    {legacy: './BaNbYf_w.js', body: '8674df70cbffd5753771a8dd5b08ac3b6ec29c1170468e46848760a0ffeea550'},
     {legacy: './BlQsJeXD.js', owners: '7951520c21e07e170694f43c54822eed84ceab419e56a5ee69b920d1ef1305b9'},
   ];
   let acceptedSdkBody = sources.get(sdkEdge.url)!;
@@ -245,7 +245,7 @@ beforeAll(async () => {
   }
   acceptedSdkBody += '\n//# sourceMappingURL=Z0I8Wkyl.js.map';
   assert.equal(createHash('sha256').update(acceptedSdkBody).digest('hex'),
-    'abdf1a51dd479b1c17b56a67452b1f4d8099bb32870b9ef0284c3800a0390ff8',
+    '858c1615a27db697d58cb0e70c809eff78325a03b0260085ce001eea6a1e7b8f',
     'Complete accepted SDK chunk retains its async callback and caught import');
   const sdkMap = object(JSON.parse(await fs.readFile(path.join(outputRoot, sdkEdge.url.slice(1) + '.map'), 'utf8')));
   const sdkSources = sourceMaps.get(sdkEdge.url);
