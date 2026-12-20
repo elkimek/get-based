@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {RolldownMagicString, type Plugin, type OutputChunk} from 'rolldown';
+import MagicString from 'magic-string';
+import {type Plugin, type OutputChunk} from 'rolldown';
 import {retryBodyDigest as digest, retryChunkIdentity as identity, retryArraysEqual as same,
   retryReferenceTarget as target, retryChunkSyntax as syntax} from './native-retry-chunks.mjs';
 
@@ -142,7 +143,7 @@ export function createKitRetryChunksPlugin({pass, planFile, summaryFile}: {
         assert(canonical && retry, 'Missing second-pass Kit facade');
         replacements.set(retry.fileName, canonical.fileName);
       }
-      const transformed = new RolldownMagicString(code); let changed = false;
+      const transformed = new MagicString(code); let changed = false;
       for (const reference of syntax(code).references) {
         const canonical = replacements.get(target(chunk.fileName, reference.value));
         if (!canonical) continue;
@@ -151,7 +152,7 @@ export function createKitRetryChunksPlugin({pass, planFile, summaryFile}: {
         transformed.overwrite(reference.start, reference.end, JSON.stringify((relative.startsWith('.') ? relative : './' + relative) + RETRY));
         changed = true;
       }
-      return changed ? transformed : null;
+      return changed ? {code: transformed.toString(), map: transformed.generateMap({hires: true})} : null;
     }},
     generateBundle(_options, bundle) {
       if (pass !== 'transport') return;

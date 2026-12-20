@@ -2,7 +2,7 @@ import path from 'node:path';
 import {startupDataChunk} from '../../scripts/startup-data-chunks.mjs';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createBuilder, defineConfig } from 'vite';
+import { createBuilder, defineConfig, type PluginOption, type UserConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import adapter from '@sveltejs/adapter-static';
 import {createKitVendorExternals} from './kit-vendor-externals.mjs';
@@ -12,18 +12,20 @@ import { createSvelteFacadePlugin, compiledSvelteModulePattern } from '../../scr
 import {createKitRetryChunksPlugin, readKitRetrySummary, type KitRetrySummary} from '../../scripts/kit-retry-chunks.mjs';
 
 type StaticKitOptions = { root: string; temporary: string; version: string };
-export function staticKitConfig({ root, temporary, version }: StaticKitOptions, retryPass?: 'inventory' | 'transport') {
+export function staticKitConfig({ root, temporary, version }: StaticKitOptions, retryPass?: 'inventory' | 'transport'): UserConfig {
   const retry = retryPass ? createKitRetryChunksPlugin({pass: retryPass, planFile: path.join(temporary, 'retry-plan.json'), summaryFile: path.join(temporary, 'retry-summary.json')}) : null;
-  return defineConfig({
-    root: path.join(root, 'tooling/svelte'),
-    resolve: { dedupe: ['svelte'] },
-    environments: {client: {build: {rolldownOptions: {output: {codeSplitting: {groups: [startupDataChunk(root)]}}}}}},
-    build: { sourcemap: 'hidden', ...(retry ? {modulePreload: {resolveDependencies: retry.resolveDependencies}} : {}), rolldownOptions: { onLog: handleBuildLog } },
-    plugins: [createKitVendorExternals({root}), {
+  // vite@8.3.7 bundles rolldown@1.2.19 while the root toolchain pins rolldown@1.2.12;
+  // comparing the two nested recursive Plugin interfaces directly hits TS2321.
+  const retryPlugin = (plugin: NonNullable<typeof retry>['plugin']): PluginOption => plugin as unknown as PluginOption;
+  const plugins: PluginOption[] = [
+    createKitVendorExternals({root}),
+    {
       name: 'getbased-native-contracts', enforce: 'pre',
       transform(code, id) { return rewriteNativeAssetBase(code, id.split('?')[0]!, root); },
-    }, {...createSvelteFacadePlugin({root, client: 'kit'}), enforce: 'pre'},
-    ...(retry ? [retry.plugin] : []), sveltekit({
+    },
+    {...createSvelteFacadePlugin({root, client: 'kit'}), enforce: 'pre'},
+    ...(retry ? [retryPlugin(retry.plugin)] : []),
+    sveltekit({
       // Kit owns the full AppShell inside #kit-root. Native form delegates must
       // cancel submissions before they bubble to that root (or handle capture).
       embedded: true,
@@ -42,7 +44,15 @@ export function staticKitConfig({ root, temporary, version }: StaticKitOptions, 
         ? { crawl: false, entries: [], handleUnseenRoutes: 'ignore' }
         : { crawl: false, entries: ['/app'] },
       version: { name: version, pollInterval: 0 },
-    }), ...(retry ? [retry.finalizePlugin] : [])],
+    }),
+    ...(retry ? [retryPlugin(retry.finalizePlugin)] : []),
+  ];
+  return defineConfig({
+    root: path.join(root, 'tooling/svelte'),
+    resolve: { dedupe: ['svelte'] },
+    environments: {client: {build: {rolldownOptions: {output: {codeSplitting: {groups: [startupDataChunk(root)]}}}}}},
+    build: { sourcemap: 'hidden', ...(retry ? {modulePreload: {resolveDependencies: retry.resolveDependencies}} : {}), rolldownOptions: { onLog: handleBuildLog } },
+    plugins,
   });
 }
 export async function buildStaticKit(options: StaticKitOptions): Promise<KitRetrySummary> {

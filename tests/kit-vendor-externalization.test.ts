@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {afterEach,beforeAll,expect,it} from 'vitest';
-import {build as buildVite,type Rolldown} from '../tooling/svelte/node_modules/vite/dist/node/index.js';
+import {build as buildVite,type Rolldown} from 'vite';
 import {qualifyBrowserVendorAssets,BROWSER_VENDOR_SDKS} from '../scripts/browser-vendor-contracts.mjs';
 import {createKitVendorExternals,isKitClientEnvironment} from '../tooling/svelte/kit-vendor-externals.mjs';
 import {parseModuleSpecifiers} from '../scripts/architecture-map.mjs';

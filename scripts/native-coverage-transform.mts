@@ -170,9 +170,19 @@ export async function replayNativeTransform(root: string, relative: string, cano
   assert.equal(offset, NATIVE_WRAPPER_PREFIX.length); assert(runtime.startsWith(NATIVE_WRAPPER_PREFIX) && runtime.endsWith(SUFFIX));
   const body = runtime.slice(offset, -SUFFIX.length), marker = '\n//# vitestCache=', cacheAt = body.lastIndexOf(marker); assert(cacheAt >= 0 && body.indexOf(marker) === cacheAt);
   const cache = body.slice(cacheAt); decode64(cache.slice(marker.length), 65536);
-  const url = snapshot.metadata.sourceMapURL; assert(typeof url === 'string' && url.startsWith('data:application/json;base64,'));
-  const inline: unknown = JSON.parse(decode64(url.slice('data:application/json;base64,'.length), 2 * 1024 * 1024).toString('utf8')); assert(inline && typeof inline === 'object' && 'version' in inline && inline.version === 3 && 'mappings' in inline && typeof inline.mappings === 'string');
-  const trailer = '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + url + '\n', withoutCache = body.slice(0, cacheAt); assert(withoutCache.endsWith(trailer) && withoutCache.indexOf('\n//# sourceMappingSource=') === withoutCache.length - trailer.length);
+  const url = snapshot.metadata.sourceMapURL;
+  const withoutCache = body.slice(0, cacheAt);
+  let trailer = '';
+  if (url !== '') {
+    assert(typeof url === 'string' && url.startsWith('data:application/json;base64,'));
+    const inline: unknown = JSON.parse(decode64(url.slice('data:application/json;base64,'.length), 2 * 1024 * 1024).toString('utf8')); assert(inline && typeof inline === 'object' && 'version' in inline && inline.version === 3 && 'mappings' in inline && typeof inline.mappings === 'string');
+    trailer = '\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=' + url + '\n';
+    assert(withoutCache.endsWith(trailer) && withoutCache.indexOf('\n//# sourceMappingSource=') === withoutCache.length - trailer.length);
+  } else {
+    // Vitest 5.1.2+ strips inline source maps into external transport outside the
+    // V8 script body unless an inspector debugger is open; require no stray comments.
+    assert(!withoutCache.includes('\n//# sourceMappingSource=') && !withoutCache.includes('\n//# sourceMappingURL='));
+  }
   const generatedFile = path.basename(file) + '.post-import.js';
   const generated = edited.generateMap({hires: true, includeContent: true, source: file, file: generatedFile});
   assert(generated.sourcesContent); assert.equal(generated.version, 3); assert.equal(generated.file, generatedFile);

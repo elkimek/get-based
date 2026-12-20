@@ -680,10 +680,13 @@ export function handleDevApiProxy(req: IncomingMessage, res: ServerResponse, opt
         redirects: number,
       ) => {
         const parsedCurrent = new URL(currentUrl);
-        const transport = parsedCurrent.protocol === 'https:' ? https : http;
+        if (parsedCurrent.protocol !== 'https:') {
+          writeJson(req, res, corsHeaders, 403, '{"error":"URL not allowed"}');
+          return;
+        }
         let redirected = false;
         let cleanupDisconnect = () => {};
-        const proxyReq = transport.request(
+        const proxyReq = https.request(
           currentUrl,
           { method: currentMethod, headers: currentHeaders, lookup: devProxyDnsLookup },
           proxyRes => {
