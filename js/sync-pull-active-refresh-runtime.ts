@@ -2,7 +2,8 @@ import { configureRuntimeDependencies } from './runtime-callbacks.js';
 interface SyncPullActiveRefreshDeps {
   buildSidebar: (() => unknown) | null;
   ensureActiveThread: () => unknown;
-  loadChatHistory: () => unknown;
+  isChatStreaming: () => unknown;
+  loadChatHistory: (options?: { keepUnchangedLive?: boolean }) => unknown;
   loadChatThreads: () => unknown;
   navigate: ((route: string, options?: Record<string, unknown>) => unknown) | null;
   refreshChatPersonalities: () => unknown;
@@ -15,6 +16,7 @@ interface SyncRefreshRuntime { CustomEvent?: typeof CustomEvent; dispatchEvent?:
 const syncPullActiveRefreshDeps: SyncPullActiveRefreshDeps = {
   buildSidebar: null,
   ensureActiveThread: () => {},
+  isChatStreaming: () => false,
   loadChatHistory: () => undefined,
   loadChatThreads: () => undefined,
   navigate: null,
@@ -45,6 +47,9 @@ export function refreshPulledChatRuntime() {
     }
     syncPullActiveRefreshDeps.ensureActiveThread();
     syncPullActiveRefreshDeps.renderThreadList();
+    // Replacing state.chatHistory silently orphans a reply that is still generating (no
+    // answer, no error). While one runs, keep the live history unless the pulled body differs.
+    if (syncPullActiveRefreshDeps.isChatStreaming() === true) return syncPullActiveRefreshDeps.loadChatHistory({ keepUnchangedLive: true });
     return syncPullActiveRefreshDeps.loadChatHistory();
   };
 

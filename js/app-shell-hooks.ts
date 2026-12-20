@@ -25,6 +25,7 @@ import {
   ensureActiveThreadIfLoaded,
   filterThreadList,
   handleChatKeydown,
+  isChatStreaming,
   loadChatHistoryIfLoaded,
   loadChatThreadsIfLoaded,
   onContextCardSavedIfLoaded,
@@ -385,6 +386,7 @@ configureSyncPullViewDeps({ renderProfileButton, reconcilePulledManualWearables 
 configureSyncPullActiveRefreshDeps({
   buildSidebar,
   ensureActiveThread: ensureActiveThreadIfLoaded,
+  isChatStreaming,
   loadChatHistory: loadChatHistoryIfLoaded,
   loadChatThreads: loadChatThreadsIfLoaded,
   navigate,

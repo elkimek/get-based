@@ -79,7 +79,12 @@ function historyReadValue(history: typeof state.chatHistory): string | null {
   try { const value = JSON.stringify(history); return typeof value === 'string' ? value : null; } catch { return null; }
 }
 
-export async function loadChatHistory() {
+/**
+ * `keepUnchangedLive` serves a sync pull that lands while a reply is generating: replacing an
+ * identical history would only orphan that reply, while a stored body that differs (another
+ * device edited or cleared the thread) still replaces the live one.
+ */
+export async function loadChatHistory(options: { keepUnchangedLive?: boolean } = {}) {
   const revision = ++historyLoadRevision;
   const profile = state.currentProfile;
   const threadId = state.currentThreadId;
@@ -114,6 +119,7 @@ export async function loadChatHistory() {
     const stored = await encryptedGetItem(key);
     if (!isCurrent()) return false;
     if (stored === null) throw new Error();
+    if (options.keepUnchangedLive === true && stored === observed) return true;
     const parsed: unknown = JSON.parse(stored);
     if (!Array.isArray(parsed)) throw new Error();
     const history = normalizeChatMessages(parsed);
