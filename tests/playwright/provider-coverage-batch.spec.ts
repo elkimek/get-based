@@ -191,17 +191,23 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         { id: 'moonshotai/kimi-k3', name: 'Kimi K3' },
         { id: 'moonshotai/kimi-k2.7-code', name: 'Kimi K2.7 Code' },
         { id: 'moonshotai/kimi-k2.6', name: 'Kimi K2.6' },
-        { id: 'anthropic/claude-sonnet-5', name: 'Claude Sonnet 5' },
+        { id: 'anthropic/claude-opus-5.6', name: 'Claude Opus 5.6' },
+        { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+        { id: 'anthropic/claude-sonnet-5.6', name: 'Claude Sonnet 5.6' },
+        { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
         { id: 'anthropic/claude-sonnet-4.6', name: 'Claude Sonnet 4.6' },
         { id: 'x-ai/grok-4', name: 'Grok 4' },
         { id: 'qwen/qwen3.8-27b', name: 'Qwen3.8 27B' },
       ]);
       const openRouterRecommendedGroup = document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Recommended"]');
       const openRouterRecommended = !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-fable-5.2"]')
-        && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-sonnet-5"]')
+        && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-opus-5.6"]')
+        && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-sonnet-5.6"]')
         && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="google/gemini-4-neon"]')
         && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.3-flash"]')
         && !!openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k3"]')
+        && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-opus-5.5"]')
+        && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-sonnet-5.5"]')
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="anthropic/claude-sonnet-4.6"]')
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="google/gemini-3.7-flash"]')
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="google/gemini-3.1-pro"]')
@@ -209,6 +215,8 @@ test('provider model controls cover dropdowns custom models and delegates', asyn
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="z-ai/glm-5.2"]')
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.7-code"]')
         && !openRouterRecommendedGroup?.querySelector<HTMLOptionElement>('option[value="moonshotai/kimi-k2.6"]')
+        && !!document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Other models"] option[value="anthropic/claude-opus-5.5"]')
+        && !!document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Other models"] option[value="anthropic/claude-sonnet-5.5"]')
         && !!document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Other models"] option[value="anthropic/claude-sonnet-4.6"]')
         && !!document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Other models"] option[value="google/gemini-3.7-flash"]')
         && !!document.querySelector<HTMLElement>('#openrouter-model-select optgroup[label="Other models"] option[value="google/gemini-3.1-pro"]')

@@ -55,7 +55,7 @@ assert('hasAIProvider handles custom', /provider === 'custom'\)\s+return hasCust
 assert('hasAIProvider custom requires URL', apiProviderStorageSrc.includes("hasCustomApiKey() && !!getCustomApiUrl()"));
 assert('getActiveModelId handles custom', /provider === 'custom'\)\s+return getCustomApiModel\(\)/.test(apiModelsSrc));
 assert('getActiveModelDisplay handles custom', /provider === 'custom'\)\s+return getCustomApiModelDisplay\(\)/.test(apiModelsSrc));
-assert('isRecommendedModel handles custom Sonnet 5', apiModelsSrc.includes("provider === 'custom'") && apiModelsSrc.includes('isCustomRecommendedModel'));
+assert('isRecommendedModel handles custom Opus 5.6 and Sonnet 5.6 (not 5.5)', apiModelsSrc.includes("provider === 'custom'") && apiModelsSrc.includes('isCustomRecommendedModel') && api.isRecommendedModel('custom', 'claude-opus-5-6') && api.isRecommendedModel('custom', 'claude-sonnet-5-6') && !api.isRecommendedModel('custom', 'claude-opus-5-5') && !api.isRecommendedModel('custom', 'claude-sonnet-5-5'));
 assert('isRecommendedModel handles custom Fable 5.2', api.isRecommendedModel('custom', 'claude-fable-5-2'));
 assert('isRecommendedModel handles custom Gemini 4 Neon', api.isRecommendedModel('custom', 'gemini-4-neon'));
 assert('Custom Gemini 4 Hydrogen is outside Recommended', !api.isRecommendedModel('custom', 'gemini-4-hydrogen'));
