@@ -144,8 +144,9 @@ provider-specific fallbacks. Older models remain selectable when the provider
 still lists them, and a catalog refresh preserves a valid saved selection.
 Custom API connections to OpenAI use getbased's structured chat tool protocol
 with GPT-6.2/6.3 Sol and Astra because native tool calling requires the
-Responses API. Recommended models also include DeepSeek V4.1 Flash 1214 or the
-provider's current Flash alias (falling back to earlier V4.1 Flash revisions
+Responses API. Recommended models also include Claude Opus 5.6 and Claude Sonnet 5.6 (retiring
+Opus 5.5, Sonnet 5.5 and Sonnet 5 to Other models), DeepSeek V4.1 Flash 1214 or
+the provider's current Flash alias (falling back to earlier V4.1 Flash revisions
 such as 1017 where 1214 is not yet listed), Qwen4-Max, Claude Fable 5.2, and
 Gemini 4 Neon. DeepSeek V4 Pro, its aliases, and other Gemini tiers appear under
 Other models when listed by the provider. PPQ's private recommendations use its

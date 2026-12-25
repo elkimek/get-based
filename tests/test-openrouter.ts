@@ -105,6 +105,7 @@ assert('fetchOpenRouterModels extracts pricing.prompt', apiModelsSrc.includes('m
 assert('fetchOpenRouterModels converts to per-million', apiModelsSrc.includes('* 1_000_000'));
 assert('fetchOpenRouterModels caches pricing', apiModelsSrc.includes("'labcharts-openrouter-pricing'"));
 assert('OpenRouter recommends GPT-6.2 Sol and GPT-6.3 Astra (not GPT-6.2 Astra)', api.isRecommendedModel('openrouter', 'openai/gpt-6.2-sol') && api.isRecommendedModel('openrouter', 'openai/gpt-6.3-astra') && !api.isRecommendedModel('openrouter', 'openai/gpt-6.2-astra'));
+assert('OpenRouter recommends Claude Opus 5.6 and Sonnet 5.6 (not 5.5)', api.isRecommendedModel('openrouter', 'anthropic/claude-opus-5.6') && api.isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5.6') && !api.isRecommendedModel('openrouter', 'anthropic/claude-opus-5.5') && !api.isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5.5'));
 assert('getOpenRouterPricing function exists', apiProviderStorageSrc.includes('function getOpenRouterPricing('));
 assert('api.getOpenRouterPricing is function', typeof api.getOpenRouterPricing === 'function');
 

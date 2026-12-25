@@ -293,12 +293,14 @@ describe('meal-photo model routing', () => {
   it('offers one current benchmark route per model family and prefers base Kimi K3', () => {
     updateKeyCache('labcharts-openrouter-key', 'test-openrouter-key');
     setAIProvider('openrouter');
-    setOpenRouterModel('anthropic/claude-sonnet-5');
+    setOpenRouterModel('anthropic/claude-sonnet-5.6');
     const ids = [
       'anthropic/claude-sonnet-4.6',
-      'anthropic/claude-sonnet-5',
+      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-sonnet-5.6',
       'anthropic/claude-opus-4.6',
       'anthropic/claude-opus-5.5',
+      'anthropic/claude-opus-5.6',
       'moonshotai/kimi-k3-fastapi',
       'moonshotai/kimi-k3',
     ];
@@ -306,8 +308,8 @@ describe('meal-photo model routing', () => {
     localStorage.setItem('labcharts-openrouter-vision-models', JSON.stringify(ids));
 
     expect(listNutritionVisionModels().filter(model => model.provider === 'openrouter').map(model => model.model)).toEqual([
-      'anthropic/claude-opus-5.5',
-      'anthropic/claude-sonnet-5',
+      'anthropic/claude-opus-5.6',
+      'anthropic/claude-sonnet-5.6',
       'moonshotai/kimi-k3',
     ]);
   });
@@ -350,7 +352,7 @@ describe('meal-photo model routing', () => {
     setAIProvider('openrouter');
     setOpenRouterModel('google/gemini-3.7-flash');
     const models = [
-      { id: 'anthropic/claude-sonnet-5', name: 'Claude Sonnet 5' },
+      { id: 'anthropic/claude-sonnet-5.6', name: 'Claude Sonnet 5.6' },
       { id: 'x-ai/grok-4.6', name: 'Grok 4.6' },
       { id: 'google/gemini-3.7-flash', name: 'Gemini 3.7 Flash' },
       { id: 'community/legacy-vision', name: 'Legacy Vision' },
@@ -358,7 +360,7 @@ describe('meal-photo model routing', () => {
     localStorage.setItem('labcharts-openrouter-models', JSON.stringify(models));
     localStorage.setItem('labcharts-openrouter-vision-models', JSON.stringify(models.map(model => model.id)));
     localStorage.setItem('labcharts-openrouter-pricing', JSON.stringify({
-      'anthropic/claude-sonnet-5': { input: 3, output: 15 },
+      'anthropic/claude-sonnet-5.6': { input: 3, output: 15 },
       'x-ai/grok-4.6': { input: 2, output: 7 },
       'google/gemini-3.7-flash': { input: 0.5, output: 2 },
       'community/legacy-vision': { input: 0.01, output: 0.01 },
@@ -367,7 +369,7 @@ describe('meal-photo model routing', () => {
     expect(listNutritionVisionModels().filter(model => model.provider === 'openrouter').map(model => model.model)).toEqual([
       'google/gemini-3.7-flash',
       'x-ai/grok-4.6',
-      'anthropic/claude-sonnet-5',
+      'anthropic/claude-sonnet-5.6',
     ]);
     expect(renderNutritionAISettings()).toContain('OpenRouter vision models');
     expect(renderNutritionAISettings()).toContain('$0.5 in · $2 out / 1M');

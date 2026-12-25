@@ -125,17 +125,17 @@ const OPENROUTER_CURATED = [
 // Anthropic: "claude-model-version" (hyphens: 4-6, with date suffix)
 // Venice: "model-version" (hyphens: 4-6, no provider prefix)
 const OPENROUTER_RECOMMENDED = [
-  'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6',
-  'anthropic/claude-opus-5.5', 'anthropic/claude-opus-4.7',
+  'anthropic/claude-sonnet-4.6',
+  'anthropic/claude-opus-4.7',
   'meta/muse-wonder', 'meta/muse-spark-1.3',
   'z-ai/glm-5.3-flash',
   'moonshotai/kimi-k3',
   'x-ai/grok-4',
 ];
-const OPENROUTER_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_6_DEFAULT_CANDIDATES, 'openai/gpt-6.2-astra', 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
+const OPENROUTER_DEFAULT_CANDIDATES = [...FLASH_DEFAULT_MODEL_CANDIDATES, ...GPT_6_DEFAULT_CANDIDATES, 'openai/gpt-6.2-astra', 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'anthropic/claude-sonnet-5.6', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-4.6'];
 
 // Bare prefixes also match namespaced IDs through modelStartsWithRecommended.
-const ROUTSTR_RECOMMENDED = ['muse-wonder', 'muse-spark-1.3', 'claude-sonnet-5', 'claude-sonnet-4.6', 'claude-opus-5.5', 'claude-opus-4.7', 'glm-5.3-flash', 'kimi-k3', 'grok-4'];
+const ROUTSTR_RECOMMENDED = ['muse-wonder', 'muse-spark-1.3', 'claude-sonnet-4.6', 'claude-opus-4.7', 'glm-5.3-flash', 'kimi-k3', 'grok-4'];
 const ROUTSTR_PRIVATE_RECOMMENDED = ['tinfoil-gemma4-31b', 'tinfoil-kimi-k2-6', 'tinfoil-deepseek-v4-1-flash', 'tinfoil-glm-5-3-flash'];
 
 // PPQ shares regular recommendations with Routstr and uses private/ IDs for Tinfoil TEE models.
@@ -146,8 +146,10 @@ function normalizedModelId(modelId: unknown) {
   return String(modelId || '').toLowerCase().replace(/[_.]/g, '-');
 }
 
-function isClaudeSonnet5Model(modelId: unknown) {
-  return /(^|[/-])claude-sonnet-5($|[-:])/.test(normalizedModelId(modelId));
+function claude56BaseModelId(modelId: unknown) {
+  if (/:(?:batch|free)$/.test(normalizedModelId(modelId))) return '';
+  const id = recommendedOptionId(modelId).replace(/^anthropic\//, '');
+  return id === 'claude-opus-5-6' || id === 'claude-sonnet-5-6' ? id : '';
 }
 
 function normalizedGpt6BaseId(modelId: unknown) {
@@ -179,6 +181,7 @@ function isCurrentAnalysisModel(modelId: unknown) {
     .replace(/^openai-/, '');
   return !!gpt6RecommendedBaseModelId(modelId)
     || !!glm54BaseModelId(modelId)
+    || !!claude56BaseModelId(modelId)
     || id === 'claude-fable-5-2'
     || id === 'gemini-4-neon'
     || /^qwen-?4-max$/.test(id);
@@ -212,8 +215,7 @@ function compareVersionParts(a: number[], b: number[]) {
 }
 
 function isCustomRecommendedModel(modelId: unknown) {
-  if (isClaudeSonnet5Model(modelId)) return true;
-  return /(^|[/-])claude-(sonnet-4-6|opus-5-5|opus-4-7)($|[-:])/.test(normalizedModelId(modelId))
+  return /(^|[/-])claude-(sonnet-4-6|opus-4-7)($|[-:])/.test(normalizedModelId(modelId))
     || /(^|[/-])(?:muse-wonder|muse-spark-1-3)($|[-:])/.test(normalizedModelId(modelId))
     || /(^|[/-])glm-5-3-flash($|[-:])/.test(normalizedModelId(modelId))
     || /(^|[/-])kimi-k3($|[-:])/.test(normalizedModelId(modelId))
@@ -274,10 +276,10 @@ export function isRecommendedModel(provider: string, modelId: string) {
     && ['openrouter', 'venice', 'routstr', 'ppq', 'custom'].includes(provider)) return true;
   if (provider === 'openrouter') return OPENROUTER_RECOMMENDED.some(function(prefix) { return modelStartsWithRecommended(modelId, prefix); });
   if (provider === 'venice') {
-    // claude-(sonnet-5|sonnet-4-6|opus-5-5|opus-4-7) is intentionally narrow. When newer
-    // versions land, broaden the alternation rather than matching all 4.x.
+    // Legacy Claude 4.x fallbacks stay narrow; current Claude 5.6 / Fable 5.2
+    // routes are matched via isCurrentAnalysisModel above.
     return /^(muse-wonder|muse-spark-1-3)($|[-:])/.test(normalizedId)
-      || /^(claude-(sonnet-5|sonnet-4-6|opus-5-5|opus-4-7)|zai-org-glm-5-3-flash|z-ai-glm-5-3-flash|glm-5-3-flash|kimi-k3|grok-4[1-9]?)(-|$)/.test(normalizedModelId(modelId));
+      || /^(claude-(sonnet-4-6|opus-4-7)|zai-org-glm-5-3-flash|z-ai-glm-5-3-flash|glm-5-3-flash|kimi-k3|grok-4[1-9]?)(-|$)/.test(normalizedModelId(modelId));
   }
   if (provider === 'routstr') {
     return ROUTSTR_RECOMMENDED.some(function(r) { return modelId === r || modelStartsWithRecommended(modelId, r); });
@@ -371,8 +373,8 @@ function compareRecommendedModelVersion(a: StoredProviderModel, b: StoredProvide
     const diff = (aParts[i] || 0) - (bParts[i] || 0);
     if (diff !== 0) return diff;
   }
-  return Number(!!gpt6ResponsesBaseModelId(a.id) || !!glm54BaseModelId(a.id))
-    - Number(!!gpt6ResponsesBaseModelId(b.id) || !!glm54BaseModelId(b.id))
+  return Number(!!gpt6ResponsesBaseModelId(a.id) || !!glm54BaseModelId(a.id) || !!claude56BaseModelId(a.id))
+    - Number(!!gpt6ResponsesBaseModelId(b.id) || !!glm54BaseModelId(b.id) || !!claude56BaseModelId(b.id))
     || recommendedVariantPenalty(a) - recommendedVariantPenalty(b);
 }
 

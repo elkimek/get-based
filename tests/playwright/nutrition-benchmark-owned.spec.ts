@@ -25,9 +25,9 @@ test.describe('coarse-pointer touch targets', () => {
       keys.updateKeyCache('labcharts-openrouter-key', 'test-openrouter-key');
       localStorage.setItem('labcharts-openrouter-models', JSON.stringify([
         { id: 'openai/gpt-5.6-sol', name: 'First vision model' },
-        { id: 'anthropic/claude-opus-5.5', name: 'Second vision model' },
+        { id: 'anthropic/claude-opus-5.6', name: 'Second vision model' },
       ]));
-      localStorage.setItem('labcharts-openrouter-vision-models', JSON.stringify(['openai/gpt-5.6-sol', 'anthropic/claude-opus-5.5']));
+      localStorage.setItem('labcharts-openrouter-vision-models', JSON.stringify(['openai/gpt-5.6-sol', 'anthropic/claude-opus-5.6']));
       const api = await import('/js/api.js'); api.setOpenRouterModel('openai/gpt-5.6-sol'); api.setAIProvider('openrouter');
     });
     await page.evaluate(encryptedComparisonFixture, { snapshot: nutritionComparisonFixture() });

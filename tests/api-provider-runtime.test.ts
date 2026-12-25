@@ -86,11 +86,14 @@ describe('API provider runtime behavior', () => {
   it('promotes current releases and retires superseded recommendations across providers', () => {
     for (const provider of ['openrouter', 'ppq', 'routstr', 'venice', 'custom']) {
       const current = (provider === 'venice'
-        ? ['qwen-4-max', 'gemini-4-neon', 'claude-fable-5-2', 'openai-gpt-62-sol', 'openai-gpt-63-astra', 'z-ai-glm-5-4']
-        : ['qwen/qwen4-max', 'google/gemini-4-neon', 'anthropic/claude-fable-5.2', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4'])
+        ? ['qwen-4-max', 'gemini-4-neon', 'claude-fable-5-2', 'openai-gpt-62-sol', 'openai-gpt-63-astra', 'z-ai-glm-5-4', 'claude-opus-5-6', 'claude-sonnet-5-6']
+        : ['qwen/qwen4-max', 'google/gemini-4-neon', 'anthropic/claude-fable-5.2', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4', 'anthropic/claude-opus-5.6', 'anthropic/claude-sonnet-5.6'])
         .map(id => ({ id }));
       const old = ['qwen/qwen3-max', 'google/gemini-3.8-flash', 'gemini-3-8-flash',
-        'anthropic/claude-fable-5.1', 'claude-fable-5-1', 'openai/gpt-6-sol', 'openai-gpt-6-sol',
+        'anthropic/claude-fable-5.1', 'claude-fable-5-1',
+        'anthropic/claude-opus-5.5', 'claude-opus-5-5', 'anthropic/claude-opus-5', 'claude-opus-5',
+        'anthropic/claude-sonnet-5.5', 'claude-sonnet-5-5', 'anthropic/claude-sonnet-5', 'claude-sonnet-5',
+        'openai/gpt-6-sol', 'openai-gpt-6-sol',
         'openai/gpt-6-astra', 'openai-gpt-6-astra', 'openai/gpt-6.1-sol', 'openai-gpt-61-sol',
         'openai/gpt-6.2-astra', 'openai-gpt-62-astra',
         'openai/gpt-5.4', 'openai-gpt-55', 'z-ai/glm-5.3', 'z-ai-glm-5-3', 'z-ai/glm-5.2'].map(id => ({ id }));
@@ -101,10 +104,10 @@ describe('API provider runtime behavior', () => {
       expect(selectLatestRecommendedModels(provider, old)).toEqual([]);
       // GLM 5.3 Flash remains the GLM fallback when a provider has not listed GLM 5.4 yet.
       expect(selectLatestRecommendedModels(provider, supersededGlmFlash)).toEqual(supersededGlmFlash);
-      for (const suffix of ['-preview', '-cyber', '-coder', '-distill']) {
+      for (const suffix of ['-preview', '-cyber', '-coder', '-distill', '-fast']) {
         for (const model of current) expect(isRecommendedModel(provider, model.id + suffix), model.id + suffix).toBe(false);
       }
-      for (const model of current.slice(-3)) {
+      for (const model of current.slice(-5)) {
         expect(isRecommendedModel(provider, model.id + '-pro')).toBe(false);
         expect(isRecommendedModel(provider, model.id + ':batch')).toBe(false);
         expect(isRecommendedModel(provider, model.id + ':free')).toBe(false);
@@ -112,13 +115,21 @@ describe('API provider runtime behavior', () => {
       }
       expect(isRecommendedModel(provider, 'other/qwen4-max')).toBe(false);
       expect(isRecommendedModel(provider, 'other/glm-5.4')).toBe(false);
+      expect(isRecommendedModel(provider, 'other/claude-opus-5.6')).toBe(false);
+      expect(isRecommendedModel(provider, 'other/claude-sonnet-5.6')).toBe(false);
       expect(isRecommendedModel(provider, 'openai/gpt-6.1-terra')).toBe(false);
     }
     expect(isRecommendedModel('venice', 'zai-org-glm-5-4')).toBe(true);
     expect(isRecommendedModel('venice', 'e2ee-glm-5-4')).toBe(false);
+    expect(isRecommendedModel('venice', 'e2ee-claude-opus-5-6')).toBe(false);
+    expect(isRecommendedModel('venice', 'e2ee-claude-sonnet-5-6')).toBe(false);
     expect(isRecommendedModel('routstr', 'tinfoil-glm-5-4')).toBe(false);
+    expect(isRecommendedModel('routstr', 'tinfoil-claude-opus-5-6')).toBe(false);
     expect(isRecommendedModel('ppq', 'private/glm-5-4')).toBe(false);
+    expect(isRecommendedModel('ppq', 'private/claude-opus-5-6')).toBe(false);
     expect(isRecommendedModel('ollama', 'glm-5.4')).toBe(false);
+    expect(isRecommendedModel('ollama', 'claude-opus-5.6')).toBe(false);
+    expect(isRecommendedModel('ollama', 'claude-sonnet-5.6')).toBe(false);
   });
 
   it('keeps GPT Sol separate from Astra and prefers base Neon and GLM 5.4 routes', () => {
@@ -288,18 +299,25 @@ describe('API provider runtime behavior', () => {
     }
   });
 
-  it('replaces Opus 5 and Sol 5.6 recommendations with the new releases across provider ID formats', () => {
+  it('replaces Opus 5.5, Sonnet 5.5 and Sol 5.6 recommendations with the new releases across provider ID formats', () => {
     for (const provider of ['openrouter', 'venice', 'routstr', 'ppq', 'custom']) {
       const prefixes = provider === 'openrouter' ? ['anthropic/']
         : provider === 'venice' ? [''] : ['', 'anthropic/'];
       for (const prefix of prefixes) {
-        for (const version of ['5.5', '5-5']) {
-          const opus = { id: prefix + 'claude-opus-' + version };
-          const oldOpus = { id: prefix + 'claude-opus-5' };
-          expect(isRecommendedModel(provider, opus.id)).toBe(true);
-          expect(isRecommendedModel(provider, oldOpus.id)).toBe(false);
-          expect(isRecommendedModel(provider, oldOpus.id + '-20260701')).toBe(false);
-          expect(selectLatestRecommendedModels(provider, [oldOpus, opus])).toEqual([opus]);
+        for (const [version, oldVersion] of [['5.6', '5.5'], ['5-6', '5-5']] as const) {
+          for (const tier of ['opus', 'sonnet'] as const) {
+            const current = { id: prefix + `claude-${tier}-` + version };
+            const old55 = { id: prefix + `claude-${tier}-` + oldVersion };
+            const old5 = { id: prefix + `claude-${tier}-5` };
+            expect(isRecommendedModel(provider, current.id)).toBe(true);
+            expect(isRecommendedModel(provider, current.id + ':batch')).toBe(false);
+            expect(isRecommendedModel(provider, current.id + '-fast')).toBe(false);
+            expect(isRecommendedModel(provider, old55.id)).toBe(false);
+            expect(isRecommendedModel(provider, old55.id + '-20260922')).toBe(false);
+            expect(isRecommendedModel(provider, old5.id)).toBe(false);
+            expect(isRecommendedModel(provider, old5.id + '-20260701')).toBe(false);
+            expect(selectLatestRecommendedModels(provider, [old5, old55, current])).toEqual([current]);
+          }
         }
       }
       const gptPrefix = provider === 'venice' ? 'openai-' : 'openai/';
@@ -320,16 +338,19 @@ describe('API provider runtime behavior', () => {
       for (const format of prefixes!) {
         localStorage.removeItem(`labcharts-${provider}-model`);
         const sol = { id: (format === 'namespaced' ? 'openai/' : '') + 'gpt-6.2-sol', enabled: true };
-        const opus = { id: (format === 'namespaced' ? 'anthropic/' : '') + 'claude-opus-5.5', enabled: true };
+        const opus = { id: (format === 'namespaced' ? 'anthropic/' : '') + 'claude-opus-5.6', enabled: true };
+        const sonnet = { id: (format === 'namespaced' ? 'anthropic/' : '') + 'claude-sonnet-5.6', enabled: true };
+        const oldOpus = { id: (format === 'namespaced' ? 'anthropic/' : '') + 'claude-opus-5.5', enabled: true };
+        const oldSonnet = { id: (format === 'namespaced' ? 'anthropic/' : '') + 'claude-sonnet-5.5', enabled: true };
         const oldSol = { id: (format === 'namespaced' ? 'openai/' : '') + 'gpt-5.6-sol', enabled: true };
-        const unavailable = { ...opus, id: opus.id + '-20260922', enabled: false };
-        const rows = [oldSol, unavailable, sol, opus];
+        const unavailable = { ...opus, id: opus.id + '-20261220', enabled: false };
+        const rows = [oldSol, oldOpus, oldSonnet, unavailable, sol, opus, sonnet];
         (fetch as Mock<typeof realFetch>).mockResolvedValueOnce(jsonResponse({ data: rows }));
         const models = await fetchModels!();
-        expect(models).toEqual(expect.arrayContaining([sol, opus, oldSol]));
+        expect(models).toEqual(expect.arrayContaining([sol, opus, sonnet, oldOpus, oldSonnet, oldSol]));
         expect(models).not.toContainEqual(unavailable);
         expect(selectLatestRecommendedModels(provider, models).map(model => model.id).sort())
-          .toEqual([sol.id, opus.id].sort());
+          .toEqual([sol.id, opus.id, sonnet.id].sort());
         expect(localStorage.getItem(`labcharts-${provider}-model`)).toBe(sol.id);
 
         localStorage.setItem(`labcharts-${provider}-model`, oldSol.id);
@@ -397,8 +418,8 @@ describe('API provider runtime behavior', () => {
           architecture: { modality: 'image->text' },
         },
         {
-          id: 'anthropic/claude-sonnet-5',
-          name: 'Claude Sonnet 5',
+          id: 'anthropic/claude-sonnet-5.6',
+          name: 'Claude Sonnet 5.6',
           pricing: { prompt: '0.000002', completion: '0.000010' },
           architecture: { modality: 'text+image+file->text' },
         },
@@ -457,7 +478,7 @@ describe('API provider runtime behavior', () => {
     expect(models.map(m => m.id)).toEqual([
       'anthropic/claude-fable-5.2',
       'anthropic/claude-sonnet-4.6',
-      'anthropic/claude-sonnet-5',
+      'anthropic/claude-sonnet-5.6',
       'z-ai/glm-5.3-flash',
       'openai/gpt-6.3-astra',
       'moonshotai/kimi-k3',
@@ -469,7 +490,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-openrouter-pricing'))).toMatchObject({
       'anthropic/claude-fable-5.2': { input: 10, output: 50 },
       'anthropic/claude-sonnet-4.6': { input: 3, output: 15 },
-      'anthropic/claude-sonnet-5': { input: 2, output: 10 },
+      'anthropic/claude-sonnet-5.6': { input: 2, output: 10 },
       'google/gemini-3.5-flash': { input: 0.7, output: 3.75 },
       'z-ai/glm-5.3-flash': { input: 0.075, output: 0.25 },
       'moonshotai/kimi-k2.7-code': { input: 0.56, output: 3.5 },
@@ -480,7 +501,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-openrouter-pricing'))['qwen/qwen3.8-27b']!.output).toBe(3);
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('anthropic/claude-fable-5.2');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('anthropic/claude-sonnet-4.6');
-    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('anthropic/claude-sonnet-5');
+    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('anthropic/claude-sonnet-5.6');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('google/gemini-3.5-flash');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('z-ai/glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-openrouter-vision-models'))).toContain('moonshotai/kimi-k3');
@@ -513,7 +534,7 @@ describe('API provider runtime behavior', () => {
       data: [
         { id: 'llama-3.1-8b', name: 'Llama', enabled: true, pricing: { prompt: '0.000001', completion: '0.000002' } },
         { id: 'claude-sonnet-4.6', name: 'Claude', enabled: true, pricing: { prompt: '0.000003', completion: '0.000015' }, architecture: { input_modalities: ['text', 'image'] } },
-        { id: 'claude-sonnet-5', name: 'Claude 5', enabled: true, pricing: { prompt: '0.000002', completion: '0.000010' }, architecture: { input_modalities: ['text', 'image'] } },
+        { id: 'claude-sonnet-5.6', name: 'Claude 5.6', enabled: true, pricing: { prompt: '0.000002', completion: '0.000010' }, architecture: { input_modalities: ['text', 'image'] } },
         { id: 'anthropic/claude-fable-5.2', name: 'Claude Fable 5.2', enabled: true, pricing: { prompt: '0.000010', completion: '0.000050' }, architecture: { input_modalities: ['text', 'image'] } },
         { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', enabled: true, pricing: { prompt: '0.000000075', completion: '0.00000025' }, architecture: { input_modalities: ['text', 'image', 'video'] } },
         { id: 'claude-sonnet-4.6-20260101', name: 'Claude duplicate', enabled: true },
@@ -533,10 +554,10 @@ describe('API provider runtime behavior', () => {
       cache: 'no-store',
       credentials: 'omit',
     }));
-    expect(routstrModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-sonnet-5', 'anthropic/claude-fable-5.2', 'z-ai/glm-5.3-flash', 'grok-41-fast', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'llama-3.1-8b', 'qwen/qwen3.8-27b']);
+    expect(routstrModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-sonnet-5.6', 'anthropic/claude-fable-5.2', 'z-ai/glm-5.3-flash', 'grok-41-fast', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'llama-3.1-8b', 'qwen/qwen3.8-27b']);
     expect(localStorage.getItem('labcharts-routstr-model')).toBe('z-ai/glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-4.6']).toEqual({ input: 3, output: 15 });
-    expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-5']).toEqual({ input: 2, output: 10 });
+    expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['claude-sonnet-5.6']).toEqual({ input: 2, output: 10 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['anthropic/claude-fable-5.2']).toEqual({ input: 10, output: 50 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['z-ai/glm-5.3-flash']).toEqual({ input: 0.075, output: 0.25 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['x-ai/grok-4.3']).toEqual({ input: 3, output: 15 });
@@ -544,7 +565,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['qwen/qwen3.8-27b']!.input).toBeCloseTo(0.4);
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-routstr-pricing'))['qwen/qwen3.8-27b']!.output).toBe(3);
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('claude-sonnet-4.6');
-    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('claude-sonnet-5');
+    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('claude-sonnet-5.6');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('anthropic/claude-fable-5.2');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('z-ai/glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-routstr-vision-models'))).toContain('moonshotai/kimi-k3');
@@ -555,7 +576,7 @@ describe('API provider runtime behavior', () => {
         { id: 'perplexity/sonar', name: 'Sonar', pricing: { input_per_1M_tokens: '2', output_per_1M_tokens: '8' }, architecture: { modality: 'text->text' } },
         { id: 'claude-sonnet-4.6', name: 'Claude', pricing: { input_per_1M_tokens: '3', output_per_1M_tokens: '15' }, architecture: { modality: 'image->text' } },
         { id: 'claude-fable-5.2', name: 'Claude Fable 5.2', pricing: { input_per_1M_tokens: '10', output_per_1M_tokens: '50' }, architecture: { modality: 'image->text' } },
-        { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', pricing: { input_per_1M_tokens: '2', output_per_1M_tokens: '10' }, architecture: { modality: 'image->text' } },
+        { id: 'claude-sonnet-5.6', name: 'Claude Sonnet 5.6', pricing: { input_per_1M_tokens: '2', output_per_1M_tokens: '10' }, architecture: { modality: 'image->text' } },
         { id: 'google/gemini-3.5-flash', name: 'Gemini 3.5 Flash', pricing: { input_per_1M_tokens: '0.7', output_per_1M_tokens: '3.75' }, architecture: { modality: 'image->text' } },
         { id: 'glm-5.3-flash', name: 'GLM 5.3 Flash', pricing: { input_per_1M_tokens: '0.08', output_per_1M_tokens: '0.26' }, architecture: { input_modalities: ['text', 'image', 'video'] } },
         { id: 'x-ai/grok-4.3', name: 'Grok 4.3', pricing: { input_per_1M_tokens: '3', output_per_1M_tokens: '15' } },
@@ -569,10 +590,10 @@ describe('API provider runtime behavior', () => {
 
     const ppqModels = await fetchPpqModels('sk-ppq');
 
-    expect(ppqModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-fable-5.2', 'claude-sonnet-5', 'glm-5.3-flash', 'grok-4.20', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'google/gemini-3.5-flash', 'moonshotai/kimi-k2.7-code', 'qwen/qwen3.8-27b', 'perplexity/sonar']);
+    expect(ppqModels.map(m => m.id)).toEqual(['claude-sonnet-4.6', 'claude-fable-5.2', 'claude-sonnet-5.6', 'glm-5.3-flash', 'grok-4.20', 'x-ai/grok-4.3', 'moonshotai/kimi-k3', 'google/gemini-3.5-flash', 'moonshotai/kimi-k2.7-code', 'qwen/qwen3.8-27b', 'perplexity/sonar']);
     expect(localStorage.getItem('labcharts-ppq-model')).toBe('glm-5.3-flash');
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-sonnet-4.6']).toEqual({ input: 3, output: 15 });
-    expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-sonnet-5']).toEqual({ input: 2, output: 10 });
+    expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-sonnet-5.6']).toEqual({ input: 2, output: 10 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['claude-fable-5.2']).toEqual({ input: 10, output: 50 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['google/gemini-3.5-flash']).toEqual({ input: 0.7, output: 3.75 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['glm-5.3-flash']).toEqual({ input: 0.08, output: 0.26 });
@@ -580,7 +601,7 @@ describe('API provider runtime behavior', () => {
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['moonshotai/kimi-k3']).toEqual({ input: 3.165, output: 15.825 });
     expect((JSON.parse as (text: unknown) => Record<string, {input?: unknown; output?: unknown}>)(localStorage.getItem('labcharts-ppq-pricing'))['qwen/qwen3.8-27b']).toEqual({ input: 0.422, output: 3.165 });
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('claude-sonnet-4.6');
-    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('claude-sonnet-5');
+    expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('claude-sonnet-5.6');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('claude-fable-5.2');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('google/gemini-3.5-flash');
     expect((JSON.parse as (text: unknown) => unknown)(localStorage.getItem('labcharts-ppq-vision-models'))).toContain('glm-5.3-flash');
@@ -1062,9 +1083,12 @@ describe('API provider runtime behavior', () => {
 
     expect(isRecommendedModel('openrouter', 'anthropic/claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('openrouter', 'anthropic/claude-fable-5')).toBe(false);
-    expect(isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5')).toBe(true);
+    expect(isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5.6')).toBe(true);
+    expect(isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5.5')).toBe(false);
+    expect(isRecommendedModel('openrouter', 'anthropic/claude-sonnet-5')).toBe(false);
     expect(isRecommendedModel('openrouter', 'anthropic/claude-sonnet-4.6')).toBe(true);
-    expect(isRecommendedModel('openrouter', 'anthropic/claude-opus-5.5')).toBe(true);
+    expect(isRecommendedModel('openrouter', 'anthropic/claude-opus-5.6')).toBe(true);
+    expect(isRecommendedModel('openrouter', 'anthropic/claude-opus-5.5')).toBe(false);
     expect(isRecommendedModel('openrouter', 'anthropic/claude-opus-4.8')).toBe(false);
     expect(isRecommendedModel('openrouter', 'openai/gpt-6.2-sol')).toBe(true);
     expect(isRecommendedModel('openrouter', 'openai/gpt-5.6-terra')).toBe(false);
@@ -1085,8 +1109,12 @@ describe('API provider runtime behavior', () => {
     expect(isRecommendedModel('openrouter', 'google/gemini-3.1-pro')).toBe(false);
     expect(isRecommendedModel('venice', 'claude-fable-5-2')).toBe(true);
     expect(isRecommendedModel('venice', 'claude-fable-5')).toBe(false);
-    expect(isRecommendedModel('venice', 'claude-sonnet-5')).toBe(true);
-    expect(isRecommendedModel('venice', 'claude-opus-5.5')).toBe(true);
+    expect(isRecommendedModel('venice', 'claude-sonnet-5-6')).toBe(true);
+    expect(isRecommendedModel('venice', 'claude-sonnet-5-5')).toBe(false);
+    expect(isRecommendedModel('venice', 'claude-sonnet-5')).toBe(false);
+    expect(isRecommendedModel('venice', 'claude-opus-5-6')).toBe(true);
+    expect(isRecommendedModel('venice', 'claude-opus-5-5')).toBe(false);
+    expect(isRecommendedModel('venice', 'claude-opus-5-5-fast')).toBe(false);
     expect(isRecommendedModel('venice', 'claude-opus-4-8')).toBe(false);
     expect(isRecommendedModel('venice', 'openai-gpt-55')).toBe(false);
     expect(isRecommendedModel('venice', 'openai-gpt-56-sol')).toBe(false);
@@ -1110,9 +1138,14 @@ describe('API provider runtime behavior', () => {
     expect(isRecommendedModel('routstr', 'claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('routstr', 'anthropic/claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('routstr', 'claude-fable-5')).toBe(false);
-    expect(isRecommendedModel('routstr', 'claude-sonnet-5')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-sonnet-5.6')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-sonnet-5-6')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-sonnet-5.5')).toBe(false);
+    expect(isRecommendedModel('routstr', 'claude-sonnet-5')).toBe(false);
     expect(isRecommendedModel('routstr', 'claude-sonnet-4.6')).toBe(true);
-    expect(isRecommendedModel('routstr', 'claude-opus-5.5')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-opus-5.6')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-opus-5-6')).toBe(true);
+    expect(isRecommendedModel('routstr', 'claude-opus-5.5')).toBe(false);
     expect(isRecommendedModel('routstr', 'claude-opus-4.8')).toBe(false);
     expect(isRecommendedModel('routstr', 'x-ai/grok-4.3')).toBe(true);
     expect(isRecommendedModel('routstr', 'z-ai/glm-5.3-flash')).toBe(true);
@@ -1132,8 +1165,14 @@ describe('API provider runtime behavior', () => {
     expect(isRecommendedModel('ppq', 'claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('ppq', 'anthropic/claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('ppq', 'claude-fable-5')).toBe(false);
-    expect(isRecommendedModel('ppq', 'claude-sonnet-5')).toBe(true);
-    expect(isRecommendedModel('ppq', 'claude-opus-5.5')).toBe(true);
+    expect(isRecommendedModel('ppq', 'anthropic/claude-sonnet-5.6')).toBe(true);
+    expect(isRecommendedModel('ppq', 'claude-sonnet-5.6')).toBe(true);
+    expect(isRecommendedModel('ppq', 'anthropic/claude-sonnet-5.5')).toBe(false);
+    expect(isRecommendedModel('ppq', 'claude-sonnet-5')).toBe(false);
+    expect(isRecommendedModel('ppq', 'anthropic/claude-opus-5.6')).toBe(true);
+    expect(isRecommendedModel('ppq', 'claude-opus-5.6')).toBe(true);
+    expect(isRecommendedModel('ppq', 'anthropic/claude-opus-5.5')).toBe(false);
+    expect(isRecommendedModel('ppq', 'claude-opus-5.5')).toBe(false);
     expect(isRecommendedModel('ppq', 'claude-opus-4.8')).toBe(false);
     expect(isRecommendedModel('ppq', 'x-ai/grok-4.3')).toBe(true);
     expect(isRecommendedModel('ppq', 'google/gemini-3.5-flash')).toBe(false);
@@ -1155,8 +1194,13 @@ describe('API provider runtime behavior', () => {
     expect(isRecommendedModel('custom', 'claude-fable-5-2')).toBe(true);
     expect(isRecommendedModel('custom', 'anthropic/claude-fable-5.2')).toBe(true);
     expect(isRecommendedModel('custom', 'claude-fable-5')).toBe(false);
-    expect(isRecommendedModel('custom', 'claude-sonnet-5')).toBe(true);
-    expect(isRecommendedModel('custom', 'anthropic/claude-opus-5.5')).toBe(true);
+    expect(isRecommendedModel('custom', 'claude-sonnet-5.6')).toBe(true);
+    expect(isRecommendedModel('custom', 'claude-sonnet-5-6')).toBe(true);
+    expect(isRecommendedModel('custom', 'claude-sonnet-5.5')).toBe(false);
+    expect(isRecommendedModel('custom', 'claude-sonnet-5')).toBe(false);
+    expect(isRecommendedModel('custom', 'anthropic/claude-opus-5.6')).toBe(true);
+    expect(isRecommendedModel('custom', 'claude-opus-5-6')).toBe(true);
+    expect(isRecommendedModel('custom', 'anthropic/claude-opus-5.5')).toBe(false);
     expect(isRecommendedModel('custom', 'anthropic/claude-opus-4.8')).toBe(false);
     expect(isRecommendedModel('custom', 'gemini-3.5-flash')).toBe(false);
     expect(isRecommendedModel('custom', 'z-ai/glm-5.3-flash')).toBe(true);

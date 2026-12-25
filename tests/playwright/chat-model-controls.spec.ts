@@ -27,12 +27,13 @@ test('direct-provider picker searches models and persists a dragged reasoning ef
         reasoning: { supported_efforts: ['low', 'medium', 'high'] },
       },
       {
-        id: 'anthropic/claude-sonnet-5', name: 'Claude Sonnet 5',
+        id: 'anthropic/claude-sonnet-5.6', name: 'Claude Sonnet 5.6',
         reasoning: { supported_efforts: ['low', 'medium', 'high'] },
       },
-      { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+      { id: 'anthropic/claude-opus-5.6', name: 'Claude Opus 5.6' },
       { id: 'openai/gpt-6.2-astra', name: 'GPT-6.2 Astra' },
-      { id: 'anthropic/claude-opus-5', name: 'Claude Opus 5' },
+      { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+      { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
       { id: 'openai/gpt-5.6-sol', name: 'GPT-5.6 Sol' },
       ...Array.from({ length: 11 }, (_, index) => ({
         id: `openai/reasoner-${index + 1}`,
@@ -57,11 +58,12 @@ test('direct-provider picker searches models and persists a dragged reasoning ef
   await expect(page.locator('#chat-model-search')).toBeVisible();
   await expect(page.locator('.chat-model-option-group-label')).toHaveText(['Recommended', 'Other models']);
   await expect(page.locator('.chat-model-option').nth(0)).toContainText('GPT-6.2 Sol');
-  await expect(page.locator('.chat-model-option').nth(1)).toContainText('Claude Sonnet 5');
-  await expect(page.locator('.chat-model-option').nth(2)).toContainText('Claude Opus 5.5');
+  await expect(page.locator('.chat-model-option').nth(1)).toContainText('Claude Sonnet 5.6');
+  await expect(page.locator('.chat-model-option').nth(2)).toContainText('Claude Opus 5.6');
   await expect(page.locator('.chat-model-option').nth(3)).toContainText('GPT-6.2 Astra');
-  await expect(page.locator('.chat-model-option').nth(4)).toContainText('Claude Opus 5');
-  await expect(page.locator('.chat-model-option').nth(5)).toContainText('GPT-5.6 Sol');
+  await expect(page.locator('.chat-model-option').nth(4)).toContainText('Claude Opus 5.5');
+  await expect(page.locator('.chat-model-option').nth(5)).toContainText('Claude Sonnet 5.5');
+  await expect(page.locator('.chat-model-option').nth(6)).toContainText('GPT-5.6 Sol');
   await expect(page.locator('[data-chat-model-value="venice-only"]')).toHaveCount(0);
   await page.locator('#chat-model-search').fill('Reasoner 10');
   await expect(page.locator('.chat-model-option:not([hidden])')).toHaveCount(1);
@@ -298,6 +300,10 @@ test('current recommendations replace older releases while preserving the select
       { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon' },
       { id: 'anthropic/claude-fable-5.1', name: 'Claude Fable 5.1' },
       { id: 'anthropic/claude-fable-5.2', name: 'Claude Fable 5.2' },
+      { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+      { id: 'anthropic/claude-opus-5.6', name: 'Claude Opus 5.6' },
+      { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
+      { id: 'anthropic/claude-sonnet-5.6', name: 'Claude Sonnet 5.6' },
       { id: 'qwen/qwen4-max', name: 'Qwen4 Max' },
       { id: 'openai/gpt-6-sol', name: 'GPT-6 Sol' },
       { id: 'openai/gpt-6.1-sol', name: 'GPT-6.1 Sol' },
@@ -316,11 +322,14 @@ test('current recommendations replace older releases while preserving the select
   await expect(page.locator('#chat-model-menu-label')).toHaveText('Gemini 4 Argon');
   await page.locator('#chat-model-menu-toggle').click();
   await expect(page.locator('.chat-model-option-group-label')).toHaveText(['Recommended', 'Other models']);
-  const recommended = await page.locator('.chat-model-option').evaluateAll(options => options.slice(0, 7).map(option => option.getAttribute('data-chat-model-value')));
+  const recommended = await page.locator('.chat-model-option').evaluateAll(options => options.slice(0, 9).map(option => option.getAttribute('data-chat-model-value')));
   expect(recommended).toEqual(['~deepseek/deepseek-flash-latest',
     'google/gemini-4-neon',
-    'anthropic/claude-fable-5.2', 'qwen/qwen4-max', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4']);
+    'anthropic/claude-fable-5.2', 'anthropic/claude-opus-5.6', 'anthropic/claude-sonnet-5.6',
+    'qwen/qwen4-max', 'openai/gpt-6.2-sol', 'openai/gpt-6.3-astra', 'z-ai/glm-5.4']);
   await expect(page.locator('[data-chat-model-value="google/gemini-4-argon"]')).toBeVisible();
+  await expect(page.locator('[data-chat-model-value="anthropic/claude-opus-5.5"]')).toBeVisible();
+  await expect(page.locator('[data-chat-model-value="anthropic/claude-sonnet-5.5"]')).toBeVisible();
   await expect(page.locator('[data-chat-model-value="openai/gpt-6.2-astra"]')).toBeVisible();
   await expect(page.locator('[data-chat-model-value="z-ai/glm-5.3-flash"]')).toBeVisible();
   await expect(page.locator('[data-chat-model-value="deepseek/deepseek-v4-pro-0813"]')).toBeVisible();

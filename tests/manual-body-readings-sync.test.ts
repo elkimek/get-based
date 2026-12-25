@@ -14,7 +14,8 @@ import {mergeImportedData} from '../js/data-merge.js';
 import {mergeMapRowsIntoImported} from '../js/sync-delta-map-merge.js';
 import {_planKeyedMapDelta, DELTA_MAPS} from '../js/sync-delta.js';
 import {buildClientExportObject} from '../js/export.js';
-const profile = 'manual-sync-test', date = '2026-09-21', key = (metric: string) => `${metric}.${date}`;
+const recentDay = new Date(); recentDay.setUTCDate(recentDay.getUTCDate() - 5);
+const profile = 'manual-sync-test', date = recentDay.toISOString().slice(0, 10), key = (metric: string) => `${metric}.${date}`;
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory(); localStorage.clear();
   state.currentProfile = profile; state.importedData = createDefaultProfileData();
