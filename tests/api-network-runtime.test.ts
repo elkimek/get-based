@@ -208,12 +208,16 @@ function installBlobStoreMock({
 }
 
 beforeEach(() => {
+  // Pin wall clock inside the pre-cutoff hosted notice window so operated-host
+  // share/proxy behavior tests stay deterministic after the 2026-12-27 cutoff.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T00:00:00Z') });
   savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
   for (const key of ENV_KEYS) delete process.env[key];
   globalThis.fetch = realFetch;
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

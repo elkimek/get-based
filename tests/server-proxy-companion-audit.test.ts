@@ -66,6 +66,7 @@ function makeTempDir(prefix: string) {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -108,6 +109,7 @@ describe('P1: null-body HTTP statuses (204/205/304) in proxy transport and handl
   });
 
   it('api/proxy handler relays upstream 204 No Content without turning it into 502 and accepts spaced public-page Content-Type', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T00:00:00Z') });
     vi.stubEnv('PROXY_ALLOW_INSTANCE_RATE_LIMIT', '1');
     vi.resetModules();
     const pinnedFetch = vi.fn()
@@ -163,6 +165,7 @@ describe('P1: null-body HTTP statuses (204/205/304) in proxy transport and handl
   });
 
   it('api/proxy public-page rate limiter remains bounded across >512 distinct IPs while still enforcing per-IP limits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T00:00:00Z') });
     vi.stubEnv('PROXY_ALLOW_INSTANCE_RATE_LIMIT', '1');
     vi.stubEnv('PROXY_RATE_LIMIT_MAX', '1000');
     vi.resetModules();
