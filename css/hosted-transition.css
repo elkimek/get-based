@@ -208,6 +208,7 @@ body.mig-body {
   background:var(--bg-card, #131622);
 }
 .mig-banner p {margin:0;flex:1 1 280px}
+.mig-banner a {color:var(--accent-light, #7baaff);text-decoration:underline}
 .mig-banner-ready {
   border-color:color-mix(in srgb, var(--green, #22c55e) 45%, transparent);
   background:var(--green-bg, rgba(34,197,94,0.12));

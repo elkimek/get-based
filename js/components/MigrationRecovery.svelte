@@ -37,6 +37,7 @@
     </div>
     <nav class="mig-nav" aria-label="Migration navigation">
       {#if view.recoveryOnly}
+        <a class="mig-nav-link" href="https://demo.getbased.health" target="_blank" rel="noreferrer">Try public demo</a>
         <a class="mig-nav-link" href="https://getbased.health/self-hosting" target="_blank" rel="noreferrer">Self-hosting announcement</a>
       {:else if !view.pending}
         <a class="mig-nav-link" href="/app">Back to getbased</a>
@@ -55,7 +56,7 @@
 
   {#if view.recoveryOnly}
     <div class="mig-banner mig-banner-warn">
-      <p><strong>Personal use of this hosted address has ended.</strong> Move your saved records to your own self-hosted address below. Keep this browser's data until you have checked the destination.</p>
+      <p><strong>Personal use of this hosted address has ended.</strong> Move your saved records to your own self-hosted address below. Keep this browser's data until you have checked the destination. Looking for the interactive demo instead? <a href="https://demo.getbased.health" target="_blank" rel="noreferrer">Open the public demo</a>.</p>
     </div>
   {/if}
 

@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 it('routes existing hosted users with saved records into recovery at cutoff before loading application owners', async () => {
-  state.transition = {phase: 'recovery', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'recovery', demoUrl: 'https://demo.getbased.health'};
   stubStorage({'labcharts-profiles': '[{"id":"default"}]'});
   await (await import('../js/main.js')).initialization;
   expect(replace).toHaveBeenCalledWith('/app/migration.html');
@@ -49,7 +49,7 @@ it('keeps incomplete destination recovery fenced on every origin', async () => {
 });
 it('opens brand-new zero-data visitors in locked in-place demo mode on app.getbased.health during notice', async () => {
   const store = stubStorage();
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
   expect(docDataset.publicDemo).toBe('true');
@@ -59,7 +59,7 @@ it('opens brand-new zero-data visitors in locked in-place demo mode on app.getba
 });
 it('opens brand-new zero-data visitors in locked in-place demo mode on app.getbased.health during recovery', async () => {
   const store = stubStorage();
-  state.transition = {phase: 'recovery', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'recovery', demoUrl: 'https://demo.getbased.health'};
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
   expect(docDataset.publicDemo).toBe('true');
@@ -68,7 +68,7 @@ it('opens brand-new zero-data visitors in locked in-place demo mode on app.getba
   expect(state.initialized).toHaveBeenCalledTimes(1);
 });
 it('keeps returning hosted demo-only visitors locked in in-place demo mode after empty default boot and demo profiles', async () => {
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   stubStorage(
     {
       'getbased-hosted-demo-session': '1',
@@ -84,7 +84,7 @@ it('keeps returning hosted demo-only visitors locked in in-place demo mode after
   expect(state.initialized).toHaveBeenCalledTimes(1);
 });
 it('keeps existing localStorage users on the hosted app without demo mode during the notice period', async () => {
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   stubStorage({'labcharts-profiles': '[{"id":"default"}]'});
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ it('keeps existing localStorage users on the hosted app without demo mode during
   expect(state.initialized).toHaveBeenCalledTimes(1);
 });
 it('keeps existing IndexedDB-only users on the hosted app without demo mode during the notice period', async () => {
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   stubStorage({}, [{name: 'labcharts-backups'}]);
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ it('keeps existing IndexedDB-only users on the hosted app without demo mode duri
   expect(state.initialized).toHaveBeenCalledTimes(1);
 });
 it('fails safe and avoids demo mode when browser storage cannot be inspected', async () => {
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   vi.stubGlobal('localStorage', {getItem: () => null});
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ it('fails safe and avoids demo mode when browser storage cannot be inspected', a
   expect(state.initialized).toHaveBeenCalledTimes(1);
 });
 it('fails safe and avoids demo mode when indexedDB.databases is unavailable', async () => {
-  state.transition = {phase: 'notice', demoUrl: 'https://app.getbased.health'};
+  state.transition = {phase: 'notice', demoUrl: 'https://demo.getbased.health'};
   vi.stubGlobal('indexedDB', {});
   await (await import('../js/main.js')).initialization;
   expect(replace).not.toHaveBeenCalled();
