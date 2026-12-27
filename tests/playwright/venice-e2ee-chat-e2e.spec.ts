@@ -147,7 +147,7 @@ async function createNrasFixture() {
   };
 }
 
-test('Venice E2EE v0.5.6 verifies TDX v5 + signed NRAS SPKI, encrypts chat prompts, decrypts streamed replies, and renders TEE + GPU badge', async ({ page }) => {
+test('Venice E2EE v0.5.7 verifies TDX v5 + signed NRAS SPKI, encrypts chat prompts, decrypts streamed replies, and renders TEE + GPU badge', async ({ page }) => {
   const enclaveKeypair = generateKeypair();
   const enclaveAddress = deriveEthAddress(enclaveKeypair.pubKeyHex);
   const enclaveAddressHex = `0x${toHex(enclaveAddress)}`;

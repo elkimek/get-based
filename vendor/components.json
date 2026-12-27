@@ -70,8 +70,8 @@
     },
     {
       "name": "venice-e2ee",
-      "version": "0.5.6",
-      "purl": "pkg:github/elkimek/venice-e2ee@0.5.6",
+      "version": "0.5.7",
+      "purl": "pkg:github/elkimek/venice-e2ee@0.5.7",
       "license": "GPL-3.0-only",
       "source": "https://github.com/elkimek/venice-e2ee",
       "monitoring": "sbom-only",
@@ -214,8 +214,8 @@
     },
     {
       "name": "@noble/curves",
-      "version": "2.2.0",
-      "purl": "pkg:npm/%40noble/curves@2.2.0",
+      "version": "2.5.2",
+      "purl": "pkg:npm/%40noble/curves@2.5.2",
       "license": "MIT",
       "source": "https://github.com/paulmillr/noble-curves",
       "monitoring": "github-advisory",
@@ -261,8 +261,8 @@
     },
     {
       "name": "@noble/hashes",
-      "version": "2.2.0",
-      "purl": "pkg:npm/%40noble/hashes@2.2.0",
+      "version": "2.5.1",
+      "purl": "pkg:npm/%40noble/hashes@2.5.1",
       "license": "MIT",
       "source": "https://github.com/paulmillr/noble-hashes",
       "monitoring": "github-advisory",

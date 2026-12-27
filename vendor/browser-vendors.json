@@ -3,23 +3,23 @@
   "runtimes": [
     {
       "package": "@noble/hashes",
-      "version": "2.2.0",
-      "integrity": "sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==",
+      "version": "2.5.1",
+      "integrity": "sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==",
       "entry": "scripts/vendor-entries/sha256.js",
       "output": "vendor/sha256.js",
       "format": "es",
       "minified": true,
-      "sha256": "8a24200c9a3b4e6b020fa89885e19a90555459860ed8e37e527bc5a2a4998739"
+      "sha256": "b0293066f900ab07929e8e9763e6b053ed4acb4cdd8d409e10980d57514e00da"
     },
     {
       "package": "@noble/curves",
-      "version": "2.2.0",
-      "integrity": "sha512-T/BoHgFXirb0ENSPBquzX0rcjXeM6Lo892a2jlYJkqk83LqZx0l1Of7DzlKJ6jkpvMrkHSnAcgb5JegL8SeIkQ==",
+      "version": "2.5.2",
+      "integrity": "sha512-3bU/EFdhd0MOqZOtnbY3LleUMT4ZFoGJxSWo8vZkmDnsxcQ3iUPHJ0F9PV6nQHo3RAaAG9VGy/OJYQUCk93meQ==",
       "entry": "scripts/vendor-entries/routstr-crypto.js",
       "output": "vendor/routstr-crypto.js",
       "format": "es",
       "minified": true,
-      "sha256": "11804360b6de06551742b4d6d621d3d92ac45bd55f4b526bdd52fec548669d3f"
+      "sha256": "46fda37d5c7539c2865e44b8f6010ccc02b465b8da0bc7b25922bdbf9b951282"
     },
     {
       "package": "@cashu/cashu-ts",
@@ -29,7 +29,7 @@
       "output": "vendor/cashu-ts.js",
       "format": "iife",
       "minified": true,
-      "sha256": "994e33b6630d06bc82b46d9b3a6705af204d3bf71ba2c8a878ce0991e5e19c39"
+      "sha256": "535521a0ac6f3d7cb760b4d2623e110935b4d73f03c1af0ca69c656741bee839"
     },
     {
       "package": "tinfoil",
@@ -39,7 +39,7 @@
       "output": "vendor/tinfoil-browser.js",
       "format": "es",
       "minified": true,
-      "sha256": "ff4f3edb6bbc76f59e4201438c0b6e5b8e767eee1b484af8e9a921b9485bbec0"
+      "sha256": "840eaa3cd5ffb572c8ad42c138a91f63ed6e8e97f01dda5b3f9d2d2a85e42aef"
     },
     {
       "package": "ehbp",
@@ -49,7 +49,7 @@
       "output": "vendor/ehbp-browser.js",
       "format": "es",
       "minified": true,
-      "sha256": "0b1920574176ad02cf22a35cfabb0178c6b3c52fa50281799390399aa936a30c"
+      "sha256": "50bbbce6966a258ac47c7ec5ad04de8b9581662483311162aa2c34f8e20c7cb3"
     },
     {
       "package": "@phala/dcap-qvl",
@@ -59,27 +59,27 @@
       "output": "vendor/venice-dcap.js",
       "format": "es",
       "minified": true,
-      "sha256": "fce31e45aac962dfb4f7e77500e15df0c1d61e952f4560d2f85bf96159c063ce"
+      "sha256": "b0d659be86c31f5537f78f8ec769dff28519f6b3575fed48a937c06863d37fd4"
     },
     {
       "package": "venice-e2ee",
-      "version": "0.5.6",
-      "integrity": "sha512-bC0jDipMPGjC5TdQeKYUbpDNDx65i4SODCws8qwK4aQtr7q2oru4rMk6Z4wGPQZIgs3Ib0XXQvDF/ihw6sBtVQ==",
+      "version": "0.5.7",
+      "integrity": "sha512-StbxoV/mkXyctXmOq4rWv7M5NozCKj0LfpXB/3qAK1lg2C4b8+7PMi+zZNrDVtBq2E5BzLpcHS9oF7ZyZqW7CQ==",
       "entry": "scripts/vendor-entries/venice-e2ee.js",
       "output": "vendor/venice-e2ee.js",
       "format": "es",
       "minified": true,
-      "sha256": "065b7e54178b097c7156fc7a9c8a80e4cd006d1637a7f51f6a52af3598f21f71"
+      "sha256": "2079316434079d6bbfe9e985a0e4b4f8644cba35544f4333dfbd080fca8eee8a"
     },
     {
       "package": "venice-e2ee",
-      "version": "0.5.6",
-      "integrity": "sha512-bC0jDipMPGjC5TdQeKYUbpDNDx65i4SODCws8qwK4aQtr7q2oru4rMk6Z4wGPQZIgs3Ib0XXQvDF/ihw6sBtVQ==",
+      "version": "0.5.7",
+      "integrity": "sha512-StbxoV/mkXyctXmOq4rWv7M5NozCKj0LfpXB/3qAK1lg2C4b8+7PMi+zZNrDVtBq2E5BzLpcHS9oF7ZyZqW7CQ==",
       "entry": "scripts/vendor-entries/venice-nvidia.js",
       "output": "vendor/venice-nvidia.js",
       "format": "es",
       "minified": true,
-      "sha256": "886598545005e21026f67dd4d2db035a98959c2e5197274cdf193868b861b26f"
+      "sha256": "aba527abecb47f173639bc0265e1b62b34d3a6de8039f331921ee299c2e64f65"
     }
   ],
   "bundler": {

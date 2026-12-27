@@ -7,6 +7,6 @@
   "exports": "./index.js",
   "license": "MIT",
   "dependencies": {
-    "@noble/curves": "2.2.0"
+    "@noble/curves": "2.5.2"
   }
 }
