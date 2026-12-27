@@ -606,4 +606,39 @@ describe('Pass 3 audit regressions: Custom Personas & Public Demo / Hosted Trans
       await fsp.rm(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('links to https://demo.getbased.health from MigrationRecovery only in hosted recovery mode', async () => {
+    const { default: MigrationRecovery, mount, unmount, flushSync } = await import('../js/components/MigrationRecovery.svelte.native.js');
+    const { initialMigrationView } = await import('../js/migration-view.js');
+    const noopActions = {
+      transfer: async () => {},
+      restoreHandoff: async () => {},
+      export: async () => {},
+      inspect: async () => {},
+      restore: async () => {},
+      download: () => {},
+      cancel: () => {},
+      snapshot: async () => {},
+      recoveryWords: async () => {},
+    };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const mounted = mount(MigrationRecovery, {
+      target: host,
+      props: { initial: { ...initialMigrationView(), recoveryOnly: true }, actions: noopActions },
+    });
+    flushSync();
+    try {
+      const recoveryLinks = [...host.querySelectorAll<HTMLAnchorElement>('a[href="https://demo.getbased.health"]')];
+      expect(recoveryLinks.length).toBeGreaterThanOrEqual(2);
+      expect(recoveryLinks.some(a => a.textContent?.includes('Try public demo'))).toBe(true);
+
+      mounted.update({ ...initialMigrationView(), recoveryOnly: false });
+      flushSync();
+      expect(host.querySelectorAll('a[href="https://demo.getbased.health"]').length).toBe(0);
+    } finally {
+      unmount(mounted);
+      host.remove();
+    }
+  });
 });

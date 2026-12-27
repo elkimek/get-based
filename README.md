@@ -4,14 +4,14 @@
 wearables, light exposure, lifestyle context, notes and optional AI analysis into
 one browser-based workspace, with no account required.
 
-**[Live demo](https://app.getbased.health)** · **[Self-host](#self-host)** · **[Documentation](https://docs.getbased.health)** · **[Discord](https://discord.gg/zJdVB9zgQB)** · **[Nostr](https://njump.me/npub13xgjkyve82xesxxzvy52vz99z5fcuusda4cytekct2tw800kepas498nt2)**
+**[Live demo](https://demo.getbased.health)** · **[Self-host](#self-host)** · **[Documentation](https://docs.getbased.health)** · **[Discord](https://discord.gg/zJdVB9zgQB)** · **[Nostr](https://njump.me/npub13xgjkyve82xesxxzvy52vz99z5fcuusda4cytekct2tw800kepas498nt2)**
 
 <p>
   <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Felkimek%2Fget-based&project-name=my-getbased&repository-name=my-getbased"><img src="https://vercel.com/button" alt="Deploy with Vercel" height="32"></a>&nbsp;
   <a href="https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Felkimek%2Fget-based"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="32"></a>
 </p>
 
-> Deploy your own personal HTTPS copy in one click (**Vercel** recommended — includes `/api/proxy` for wearables OAuth and UV lookups; **Cloudflare Workers** — static PWA on Cloudflare's global edge). Your deployment serves only the open-source app code while all health records stay in your browser. [`app.getbased.health`](https://app.getbased.health) runs in interactive demo mode for new visitors.
+> Deploy your own personal HTTPS copy in one click (**Vercel** recommended — includes `/api/proxy` for wearables OAuth and UV lookups; **Cloudflare Workers** — static PWA on Cloudflare's global edge). Your deployment serves only the open-source app code while all health records stay in your browser. Explore sample data at [`demo.getbased.health`](https://demo.getbased.health), or recover prior hosted browser data at [`app.getbased.health`](https://app.getbased.health/app/migration.html).
 
 ![getbased Dashboard](dashboard.png)
 
