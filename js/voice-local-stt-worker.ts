@@ -6,9 +6,9 @@ declare const self: {
   addEventListener(type: 'message', handler: (event: MessageEvent<VoiceRequest>) => unknown): void;
 };
 import type { LocalVoiceModel } from './voice-model-catalog.js';
-interface RecognizerOptions { task: string; chunk_length_s: number; stride_length_s: number; return_timestamps: boolean; language?: string }
+interface RecognizerOptions { task?: string; chunk_length_s?: number; stride_length_s?: number; return_timestamps?: boolean; language?: string }
 export interface Recognizer {
-  (audio: Float32Array, options: RecognizerOptions): Promise<{ text?: string } | { text?: string }[] | null>;
+  (audio: Float32Array, options?: RecognizerOptions): Promise<{ text?: string } | { text?: string }[] | null>;
   dispose?(): Promise<void>;
 }
 interface RecognizerLoadOptions {
@@ -19,7 +19,26 @@ export interface TransformersModule {
   env: { backends: { onnx: { wasm: { proxy: boolean }; webgpu?: { adapter?: object; powerPreference?: string } } } };
   pipeline(task: 'automatic-speech-recognition', model: string, options: RecognizerLoadOptions): Promise<Recognizer>;
 }
-// voice-local-stt-worker.js — Whisper inference in a dedicated module worker.
+export interface ParakeetHubProgress { loaded?: number; total?: number; file?: string }
+export interface ParakeetFromHubOptions {
+  backend: 'webgpu-hybrid' | 'wasm';
+  encoderQuant: 'fp16' | 'int8';
+  decoderQuant: 'int8';
+  preprocessorBackend: 'js';
+  progress?(progress: ParakeetHubProgress): void;
+}
+export interface ParakeetReleasableSession { release?(): Promise<void> | void }
+export interface ParakeetModelInstance {
+  transcribe(audio: Float32Array, sampleRate?: number): Promise<{ utterance_text?: string } | null>;
+  dispose?(): Promise<void>;
+  encoderSession?: ParakeetReleasableSession | null;
+  joinerSession?: ParakeetReleasableSession | null;
+  onnxPreprocessor?: { session?: ParakeetReleasableSession | null } | null;
+}
+export interface ParakeetModule {
+  fromHub(repoIdOrModelKey: string, options: ParakeetFromHubOptions): Promise<ParakeetModelInstance>;
+}
+// voice-local-stt-worker.js — browser-local STT inference (Transformers.js + isolated Parakeet TDT adapter).
 
 import { getErrorMessage } from './caught-error.js';
 import { getLocalModel } from './voice-model-catalog.js';
@@ -31,6 +50,7 @@ let activeModel = '';
 let activeBackend = '';
 let activeFallbackReason = '';
 let transformersModule: TransformersModule | null = null;
+let parakeetModule: ParakeetModule | null = null;
 let workQueue: Promise<void> = Promise.resolve();
 let loadGeneration = 0;
 
@@ -61,6 +81,13 @@ async function ensureTransformers() {
   return transformersModule;
 }
 
+async function ensureParakeet() {
+  if (parakeetModule) return parakeetModule;
+  // @ts-expect-error Browser module workers can import the pinned HTTPS module.
+  parakeetModule = (await import('https://cdn.jsdelivr.net/npm/parakeet.js@1.4.4/+esm')) as ParakeetModule;
+  return parakeetModule;
+}
+
 function normalizeBackend(value: string | undefined) {
   return ['auto', 'webgpu', 'wasm'].includes(value!) ? value! : 'auto';
 }
@@ -71,7 +98,7 @@ async function prepareWebGpuAdapter(module: TransformersModule | null) {
     powerPreference: 'high-performance',
   });
   if (!adapter) throw new Error('The browser could not access a WebGPU adapter.');
-  const webgpuEnvironment = module!.env.backends?.onnx?.webgpu;
+  const webgpuEnvironment = module?.env.backends?.onnx?.webgpu;
   if (webgpuEnvironment) {
     try {
       webgpuEnvironment.adapter = adapter;
@@ -81,8 +108,9 @@ async function prepareWebGpuAdapter(module: TransformersModule | null) {
   }
 }
 
-async function createRecognizer(pipeline: TransformersModule['pipeline'], model: string, modelConfig: LocalVoiceModel, backend: string, id: VoiceRequestId) {
-  if (backend === 'webgpu') await prepareWebGpuAdapter(transformersModule);
+async function createTransformersRecognizer(model: string, modelConfig: LocalVoiceModel, backend: string, id: VoiceRequestId) {
+  const module = await ensureTransformers();
+  if (backend === 'webgpu') await prepareWebGpuAdapter(module);
   const options: RecognizerLoadOptions = {
     device: backend,
     dtype: modelConfig.dtype || 'q8',
@@ -93,7 +121,58 @@ async function createRecognizer(pipeline: TransformersModule['pipeline'], model:
       graphOptimizationLevel: 'disabled',
     };
   }
-  return pipeline('automatic-speech-recognition', model, options);
+  return module.pipeline('automatic-speech-recognition', model, options);
+}
+
+async function createParakeetRecognizer(model: string, backend: string, id: VoiceRequestId): Promise<Recognizer> {
+  if (backend === 'webgpu') await prepareWebGpuAdapter(null);
+  const { fromHub } = await ensureParakeet();
+  const instance = await fromHub(model, {
+    backend: backend === 'webgpu' ? 'webgpu-hybrid' : 'wasm',
+    encoderQuant: backend === 'webgpu' ? 'fp16' : 'int8',
+    decoderQuant: 'int8',
+    preprocessorBackend: 'js',
+    progress: progress => {
+      const loaded = Number(progress?.loaded);
+      const total = Number(progress?.total);
+      postProgress(id, {
+        status: 'progress',
+        ...(typeof progress?.file === 'string' ? { file: progress.file } : {}),
+        ...(Number.isFinite(loaded) ? { loaded } : {}),
+        ...(Number.isFinite(total) ? { total } : {}),
+        ...(Number.isFinite(loaded) && Number.isFinite(total) && total > 0
+          ? { progress: Math.min(100, Math.round((loaded / total) * 100)) }
+          : {}),
+      });
+    },
+  });
+  return Object.assign(
+    async (samples: Float32Array) => {
+      const result = await instance.transcribe(samples, 16_000);
+      return { text: String(result?.utterance_text || '') };
+    },
+    {
+      async dispose() {
+        if (typeof instance.dispose === 'function') {
+          await instance.dispose();
+          return;
+        }
+        const releases = [
+          instance.encoderSession?.release?.(),
+          instance.joinerSession?.release?.(),
+          instance.onnxPreprocessor?.session?.release?.(),
+        ].filter(Boolean);
+        await Promise.all(releases);
+      },
+    },
+  );
+}
+
+async function createRecognizer(model: string, modelConfig: LocalVoiceModel, backend: string, id: VoiceRequestId) {
+  if (modelConfig.runtime === 'parakeet') {
+    return createParakeetRecognizer(model, backend, id);
+  }
+  return createTransformersRecognizer(model, modelConfig, backend, id);
 }
 
 async function loadRecognizer(
@@ -135,8 +214,6 @@ async function loadRecognizer(
     return { model: activeModel, backend: activeBackend };
   }
 
-  const { pipeline } = await ensureTransformers();
-  if (loadGeneration !== generation) throw new Error('Model loading was cancelled.');
   const modelConfig = getLocalModel('stt', requestedModel);
   const candidates = requestedBackend === 'auto'
     ? allowWebGpuFallback
@@ -148,7 +225,6 @@ async function loadRecognizer(
     let created: Recognizer | null = null;
     try {
       created = await createRecognizer(
-        pipeline,
         requestedModel,
         modelConfig,
         backend,
@@ -200,6 +276,20 @@ function readAudioSamples(audio: VoiceRequest['audio']): { samples: Float32Array
   return { samples, fromArrayBuffer };
 }
 
+function buildTranscriptionOptions(modelConfig: LocalVoiceModel, language: string | undefined): RecognizerOptions | undefined {
+  if (modelConfig.runtime === 'parakeet' || modelConfig.family === 'moonshine') {
+    return undefined;
+  }
+  const options: RecognizerOptions = {
+    task: 'transcribe',
+    chunk_length_s: 30,
+    stride_length_s: 5,
+    return_timestamps: false,
+  };
+  if (language && language !== 'auto') options.language = language;
+  return options;
+}
+
 async function transcribe(message: VoiceRequest, generation: number) {
   const mockMode = isMockMode();
   const validated = mockMode ? null : readAudioSamples(message.audio);
@@ -220,11 +310,17 @@ async function transcribe(message: VoiceRequest, generation: number) {
     };
   }
   const { samples, fromArrayBuffer } = validated!;
+  const modelConfig = getLocalModel('stt', ready.model);
+  const resolvedLanguage = !modelConfig.multilingual
+    ? 'en'
+    : modelConfig.languageAutoOnly || !message.language || message.language === 'auto'
+      ? undefined
+      : message.language;
   if (fromArrayBuffer && samples.length === 0) {
     return {
       ...ready,
       text: '',
-      language: message.language === 'auto' ? undefined : message.language,
+      language: resolvedLanguage,
       inferenceMs: 0,
     };
   }
@@ -232,22 +328,16 @@ async function transcribe(message: VoiceRequest, generation: number) {
   if (!activeRecognizer || loadGeneration !== generation) {
     throw new Error('Local transcription was cancelled.');
   }
-  const options: RecognizerOptions = {
-    task: 'transcribe',
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    return_timestamps: false,
-  };
-  if (message.language && message.language !== 'auto') options.language = message.language;
+  const options = buildTranscriptionOptions(modelConfig, message.language);
   const startedAt = performance.now();
-  const result = await activeRecognizer(samples, options);
+  const result = options ? await activeRecognizer(samples, options) : await activeRecognizer(samples);
   if (loadGeneration !== generation) {
     throw new Error('Local transcription was cancelled.');
   }
   return {
     ...ready,
     text: String(Array.isArray(result) ? result[0]?.text || '' : result?.text || '').trim(),
-    language: message.language === 'auto' ? undefined : message.language,
+    language: resolvedLanguage,
     inferenceMs: performance.now() - startedAt,
   };
 }

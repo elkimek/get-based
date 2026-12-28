@@ -31,5 +31,6 @@ export function mountVoiceSettingsPanel(panel: HTMLElement): void {
     setCatalogStatus: (provider, text) => flushSync(() => component.setCatalogStatus(provider, text)),
     setKey: (provider, key, status) => flushSync(() => component.setKey(provider, key, status)),
     setActionBusy: (id, busy, label) => flushSync(() => component.setActionBusy(id, busy, label)),
+    setMicrophones: options => flushSync(() => component.setMicrophones(options)),
   });
 }

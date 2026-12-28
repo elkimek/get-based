@@ -1,9 +1,20 @@
+export type LocalSttRuntime = 'transformers' | 'parakeet';
+export type LocalSttFamily = 'whisper' | 'moonshine' | 'parakeet-tdt';
+export type LocalVoiceCacheBackend = 'cache-api' | 'indexeddb';
+
 export interface LocalVoiceModel {
   id: string; label: string; language: string; downloadMB: number; license: string; notes: string;
   optionLabel?: string; multilingual?: boolean; dtype?: string; gpuDownloadMB?: number;
+  runtime?: LocalSttRuntime; family?: LocalSttFamily; languageAutoOnly?: boolean;
+  cacheBackend?: LocalVoiceCacheBackend;
 }
-export interface LocalSttModel extends LocalVoiceModel { optionLabel: string; multilingual: boolean; dtype: string; }
-export interface LocalTtsModel extends LocalVoiceModel { gpuDownloadMB: number; }
+export interface LocalSttModel extends LocalVoiceModel {
+  optionLabel: string; multilingual: boolean; dtype: string;
+  runtime: LocalSttRuntime; family: LocalSttFamily;
+  languageAutoOnly?: boolean;
+  cacheBackend: LocalVoiceCacheBackend;
+}
+export interface LocalTtsModel extends LocalVoiceModel { gpuDownloadMB: number; cacheBackend: LocalVoiceCacheBackend; }
 export interface LocalVoice { id: string; name: string; language: string; gender: string; quality: string; }
 
 // voice-model-catalog.js — pinned browser-local voice models and voices.
@@ -26,10 +37,43 @@ export const LOCAL_STT_MODELS: readonly [LocalSttModel, ...LocalSttModel[]] = Ob
     optionLabel: 'Recommended · Whisper Small',
     language: 'Multilingual',
     multilingual: true,
+    runtime: 'transformers',
+    family: 'whisper',
     dtype: 'q8',
     downloadMB: 260,
     license: 'Apache-2.0',
-    notes: 'Recommended default for most devices: faster than the larger tiers, with lower transcription accuracy.',
+    cacheBackend: 'cache-api',
+    notes: 'Recommended default for most devices: faster than the larger Whisper tiers, with broad language support.',
+  },
+  {
+    id: 'ysdede/parakeet-tdt-0.6b-v3-onnx',
+    label: 'Parakeet TDT v3 · Fast multilingual',
+    optionLabel: 'Parakeet TDT v3 · Fast',
+    language: '25 European languages',
+    multilingual: true,
+    languageAutoOnly: true,
+    runtime: 'parakeet',
+    family: 'parakeet-tdt',
+    dtype: 'int8',
+    downloadMB: 670,
+    gpuDownloadMB: 1260,
+    license: 'CC-BY-4.0',
+    cacheBackend: 'indexeddb',
+    notes: 'Fast, high-accuracy transcription with native punctuation across 25 European languages. Automatically detects the spoken language.',
+  },
+  {
+    id: 'onnx-community/moonshine-base-ONNX',
+    label: 'Moonshine Base · Fast English',
+    optionLabel: 'Moonshine Base · English',
+    language: 'English',
+    multilingual: false,
+    runtime: 'transformers',
+    family: 'moonshine',
+    dtype: 'q8',
+    downloadMB: 65,
+    license: 'MIT',
+    cacheBackend: 'cache-api',
+    notes: 'Compact English model tuned for low-latency dictation and smaller devices.',
   },
   {
     id: 'onnx-community/whisper-medium-ONNX',
@@ -37,9 +81,12 @@ export const LOCAL_STT_MODELS: readonly [LocalSttModel, ...LocalSttModel[]] = Ob
     optionLabel: 'Balanced · Whisper Medium',
     language: 'Multilingual',
     multilingual: true,
+    runtime: 'transformers',
+    family: 'whisper',
     dtype: 'q4',
     downloadMB: 690,
     license: 'Apache-2.0',
+    cacheBackend: 'cache-api',
     notes: 'Balanced accuracy tier between Small and Large. Speed varies by hardware and processing mode.',
   },
   {
@@ -48,9 +95,12 @@ export const LOCAL_STT_MODELS: readonly [LocalSttModel, ...LocalSttModel[]] = Ob
     optionLabel: 'Higher accuracy · Whisper Large',
     language: 'Multilingual',
     multilingual: true,
+    runtime: 'transformers',
+    family: 'whisper',
     dtype: 'q4',
     downloadMB: 770,
     license: 'Apache-2.0',
+    cacheBackend: 'cache-api',
     notes: 'High-end multilingual option. Requires substantially more memory and storage.',
   },
 ]);
@@ -63,6 +113,7 @@ export const LOCAL_TTS_MODELS: readonly [LocalTtsModel, ...LocalTtsModel[]] = Ob
     downloadMB: 95,
     gpuDownloadMB: 330,
     license: 'Apache-2.0',
+    cacheBackend: 'cache-api',
     notes: 'Natural English speech with US and UK voices. Quantized for broad WASM compatibility.',
   },
 ]);
@@ -114,21 +165,29 @@ export function getLocalModel(kind: string, modelId?: string): LocalVoiceModel {
   return models.find(model => model.id === modelId) || models[0];
 }
 
+export function hasSeparateBackendWeights(kind: string, modelId?: string): boolean {
+  const model = getLocalModel(kind, modelId);
+  return Number(model.gpuDownloadMB) > 0;
+}
+
 export function getLocalModelStorageCopy(kind: string, modelId: string | undefined, backend = 'auto'): string {
   const model = getLocalModel(kind, modelId);
-  if (kind !== 'tts') {
+  if (!hasSeparateBackendWeights(kind, modelId)) {
     return `One shared CPU/GPU file · about ${model.downloadMB} MB · ${model.license}`;
   }
+  const licenseSuffix = kind === 'tts' ? '' : ` · ${model.license}`;
   if (backend === 'webgpu') {
-    return `GPU weights · about ${model.gpuDownloadMB} MB · separate from the ${model.downloadMB} MB CPU weights`;
+    return `GPU weights · about ${model.gpuDownloadMB} MB · separate from the ${model.downloadMB} MB CPU weights${licenseSuffix}`;
   }
   if (backend === 'wasm') {
-    return `CPU weights · about ${model.downloadMB} MB · separate from the ${model.gpuDownloadMB} MB GPU weights`;
+    return `CPU weights · about ${model.downloadMB} MB · separate from the ${model.gpuDownloadMB} MB GPU weights${licenseSuffix}`;
   }
-  return `Optimized weights · about ${model.downloadMB} MB on CPU or ${model.gpuDownloadMB} MB on GPU`;
+  return `Optimized weights · about ${model.downloadMB} MB on CPU or ${model.gpuDownloadMB} MB on GPU${licenseSuffix}`;
 }
 
 export function resolveLocalSttLanguage(modelId: string | undefined, language = 'auto'): string {
   const model = getLocalModel('stt', modelId);
-  return model.multilingual ? String(language || 'auto') : 'en';
+  if (!model.multilingual) return 'en';
+  if (model.languageAutoOnly) return 'auto';
+  return String(language || 'auto');
 }

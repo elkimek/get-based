@@ -259,6 +259,14 @@ function handleShellChange(event: Event) {
 }
 
 function handleShellKeydown(event: KeyboardEvent) {
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'm') {
+    const panel = document.getElementById('chat-panel');
+    if (panel?.classList.contains('open')) {
+      event.preventDefault();
+      shellChatActionDeps.toggleVoiceRecording();
+      return;
+    }
+  }
   const actionEl = closestAction(event, '[data-chat-key-action]');
   if (!actionEl) return;
 

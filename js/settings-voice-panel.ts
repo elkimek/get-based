@@ -36,8 +36,10 @@ import {
 import {
   resolveVoiceProviderId,
 } from './voice-ai-provider.js';
+import { isLocalVoiceModelReady } from './voice-local-engine.js';
 import { voicePlayer } from './voice-player.js';
 import { loadVoiceProvider } from './voice-provider-registry.js';
+import { createVoiceSynthesizer } from './voice-service.js';
 import {
   getVoiceProviderKey,
   getVoiceSettings,
@@ -52,6 +54,9 @@ export { renderVoiceSettingsPanel };
 let installedProgressListener = false;
 let ppqCatalogGeneration = 0;
 let ppqCatalogRequest: CatalogRequest | null = null;
+let previewController: AbortController | null = null;
+let previewActionProvider = '';
+const PREVIEW_SAMPLE_TEXT = 'Ferritin is 58 nanograms per milliliter, within your optimal range.';
 type CatalogContext = { view: VoiceSettingsView; fingerprint: string; options: ReturnType<typeof providerOptionsFor>; current(): boolean };
 type PanelCatalogRequest = { context: CatalogContext; promise: Promise<VoiceCatalogEntry[]> };
 const panelCatalogRequests = new WeakMap<HTMLElement, Map<string, PanelCatalogRequest>>();
@@ -402,6 +407,16 @@ async function handleTestProvider(panel: HTMLElement, button: HTMLButtonElement)
         return;
       }
     }
+    const discoveredModels = (result as { models?: Array<{ id: string; label?: string }> }).models;
+    if (providerId === 'local-server' && Array.isArray(discoveredModels) && discoveredModels.length && context.current()) {
+      writeVoiceCatalog('local-server-models', discoveredModels.map(model => ({
+        id: model.id,
+        name: model.label || model.id,
+        language: '',
+        descriptor: '',
+      })));
+      getVoiceSettingsView(panel)?.refresh();
+    }
     if (
       Array.isArray(result.voices)
       && result.voices.length
@@ -467,6 +482,108 @@ async function handleRefreshVoices(panel: HTMLElement, button: HTMLButtonElement
   }
 }
 
+function selectedCloudPreviewUrl(providerId: string, settings: VoiceSettings): string {
+  const catalogId = providerId === 'openrouter'
+    ? openRouterVoiceCatalogId(settings.openRouterTtsModel)
+    : providerId;
+  const selectedId = providerId === 'xai'
+    ? settings.xaiVoice
+    : providerId === 'elevenlabs'
+      ? settings.elevenlabsVoice
+      : providerId === 'ppq'
+        ? settings.ppqVoice
+        : providerId === 'venice'
+          ? settings.veniceVoice
+          : providerId === 'openrouter'
+            ? settings.openRouterVoice
+            : '';
+  if (!selectedId) return '';
+  return readVoiceCatalog(catalogId).find(row => row.id === selectedId)?.previewUrl || '';
+}
+
+async function handlePreviewVoice(_panel: HTMLElement, button: HTMLButtonElement) {
+  const providerId = button.dataset.provider || 'browser-local';
+  if (previewController) {
+    const sameProvider = previewActionProvider === providerId;
+    previewController.abort(new DOMException('Voice preview stopped', 'AbortError'));
+    previewController = null;
+    previewActionProvider = '';
+    voicePlayer.stop();
+    if (sameProvider) return;
+  }
+  const settings = getVoiceSettings();
+  if (providerId === 'browser-local' && !isLocalVoiceModelReady('tts', settings.localTtsModel, settings.localTtsBackend)) {
+    showNotification('Download the selected speech model before previewing voices.', 'info', 5000);
+    return;
+  }
+  voicePlayer.unlock();
+  const controller = new AbortController();
+  previewController = controller;
+  previewActionProvider = providerId;
+  setActionBusy(button, true, 'Stop preview');
+  try {
+    const previewUrl = providerId !== 'browser-local' ? selectedCloudPreviewUrl(providerId, settings) : '';
+    if (previewUrl) {
+      const response = await fetch(previewUrl, { signal: controller.signal, credentials: 'omit' });
+      if (!response.ok) throw new Error(`Voice preview returned ${response.status}.`);
+      const blob = await response.blob();
+      await voicePlayer.play(blob, { signal: controller.signal, rate: settings.rate });
+      return;
+    }
+    const previewSettings = { ...settings, outputProvider: providerId };
+    const voice = await createVoiceSynthesizer({ settings: previewSettings, signal: controller.signal });
+    const result = await voice.synthesize(PREVIEW_SAMPLE_TEXT);
+    if (controller.signal.aborted) return;
+    if (result?.pcmStream instanceof ReadableStream) {
+      await voicePlayer.playPcmStream(result.pcmStream, { signal: controller.signal, rate: 1 });
+    } else if (result?.stream instanceof ReadableStream) {
+      await voicePlayer.playStream(result.stream, { contentType: result.contentType, signal: controller.signal, rate: providerId === 'ppq' ? settings.rate : 1 });
+    } else if (result?.audio instanceof Blob) {
+      await voicePlayer.play(result.audio, { signal: controller.signal, rate: providerId === 'ppq' ? settings.rate : 1 });
+    }
+  } catch (error) {
+    const name = (error as { name?: unknown } | null)?.name;
+    if (!controller.signal.aborted && name !== 'AbortError') {
+      showNotification(getErrorMessage(error, 'Could not play voice preview'), 'error', 6000);
+    }
+  } finally {
+    if (previewController === controller) {
+      previewController = null;
+      previewActionProvider = '';
+    }
+    setActionBusy(button, false);
+  }
+}
+
+async function hydrateMicrophones(panel: HTMLElement) {
+  const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+  if (typeof mediaDevices?.enumerateDevices !== 'function') return;
+  const view = getVoiceSettingsView(panel);
+  if (!view) return;
+  try {
+    const devices = await mediaDevices.enumerateDevices();
+    if (getVoiceSettingsView(panel) !== view) return;
+    const inputs = devices.filter(device => device.kind === 'audioinput' && device.deviceId);
+    const seen = new Set<string>();
+    const options: Array<{ id: string; label: string }> = [{ id: '', label: 'System default' }];
+    let unnamedIndex = 0;
+    for (const device of inputs) {
+      if (device.deviceId === 'default' || seen.has(device.deviceId)) continue;
+      seen.add(device.deviceId);
+      unnamedIndex += 1;
+      options.push({
+        id: device.deviceId,
+        label: device.label?.trim() || `Microphone ${unnamedIndex}`,
+      });
+    }
+    const saved = getVoiceSettings().inputDeviceId;
+    if (saved && !seen.has(saved)) {
+      options.push({ id: saved, label: 'Saved microphone (unavailable)' });
+    }
+    view.setMicrophones(options);
+  } catch { }
+}
+
 async function handleVoiceClick(event: Event, panel: HTMLElement) {
   const target = event.target instanceof Element
     ? event.target.closest('[data-voice-action]')
@@ -479,6 +596,7 @@ async function handleVoiceClick(event: Event, panel: HTMLElement) {
   if (action === 'clear-key') await handleKeyAction(panel, target, true);
   if (action === 'test-provider') await handleTestProvider(panel, target);
   if (action === 'refresh-voices') await handleRefreshVoices(panel, target);
+  if (action === 'preview-voice') await handlePreviewVoice(panel, target);
 }
 
 function handleVoiceSetting(event: Event, panel: HTMLElement) {
@@ -560,6 +678,7 @@ export function installVoiceSettingsPanel(root: Document | HTMLElement = documen
   void hydratePpqVoiceCatalog(panel, { force: true });
   void hydrateOpenRouterCatalog(panel, { force: true });
   void hydrateVeniceVoiceCatalog(panel, { force: true });
+  void hydrateMicrophones(panel);
   void verifyRenderedLocalModels(panel);
   return true;
 }

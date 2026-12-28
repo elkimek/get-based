@@ -16,6 +16,7 @@ import { getLocalModel } from './voice-model-catalog.js';
 import {
   isLocalVoiceModelReady,
   verifyLocalVoiceModelReady,
+  warmLocalVoiceModel,
 } from './voice-local-engine.js';
 import { getVoiceProviderDefinition } from './voice-provider-catalog.js';
 import {
@@ -26,7 +27,7 @@ import {
 } from './voice-service.js';
 import { getSettingsModuleFunction } from './settings-runtime-bridge.js';
 import { getVoiceSettings } from './voice-settings-storage.js';
-import { normalizeSpeechText, splitSpeechText } from './voice-text.js';
+import { formatSpeechForTts, splitSpeechText } from './voice-text.js';
 import { getAppExtensionVoicePlaybackPolicy } from './app-extension-runtime.js';
 
 const MAX_RECORDING_MS = 5 * 60 * 1000;
@@ -38,10 +39,37 @@ const REMOTE_SPEECH_CHUNK_CHARACTERS = 3500;
 const WAVEFORM_BARS = 14;
 const IDLE_LEVELS: readonly number[] = Array.from({ length: WAVEFORM_BARS }, () => 0.14);
 const WHISPER_SILENCE_ARTIFACT = /^[\s.…,!?-]*(?:thank you(?:\s+(?:very\s+much|so\s+much|for\s+watching))?|thanks\s+for\s+watching|you|bye|subtitles\s+by[\s\S]*?)[\s.…,!?-]*$/i;
-function cleanStreamedChunk(text: unknown): string {
+function shouldFilterWhisperSilence(settings: ReturnType<typeof getVoiceSettings>): boolean {
+  if (settings.inputProvider !== 'browser-local') return true;
+  const family = getLocalModel('stt', settings.localSttModel).family;
+  return !family || family === 'whisper';
+}
+function isFastFullPolishModel(settings: ReturnType<typeof getVoiceSettings>): boolean {
+  if (settings.inputProvider !== 'browser-local') return false;
+  const family = getLocalModel('stt', settings.localSttModel).family;
+  return family === 'parakeet-tdt' || family === 'moonshine';
+}
+function cleanStreamedChunk(text: unknown, filterWhisperArtifacts = true): string {
   const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!cleaned || WHISPER_SILENCE_ARTIFACT.test(cleaned)) return '';
+  if (!cleaned || (filterWhisperArtifacts && WHISPER_SILENCE_ARTIFACT.test(cleaned))) return '';
   return cleaned;
+}
+function updateMediaSession(playing: boolean): void {
+  const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+  if (!session) return;
+  try {
+    session.playbackState = playing ? 'playing' : 'none';
+    if (playing) {
+      if (typeof MediaMetadata === 'function') {
+        session.metadata = new MediaMetadata({ title: 'Assistant reply', artist: 'getbased' });
+      }
+      session.setActionHandler?.('stop', () => stopSpeechPlayback());
+      session.setActionHandler?.('pause', () => stopSpeechPlayback());
+    } else {
+      session.setActionHandler?.('stop', null);
+      session.setActionHandler?.('pause', null);
+    }
+  } catch { }
 }
 interface CaptureOperation {
   input: HTMLTextAreaElement;
@@ -57,6 +85,7 @@ interface CaptureOperation {
   segmentChain: Promise<void>;
   ticker: ReturnType<typeof setInterval> | null;
   errorTimer: ReturnType<typeof setTimeout> | null;
+  removeKeyListener?: () => void;
 }
 let capture: CaptureOperation | null = null;
 let captureState: ChatCaptureMode = 'idle';
@@ -80,6 +109,7 @@ function isCaptureCurrent(operation: CaptureOperation): boolean {
 function cancelCapture(): void {
   const previous = capture; capture = null;
   if (previous) {
+    previous.removeKeyListener?.();
     previous.controller.abort(new DOMException('Voice input cancelled', 'AbortError'));
     previous.session?.cancel();
     if (previous.ticker) clearInterval(previous.ticker);
@@ -164,6 +194,7 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
   if (!isCaptureCurrent(operation)) { cancelCapture(); return false; }
   const session = operation.session;
   const hadStreamedSegments = session.hasEmittedSegments();
+  const fullPcmBlob = session.getFullPcmWavBlob();
   const tailSegment = hadStreamedSegments ? session.flushRemainingSegment() : null;
   const existingPreview = operation.liveParts.join(' ');
   setCaptureUi('transcribing', 'Preparing transcription…', {
@@ -176,6 +207,7 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
     operation.session = null;
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
     const local = operation.settings.inputProvider === 'browser-local';
+    const fastFullPolish = isFastFullPolishModel(operation.settings);
     operation.startedAt = Date.now();
     tickCapture(operation);
     if (local) timeoutId = setTimeout(() => operation.controller.abort(new DOMException(
@@ -189,12 +221,29 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
       await operation.segmentChain;
       if (!isCaptureCurrent(operation)) return false;
       if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
-      if (!operation.segmentFailed && tailSegment && tailSegment.size > 44) {
+      if (fastFullPolish && !operation.segmentFailed && fullPcmBlob && fullPcmBlob.size > 44) {
+        try {
+          const polished = await transcribeVoice(fullPcmBlob, { settings: operation.settings, signal: operation.controller.signal });
+          if (!isCaptureCurrent(operation)) return false;
+          if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
+          const polishedText = String(polished.text || '').trim();
+          if (polishedText) {
+            finalText = polishedText;
+            resultProviderId = polished.providerId;
+            resultInferenceMs = polished.inferenceMs;
+            resultBackend = polished.backend;
+          }
+        } catch (err) {
+          if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        }
+      }
+      if (!finalText && !operation.segmentFailed && tailSegment && tailSegment.size > 44) {
         try {
           const tailResult = await transcribeVoice(tailSegment, { settings: operation.settings, signal: operation.controller.signal });
           if (!isCaptureCurrent(operation)) return false;
           if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
-          const tailText = cleanStreamedChunk(tailResult.text);
+          const tailText = cleanStreamedChunk(tailResult.text, shouldFilterWhisperSilence(operation.settings));
           if (tailText) operation.liveParts.push(tailText);
           resultProviderId = tailResult.providerId;
           resultInferenceMs = tailResult.inferenceMs;
@@ -205,11 +254,12 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
           operation.segmentFailed = true;
         }
       }
-      if (!operation.segmentFailed) finalText = operation.liveParts.join(' ').trim();
+      if (!finalText && !operation.segmentFailed) finalText = operation.liveParts.join(' ').trim();
     }
     if (!finalText || operation.segmentFailed) {
-      if (!audio.size) throw new Error('The recording was empty.');
-      const result = await transcribeVoice(audio, { settings: operation.settings, signal: operation.controller.signal });
+      const preferredBlob = local && fullPcmBlob && fullPcmBlob.size > 44 ? fullPcmBlob : audio;
+      if (!preferredBlob.size) throw new Error('The recording was empty.');
+      const result = await transcribeVoice(preferredBlob, { settings: operation.settings, signal: operation.controller.signal });
       if (!isCaptureCurrent(operation)) return false;
       if (operation.controller.signal.aborted) throw operation.controller.signal.reason;
       finalText = String(result.text || '').trim();
@@ -269,6 +319,32 @@ async function startVoiceRecording() {
     ticker: null, errorTimer: null,
   };
   capture = operation;
+  if (typeof document !== 'undefined') {
+    const onCaptureKeydown = (event: KeyboardEvent) => {
+      if (!isCaptureCurrent(operation)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelCapture();
+        return;
+      }
+      if (captureState === 'recording' && event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+        const active = document.activeElement;
+        const inComposer = active === operation.input || Boolean(active?.closest?.('[data-chat-composer-view]'));
+        if (event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          void finishVoiceRecording({ sendAfter: true });
+        } else if (inComposer) {
+          event.preventDefault();
+          event.stopPropagation();
+          void finishVoiceRecording();
+        }
+      }
+    };
+    document.addEventListener('keydown', onCaptureKeydown, true);
+    operation.removeKeyListener = () => document.removeEventListener('keydown', onCaptureKeydown, true);
+  }
   setCaptureUi('preparing', 'Preparing voice input…');
   operation.ticker = setInterval(() => tickCapture(operation), 1000);
   try {
@@ -286,6 +362,7 @@ async function startVoiceRecording() {
     setCaptureUi('requesting', 'Requesting microphone access…');
     const session = new VoiceCaptureSession({
       maxDurationMs: MAX_RECORDING_MS,
+      deviceId: settings.inputDeviceId,
       onLevel: level => {
         if (!isCaptureCurrent(operation) || captureState !== 'recording') return;
         operation.levels.shift();
@@ -303,7 +380,7 @@ async function startVoiceRecording() {
           try {
             const chunk = await transcribeVoice(segment, { settings: operation.settings, signal: operation.controller.signal });
             if (!isCaptureCurrent(operation) || operation.controller.signal.aborted || operation.segmentFailed) return;
-            const cleaned = cleanStreamedChunk(chunk.text);
+            const cleaned = cleanStreamedChunk(chunk.text, shouldFilterWhisperSilence(operation.settings));
             if (!cleaned) return;
             operation.liveParts.push(cleaned);
             if (captureState === 'recording') {
@@ -330,6 +407,9 @@ async function startVoiceRecording() {
     operation.session = session;
     await session.start();
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) { session.cancel(); return false; }
+    if (inputProviderId === 'browser-local') {
+      void warmLocalVoiceModel('stt', settings.localSttModel, settings.localSttBackend);
+    }
     operation.startedAt = Date.now(); tickCapture(operation);
     setCaptureUi('recording', `Listening · 0:00 · ${operation.privacy}`, { elapsed: '0:00', levels: [...operation.levels] });
     return true;
@@ -374,6 +454,7 @@ function stopSpeechPlayback() {
   speechAbortController?.abort();
   speechAbortController = null;
   voicePlayer.stop();
+  updateMediaSession(false);
   speakingMessageIndex = null;
   if (previousIndex !== null) setSpeechButton(previousIndex, 'idle');
 }
@@ -436,7 +517,7 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
       );
     }
   }
-  const text = normalizeSpeechText(message.content);
+  const text = formatSpeechForTts(message.content);
   const chunks = splitSpeechText(
     text,
     outputProviderId === 'browser-local'
@@ -517,10 +598,11 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
           await voicePlayer.playPcmStream(result.pcmStream as NonNullable<VoiceSynthesisResult['pcmStream']>, {
             signal: controller.signal,
             rate: 1,
-            onPlaybackStart: () => { if (isCurrentRequest() && !controller.signal.aborted) setSpeechButton(messageIndex, 'speaking'); },
+            onPlaybackStart: () => { if (isCurrentRequest() && !controller.signal.aborted) { updateMediaSession(true); setSpeechButton(messageIndex, 'speaking'); } },
             onPlaybackWaiting: () => { if (isCurrentRequest() && !controller.signal.aborted) setSpeechButton(messageIndex, 'waiting'); },
           });
         } else if (hasStream) {
+          updateMediaSession(true);
           setSpeechButton(messageIndex, 'speaking');
           await voicePlayer.playStream(result.stream as NonNullable<VoiceSynthesisResult['stream']>, {
             contentType: result.contentType,
@@ -529,6 +611,7 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
             progressive: streamsProgressiveAudio && !automatic && index === 0,
           });
         } else {
+          updateMediaSession(true);
           setSpeechButton(messageIndex, 'speaking');
           await voicePlayer.play(result.audio as Blob, {
             signal: controller.signal,
@@ -560,6 +643,7 @@ export async function readAssistantMessage(messageIndex: number, { automatic = f
       speechAbortController = null;
       if (speakingMessageIndex === messageIndex) {
         voicePlayer.stop();
+        updateMediaSession(false);
         speakingMessageIndex = null;
       }
       setSpeechButton(messageIndex, 'idle');

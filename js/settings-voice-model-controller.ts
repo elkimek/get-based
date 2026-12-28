@@ -6,8 +6,8 @@ import { currentVoiceSettingsView, getVoiceSettingsView } from './settings-voice
 import { getErrorMessage } from './caught-error.js';
 import { localModelStatusText } from './settings-voice-hardware.js';
 import { showNotification } from './utils.js';
-import { getLocalVoiceModelStatus, installLocalVoiceModel, isLocalVoiceModelReady, removeLocalVoiceModel, verifyLocalVoiceModelReady } from './voice-local-engine.js';
-import { getLocalModel, getLocalModelStorageCopy } from './voice-model-catalog.js';
+import { getLocalVoiceModelStatus, installLocalVoiceModel, isLocalVoiceModelReady, removeLocalVoiceModel, removeUnusedLocalVoiceModels, verifyLocalVoiceModelReady } from './voice-local-engine.js';
+import { getLocalModel, getLocalModelStorageCopy, hasSeparateBackendWeights } from './voice-model-catalog.js';
 import { getVoiceSettings } from './voice-settings-storage.js';
 type ModelOperation = { id: number; model: string; backend: string; action: 'install-model' | 'remove-model' };
 type ModelFeedback = { model: string; backend: string; view: Partial<VoiceModelView> };
@@ -22,7 +22,7 @@ export function localModelUiStatus(kind: VoiceKind, modelId: string): string {
   if (!isLocalVoiceModelReady(kind, modelId, backend)) {
     const status = getLocalVoiceModelStatus(kind, modelId);
     if (!status) return 'Not downloaded yet';
-    if (kind !== 'tts') return 'Ready to use with either processor';
+    if (!hasSeparateBackendWeights(kind, modelId)) return 'Ready to use with either processor';
     const selected = backend === 'webgpu' ? 'GPU' : 'CPU'; const other = selected === 'GPU' ? 'CPU' : 'GPU';
     return `${selected} weights need a separate download · ${other} weights remain stored`;
   }
@@ -97,9 +97,31 @@ async function removeModel(_panel: HTMLElement, button: HTMLButtonElement): Prom
   } catch (error) { showNotification(getErrorMessage(error, 'Could not remove the model cache'), 'error'); }
   finally { finishModelOperation(kind, operation); }
 }
+async function removeUnusedModels(panel: HTMLElement, button: HTMLButtonElement): Promise<void> {
+  if (activeModelOperations.stt || activeModelOperations.tts) return;
+  setActionBusy(button, true, 'Removing…');
+  try {
+    await pendingVerifications.stt?.catch(() => {});
+    await pendingVerifications.tts?.catch(() => {});
+    const settings = getVoiceSettings();
+    const { removedModels, freedMB } = await removeUnusedLocalVoiceModels(settings.localSttModel, settings.localTtsModel);
+    getVoiceSettingsView(panel)?.refresh();
+    showNotification(
+      removedModels
+        ? `Removed ${removedModels} unused local model${removedModels === 1 ? '' : 's'} (~${freedMB} MB freed).`
+        : 'No unused local models to remove.',
+      'info',
+    );
+  } catch (error) {
+    showNotification(getErrorMessage(error, 'Could not remove unused local models'), 'error');
+  } finally {
+    setActionBusy(button, false);
+  }
+}
 export async function handleLocalModelAction(panel: HTMLElement, button: HTMLButtonElement): Promise<boolean> {
   if (button.dataset.voiceAction === 'install-model') { await installModel(panel, button); return true; }
   if (button.dataset.voiceAction === 'remove-model') { await removeModel(panel, button); return true; }
+  if (button.dataset.voiceAction === 'remove-unused-models') { await removeUnusedModels(panel, button); return true; }
   return false;
 }
 export function handleLocalModelProgress(event: Event, _panel: HTMLElement): void {
@@ -107,7 +129,9 @@ export function handleLocalModelProgress(event: Event, _panel: HTMLElement): voi
   const kind = detail?.kind === 'tts' ? 'tts' : 'stt'; const operation = activeModelOperations[kind];
   if (!operation || detail?.model !== operation.model || detail.backend !== operation.backend || !isSelectedModelOperation(kind, operation)) return;
   const file = String(detail.progress?.file || '').split('/').pop();
-  publishModel(kind, { progress: true, progressPhase: 'preparing', progressLabel: file ? `Downloading model files · ${file}` : 'Preparing model runtime…' });
+  const pct = Number(detail.progress?.progress);
+  const suffix = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? ` (${Math.round(pct)}%)` : '';
+  publishModel(kind, { progress: true, progressPhase: 'preparing', progressLabel: file ? `Downloading model files · ${file}${suffix}` : 'Preparing model runtime…' });
 }
 export async function verifyRenderedLocalModels(panel: HTMLElement): Promise<void> {
   for (const kind of (['stt', 'tts'] as VoiceKind[])) {

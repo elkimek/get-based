@@ -2,17 +2,31 @@ import type { Mock } from 'vitest';
 import type { VoiceGpu, VoiceReply, VoiceRequest } from '../types/voice-local.js';
 declare const self: { location: { search: string }; navigator: { gpu?: VoiceGpu } };
 type ReceiveVoiceRequest = (event: { origin: string; data: VoiceRequest }) => Promise<void>;
-import type { Recognizer, TransformersModule } from '../js/voice-local-stt-worker.js';
+import type { ParakeetModelInstance, ParakeetModule, Recognizer, TransformersModule } from '../js/voice-local-stt-worker.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ pipeline: vi.fn<TransformersModule['pipeline']>(), env: { backends: { onnx: { wasm: {} as Partial<TransformersModule['env']['backends']['onnx']['wasm']>, webgpu: {} as NonNullable<TransformersModule['env']['backends']['onnx']['webgpu']> } } } }));
-vi.mock('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.0', () => mocks);
+const mocks = vi.hoisted(() => ({
+  pipeline: vi.fn<TransformersModule['pipeline']>(),
+  env: { backends: { onnx: { wasm: {} as Partial<TransformersModule['env']['backends']['onnx']['wasm']>, webgpu: {} as NonNullable<TransformersModule['env']['backends']['onnx']['webgpu']> } } },
+  fromHub: vi.fn<ParakeetModule['fromHub']>(),
+}));
+vi.mock('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.0', () => ({ pipeline: mocks.pipeline, env: mocks.env }));
+vi.mock('https://cdn.jsdelivr.net/npm/parakeet.js@1.4.4/+esm', () => ({ fromHub: mocks.fromHub }));
 let receive: ReceiveVoiceRequest, post: Mock<(message: VoiceReply, transfer?: Transferable[]) => void>, recognizer: Mock<Recognizer>, dispose: Mock<() => Promise<void>>;
+let parakeetTranscribe: Mock<ParakeetModelInstance['transcribe']>, parakeetEncoderRelease: Mock<() => Promise<void>>, parakeetJoinerRelease: Mock<() => Promise<void>>;
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks();
   dispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   recognizer = Object.assign(vi.fn<Recognizer>().mockResolvedValue({ text: ' hello ' }), { dispose });
   mocks.pipeline.mockReset().mockResolvedValue(recognizer);
+  parakeetTranscribe = vi.fn<ParakeetModelInstance['transcribe']>().mockResolvedValue({ utterance_text: ' Hello, world. ' });
+  parakeetEncoderRelease = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  parakeetJoinerRelease = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  mocks.fromHub.mockReset().mockResolvedValue({
+    transcribe: parakeetTranscribe,
+    encoderSession: { release: parakeetEncoderRelease },
+    joinerSession: { release: parakeetJoinerRelease },
+  });
   mocks.env.backends.onnx = { wasm: {}, webgpu: {} };
   post = vi.fn<(message: VoiceReply, transfer?: Transferable[]) => void>();
   vi.stubGlobal('self', {
@@ -106,7 +120,7 @@ it.each(['auto', 'cs'])('passes audio and language %s with bounded chunking opti
   expect([...recognizer.mock.calls[0]![0]]).toEqual([...audio]);
   expect(recognizer.mock.calls[0]![1]).toMatchObject({ task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: false });
   if (language === 'auto') expect(recognizer.mock.calls[0]![1]).not.toHaveProperty('language');
-  else expect(recognizer.mock.calls[0]![1].language).toBe(language);
+  else expect(recognizer.mock.calls[0]![1]?.language).toBe(language);
   expect(messages('transcript')[0]!).toMatchObject({ text: 'hello', language: language === 'auto' ? undefined : language });
 });
 it.each([{ result: [{ text: ' first ' }, { text: ' second ' }] }, { result: [] }, { result: null }])('normalizes result shape $result', async ({ result }) => {
@@ -159,4 +173,82 @@ it('uses a valid GPU adapter when the runtime has no optional webgpu settings ob
   expect(messages('ready')).toEqual([expect.objectContaining({id: 'request', kind: 'stt', backend: 'webgpu', model: 'onnx-community/whisper-small'})]);
   expect(messages('error')).toEqual([]);
   expect(mocks.env.backends.onnx).not.toHaveProperty('webgpu');
+});
+
+it('loads and transcribes Parakeet TDT v3 via the isolated parakeet.js adapter on CPU', async () => {
+  mocks.fromHub.mockImplementationOnce(async (_repo, options) => {
+    options.progress?.({ file: 'encoder-model.int8.onnx', loaded: 50, total: 100 });
+    return {
+      transcribe: parakeetTranscribe,
+      encoderSession: { release: parakeetEncoderRelease },
+      joinerSession: { release: parakeetJoinerRelease },
+    };
+  });
+  const audio = new Float32Array([0.1, -0.1, 0.2]);
+  await send({ type: 'transcribe', model: 'ysdede/parakeet-tdt-0.6b-v3-onnx', backend: 'wasm', audio: audio.buffer, language: 'cs' });
+  expect(mocks.pipeline).not.toHaveBeenCalled();
+  expect(mocks.fromHub).toHaveBeenCalledWith('ysdede/parakeet-tdt-0.6b-v3-onnx', expect.objectContaining({
+    backend: 'wasm',
+    encoderQuant: 'int8',
+    decoderQuant: 'int8',
+    preprocessorBackend: 'js',
+  }));
+  expect(messages('progress')[0]!.progress).toEqual({
+    status: 'progress',
+    file: 'encoder-model.int8.onnx',
+    loaded: 50,
+    total: 100,
+    progress: 50,
+  });
+  expect([...parakeetTranscribe.mock.calls[0]![0]]).toEqual([...audio]);
+  expect(parakeetTranscribe.mock.calls[0]![1]).toBe(16_000);
+  expect(messages('transcript')[0]!).toMatchObject({
+    model: 'ysdede/parakeet-tdt-0.6b-v3-onnx',
+    backend: 'wasm',
+    text: 'Hello, world.',
+    language: undefined,
+  });
+
+  await send({ type: 'dispose' });
+  expect(parakeetEncoderRelease).toHaveBeenCalledOnce();
+  expect(parakeetJoinerRelease).toHaveBeenCalledOnce();
+  expect(messages('disposed')).toHaveLength(1);
+});
+
+it('uses hybrid WebGPU FP16 encoder for Parakeet TDT v3 and falls back to WASM when GPU is absent', async () => {
+  await send({ type: 'init', model: 'ysdede/parakeet-tdt-0.6b-v3-onnx', backend: 'auto' });
+  expect(mocks.fromHub).toHaveBeenCalledWith('ysdede/parakeet-tdt-0.6b-v3-onnx', expect.objectContaining({
+    backend: 'wasm',
+    encoderQuant: 'int8',
+  }));
+  expect(messages('ready')[0]!).toMatchObject({
+    backend: 'wasm',
+    fallbackReason: expect.stringContaining('not available'),
+  });
+
+  self.navigator.gpu = { requestAdapter: vi.fn().mockResolvedValue({}) };
+  await send({ type: 'init', model: 'ysdede/parakeet-tdt-0.6b-v3-onnx', backend: 'webgpu' });
+  expect(mocks.fromHub).toHaveBeenLastCalledWith('ysdede/parakeet-tdt-0.6b-v3-onnx', expect.objectContaining({
+    backend: 'webgpu-hybrid',
+    encoderQuant: 'fp16',
+    decoderQuant: 'int8',
+  }));
+  expect(messages('ready')[1]!).toMatchObject({ backend: 'webgpu' });
+});
+
+it('transcribes Moonshine Base without Whisper-only chunking or language options', async () => {
+  const audio = new Float32Array([0.3, -0.3]);
+  await send({ type: 'transcribe', model: 'onnx-community/moonshine-base-ONNX', backend: 'wasm', audio: audio.buffer, language: 'cs' });
+  expect(mocks.fromHub).not.toHaveBeenCalled();
+  expect(mocks.pipeline).toHaveBeenCalledWith('automatic-speech-recognition', 'onnx-community/moonshine-base-ONNX', expect.objectContaining({
+    device: 'wasm',
+    dtype: 'q8',
+  }));
+  expect(recognizer.mock.calls[0]).toHaveLength(1);
+  expect([...recognizer.mock.calls[0]![0]]).toEqual([...audio]);
+  expect(messages('transcript')[0]!).toMatchObject({
+    model: 'onnx-community/moonshine-base-ONNX',
+    text: 'hello',
+    language: 'en',
+  });
 });

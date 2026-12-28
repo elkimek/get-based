@@ -134,6 +134,7 @@ export function getVoiceSettings() {
       ? storedLinked === 'true'
       : inputProvider === outputProvider,
     inputLanguage: normalizeLanguage(storageGet(VOICE_STORAGE_KEYS.inputLanguage, 'auto')),
+    inputDeviceId: storageGet(VOICE_STORAGE_KEYS.inputDeviceId),
     outputLanguage: normalizeOutputLanguage(storageGet(VOICE_STORAGE_KEYS.outputLanguage, 'en')),
     localSttModel: getLocalSttModelPreference(),
     localSttBackend: normalizeSttBackend(storageGet(VOICE_STORAGE_KEYS.localSttBackend, 'auto')),
@@ -169,6 +170,7 @@ export function setVoiceSetting(name: string, value: unknown) {
   if (name === 'inputProvider' || name === 'outputProvider') normalized = normalizeProvider(String(value));
   if (name === 'providersLinked') normalized = value ? 'true' : 'false';
   if (name === 'inputLanguage') normalized = normalizeLanguage(String(value));
+  if (name === 'inputDeviceId') normalized = String(value || '').trim().slice(0, 200);
   if (name === 'outputLanguage') normalized = normalizeOutputLanguage(String(value));
   if (name === 'localTtsModel') normalized = normalizeLocalTtsModel(String(value));
   if (name === 'localVoice') normalized = normalizeLocalVoice(String(value));

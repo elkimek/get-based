@@ -18,12 +18,13 @@ function authHeaders(apiKey: string | undefined, extra: Record<string, string> =
 
 export const localServerVoiceProvider = {
   id: 'local-server',
-  async transcribe({ audio, baseUrl, apiKey, modelId = 'whisper-1', language = 'auto', signal }: LocalVoiceTranscriptionOptions) {
+  async transcribe({ audio, baseUrl, apiKey, modelId = 'whisper-1', language = 'auto', prompt, signal }: LocalVoiceTranscriptionOptions & { prompt?: string }) {
     const url = endpoint(baseUrl, '/v1/audio/transcriptions');
     await requireAIProcessingApproval('local-server', { kind: 'voice-input', endpoint: normalizeLocalVoiceServerUrl(baseUrl), modelId });
     const form = new FormData();
     form.append('model', modelId);
     if (language && language !== 'auto') form.append('language', language);
+    if (typeof prompt === 'string' && prompt.trim()) form.append('prompt', prompt.trim());
     form.append('file', audio, `recording.${audio.type?.includes('wav') ? 'wav' : audio.type?.includes('ogg') ? 'ogg' : audio.type?.includes('mp4') ? 'm4a' : 'webm'}`);
     const response = await fetch(url, {
       method: 'POST',
@@ -93,9 +94,13 @@ export const localServerVoiceProvider = {
   listVoices() {
     return Promise.resolve([]);
   },
-  async testConnection({ baseUrl, apiKey, signal }: LocalVoiceConnectionOptions = {}): Promise<VoiceConnectionResult> {
+  async testConnection({ baseUrl, apiKey, signal }: LocalVoiceConnectionOptions = {}): Promise<VoiceConnectionResult & { models?: Array<{ id: string; label: string }> }> {
     const models = await this.listModels('stt', { baseUrl, apiKey, signal });
-    return { ok: true, message: `Connected. ${models.length} model${models.length === 1 ? '' : 's'} reported.` };
+    return {
+      ok: true,
+      message: `Connected. ${models.length} model${models.length === 1 ? '' : 's'} reported.`,
+      models,
+    };
   },
 };
 

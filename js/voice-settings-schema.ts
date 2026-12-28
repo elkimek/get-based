@@ -5,6 +5,7 @@ export const VOICE_SETTINGS_SCHEMA = Object.freeze({
   outputProvider: { key: 'labcharts-voice-output-provider', scope: 'device' },
   providersLinked: { key: 'labcharts-voice-providers-linked', scope: 'device' },
   inputLanguage: { key: 'labcharts-voice-input-language', scope: 'sync' },
+  inputDeviceId: { key: 'labcharts-voice-input-device', scope: 'device' },
   outputLanguage: { key: 'labcharts-voice-output-language', scope: 'sync' },
   localSttModel: { key: 'labcharts-voice-local-stt-model', scope: 'device' },
   localSttModelChoiceVersion: {
