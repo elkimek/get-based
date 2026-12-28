@@ -188,7 +188,8 @@ test('Venice E2EE v0.5.7 verifies TDX v5 + signed NRAS SPKI, encrypts chat promp
     localStorage.setItem('labcharts-default-emptyTour', 'completed');
     localStorage.setItem('labcharts-default-tour', 'completed');
     localStorage.setItem('labcharts-encryption-nudge-dismissed', 'true');
-    localStorage.setItem('labcharts-last-manual-backup', String(Date.now()));
+    localStorage.setItem('labcharts-last-manual-backup', new Date().toISOString());
+    localStorage.setItem('labcharts-backup-nudge-snoozed-until', String(Date.now() + 86_400_000));
     localStorage.setItem('labcharts-analytics-consent-seen', '1');
     localStorage.setItem('labcharts-legal-acceptance', JSON.stringify({
       accepted: true,
