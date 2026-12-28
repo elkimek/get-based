@@ -69,6 +69,11 @@ it('preserves every native element, ordered attribute, text, control default and
   expect(personalityOptions.getAttribute('class')).toBe(originalPersonalityClass);
   personalityOptions.setAttribute('class', themedPersonalityClass);
   expect(current.querySelector('#chat-personality-options')?.getAttribute('class')).toBe(themedPersonalityClass);
+  // Reviewed PR #1817 voice shortcut delta: Alt+M tooltip on idle dictation button.
+  const voiceBtn = native.querySelector('#chat-voice-btn')!;
+  expect(voiceBtn.getAttribute('title')).toBe('Speak message');
+  voiceBtn.setAttribute('title', 'Speak message (Alt+M)');
+  expect(current.querySelector('#chat-voice-btn')?.getAttribute('title')).toBe('Speak message (Alt+M)');
   // Components add inert compiler comments; constrain every candidate annotation
  // while retaining complete native elements, ordered attributes and text.
  const comments=document.createTreeWalker(current,NodeFilter.SHOW_COMMENT);while(comments.nextNode())tree(comments.currentNode);
