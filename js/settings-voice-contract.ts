@@ -73,6 +73,7 @@ export interface VoiceSettingsView {
   setKey(provider: string, key: string, status: string): void;
   setHardwareDescription(kind: VoiceKind, text: string): void;
   setModel(kind: VoiceKind, next: Partial<VoiceModelView>): void;
+  setLocalStorage(summary: VoiceLocalStorageSummary): void;
   setActionBusy(id: string, busy: boolean, label: string): void;
   setMicrophones(options: VoiceOption[]): void;
 }

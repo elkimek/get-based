@@ -6,7 +6,11 @@ import type { VoiceSettingsSnapshot, VoiceSettingsView } from './settings-voice-
 let mounted: (Omit<VoiceSettingsView, 'refresh'> & { refresh(next: VoiceSettingsSnapshot): void }) | null = null;
 let target: HTMLElement | null = null;
 let unregister: (() => void) | null = null;
+let onDisposeCallback: (() => void) | null = null;
 export function disposeVoiceSettingsPanel(): void {
+  const onDispose = onDisposeCallback;
+  onDisposeCallback = null;
+  try { onDispose?.(); } catch { }
   unregister?.();
   unregister = null;
   if (mounted) {
@@ -16,16 +20,21 @@ export function disposeVoiceSettingsPanel(): void {
   mounted = null;
   target = null;
 }
-export function mountVoiceSettingsPanel(panel: HTMLElement): void {
-  if (panel === target) return;
+export function mountVoiceSettingsPanel(panel: HTMLElement, options?: { onDispose?: () => void }): void {
+  if (panel === target) {
+    if (options?.onDispose) onDisposeCallback = options.onDispose;
+    return;
+  }
   disposeVoiceSettingsPanel();
   target = panel;
+  onDisposeCallback = options?.onDispose ?? null;
   mounted = mount(VoiceSettings, { target: panel, props: { initial: getVoiceSettingsSnapshot() } });
   flushSync();
   const component = mounted;
   unregister = registerVoiceSettingsView(panel, {
     refresh: () => flushSync(() => component.refresh(getVoiceSettingsSnapshot())),
     setModel: (kind, next) => flushSync(() => component.setModel(kind, next)),
+    setLocalStorage: summary => flushSync(() => component.setLocalStorage(summary)),
     setHardwareDescription: (kind, text) => flushSync(() => component.setHardwareDescription(kind, text)),
     setTestStatus: (provider, text, error) => flushSync(() => component.setTestStatus(provider, text, error)),
     setCatalogStatus: (provider, text) => flushSync(() => component.setCatalogStatus(provider, text)),

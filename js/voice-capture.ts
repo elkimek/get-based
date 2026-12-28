@@ -21,6 +21,16 @@ class GetbasedPcmCaptureProcessor extends AudioWorkletProcessor {
     super();
     this._buf = new Float32Array(2048);
     this._offset = 0;
+    this.port.onmessage = event => {
+      if (event.data !== 'flush') return;
+      if (this._offset > 0) {
+        const tail = this._buf.slice(0, this._offset);
+        this.port.postMessage(tail, [tail.buffer]);
+        this._buf = new Float32Array(2048);
+        this._offset = 0;
+      }
+      this.port.postMessage('flushed');
+    };
   }
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
@@ -83,6 +93,7 @@ export class VoiceCaptureSession {
   private pcmProcessor: ScriptProcessorNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private workletModuleUrl: string | null = null;
+  private pendingWorkletFlush: (() => void) | null = null;
   private pcmChunks: Float32Array[] = [];
   private pcmSampleCount = 0;
   private pcmSampleRate = 16_000;
@@ -139,6 +150,34 @@ export class VoiceCaptureSession {
   }
 
   /**
+   * Drain any sub-frame samples still buffered inside the AudioWorkletProcessor
+   * before reading getFullPcmWavBlob() or flushRemainingSegment().
+   */
+  flushCapture(): Promise<void> {
+    const worklet = this.workletNode;
+    if (!worklet || this.cancelled || this.stopping || typeof worklet.port?.postMessage !== 'function') {
+      return Promise.resolve();
+    }
+    return new Promise<void>(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this.pendingWorkletFlush === done) this.pendingWorkletFlush = null;
+        resolve();
+      };
+      const timer = setTimeout(done, 120);
+      this.pendingWorkletFlush = done;
+      try {
+        worklet.port.postMessage('flush');
+      } catch {
+        done();
+      }
+    });
+  }
+
+  /**
    * Return the complete clean 16 kHz mono WAV capture when the recording stayed
    * within FULL_UTTERANCE_MAX_SEC, avoiding lossy Opus re-encoding and
    * cross-chunk boundary seams for fast local models.
@@ -171,6 +210,11 @@ export class VoiceCaptureSession {
     }
     const worklet = this.workletNode;
     this.workletNode = null;
+    if (this.pendingWorkletFlush) {
+      const resolveFlush = this.pendingWorkletFlush;
+      this.pendingWorkletFlush = null;
+      resolveFlush();
+    }
     if (worklet) {
       try { worklet.port.onmessage = null; worklet.port.close?.(); worklet.disconnect(); } catch { }
     }
@@ -292,6 +336,10 @@ export class VoiceCaptureSession {
       node.connect(mute);
       mute.connect(ctx.destination);
       node.port.onmessage = event => {
+        if (event.data === 'flushed') {
+          this.pendingWorkletFlush?.();
+          return;
+        }
         if (event.data instanceof Float32Array) {
           this.handlePcmFrame(event.data, generation);
         }
@@ -307,7 +355,7 @@ export class VoiceCaptureSession {
     }
   }
 
-  private startMeter(stream: MediaStream, generation: number) {
+  private async startMeter(stream: MediaStream, generation: number) {
     if (!this.onLevel && !this.onSegment) return;
     const AudioCtx = (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
       || (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -329,10 +377,13 @@ export class VoiceCaptureSession {
           && typeof ctx.audioWorklet?.addModule === 'function'
           && typeof URL?.createObjectURL === 'function';
         if (supportsWorklet) {
-          void this.attachAudioWorklet(ctx, source, generation);
+          await this.attachAudioWorklet(ctx, source, generation);
         } else {
           this.attachScriptProcessor(ctx, source, generation);
         }
+      }
+      if (this.cancelled || this.stopping || this.generation !== generation || this.audioContext !== ctx) {
+        return;
       }
       if (this.onLevel) {
         this.levelTimer = setInterval(() => {
@@ -420,8 +471,11 @@ export class VoiceCaptureSession {
         track.addEventListener?.('ended', onTrackEnded, { once: true });
         this.cleanupListeners.push(() => track.removeEventListener?.('ended', onTrackEnded));
       }
+      await this.startMeter(stream, generation);
+      if (this.cancelled || this.generation !== generation) {
+        throw new DOMException('Microphone capture cancelled', 'AbortError');
+      }
       recorder.start(250);
-      this.startMeter(stream, generation);
     } catch (error) {
       this.stopMeter();
       this.detachListeners();

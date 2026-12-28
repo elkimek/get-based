@@ -562,7 +562,7 @@ describe('Area 3: Assistant Readiness, CLI Agent, Voice & Hardware audit fixes',
     document.body.appendChild(panel);
     const descriptions: string[] = [];
     const unregister = registerVoiceSettingsView(panel, {
-      refresh: vi.fn(), setModel: vi.fn(), setTestStatus: vi.fn(), setCatalogStatus: vi.fn(), setKey: vi.fn(), setActionBusy: vi.fn(), setMicrophones: vi.fn(),
+      refresh: vi.fn(), setModel: vi.fn(), setLocalStorage: vi.fn(), setTestStatus: vi.fn(), setCatalogStatus: vi.fn(), setKey: vi.fn(), setActionBusy: vi.fn(), setMicrophones: vi.fn(),
       setHardwareDescription: (_kind, text) => { descriptions.push(text); },
     });
     const pending = refreshSttHardwareDescription(panel, {

@@ -312,13 +312,17 @@ Retesting is recommended.
   });
 
   it('expands clinical units, ranges, and biomarker abbreviations for TTS without altering normalizeSpeechText', () => {
-    const sample = 'Ferritin 40–60 ng/mL, LDL <100 mg/dL, HDL >60 mg/dL, TSH 1.2 mIU/L, hs-CRP, ApoB, and Lp(a).';
+    const sample = 'Ferritin 40–60 ng/mL, LDL <100 mg/dL, HDL >60 mg/dL, TSH 1.2 mIU/L, Iron 85 µg/dL, Homocysteine 7.5 μmol/L, Insulin 4.5 µIU/mL, eGFR 92 mL/min/1.73 m², hs-CRP, ApoB, and Lp(a).';
     expect(normalizeSpeechText(sample)).toBe(sample);
     const spoken = formatSpeechForTts(sample);
     expect(spoken).toContain('40 to 60 nanograms per milliliter');
     expect(spoken).toContain('under 100 milligrams per deciliter');
     expect(spoken).toContain('above 60 milligrams per deciliter');
     expect(spoken).toContain('milli international units per liter');
+    expect(spoken).toContain('85 micrograms per deciliter');
+    expect(spoken).toContain('7.5 micromoles per liter');
+    expect(spoken).toContain('4.5 micro international units per milliliter');
+    expect(spoken).toContain('92 milliliters per minute per 1.73 square meters');
     expect(spoken).toContain('high sensitivity C-R-P');
     expect(spoken).toContain('A-po-B');
     expect(spoken).toContain('L-p little a');

@@ -56,6 +56,7 @@ let ppqCatalogGeneration = 0;
 let ppqCatalogRequest: CatalogRequest | null = null;
 let previewController: AbortController | null = null;
 let previewActionProvider = '';
+let cleanupMicrophoneListener: (() => void) | null = null;
 const PREVIEW_SAMPLE_TEXT = 'Ferritin is 58 nanograms per milliliter, within your optimal range.';
 type CatalogContext = { view: VoiceSettingsView; fingerprint: string; options: ReturnType<typeof providerOptionsFor>; current(): boolean };
 type PanelCatalogRequest = { context: CatalogContext; promise: Promise<VoiceCatalogEntry[]> };
@@ -501,14 +502,40 @@ function selectedCloudPreviewUrl(providerId: string, settings: VoiceSettings): s
   return readVoiceCatalog(catalogId).find(row => row.id === selectedId)?.previewUrl || '';
 }
 
+function stopVoicePreview(): void {
+  if (!previewController) return;
+  const controller = previewController;
+  previewController = null;
+  previewActionProvider = '';
+  controller.abort(new DOMException('Voice preview stopped', 'AbortError'));
+  voicePlayer.stop();
+}
+
+function attachMicrophoneChangeListener(panel: HTMLElement): void {
+  cleanupMicrophoneListener?.();
+  cleanupMicrophoneListener = null;
+  const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+  if (typeof mediaDevices?.addEventListener !== 'function' || typeof mediaDevices?.removeEventListener !== 'function') return;
+  const onDeviceChange = () => {
+    if (!getVoiceSettingsView(panel)) return;
+    void hydrateMicrophones(panel);
+  };
+  mediaDevices.addEventListener('devicechange', onDeviceChange);
+  cleanupMicrophoneListener = () => {
+    mediaDevices.removeEventListener('devicechange', onDeviceChange);
+  };
+}
+
+function detachMicrophoneChangeListener(): void {
+  cleanupMicrophoneListener?.();
+  cleanupMicrophoneListener = null;
+}
+
 async function handlePreviewVoice(_panel: HTMLElement, button: HTMLButtonElement) {
   const providerId = button.dataset.provider || 'browser-local';
   if (previewController) {
     const sameProvider = previewActionProvider === providerId;
-    previewController.abort(new DOMException('Voice preview stopped', 'AbortError'));
-    previewController = null;
-    previewActionProvider = '';
-    voicePlayer.stop();
+    stopVoicePreview();
     if (sameProvider) return;
   }
   const settings = getVoiceSettings();
@@ -603,6 +630,7 @@ function handleVoiceSetting(event: Event, panel: HTMLElement) {
   const input = event.target;
   if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)) return;
   if (input.matches('[data-voice-shared-provider]')) {
+    stopVoicePreview();
     setSharedVoiceProvider(input.value);
     refreshVisibility(panel);
     void hydratePpqVoiceCatalog(panel);
@@ -618,6 +646,9 @@ function handleVoiceSetting(event: Event, panel: HTMLElement) {
       ? input.checked
       : input.value;
   try {
+    if (['outputProvider', 'providersLinked', 'localVoice', 'xaiVoice', 'elevenlabsVoice', 'ppqVoice', 'veniceVoice', 'openRouterVoice', 'openRouterTtsModel'].includes(setting)) {
+      stopVoicePreview();
+    }
     setVoiceSetting(setting, value);
     if (setting === 'autoRead' && value === true) voicePlayer.unlock();
     refreshVisibility(panel);
@@ -643,7 +674,13 @@ function handleVoiceSetting(event: Event, panel: HTMLElement) {
 export function installVoiceSettingsPanel(root: Document | HTMLElement = document) {
   const panel = root.querySelector?.('[data-tab-panel="voice"]');
   if (!(panel instanceof HTMLElement)) return false;
-  mountVoiceSettingsPanel(panel);
+  mountVoiceSettingsPanel(panel, {
+    onDispose: () => {
+      stopVoicePreview();
+      detachMicrophoneChangeListener();
+    },
+  });
+  attachMicrophoneChangeListener(panel);
   if (panel.dataset.voiceDelegates !== '1') {
     panel.dataset.voiceDelegates = '1';
     panel.addEventListener('click', event => { void handleVoiceClick(event, panel); });

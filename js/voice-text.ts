@@ -104,18 +104,18 @@ export function normalizeSpeechText(value: unknown): string {
 }
 
 const CLINICAL_UNIT_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
-  [/\b(?:µ|μ|u)IU\/mL\b/g, 'micro international units per milliliter'],
+  [/(?<![A-Za-z0-9_])(?:µ|μ|u)IU\/mL\b/g, 'micro international units per milliliter'],
   [/\bmIU\/(?:mL|ml)\b/g, 'milli international units per milliliter'],
   [/\bmIU\/L\b/g, 'milli international units per liter'],
   [/\bIU\/L\b/g, 'international units per liter'],
   [/\bmg\/dL\b/gi, 'milligrams per deciliter'],
-  [/\bg\/dL\b/gi, 'grams per deciliter'],
+  [/(?<![A-Za-z0-9_])(?:mcg|µg|μg|ug)\/dL\b/gi, 'micrograms per deciliter'],
+  [/(?<![A-Za-z0-9_])(?:mcg|µg|μg|ug)\/L\b/gi, 'micrograms per liter'],
+  [/(?<![A-Za-z0-9_µμ])g\/dL\b/gi, 'grams per deciliter'],
   [/\bng\/mL\b/gi, 'nanograms per milliliter'],
   [/\bpg\/mL\b/gi, 'picograms per milliliter'],
-  [/\b(?:mcg|µg|μg|ug)\/dL\b/gi, 'micrograms per deciliter'],
-  [/\b(?:mcg|µg|μg|ug)\/L\b/gi, 'micrograms per liter'],
   [/\bmmol\/L\b/gi, 'millimoles per liter'],
-  [/\b(?:µmol|μmol|umol)\/L\b/gi, 'micromoles per liter'],
+  [/(?<![A-Za-z0-9_])(?:µmol|μmol|umol)\/L\b/gi, 'micromoles per liter'],
   [/\bnmol\/L\b/gi, 'nanomoles per liter'],
   [/\bpmol\/L\b/gi, 'picomoles per liter'],
   [/\bmEq\/L\b/gi, 'milliequivalents per liter'],
@@ -123,7 +123,7 @@ const CLINICAL_UNIT_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
   [/\bM\/(?:µL|μL|uL)\b/g, 'million per microliter'],
   [/\bU\/L\b/g, 'units per liter'],
   [/\bmmHg\b/g, 'millimeters of mercury'],
-  [/\bmL\/min\/1\.73\s*m(?:²|\^2|2)\b/gi, 'milliliters per minute per 1.73 square meters'],
+  [/\bmL\/min\/1\.73\s*m(?:²|\^2|2)(?![A-Za-z0-9_])/gi, 'milliliters per minute per 1.73 square meters'],
 ];
 
 const BIOMARKER_PRONUNCIATION_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [

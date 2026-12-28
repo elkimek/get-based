@@ -2,12 +2,13 @@
   import { untrack } from 'svelte';
   import SettingsToggle from './SettingsToggle.svelte';
   import type { VoiceKind } from '../../types/voice-local.js';
-  import type { VoiceSettingsSnapshot, VoiceField, VoiceModelView, VoiceOption } from '../settings-voice-contract.js';
+  import type { VoiceSettingsSnapshot, VoiceField, VoiceLocalStorageSummary, VoiceModelView, VoiceOption } from '../settings-voice-contract.js';
   import { voiceActionId } from '../settings-voice-contract.js';
   import { VOICE_COPY, VOICE_TITLE, VOICE_DESCRIPTION, VOICE_ROW, VOICE_CONNECTION_ROW, VOICE_CARD, VOICE_CONTROL, VOICE_INPUT, VOICE_SELECT, VOICE_LINK, VOICE_BUTTON, VOICE_MODEL_BUTTON, VOICE_ACTIONS, VOICE_GROUP } from '../settings-voice-classes.js';
   let { initial }: { initial: VoiceSettingsSnapshot } = $props();
   let snapshot = $state(untrack(() => initial));
   let models = $state<Record<VoiceKind, Partial<VoiceModelView>>>({ stt: {}, tts: {} });
+  let localStorageOverride = $state<VoiceLocalStorageSummary | null>(null);
   let hardware = $state<Record<VoiceKind, string>>({ stt: '', tts: '' });
   let microphones = $state<VoiceOption[] | null>(null);
   let catalogue = $state<Record<string, string>>({});
@@ -24,9 +25,11 @@
       }
     }
     models = { stt: {}, tts: {} };
+    localStorageOverride = null;
     snapshot = next;
   }
   export function setModel(kind: VoiceKind, next: Partial<VoiceModelView>): void { models[kind] = { ...models[kind], ...next }; }
+  export function setLocalStorage(next: VoiceLocalStorageSummary): void { localStorageOverride = next; }
   export function setHardwareDescription(kind: VoiceKind, text: string): void { hardware[kind] = text; }
   export function setTestStatus(provider: string, text: string, error: boolean): void { tests[provider] = { text, error }; }
   export function setCatalogStatus(provider: string, text: string): void { catalogue[provider] = text; }
@@ -35,6 +38,8 @@
   export function setMicrophones(options: VoiceOption[]): void { microphones = options; }
   function busy(action: string, provider = '', kind = ''): boolean { return !!actions[voiceActionId(action, provider, kind)]?.busy; }
   function actionLabel(action: string, original: string, provider = '', kind = ''): string { const state = actions[voiceActionId(action, provider, kind)]; return state?.busy ? state.label : original; }
+  const localStorageSummary = $derived(localStorageOverride ?? snapshot.localStorage);
+  const anyModelBusy = $derived(!!(models.stt.busy ?? snapshot.models.stt.busy) || !!(models.tts.busy ?? snapshot.models.tts.busy));
   const actionRow = 'gb:voice:flex gb:voice:items-center gb:voice:justify-between gb:voice:gap-3.5 gb:voice:max-[720px]:items-start gb:voice:max-[720px]:gap-3';
   const summary = 'gb:voice:flex gb:voice:items-center gb:voice:justify-between gb:voice:gap-3 gb:voice:p-0 gb:voice:text-ink gb:voice:cursor-pointer gb:voice:focus-visible:outline-2 gb:voice:focus-visible:outline-offset-2 gb:voice:focus-visible:outline-accent gb:voice:max-[720px]:flex-col gb:voice:max-[720px]:items-start';
 </script>
@@ -113,11 +118,11 @@
 <div class="voice-overview gb:voice:pt-2"><div class="gb:voice:px-[13px] gb:voice:py-[11px] gb:voice:max-[720px]:py-3 gb:voice:border gb:voice:border-[color-mix(in_srgb,var(--green)_24%,var(--border))] gb:voice:rounded-control gb:voice:bg-[color-mix(in_srgb,var(--green)_5%,var(--bg-card))]">
   <div class={VOICE_TITLE}><span aria-hidden="true" class="gb:voice:inline-block gb:voice:w-[7px] gb:voice:h-[7px] gb:voice:mr-[7px] gb:voice:rounded-full gb:voice:bg-success gb:voice:shadow-[0_0_0_3px_color-mix(in_srgb,var(--green)_13%,transparent)] gb:voice:align-[1px]"></span>Voice can stay on this device</div>
   <div class={VOICE_DESCRIPTION}>Choose On this device to keep recordings and reply text in this browser. Automatic can reuse a voice-capable direct AI provider, but stays on this device during CLI chat unless you explicitly choose another voice service.</div>
-  {#if snapshot.localStorage.count > 0}
+  {#if localStorageSummary.count > 0}
     <div class="voice-storage-summary gb:voice:flex gb:voice:flex-wrap gb:voice:items-center gb:voice:justify-between gb:voice:gap-2 gb:voice:mt-2.5 gb:voice:pt-2 gb:voice:border-t gb:voice:border-line gb:voice:text-[10px] gb:voice:text-muted" data-voice-local-storage>
-      <span>{snapshot.localStorage.count} local {snapshot.localStorage.count === 1 ? 'model' : 'models'} stored (~{snapshot.localStorage.totalMB} MB){#if snapshot.localStorage.unusedCount > 0} · {snapshot.localStorage.unusedCount} unused (~{snapshot.localStorage.unusedMB} MB){/if}</span>
-      {#if snapshot.localStorage.unusedCount > 0}
-        <button type="button" class="{VOICE_LINK} gb:voice:text-[10px]" data-voice-action="remove-unused-models" disabled={busy('remove-unused-models')}>{actionLabel('remove-unused-models', 'Remove unused')}</button>
+      <span>{localStorageSummary.count} local {localStorageSummary.count === 1 ? 'model' : 'models'} stored (~{localStorageSummary.totalMB} MB){#if localStorageSummary.unusedCount > 0}{' · '}{localStorageSummary.unusedCount} unused (~{localStorageSummary.unusedMB} MB){/if}</span>
+      {#if localStorageSummary.unusedCount > 0}
+        <button type="button" class="{VOICE_LINK} gb:voice:text-[10px]" data-voice-action="remove-unused-models" disabled={busy('remove-unused-models') || anyModelBusy}>{actionLabel('remove-unused-models', 'Remove unused')}</button>
       {/if}
     </div>
   {/if}

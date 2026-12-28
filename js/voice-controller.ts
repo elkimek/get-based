@@ -193,9 +193,6 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
   if (!operation?.session || captureState !== 'recording') return false;
   if (!isCaptureCurrent(operation)) { cancelCapture(); return false; }
   const session = operation.session;
-  const hadStreamedSegments = session.hasEmittedSegments();
-  const fullPcmBlob = session.getFullPcmWavBlob();
-  const tailSegment = hadStreamedSegments ? session.flushRemainingSegment() : null;
   const existingPreview = operation.liveParts.join(' ');
   setCaptureUi('transcribing', 'Preparing transcription…', {
     elapsed: '0:00',
@@ -203,6 +200,11 @@ async function finishVoiceRecording({ sendAfter = false }: { sendAfter?: boolean
   });
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   try {
+    await session.flushCapture();
+    if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
+    const hadStreamedSegments = session.hasEmittedSegments();
+    const fullPcmBlob = session.getFullPcmWavBlob();
+    const tailSegment = hadStreamedSegments ? session.flushRemainingSegment() : null;
     const audio = await session.stop();
     operation.session = null;
     if (!isCaptureCurrent(operation) || operation.controller.signal.aborted) return false;
@@ -321,6 +323,7 @@ async function startVoiceRecording() {
   capture = operation;
   if (typeof document !== 'undefined') {
     const onCaptureKeydown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (!isCaptureCurrent(operation)) return;
       if (event.key === 'Escape') {
         event.preventDefault();

@@ -6,9 +6,8 @@ import { getVoiceSettings, getVoiceProviderKey, hasVoiceProviderKey } from './vo
 import { getAutomaticVoiceStatus, resolveVoiceProviderId } from './voice-ai-provider.js';
 import { VOICE_PROVIDERS, getSharedVoiceProviders, getVoiceProvidersFor } from './voice-provider-catalog.js';
 import { KOKORO_VOICES, LOCAL_STT_MODELS, VOICE_LANGUAGES, getLocalModel } from './voice-model-catalog.js';
-import { listInstalledLocalVoiceModels } from './voice-local-engine.js';
 import { getHardwareOptions } from './settings-voice-hardware.js';
-import { readVoiceModelView } from './settings-voice-model-controller.js';
+import { readLocalStorageSummary, readVoiceModelView } from './settings-voice-model-controller.js';
 import { readVoiceCatalog } from './voice-catalog-storage.js';
 import { openRouterVoiceCatalogId } from './voice-openrouter-catalog.js';
 
@@ -100,21 +99,6 @@ function outputFields(settings: VoicePreferences, resolved: string): VoiceField[
     cloudField('venice', 'Venice Kokoro voice', settings.veniceVoice, 'veniceVoice', resolved, 'venice', 'Choose from the private Kokoro voices available with your Venice connection.'),
     field('tts-rate', 'Speaking speed', 'Adjust how quickly replies are read aloud.', 'Speaking speed', { type: 'range', setting: 'rate', value: settings.rate }),
   ];
-}
-function readLocalStorageSummary(settings: VoicePreferences) {
-  const installed = listInstalledLocalVoiceModels();
-  let totalMB = 0;
-  let unusedCount = 0;
-  let unusedMB = 0;
-  for (const item of installed) {
-    totalMB += item.approxMB;
-    const active = item.kind === 'stt' ? settings.localSttModel : settings.localTtsModel;
-    if (item.id !== active) {
-      unusedCount += 1;
-      unusedMB += item.approxMB;
-    }
-  }
-  return { count: installed.length, totalMB, unusedCount, unusedMB };
 }
 export function getVoiceSettingsSnapshot(): VoiceSettingsSnapshot {
   const settings = getVoiceSettings();

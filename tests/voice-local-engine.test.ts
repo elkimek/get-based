@@ -420,6 +420,72 @@ describe('VoiceCaptureSession AudioWorklet and pre-speech lookback', () => {
     expect(closePort).toHaveBeenCalledOnce();
   });
 
+  it('awaits AudioWorklet setup before recorder.start() and flushes buffered tail samples on flushCapture()', async () => {
+    const order: string[] = [];
+    let workletPortHandler: ((event: { data: Float32Array | string }) => void) | null = null;
+    let resolveAddModule!: () => void;
+    const addModule = vi.fn(() => new Promise<void>(resolve => {
+      resolveAddModule = () => {
+        order.push('addModule-done');
+        resolve();
+      };
+    }));
+    const postMessage = vi.fn((message: unknown) => {
+      if (message === 'flush') {
+        order.push('worklet-flush');
+        workletPortHandler?.({ data: new Float32Array(4_800).fill(0.15) });
+        workletPortHandler?.({ data: 'flushed' });
+      }
+    });
+    class StubWorkletNode {
+      port = {
+        close: vi.fn(),
+        postMessage,
+        set onmessage(fn: typeof workletPortHandler) { workletPortHandler = fn; },
+        get onmessage() { return workletPortHandler; },
+      };
+      connect() {}
+      disconnect() {}
+    }
+    class StubAudioContext {
+      sampleRate = 16_000;
+      destination = {};
+      audioWorklet = { addModule };
+      close = vi.fn();
+      createMediaStreamSource() { return { connect() {} }; }
+      createAnalyser() { return { fftSize: 128, smoothingTimeConstant: 0.72, getByteTimeDomainData() {} }; }
+      createGain() { return { gain: { value: 1 }, connect() {} }; }
+    }
+    class StubRecorder extends EventTarget {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      start() { order.push('recorder-start'); this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+    }
+    vi.stubGlobal('AudioContext', StubAudioContext);
+    vi.stubGlobal('AudioWorkletNode', StubWorkletNode);
+    const session = new VoiceCaptureSession({
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) } as unknown as MediaDevices,
+      MediaRecorderClass: StubRecorder as unknown as typeof MediaRecorder,
+      onSegment: () => {},
+    });
+    const starting = session.start();
+    await vi.waitFor(() => expect(addModule).toHaveBeenCalledOnce());
+    expect(order).toEqual([]);
+    resolveAddModule();
+    await starting;
+    expect(order).toEqual(['addModule-done', 'recorder-start']);
+
+    expect(session.getFullPcmWavBlob()).toBeNull();
+    await session.flushCapture();
+    expect(postMessage).toHaveBeenCalledWith('flush');
+    const flushedWav = session.getFullPcmWavBlob();
+    expect(flushedWav).toBeInstanceOf(Blob);
+    expect(flushedWav!.size).toBe(44 + 4_800 * 2);
+    session.cancel();
+  });
+
   it('lists installed local models and removes only unused models', async () => {
     const idb = new IDBFactory();
     vi.stubGlobal('indexedDB', idb);

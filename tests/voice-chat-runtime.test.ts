@@ -34,7 +34,7 @@ import {
 import { disposeVoiceSettingsPanel } from '../js/settings-voice-component.js';
 import { voiceProviderKeyStatus } from '../js/settings-voice-view.js';
 import { VoiceCaptureSession, preferredMimeType } from '../js/voice-capture.js';
-import { getVoiceSettings } from '../js/voice-settings-storage.js';
+import { getVoiceSettings, setVoiceSetting } from '../js/voice-settings-storage.js';
 import {
   configureVoiceLocalEngine,
   terminateLocalVoiceWorker,
@@ -1258,5 +1258,124 @@ describe('voice settings and chat controls', () => {
     expect(loader).toContain("import('./voice-controller.js')");
     expect(chatLoader).not.toContain("from './voice-controller.js'");
     expect(shell).not.toContain("from './voice-controller.js'");
+  });
+
+  it('refreshes local storage totals on install/remove and guards remove-unused against concurrent downloads', async () => {
+    const worker = new ControlledVoiceWorker();
+    const previous = configureVoiceLocalEngine({ workerFactory: () => worker });
+    const moonshine = 'onnx-community/moonshine-base-ONNX';
+    const small = 'onnx-community/whisper-small';
+    localStorage.setItem('labcharts-voice-local-stt-model', small);
+    localStorage.setItem(`labcharts-voice-model-installed-stt-${encodeURIComponent(moonshine)}`, JSON.stringify({
+      version: '2', model: moonshine, backend: 'wasm', availableBackends: ['wasm'],
+    }));
+    const originalCaches = globalThis.caches;
+    let releaseCleanup!: () => void;
+    const cleanupGate = new Promise<void>(resolve => { releaseCleanup = resolve; });
+    vi.stubGlobal('caches', {
+      keys: vi.fn(async () => {
+        await cleanupGate;
+        return [];
+      }),
+    });
+    document.body.innerHTML = `<main>${renderVoiceSettingsPanel(true)}</main>`;
+    installVoiceSettingsPanel(document);
+    try {
+      const storageEl = () => document.querySelector<HTMLElement>('[data-voice-local-storage]');
+      expect(storageEl()?.textContent).toContain('1 local model stored (~65 MB) · 1 unused (~65 MB)');
+
+      const removeUnusedBtn = document.querySelector<HTMLButtonElement>('[data-voice-action="remove-unused-models"]')!;
+      const installBtn = document.querySelector<HTMLButtonElement>('[data-voice-action="install-model"][data-kind="stt"]')!;
+      removeUnusedBtn.click();
+      await vi.waitFor(() => expect(installBtn.disabled).toBe(true));
+      installBtn.click();
+      expect(worker.request).toBeNull();
+
+      releaseCleanup();
+      await vi.waitFor(() => expect(storageEl()).toBeNull());
+      expect(installBtn.disabled).toBe(false);
+
+      installBtn.click();
+      await vi.waitFor(() => expect(worker.request?.type).toBe('init'));
+      worker.respond({ type: 'ready', id: worker.request!.id, backend: 'wasm' });
+      await vi.waitFor(() => expect(storageEl()?.textContent).toContain('1 local model stored (~260 MB)'));
+
+      const removeBtn = document.querySelector<HTMLButtonElement>('[data-voice-action="remove-model"][data-kind="stt"]')!;
+      removeBtn.click();
+      await vi.waitFor(() => expect(storageEl()).toBeNull());
+    } finally {
+      releaseCleanup();
+      terminateLocalVoiceWorker('stt');
+      configureVoiceLocalEngine(previous);
+      if (originalCaches === undefined) {
+        delete (globalThis as { caches?: CacheStorage }).caches;
+      } else {
+        vi.stubGlobal('caches', originalCaches);
+      }
+    }
+  });
+
+  it('aborts active voice previews and detaches devicechange listeners when Voice settings disposes', async () => {
+    const deviceTarget = new EventTarget();
+    let devices: Array<{ kind: string; deviceId: string; label: string }> = [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in Mic' },
+    ];
+    const enumerateDevices = vi.fn(async () => devices);
+    const originalMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices,
+        addEventListener: deviceTarget.addEventListener.bind(deviceTarget),
+        removeEventListener: deviceTarget.removeEventListener.bind(deviceTarget),
+      },
+    });
+    const fetchSignals: AbortSignal[] = [];
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.signal) fetchSignals.push(init.signal);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    }));
+    const stopSpy = vi.spyOn(voicePlayer, 'stop').mockImplementation(() => {});
+    setVoiceSetting('providersLinked', false);
+    setVoiceSetting('outputProvider', 'elevenlabs');
+    setVoiceSetting('elevenlabsVoice', 'v-preview');
+    localStorage.setItem('labcharts-voice-catalog-elevenlabs', JSON.stringify([
+      { id: 'v-preview', name: 'Preview Voice', language: 'en', descriptor: 'female', previewUrl: 'https://cdn.example.test/preview.mp3' },
+    ]));
+    document.body.innerHTML = `<main>${renderVoiceSettingsPanel(true)}</main>`;
+    installVoiceSettingsPanel(document);
+    try {
+      const micSelect = () => document.querySelector<HTMLSelectElement>('select[data-voice-setting="inputDeviceId"]')!;
+      await vi.waitFor(() => expect(Array.from(micSelect().options).map(o => o.textContent)).toContain('Built-in Mic'));
+
+      devices = [
+        { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in Mic' },
+        { kind: 'audioinput', deviceId: 'mic-2', label: 'USB Studio Mic' },
+      ];
+      deviceTarget.dispatchEvent(new Event('devicechange'));
+      await vi.waitFor(() => expect(Array.from(micSelect().options).map(o => o.textContent)).toContain('USB Studio Mic'));
+
+      const previewBtn = document.querySelector<HTMLButtonElement>('[data-voice-action="preview-voice"][data-provider="elevenlabs"]')!;
+      previewBtn.click();
+      await vi.waitFor(() => expect(fetchSignals).toHaveLength(1));
+      expect(fetchSignals[0]!.aborted).toBe(false);
+
+      disposeVoiceSettingsPanel();
+      expect(fetchSignals[0]!.aborted).toBe(true);
+      expect(stopSpy).toHaveBeenCalled();
+
+      const countBefore = enumerateDevices.mock.calls.length;
+      deviceTarget.dispatchEvent(new Event('devicechange'));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(enumerateDevices.mock.calls.length).toBe(countBefore);
+    } finally {
+      disposeVoiceSettingsPanel();
+      stopSpy.mockRestore();
+      vi.stubGlobal('fetch', originalFetch);
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices });
+    }
   });
 });
