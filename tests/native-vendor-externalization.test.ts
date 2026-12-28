@@ -14,11 +14,11 @@ const root=process.cwd();
 // Independent complete generated vendor bytes, reviewed against locked package
 // provenance. The externalization helper cannot manufacture these expectations.
 const immutable=[
- ['vendor/tinfoil-browser.js','tinfoil','1.2.1','ff4f3edb6bbc76f59e4201438c0b6e5b8e767eee1b484af8e9a921b9485bbec0'],
- ['vendor/ehbp-browser.js','ehbp','0.3.2','0b1920574176ad02cf22a35cfabb0178c6b3c52fa50281799390399aa936a30c'],
- ['vendor/venice-dcap.js','@phala/dcap-qvl','0.6.3','fce31e45aac962dfb4f7e77500e15df0c1d61e952f4560d2f85bf96159c063ce'],
- ['vendor/venice-e2ee.js','venice-e2ee','0.5.6','065b7e54178b097c7156fc7a9c8a80e4cd006d1637a7f51f6a52af3598f21f71'],
- ['vendor/venice-nvidia.js','venice-e2ee','0.5.6','886598545005e21026f67dd4d2db035a98959c2e5197274cdf193868b861b26f'],
+ ['vendor/tinfoil-browser.js','tinfoil','1.2.1','840eaa3cd5ffb572c8ad42c138a91f63ed6e8e97f01dda5b3f9d2d2a85e42aef'],
+ ['vendor/ehbp-browser.js','ehbp','0.3.2','50bbbce6966a258ac47c7ec5ad04de8b9581662483311162aa2c34f8e20c7cb3'],
+ ['vendor/venice-dcap.js','@phala/dcap-qvl','0.6.3','b0d659be86c31f5537f78f8ec769dff28519f6b3575fed48a937c06863d37fd4'],
+ ['vendor/venice-e2ee.js','venice-e2ee','0.5.7','2079316434079d6bbfe9e985a0e4b4f8644cba35544f4333dfbd080fca8eee8a'],
+ ['vendor/venice-nvidia.js','venice-e2ee','0.5.7','aba527abecb47f173639bc0265e1b62b34d3a6de8039f331921ee299c2e64f65'],
 ]as const;
 let vendors:Awaited<ReturnType<typeof createNativeVendorExternals>>;
 beforeAll(async()=>{vendors=await createNativeVendorExternals({root});});
@@ -37,7 +37,7 @@ it('keeps all full SDK resources in the real pruned worker and the complete revi
  const worker=inlineServiceWorkerAssets(await fs.readFile('service-worker.js','utf8'),await fs.readFile('service-worker-assets.js','utf8'));
  const pruned=pruneSourceModuleAppShell(worker,new Set());expect(()=>vendors.assertShell(pruned)).not.toThrow();
  const urls=vendors.assets.map(asset=>asset.url),metrics=await summarizeAppShell({serviceWorkerSource:shell(urls),artifactRoot:path.join(os.tmpdir(),'getbased-native-vendor-no-artifact'),sourceRoot:root});
- expect(metrics).toEqual({resources:5,decodedBytes:741591});expect(metrics.decodedBytes).toBe(vendors.assets.reduce((bytes,asset)=>bytes+asset.bytes,0));
+ expect(metrics).toEqual({resources:5,decodedBytes:756125});expect(metrics.decodedBytes).toBe(vendors.assets.reduce((bytes,asset)=>bytes+asset.bytes,0));
 });
 it.each(immutable)('rejects lost or duplicated cached immutable resource %s',file=>{
  const urls=vendors.assets.map(asset=>asset.url);expect(()=>vendors.assertShell(shell(urls.filter(url=>url!=='/'+file)))).toThrow('APP_SHELL');expect(()=>vendors.assertShell(shell([...urls,'/'+file]))).toThrow();

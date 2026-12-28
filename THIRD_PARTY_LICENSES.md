@@ -11,12 +11,12 @@ getbased is licensed under [AGPL-3.0-or-later](LICENSE). The vendored and runtim
 | `mammoth.browser.min.js` | [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.13.0 | BSD-2-Clause | https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE |
 | `jszip.min.js` | [JSZip](https://github.com/Stuk/jszip) (uses [pako](https://github.com/nodeca/pako) MIT) | 3.10.1 | MIT (dual-licensed MIT or GPLv3 — we elect MIT) | https://github.com/Stuk/jszip/blob/main/LICENSE.markdown |
 | `cashu-ts.js` | [cashu-ts](https://github.com/cashubtc/cashu-ts) | 4.11.0 | MIT OR Apache-2.0 | https://github.com/cashubtc/cashu-ts/blob/v4.11.0/LICENSE |
-| `routstr-crypto.js` | [noble-curves](https://github.com/paulmillr/noble-curves), [noble-hashes](https://github.com/paulmillr/noble-hashes), [scure-base](https://github.com/paulmillr/scure-base) | 2.2.0 each | MIT | Licenses retained in the generated bundle |
+| `routstr-crypto.js` | [noble-curves](https://github.com/paulmillr/noble-curves), [noble-hashes](https://github.com/paulmillr/noble-hashes), [scure-base](https://github.com/paulmillr/scure-base) | curves 2.5.2; hashes 2.5.1 | MIT | Licenses retained in the generated bundle |
 | `qrcode-generator.js` | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (Kazuhiko Arase) | 1.4.4 | MIT | https://opensource.org/licenses/mit-license.php |
 | `bip39-minimal.js` | Custom (BIP-39 wordlist is public domain) | — | AGPL-3.0-or-later (this project) | [LICENSE](LICENSE) |
 | `chartjs-adapter-native.js` | Custom (in-house Chart.js date adapter) | — | AGPL-3.0-or-later (this project) | [LICENSE](LICENSE) |
 | `venice-dcap.js` | [DCAP QVL](https://github.com/Phala-Network/dcap-qvl) (browser quote verifier) | 0.6.3 | Apache-2.0 | https://github.com/Phala-Network/dcap-qvl/blob/v0.6.3/LICENSE |
-| `venice-e2ee.js`, `venice-nvidia.js` | [venice-e2ee](https://github.com/elkimek/venice-e2ee) (the main bundle includes `@noble/secp256k1` and `@noble/hashes`) | 0.5.6 | GPL-3.0-only; bundled noble libraries MIT | https://github.com/elkimek/venice-e2ee/blob/v0.5.6/LICENSE |
+| `venice-e2ee.js`, `venice-nvidia.js` | [venice-e2ee](https://github.com/elkimek/venice-e2ee) (the main bundle includes `@noble/secp256k1` and `@noble/hashes`) | 0.5.7 | GPL-3.0-only; bundled noble libraries MIT | https://github.com/elkimek/venice-e2ee/blob/v0.5.7/LICENSE |
 | `ppq-private-tee.js` | Custom (in-house PPQ adapter for Tinfoil's SecureClient) | — | AGPL-3.0-or-later (this project) | [LICENSE](LICENSE) |
 | `tinfoil-browser.js` | [Tinfoil JS](https://github.com/tinfoilsh/tinfoil-js) browser SecureClient bundle for PPQ and Routstr Private TEE modes | 1.2.1 | Apache-2.0 | https://github.com/tinfoilsh/tinfoil-js/blob/v1.2.1/LICENSE |
 | `ehbp-browser.js` | [EHBP](https://github.com/tinfoilsh/encrypted-http-body-protocol) encrypted HTTP transport used by Tinfoil | 0.3.2 | MIT | https://github.com/tinfoilsh/encrypted-http-body-protocol/blob/main/LICENSE |
