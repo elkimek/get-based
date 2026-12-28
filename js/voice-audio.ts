@@ -31,12 +31,71 @@ export function resampleAudio(samples: ArrayLike<number> | null | undefined, sou
   return output;
 }
 
+function readAscii(view: DataView, offset: number, length: number) {
+  let out = '';
+  for (let index = 0; index < length; index += 1) {
+    out += String.fromCharCode(view.getUint8(offset + index));
+  }
+  return out;
+}
+
+/**
+ * Decode uncompressed 16-bit PCM WAV directly without creating an AudioContext.
+ * Returns null for non-WAV or non-PCM payloads so callers fall back cleanly.
+ */
+export function decodePcmWavBuffer(bytes: ArrayBuffer, targetRate = 16_000): Float32Array | null {
+  if (bytes.byteLength < 44) return null;
+  const view = new DataView(bytes);
+  if (readAscii(view, 0, 4) !== 'RIFF' || readAscii(view, 8, 4) !== 'WAVE') return null;
+  let audioFormat = 0;
+  let channels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkId = readAscii(view, offset, 4);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const bodyOffset = offset + 8;
+    const boundedSize = Math.min(chunkSize, Math.max(0, bytes.byteLength - bodyOffset));
+    if (chunkId === 'fmt ' && boundedSize >= 16) {
+      audioFormat = view.getUint16(bodyOffset, true);
+      channels = view.getUint16(bodyOffset + 2, true);
+      sampleRate = view.getUint32(bodyOffset + 4, true);
+      bitsPerSample = view.getUint16(bodyOffset + 14, true);
+    } else if (chunkId === 'data') {
+      dataOffset = bodyOffset;
+      dataSize = boundedSize;
+      break;
+    }
+    offset = bodyOffset + chunkSize + (chunkSize & 1);
+  }
+  if (audioFormat !== 1 || bitsPerSample !== 16 || channels < 1 || channels > 8 || sampleRate <= 0 || dataOffset < 0) {
+    return null;
+  }
+  const bytesPerFrame = channels * 2;
+  const frameCount = Math.floor(dataSize / bytesPerFrame);
+  const mono = new Float32Array(frameCount);
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    let sum = 0;
+    const base = dataOffset + frame * bytesPerFrame;
+    for (let ch = 0; ch < channels; ch += 1) {
+      sum += view.getInt16(base + ch * 2, true) / 32_768;
+    }
+    mono[frame] = sum / channels;
+  }
+  return resampleAudio(mono, sampleRate, targetRate);
+}
+
 export async function decodeAudioBlob(blob: Blob, targetRate = 16_000) {
+  const bytes = await blob.arrayBuffer();
+  const fastWav = decodePcmWavBuffer(bytes, targetRate);
+  if (fastWav) return fastWav;
   const AudioContextClass = globalThis.AudioContext || (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextClass) throw new Error('Audio decoding is not supported in this browser.');
   const context = new AudioContextClass();
   try {
-    const bytes = await blob.arrayBuffer();
     const decoded = await context.decodeAudioData(bytes.slice(0));
     return resampleAudio(mixAudioChannels(decoded), decoded.sampleRate, targetRate);
   } finally {

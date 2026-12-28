@@ -407,7 +407,7 @@ test('Voice settings and chat STT/TTS controls work with a local compatible serv
   await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Default speech service');
   await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Speech-to-text');
   await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Text-to-speech');
-  await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Whisper model');
+  await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Transcription model');
   await expect(page.locator('[data-tab-panel="voice"]')).toContainText('Processor');
   await expect(page.locator('[data-tab-panel="voice"]')).toContainText(
     'Use separate STT and TTS services',
@@ -433,7 +433,7 @@ test('Voice settings and chat STT/TTS controls work with a local compatible serv
   const hardwareSelect = page.locator('[data-voice-setting="localSttBackend"]');
   const speechHardwareSelect = page.locator('[data-voice-setting="localTtsBackend"]');
   const outputLanguageSelect = page.locator('[data-voice-setting="outputLanguage"]');
-  await expect(sttModelSelect.locator('option')).toHaveCount(3);
+  await expect(sttModelSelect.locator('option')).toHaveCount(5);
   await expect(hardwareSelect).toHaveValue('auto');
   await expect(hardwareSelect.locator('option')).toHaveCount(3);
   await expect(hardwareSelect.locator('option').first()).toHaveText('Automatic (recommended)');
@@ -458,9 +458,23 @@ test('Voice settings and chat STT/TTS controls work with a local compatible serv
   await expect(outputLanguageSelect).toBeEnabled();
   await page.locator('[data-voice-shared-provider]').selectOption('browser-local');
   await expect(sttModelSelect).toContainText('Recommended · Whisper Small');
+  await expect(sttModelSelect).toContainText('Parakeet TDT v3 · Fast');
+  await expect(sttModelSelect).toContainText('Moonshine Base · English');
   await expect(sttModelSelect).toContainText('Balanced · Whisper Medium');
   await expect(sttModelSelect).toContainText('Higher accuracy · Whisper Large');
   await languageSelect.selectOption('cs');
+  await sttModelSelect.selectOption('ysdede/parakeet-tdt-0.6b-v3-onnx');
+  await expect(languageSelect).toBeDisabled();
+  await expect(languageSelect).toHaveValue('auto');
+  await expect(page.locator('[data-voice-language-description]')).toContainText(
+    'automatically detects 25 European languages',
+  );
+  await expect(page.locator('[data-voice-model-kind="stt"]')).toContainText('670 MB');
+  await expect(page.locator('[data-voice-model-kind="stt"]')).toContainText('1260 MB');
+  await sttModelSelect.selectOption('onnx-community/moonshine-base-ONNX');
+  await expect(languageSelect).toBeDisabled();
+  await expect(languageSelect).toHaveValue('en');
+  await expect(page.locator('[data-voice-model-kind="stt"]')).toContainText('about 65 MB');
   await sttModelSelect.selectOption('onnx-community/whisper-medium-ONNX');
   await expect(languageSelect).toBeEnabled();
   await expect(languageSelect).toHaveValue('cs');

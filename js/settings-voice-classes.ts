@@ -14,7 +14,7 @@ export const VOICE_DESCRIPTION = [
 ].join(' ');
 
 const ROW_BASE = [
-  'voice-setting-row gb:voice:grid gb:voice:grid-cols-[minmax(0,1fr)_minmax(180px,auto)] gb:voice:gap-4',
+  'voice-setting-row gb:voice:grid gb:voice:grid-cols-[minmax(0,1fr)_minmax(220px,260px)] gb:voice:gap-4',
   'gb:voice:items-center gb:voice:[&>:only-child]:col-span-full gb:voice:m-0 gb:voice:px-0 gb:voice:py-3.5',
   'gb:voice:border-b gb:voice:border-line gb:voice:[&[hidden]]:hidden',
   'gb:voice:max-[720px]:grid-cols-1 gb:voice:max-[720px]:gap-2 gb:voice:max-[720px]:py-3',
@@ -29,7 +29,7 @@ export const VOICE_CARD = [
 ].join(' ');
 
 export const VOICE_CONTROL = [
-  'voice-control gb:voice:block gb:voice:w-[min(300px,100%)] gb:voice:max-[720px]:w-full',
+  'voice-control gb:voice:block gb:voice:w-full',
 ].join(' ');
 
 export const VOICE_LINK = [
@@ -72,7 +72,7 @@ const SELECT_PICKER = [
   'gb:voice:cursor-pointer gb:voice:[&_option]:bg-select-popup gb:voice:[&_option]:text-ink',
 ].join(' ');
 
-export const VOICE_SELECT = `${INPUT_BASE} gb:voice:bg-select-surface gb:voice:leading-[1.5] ${SELECT_PICKER}`;
+export const VOICE_SELECT = `${INPUT_BASE} gb:voice:bg-select-surface gb:voice:leading-[1.5] gb:voice:whitespace-nowrap gb:voice:overflow-hidden gb:voice:text-ellipsis ${SELECT_PICKER}`;
 
 const BUTTON_BASE = [
   'gb:voice:inline-flex gb:voice:items-center gb:voice:justify-center gb:voice:gap-1.5 gb:voice:border',

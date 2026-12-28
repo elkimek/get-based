@@ -103,6 +103,65 @@ export function normalizeSpeechText(value: unknown): string {
   return text;
 }
 
+const CLINICAL_UNIT_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
+  [/(?<![A-Za-z0-9_])(?:µ|μ|u)IU\/mL\b/g, 'micro international units per milliliter'],
+  [/\bmIU\/(?:mL|ml)\b/g, 'milli international units per milliliter'],
+  [/\bmIU\/L\b/g, 'milli international units per liter'],
+  [/\bIU\/L\b/g, 'international units per liter'],
+  [/\bmg\/dL\b/gi, 'milligrams per deciliter'],
+  [/(?<![A-Za-z0-9_])(?:mcg|µg|μg|ug)\/dL\b/gi, 'micrograms per deciliter'],
+  [/(?<![A-Za-z0-9_])(?:mcg|µg|μg|ug)\/L\b/gi, 'micrograms per liter'],
+  [/(?<![A-Za-z0-9_µμ])g\/dL\b/gi, 'grams per deciliter'],
+  [/\bng\/mL\b/gi, 'nanograms per milliliter'],
+  [/\bpg\/mL\b/gi, 'picograms per milliliter'],
+  [/\bmmol\/L\b/gi, 'millimoles per liter'],
+  [/(?<![A-Za-z0-9_])(?:µmol|μmol|umol)\/L\b/gi, 'micromoles per liter'],
+  [/\bnmol\/L\b/gi, 'nanomoles per liter'],
+  [/\bpmol\/L\b/gi, 'picomoles per liter'],
+  [/\bmEq\/L\b/gi, 'milliequivalents per liter'],
+  [/\b[kK]\/(?:µL|μL|uL)\b/g, 'thousand per microliter'],
+  [/\bM\/(?:µL|μL|uL)\b/g, 'million per microliter'],
+  [/\bU\/L\b/g, 'units per liter'],
+  [/\bmmHg\b/g, 'millimeters of mercury'],
+  [/\bmL\/min\/1\.73\s*m(?:²|\^2|2)(?![A-Za-z0-9_])/gi, 'milliliters per minute per 1.73 square meters'],
+];
+
+const BIOMARKER_PRONUNCIATION_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
+  [/\bhs-CRP\b/g, 'high sensitivity C-R-P'],
+  [/\bHbA1c\b/gi, 'H-b-A-1-c'],
+  [/\bApoB\b/g, 'A-po-B'],
+  [/\bLp\(a\)/g, 'L-p little a'],
+  [/\bDHEA-S\b/g, 'D-H-E-A-S'],
+  [/\beGFR\b/g, 'e-G-F-R'],
+];
+
+/**
+ * Expand clinical units, numeric ranges, and shorthand biomarkers for natural
+ * TTS pronunciation while leaving normalizeSpeechText() exact for callers that
+ * inspect canonical symbols.
+ */
+export function formatSpeechForTts(value: unknown): string {
+  let text = normalizeSpeechText(value);
+  if (!text) return '';
+  text = text
+    .replace(/(\d(?:\.\d+)?)\s*[–—]\s*(\d(?:\.\d+)?)/g, '$1 to $2')
+    .replace(/(^|[\s(])<\s*(\d+(?:\.\d+)?)/g, '$1under $2')
+    .replace(/(^|[\s(])>\s*(\d+(?:\.\d+)?)/g, '$1above $2')
+    .replace(/(^|[\s(])≤\s*(\d+(?:\.\d+)?)/g, '$1at most $2')
+    .replace(/(^|[\s(])≥\s*(\d+(?:\.\d+)?)/g, '$1at least $2');
+  for (const [pattern, spoken] of CLINICAL_UNIT_REPLACEMENTS) {
+    text = text.replace(pattern, spoken);
+  }
+  for (const [pattern, spoken] of BIOMARKER_PRONUNCIATION_REPLACEMENTS) {
+    text = text.replace(pattern, spoken);
+  }
+  text = text.replace(/\s{2,}/g, ' ').trim();
+  if (text.length > MAX_SPEECH_CHARACTERS) {
+    text = `${text.slice(0, MAX_SPEECH_CHARACTERS).trim()}…`;
+  }
+  return text;
+}
+
 export function splitSpeechText(value: unknown, maxCharacters: unknown = 3500): string[] {
   const text = normalizeSpeechText(value);
   if (!text) return [];

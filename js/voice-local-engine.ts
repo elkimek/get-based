@@ -10,9 +10,19 @@ interface PendingVoiceRequest {
 }
 // voice-local-engine.js — serialized main-thread controller for local voice workers.
 
-import { VOICE_RUNTIME_VERSION } from './voice-model-catalog.js';
+import {
+  LOCAL_STT_MODELS,
+  LOCAL_TTS_MODELS,
+  VOICE_RUNTIME_VERSION,
+  hasSeparateBackendWeights,
+} from './voice-model-catalog.js';
+import {
+  hasCachedLocalVoiceAssets,
+  removeCachedLocalVoiceAssets,
+} from './voice-local-cache.js';
 
 const INSTALL_KEY_PREFIX = 'labcharts-voice-model-installed-';
+const WORKER_IDLE_UNLOAD_MS = 5 * 60 * 1000;
 
 const defaultWorkerUrls = {
   stt: new URL('./voice-local-stt-worker.js', import.meta.url),
@@ -28,7 +38,27 @@ const workers: Record<VoiceKind, LocalVoiceWorker | null> = { stt: null, tts: nu
 const inflight: Record<VoiceKind, Map<VoiceRequestId, PendingVoiceRequest>> = { stt: new Map(), tts: new Map() };
 const queues: Record<VoiceKind, Promise<VoiceReply | void>> = { stt: Promise.resolve(), tts: Promise.resolve() };
 const failedGpuModels: Record<VoiceKind, Set<string>> = { stt: new Set(), tts: new Set() };
+const idleTimers: Record<VoiceKind, ReturnType<typeof setTimeout> | null> = { stt: null, tts: null };
 let nextRequestId = 1;
+
+function clearIdleUnload(kind: VoiceKind) {
+  const timer = idleTimers[kind];
+  if (timer !== null) {
+    clearTimeout(timer);
+    idleTimers[kind] = null;
+  }
+}
+
+function scheduleIdleUnload(kind: VoiceKind) {
+  clearIdleUnload(kind);
+  if (!workers[kind] || inflight[kind].size > 0) return;
+  const timer = setTimeout(() => {
+    idleTimers[kind] = null;
+    if (inflight[kind].size === 0) terminateLocalVoiceWorker(kind);
+  }, WORKER_IDLE_UNLOAD_MS);
+  (timer as { unref?: () => void }).unref?.();
+  idleTimers[kind] = timer;
+}
 
 /**
  * Android browsers expose WebGPU through the regular mobile GPU, not the
@@ -177,7 +207,7 @@ export function getLocalVoiceModelStatus(kind: VoiceKind, model: string | undefi
 export function isLocalVoiceModelReady(kind: VoiceKind, model: string | undefined, backend = 'auto') {
   const status = getLocalVoiceModelStatus(kind, model);
   if (!status) return false;
-  if (kind !== 'tts') return true;
+  if (!hasSeparateBackendWeights(kind, model)) return true;
   const available = new Set([
     ...(status.availableBackends || [status.backend]),
     ...Object.keys(status.performance || {}),
@@ -186,33 +216,43 @@ export function isLocalVoiceModelReady(kind: VoiceKind, model: string | undefine
   return available.has(preferred);
 }
 
-async function hasCachedModelAssets(model: string | undefined) {
-  if (typeof caches === 'undefined') return true;
-  const needles = [
-    String(model),
-    encodeURIComponent(String(model)),
-    String(model).replaceAll('/', '%2F'),
-  ];
-  try {
-    for (const cacheName of await caches.keys()) {
-      const cache = await caches.open(cacheName);
-      const requests = await cache.keys();
-      if (requests.some(request => needles.some(needle => request.url.includes(needle)))) {
-        return true;
-      }
-    }
-  } catch {
-    // Cache inspection can be restricted independently from model execution.
-    // Preserve the marker when the browser does not allow verification.
-    return true;
-  }
-  return false;
+async function hasCachedModelAssets(kind: VoiceKind, model: string | undefined, backend = 'auto') {
+  return hasCachedLocalVoiceAssets(kind, model, preferredLocalVoiceBackend(kind, model, backend));
 }
 
 export async function verifyLocalVoiceModelReady(kind: VoiceKind, model: string | undefined, backend = 'auto') {
   if (!isLocalVoiceModelReady(kind, model, backend)) return false;
-  if (await hasCachedModelAssets(model)) return true;
+  if (await hasCachedModelAssets(kind, model, backend)) return true;
   terminateLocalVoiceWorker(kind);
+  const status = getLocalVoiceModelStatus(kind, model);
+  if (status && hasSeparateBackendWeights(kind, model)) {
+    const preferred = preferredLocalVoiceBackend(kind, model, backend);
+    const remaining = new Set<string>(
+      (status.availableBackends || [status.backend]).filter(
+        (item): item is string => typeof item === 'string' && item !== '' && item !== preferred,
+      ),
+    );
+    const performance = { ...(status.performance || {}) };
+    delete performance[preferred];
+    for (const candidate of [...remaining]) {
+      if (!(await hasCachedModelAssets(kind, model, candidate))) {
+        remaining.delete(candidate);
+        delete performance[candidate];
+      }
+    }
+    if (remaining.size > 0) {
+      const nextBackend = [...remaining][0];
+      try {
+        localStorage.setItem(installKey(kind, model), JSON.stringify({
+          ...status,
+          backend: nextBackend,
+          availableBackends: [...remaining],
+          ...(Object.keys(performance).length ? { performance } : { performance: undefined }),
+        }));
+      } catch {}
+      return false;
+    }
+  }
   try { localStorage.removeItem(installKey(kind, model)); } catch {}
   return false;
 }
@@ -288,6 +328,7 @@ function rawWorkerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Tran
       reject(signal.reason || new DOMException('Voice operation aborted', 'AbortError'));
       return;
     }
+    clearIdleUnload(kind);
     const id = nextRequestId++;
     const worker = ensureWorker(kind);
     const onAbort = () => {
@@ -302,10 +343,12 @@ function rawWorkerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Tran
       onChunk,
       resolve: value => {
         signal?.removeEventListener('abort', onAbort);
+        scheduleIdleUnload(kind);
         resolve(value);
       },
       reject: error => {
         signal?.removeEventListener('abort', onAbort);
+        scheduleIdleUnload(kind);
         reject(error);
       },
     });
@@ -314,6 +357,7 @@ function rawWorkerRequest(kind: VoiceKind, payload: VoiceRequest, transfer: Tran
     } catch (error) {
       inflight[kind].delete(id);
       signal?.removeEventListener('abort', onAbort);
+      scheduleIdleUnload(kind);
       reject(error);
     }
   });
@@ -354,6 +398,25 @@ export async function installLocalVoiceModel(kind: VoiceKind, model: string | un
   );
   rememberInstalled(kind, model, result.backend, result.fallbackReason);
   return result;
+}
+
+/**
+ * Preload an already-installed local voice model in the background so the
+ * first spoken utterance does not wait on cold ONNX session startup.
+ */
+export function warmLocalVoiceModel(kind: VoiceKind, model: string | undefined, backend = 'auto') {
+  if (!model || !isLocalVoiceModelReady(kind, model, backend)) return Promise.resolve(false);
+  const preferredBackend = preferredLocalVoiceBackend(kind, model, backend);
+  return workerRequest(
+    kind,
+    {
+      type: 'init',
+      model,
+      backend,
+      preferredBackend,
+      allowWebGpuFallback: !isAndroidDevice(),
+    },
+  ).then(() => true).catch(() => false);
 }
 
 // Keep the fallback decision synchronous: retrying must not add an await boundary.
@@ -556,6 +619,7 @@ export function streamLocalSpeech(text: string, {
 }
 
 export function terminateLocalVoiceWorker(kind: VoiceKind) {
+  clearIdleUnload(kind);
   const worker = workers[kind];
   if (!worker) return;
   workers[kind] = null;
@@ -571,19 +635,51 @@ export function terminateLocalVoiceWorkers() {
 export async function removeLocalVoiceModel(kind: VoiceKind, model: string | undefined) {
   terminateLocalVoiceWorker(kind);
   try { localStorage.removeItem(installKey(kind, model)); } catch {}
-  if (typeof caches === 'undefined') return 0;
-  const needles = [
-    String(model),
-    encodeURIComponent(String(model)),
-    String(model).replaceAll('/', '%2F'),
+  return removeCachedLocalVoiceAssets(kind, model);
+}
+
+export interface InstalledLocalVoiceModel {
+  kind: VoiceKind;
+  id: string;
+  label: string;
+  approxMB: number;
+  backends: string[];
+}
+
+export function listInstalledLocalVoiceModels(): InstalledLocalVoiceModel[] {
+  const installed: InstalledLocalVoiceModel[] = [];
+  const groups: readonly [VoiceKind, readonly { id: string; label: string; downloadMB: number; gpuDownloadMB?: number }[]][] = [
+    ['stt', LOCAL_STT_MODELS],
+    ['tts', LOCAL_TTS_MODELS],
   ];
-  let removed = 0;
-  for (const cacheName of await caches.keys()) {
-    const cache = await caches.open(cacheName);
-    for (const request of await cache.keys()) {
-      if (!needles.some(needle => request.url.includes(needle))) continue;
-      if (await cache.delete(request)) removed += 1;
+  for (const [kind, models] of groups) {
+    for (const model of models) {
+      const status = getLocalVoiceModelStatus(kind, model.id);
+      if (!status) continue;
+      const backends = [...new Set((status.availableBackends || [status.backend]).filter((b): b is string => b === 'wasm' || b === 'webgpu'))];
+      let approxMB = model.downloadMB;
+      if (Number(model.gpuDownloadMB) > 0) {
+        const hasCpu = backends.includes('wasm');
+        const hasGpu = backends.includes('webgpu');
+        approxMB = (hasCpu ? model.downloadMB : 0) + (hasGpu ? Number(model.gpuDownloadMB) : 0);
+        if (approxMB === 0) approxMB = model.downloadMB;
+      }
+      installed.push({ kind, id: model.id, label: model.label, approxMB, backends });
     }
   }
-  return removed;
+  return installed;
+}
+
+export async function removeUnusedLocalVoiceModels(activeSttModel: string, activeTtsModel: string) {
+  const installed = listInstalledLocalVoiceModels();
+  let removedModels = 0;
+  let freedMB = 0;
+  for (const entry of installed) {
+    const active = entry.kind === 'stt' ? activeSttModel : activeTtsModel;
+    if (entry.id === active) continue;
+    await removeLocalVoiceModel(entry.kind, entry.id);
+    removedModels += 1;
+    freedMB += entry.approxMB;
+  }
+  return { removedModels, freedMB };
 }

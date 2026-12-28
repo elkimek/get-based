@@ -17,7 +17,7 @@
 {#if control.recording}
   <div class="chat-voice-bar" data-chat-owned-voice role="group" aria-label="Voice recording controls">
     <div class="chat-voice-pill">
-      <button type="button" class="chat-voice-pill-cancel" aria-label="Cancel recording" title="Cancel recording" onclick={() => cancelOwnedChatVoice(root)}>
+      <button type="button" class="chat-voice-pill-cancel" aria-label="Cancel recording" title="Cancel recording (Esc)" onclick={() => cancelOwnedChatVoice(root)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
       <span class="chat-voice-pill-dot" aria-hidden="true"></span>
@@ -29,12 +29,12 @@
       </span>
       <button type="button" id="chat-voice-btn" data-chat-action="toggle-voice-recording" data-chat-owned-voice
         class="chat-voice-btn chat-voice-pill-confirm recording"
-        aria-label={control.label} aria-pressed="true" title="Stop and insert into message"
+        aria-label={control.label} aria-pressed="true" title="Stop and insert into message (Enter)"
         onclick={() => toggleOwnedChatVoice(root)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
       </button>
     </div>
-    <button type="button" class="chat-voice-pill-send" aria-label="Stop and send message" title="Stop, transcribe, and send" onclick={() => sendOwnedChatVoice(root)}>
+    <button type="button" class="chat-voice-pill-send" aria-label="Stop and send message" title="Stop, transcribe, and send (Ctrl/⌘+Enter)" onclick={() => sendOwnedChatVoice(root)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
     </button>
   </div>

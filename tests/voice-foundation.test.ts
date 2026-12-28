@@ -23,10 +23,12 @@ import {
   VOICE_ENCRYPTED_SYNC_KEYS,
   VOICE_SYNC_KEYS,
 } from '../js/voice-settings-schema.js';
-import { encodeWav, resampleAudio } from '../js/voice-audio.js';
+import { audioSamplesToWavBlob, decodeAudioBlob, decodePcmWavBuffer, encodeWav, resampleAudio } from '../js/voice-audio.js';
 import {
   LOCAL_STT_MODELS,
   getLocalModel,
+  getLocalModelStorageCopy,
+  hasSeparateBackendWeights,
   resolveLocalSttLanguage,
 } from '../js/voice-model-catalog.js';
 import {
@@ -43,7 +45,8 @@ import {
   localModelStatusText,
   getHardwareOptions,
 } from '../js/settings-voice-hardware.js';
-import { normalizeSpeechText, splitSpeechText } from '../js/voice-text.js';
+import { formatSpeechForTts, normalizeSpeechText, splitSpeechText } from '../js/voice-text.js';
+import { readVoiceCatalog, writeVoiceCatalog } from '../js/voice-catalog-storage.js';
 
 afterEach(() => {
   for (const key of (Object.values(VOICE_STORAGE_KEYS) as string[])) localStorage.removeItem(key);
@@ -307,18 +310,70 @@ Retesting is recommended.
     expect(chunks.every(chunk => chunk.length <= 225)).toBe(true);
     expect(chunks.join(' ')).toContain('Second sentence.');
   });
+
+  it('expands clinical units, ranges, and biomarker abbreviations for TTS without altering normalizeSpeechText', () => {
+    const sample = 'Ferritin 40–60 ng/mL, LDL <100 mg/dL, HDL >60 mg/dL, TSH 1.2 mIU/L, Iron 85 µg/dL, Homocysteine 7.5 μmol/L, Insulin 4.5 µIU/mL, eGFR 92 mL/min/1.73 m², hs-CRP, ApoB, and Lp(a).';
+    expect(normalizeSpeechText(sample)).toBe(sample);
+    const spoken = formatSpeechForTts(sample);
+    expect(spoken).toContain('40 to 60 nanograms per milliliter');
+    expect(spoken).toContain('under 100 milligrams per deciliter');
+    expect(spoken).toContain('above 60 milligrams per deciliter');
+    expect(spoken).toContain('milli international units per liter');
+    expect(spoken).toContain('85 micrograms per deciliter');
+    expect(spoken).toContain('7.5 micromoles per liter');
+    expect(spoken).toContain('4.5 micro international units per milliliter');
+    expect(spoken).toContain('92 milliliters per minute per 1.73 square meters');
+    expect(spoken).toContain('high sensitivity C-R-P');
+    expect(spoken).toContain('A-po-B');
+    expect(spoken).toContain('L-p little a');
+  });
+
+  it('preserves only https preview URLs in normalized voice catalogues', () => {
+    writeVoiceCatalog('elevenlabs', [
+      { id: 'v1', name: 'Safe', language: 'en', descriptor: 'female', previewUrl: 'https://cdn.example.test/sample.mp3' },
+      { id: 'v2', name: 'Unsafe', language: 'en', descriptor: 'male', previewUrl: 'javascript:alert(1)' },
+      { id: 'v3', name: 'Http', language: 'en', descriptor: 'male', previewUrl: 'http://insecure.example.test/a.mp3' },
+    ]);
+    const rows = readVoiceCatalog('elevenlabs');
+    expect(rows[0]!.previewUrl).toBe('https://cdn.example.test/sample.mp3');
+    expect(rows[1]!.previewUrl).toBeUndefined();
+    expect(rows[2]!.previewUrl).toBeUndefined();
+    localStorage.removeItem('labcharts-voice-catalog-elevenlabs');
+  });
 });
 
 describe('local transcription language', () => {
-  it('offers Small, Medium, and Large as ordered local quality tiers', () => {
+  it('offers Whisper, Parakeet TDT v3, and Moonshine local models with accurate metadata', () => {
     expect(LOCAL_STT_MODELS.map(model => model.id)).toEqual([
       'onnx-community/whisper-small',
+      'ysdede/parakeet-tdt-0.6b-v3-onnx',
+      'onnx-community/moonshine-base-ONNX',
       'onnx-community/whisper-medium-ONNX',
       'onnx-community/whisper-large-v3-turbo',
     ]);
     expect(LOCAL_STT_MODELS[0]).toMatchObject({
       id: 'onnx-community/whisper-small',
       optionLabel: 'Recommended · Whisper Small',
+      runtime: 'transformers',
+      family: 'whisper',
+      cacheBackend: 'cache-api',
+    });
+    expect(getLocalModel('stt', 'ysdede/parakeet-tdt-0.6b-v3-onnx')).toMatchObject({
+      runtime: 'parakeet',
+      family: 'parakeet-tdt',
+      languageAutoOnly: true,
+      downloadMB: 670,
+      gpuDownloadMB: 1260,
+      cacheBackend: 'indexeddb',
+      multilingual: true,
+    });
+    expect(getLocalModel('stt', 'onnx-community/moonshine-base-ONNX')).toMatchObject({
+      runtime: 'transformers',
+      family: 'moonshine',
+      dtype: 'q8',
+      downloadMB: 65,
+      multilingual: false,
+      cacheBackend: 'cache-api',
     });
     expect(getLocalModel('stt', 'onnx-community/whisper-medium-ONNX')).toMatchObject({
       optionLabel: 'Balanced · Whisper Medium',
@@ -326,13 +381,36 @@ describe('local transcription language', () => {
       downloadMB: 690,
       multilingual: true,
     });
+    expect(hasSeparateBackendWeights('stt', 'ysdede/parakeet-tdt-0.6b-v3-onnx')).toBe(true);
+    expect(hasSeparateBackendWeights('stt', 'onnx-community/moonshine-base-ONNX')).toBe(false);
+    expect(getLocalModelStorageCopy('stt', 'ysdede/parakeet-tdt-0.6b-v3-onnx', 'webgpu')).toContain('1260 MB');
+    expect(getLocalModelStorageCopy('stt', 'ysdede/parakeet-tdt-0.6b-v3-onnx', 'wasm')).toContain('670 MB');
+    expect(getLocalModelStorageCopy('stt', 'onnx-community/moonshine-base-ONNX', 'auto')).toContain('One shared CPU/GPU file');
   });
 
-  it('passes explicit and automatic choices through to multilingual models', () => {
+  it('resolves language constraints per local STT model family', () => {
     expect(resolveLocalSttLanguage('onnx-community/whisper-small', 'cs')).toBe('cs');
     expect(resolveLocalSttLanguage('onnx-community/whisper-small', 'auto')).toBe('auto');
     expect(resolveLocalSttLanguage('onnx-community/whisper-medium-ONNX', 'pl')).toBe('pl');
     expect(resolveLocalSttLanguage('onnx-community/whisper-large-v3-turbo', 'de')).toBe('de');
+    expect(resolveLocalSttLanguage('ysdede/parakeet-tdt-0.6b-v3-onnx', 'cs')).toBe('auto');
+    expect(resolveLocalSttLanguage('ysdede/parakeet-tdt-0.6b-v3-onnx', 'auto')).toBe('auto');
+    expect(resolveLocalSttLanguage('onnx-community/moonshine-base-ONNX', 'cs')).toBe('en');
+    expect(resolveLocalSttLanguage('onnx-community/moonshine-base-ONNX', 'auto')).toBe('en');
+  });
+
+  it('requires separate downloads for Parakeet TDT v3 CPU and GPU weights', () => {
+    const model = 'ysdede/parakeet-tdt-0.6b-v3-onnx';
+    const key = `labcharts-voice-model-installed-stt-${encodeURIComponent(model)}`;
+    localStorage.setItem(key, JSON.stringify({
+      version: '2',
+      model,
+      backend: 'wasm',
+      availableBackends: ['wasm'],
+    }));
+    expect(isLocalVoiceModelReady('stt', model, 'wasm')).toBe(true);
+    expect(isLocalVoiceModelReady('stt', model, 'webgpu')).toBe(false);
+    localStorage.removeItem(key);
   });
 
   it('reports the actual backend and last inference time', () => {
@@ -474,5 +552,22 @@ describe('voice audio utilities', () => {
     expect(String.fromCharCode(...new Uint8Array(wav.slice(0, 4)))).toBe('RIFF');
     expect(view.getUint32(24, true)).toBe(16_000);
     expect(view.getUint16(22, true)).toBe(1);
+  });
+
+  it('decodes uncompressed 16-bit PCM WAV blobs without requiring AudioContext', async () => {
+    vi.stubGlobal('AudioContext', undefined);
+    vi.stubGlobal('webkitAudioContext', undefined);
+    const source = new Float32Array([0, 0.5, -0.5, 0.25]);
+    const wavBlob = audioSamplesToWavBlob(source, 16_000);
+    const decoded = await decodeAudioBlob(wavBlob, 16_000);
+    expect(decoded).toHaveLength(4);
+    expect(decoded[1]).toBeCloseTo(0.5, 3);
+    expect(decoded[2]).toBeCloseTo(-0.5, 3);
+
+    const resampledBlob = audioSamplesToWavBlob(new Float32Array(240), 24_000);
+    const resampled = await decodeAudioBlob(resampledBlob, 16_000);
+    expect(resampled).toHaveLength(160);
+
+    expect(decodePcmWavBuffer(new Uint8Array([1, 2, 3, 4]).buffer, 16_000)).toBeNull();
   });
 });

@@ -24,6 +24,9 @@ export interface VoiceField {
   catalogStatus?: string;
   language?: 'input' | 'output';
   openRouterModel?: VoiceKind;
+  previewable?: boolean;
+  datalistId?: string;
+  suggestions?: string[];
 }
 export interface VoiceModelView {
   label: string;
@@ -47,6 +50,12 @@ export interface VoiceConnection {
   keyStatus: string;
   docs: string;
 }
+export interface VoiceLocalStorageSummary {
+  count: number;
+  totalMB: number;
+  unusedCount: number;
+  unusedMB: number;
+}
 export interface VoiceSettingsSnapshot {
   settings: VoicePreferences;
   automatic: { text: string; state: string };
@@ -54,6 +63,7 @@ export interface VoiceSettingsSnapshot {
   input: VoiceField[];
   output: VoiceField[];
   models: Record<VoiceKind, VoiceModelView>;
+  localStorage: VoiceLocalStorageSummary;
   connections: VoiceConnection[];
 }
 export interface VoiceSettingsView {
@@ -63,7 +73,9 @@ export interface VoiceSettingsView {
   setKey(provider: string, key: string, status: string): void;
   setHardwareDescription(kind: VoiceKind, text: string): void;
   setModel(kind: VoiceKind, next: Partial<VoiceModelView>): void;
+  setLocalStorage(summary: VoiceLocalStorageSummary): void;
   setActionBusy(id: string, busy: boolean, label: string): void;
+  setMicrophones(options: VoiceOption[]): void;
 }
 export function voiceActionId(action: string, provider = '', kind = ''): string {
   return `${action}:${provider}:${kind}`;

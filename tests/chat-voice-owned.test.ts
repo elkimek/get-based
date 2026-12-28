@@ -47,6 +47,26 @@ describe('owned Chat capture lifetimes', () => {
     expect(render.mock.lastCall?.[0].levels?.length).toBeGreaterThan(0);
     expect(await toggleVoiceRecording()).toBe(true); expect(input.value).toBe('Draft: dictated'); expect(changed).toHaveBeenCalledOnce(); expect(tracks).toHaveBeenCalledOnce(); expect(render.mock.lastCall?.[0].mode).toBe('idle');
   });
+  it('ignores Escape and Enter shortcuts during IME composition while recording', async () => {
+    expect(await toggleVoiceRecording()).toBe(true);
+    expect(render.mock.lastCall?.[0].mode).toBe('recording');
+
+    const composingEscape = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(composingEscape);
+    expect(composingEscape.defaultPrevented).toBe(false);
+    expect(render.mock.lastCall?.[0].mode).toBe('recording');
+
+    const legacyImeEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(legacyImeEnter, 'keyCode', { value: 229 });
+    document.dispatchEvent(legacyImeEnter);
+    expect(legacyImeEnter.defaultPrevented).toBe(false);
+    expect(render.mock.lastCall?.[0].mode).toBe('recording');
+
+    const realEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(realEscape);
+    expect(realEscape.defaultPrevented).toBe(true);
+    expect(render.mock.lastCall?.[0].mode).toBe('idle');
+  });
   it('supports transcribe-and-send immediately while still enforcing origin ownership', async () => {
     const submit = vi.fn();
     configureChatVoiceSubmit(submit);

@@ -35,7 +35,7 @@ export const browserLocalVoiceProvider = {
   id: 'browser-local',
   async transcribe({ audio, modelId, language = 'auto', backend = 'auto', signal }: BrowserVoiceTranscriptionOptions) {
     const model = modelId || LOCAL_STT_MODELS[0].id;
-    await requireInstalledModel('stt', model);
+    await requireInstalledModel('stt', model, backend);
     const samples = audio instanceof Float32Array ? audio : await decodeAudioBlob(audio, 16_000);
     return transcribeLocalAudio(samples, {
       model,
