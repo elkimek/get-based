@@ -107,7 +107,7 @@
     "typescript": "7.0.2",
     "venice-e2ee": "https://github.com/elkimek/venice-e2ee/archive/56f8f740da58daffedd91894d615cd1d2750d8b9.tar.gz",
     "vitest": "^5.1.2",
-    "magic-string": "1.4.5",
+    "magic-string": "1.5.4",
     "@tailwindcss/node": "4.3.3",
     "postcss": "8.5.26",
     "deepmerge": "file:scripts/vendor-packages/svelte-config-merge",
